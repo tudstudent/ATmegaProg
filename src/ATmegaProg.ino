@@ -50,7 +50,10 @@
 //#define SWMINOR       41
 
 
+#include "config.h"
 #include "Arduino.h"
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 #include <Wire.h>
 #include <U8g2lib.h>
 
@@ -59,40 +62,9 @@ U8G2_SSD1306_128X32_UNIVISION_F_HW_I2C display(U8G2_R0, /* reset=*/ U8X8_PIN_NON
 //U8G2_SSD1306_128X64_NONAME_F_HW_I2C display(U8G2_R0, /* reset=*/ U8X8_PIN_NONE);
 //U8G2_SH1106_128X64_NONAME_F_HW_I2C display(U8G2_R0, /* reset=*/ U8X8_PIN_NONE);
 //U8G2_SH1107_SEEED_128X128_F_HW_I2C display(U8G2_R0, /* reset=*/ U8X8_PIN_NONE);
-
-#if defined(ARDUINO_AVR_MEGA2560)
-  #define SELA        6
-  #define SELB        7
-  #define SELC        8
-  #define HVxP_ON_12V 9
-  #define VPP_CSENSE  2
-  #define LED_RUN     5
-  #define LED_ERR     4
-  #define LED_PROG    3
-  #define KEY_UP      12  // PB6 / 47
-  #define KEY_DOWN    11  // PB5 / 46
-  #define KEY_OK      10  // PB4 / 45
-  #define VTG_PIN     54  // A0
-  #define VTG_REF     INTERNAL2V56 // DEFAULT
-
-//  const uint8_t ZIF[41] = { 0, // pin 0 not exist
-//    54, 55, 56, 57, 58, 59, 60, 61, // PF
-//    62, 63, 64, 65, 66, 67, 68, 69, // PK
-//    49, 48, 47, 46, 45, 44, 43, 42, // PL
-//    37, 36, 35, 34, 33, 32, 31, 30, // PC
-//    22, 23, 24, 25, 26, 27, 28, 29  // PA
-//  };
-
-
-  // PROGMODE_ISP External IDC6 Connector
-  #define IDC06_PIN_RESET 41  // 53; // PB0
-  #define IDC06_PIN_MOSI  43  // 51; // PB2
-  #define IDC06_PIN_MISO  44  // 50; // PB3
-  #define IDC06_PIN_SCK   42  // 52; // PB1
-
-#else
-  #error Only ATmega2560 MCU Support!!!
 #endif
+
+#include "frontend.h"
 
 #undef SERIAL
 #ifdef SERIAL_PORT_USBVIRTUAL
@@ -128,6 +100,7 @@ uint8_t viewMode = 0;
 #define VIEW_MODE_MCUINFO   2
 
 
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 void lcdClear() {
   display.clearDisplay();
   display.setCursor(0, 8);
@@ -289,10 +262,21 @@ uint8_t voltageSense() {
 
 
 
+#else
+
+inline void lcdClear() {}
+inline void lcdPrintHex(uint32_t /*c*/, char /*e*/ = ' ') {}
+inline void lcdPrintln(char* /*c*/) {}
+inline void lcdDump(uint8_t* /*buffer*/, uint16_t /*size*/) {}
+
+#endif
+
+#include "avr_setup.h"
 #include "stk500v2.h"
 
 
 
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 // this provides a heartbeat on LED, so you can tell the software is running.
 uint8_t hbval = 128;
 int8_t hbdelta = 8;
@@ -315,6 +299,9 @@ void heartbeat(uint8_t led) {
 
 
 
+#endif
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 void setup() {
   // Setup programmer
   SERIAL.begin(BAUDRATE);
@@ -468,3 +455,20 @@ void loop() {
   }
 
 }
+#else
+
+void setup() {
+  SERIAL.begin(BAUDRATE);
+  frontendInit();
+  currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  progMode = STK_PROGMODE_NONE;
+  STKError = 0;
+}
+
+void loop() {
+  if (SERIAL.available()) {
+    stk500v2_process(SERIAL.read());
+  }
+}
+
+#endif

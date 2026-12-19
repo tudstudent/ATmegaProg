@@ -14,6 +14,8 @@
   See LICENSE.txt for details.
 */
 
+#pragma once
+
 #include "Arduino.h"
 #include <avr/pgmspace.h>
 
@@ -370,7 +372,14 @@ const AVRPackage packageTable[] PROGMEM = {
 // TPI
 // size, GND1, GND2, VCC1, VCC2, HVPP, RST ,0=TPI, DATA, CLK , XTAL, UPDI,
   { 8 ,   8 ,   0 ,   1 ,   0 ,   4 ,   4 ,   0 ,   3 ,   2 ,   0 ,   0 },  //  8 ATtiny102
-  { 14,   14,   0 ,   1 ,   0 ,   4 ,   4 ,   0 ,   3 ,   2 ,   0 ,   0 }   //  9 ATtiny104
+  { 14,   14,   0 ,   1 ,   0 ,   4 ,   4 ,   0 ,   3 ,   2 ,   0 ,   0 },  //  9 ATtiny104
+
+// Bare Mega 2560 direct-wired fixture profile (frontend_bare.h logical pins)
+// size=40 so getOffsetPin() leaves logical pin IDs unchanged.
+// GND1=20, VCC1=19 are logical placeholders ignored by frontend_bare.h
+// (VDD is supplied by GPP CH2; GND is hardwired).
+// HVPP=18/RESET=18 logical placeholder, XTAL=17.
+  { 40,   20,   0 ,   19,   0 ,   18,   18,   0 ,   0 ,   0 ,   17,   0 }   // 10 ATmega64A bare fixture (Phase B/C)
 };
 
 const int packageCount = sizeof(packageTable) / sizeof(AVRPackage);
@@ -499,7 +508,11 @@ const HVPP_Pins HVxPpinsTable[] PROGMEM = {
   { 17,  16,  15,  14,  39,  12,  13,  11, { 1, 2, 3, 4, 5, 6, 7, 8} }, //  7 ATmega162/8515
   // TPI models
   {  0,   0,   0,   0,   0,   0,   0,   0, { 0, 0, 0, 0, 0, 0, 0, 0} }, //  8 none
-  {  0,   0,   0,   0,   0,   0,   0,   0, { 0, 0, 0, 0, 0, 0, 0, 0} }  //  9 none
+  {  0,   0,   0,   0,   0,   0,   0,   0, { 0, 0, 0, 0, 0, 0, 0, 0} }, //  9 none
+//PAGEL,XA1, XA0, BS1, BS2,  OE,  WR, RDY,          DATA D0-D7
+  // Bare fixture logical pins: PAGEL=9, XA1=10, XA0=11, BS1=12, BS2=13,
+  // OE=14, WR=15, RDY=16, DATA0..7=1..8 (see frontend_bare.h)
+  {  9,  10,  11,  12,  13,  14,  15,  16, { 1, 2, 3, 4, 5, 6, 7, 8} }  // 10 ATmega64A bare fixture
 };
 
 const int HVxPpackageCount = sizeof(HVxPpinsTable) / sizeof(HVPP_Pins);
@@ -550,40 +563,6 @@ void commitWrite(uint8_t pulseWidth = 0) {
   //while(zifRead(HVPP.RDY) == LOW); 
 }
 
-void HV_apply(uint8_t p) {
-  digitalWrite(HVxP_ON_12V, HIGH);  // disable HV output
-
-  if (p == 9) {
-    digitalWrite(SELA, LOW);
-    digitalWrite(SELB, LOW);
-    digitalWrite(SELC, LOW);
-  } else if (p == 31) {
-    digitalWrite(SELA, HIGH);
-    digitalWrite(SELB, LOW);
-    digitalWrite(SELC, LOW);
-  } else if (p == 10) {
-    digitalWrite(SELA, LOW);
-    digitalWrite(SELB, HIGH);
-    digitalWrite(SELC, LOW);
-  } else if (p == 1) {
-    digitalWrite(SELA, HIGH);
-    digitalWrite(SELB, HIGH);
-    digitalWrite(SELC, LOW);
-  } else if (p == 41) {       // used for IDC06 Connector
-    digitalWrite(SELA, LOW);
-    digitalWrite(SELB, LOW);
-    digitalWrite(SELC, HIGH);
-  } else if (p == 4) {
-    digitalWrite(SELA, HIGH);
-    digitalWrite(SELB, LOW);
-    digitalWrite(SELC, HIGH);
-  } else {
-    digitalWrite(SELA, HIGH);
-    digitalWrite(SELB, HIGH);
-    digitalWrite(SELC, HIGH);
-  }
-}
-
 byte setupHVxP(uint8_t p, bool connect = true) {
   if (p >= HVxPpackageCount) return false;
 
@@ -612,8 +591,9 @@ byte setupHVxP(uint8_t p, bool connect = true) {
     zifMode(currentMCU.VCC1, OUTPUT);
     if (currentMCU.VCC2) {
       zifMode(currentMCU.VCC2, OUTPUT); }
-    // Connect Reset pin
+    // Connect Reset pin (and hold target RESET low before HV is applied)
     zifMode(currentMCU.RESET, OUTPUT);
+    frontendResetLow(currentMCU.RESET, true);
 
     if (HVPP.DATA[0]) { 
       // HVPP - High Voltage Paralel programing

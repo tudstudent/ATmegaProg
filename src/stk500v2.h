@@ -1,6 +1,7 @@
+#pragma once
 /*
   stk500v2.h
-  part of ATmegaProg
+  part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
   created 2026.03.03
   by Robert Kovaľ <http://www.toroproduction.sk>
@@ -38,7 +39,7 @@
 #include "Arduino.h"
 #include "V2commands.h"
 #include "SPI.h"
-#include "zif_io.h"
+#include "frontend.h"
 #include "avr_setup.h"
 
 
@@ -459,6 +460,14 @@ Index  Názov param. Dĺžka Popis
 //                     ISP commands 
 //*****************************************************  
   } else if (cmd == CMD_ENTER_PROGMODE_ISP) {   // 0x10
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+    // Bare fixture supports HVPP only.
+    STKError = msgBuffer[0];
+    msgLength = 2;
+    msgBuffer[1] = STATUS_CMD_FAILED;
+    return;
+#endif
 
     // If MCU package not inserted to ZIF, change ISP target to IDC06 connector
     if (currentMCUpackage) {
@@ -895,25 +904,36 @@ Index  Názov param. Dĺžka Popis
     STKP_resetDelayUs = msgBuffer[7];   // 0 x10us Additional delay between Vtg is turned on and
                           // reset goes high. Total delay is RSTDELAY #1 (ms) + RSTDELAY #2 (us x 10) 
 
-    // 1. Príprava pinov
+    // 1. Pin preparation / load fixture or ZIF package profile
     setupHVxP(currentMCUpackage);
-    
+
     dataMode(OUTPUT);
     dataWrite(0x00);
 
-    // 2. Sekvencia zapínania napätí
+    // 2. Target power present, RESET held low.
+    //    Stock shield: zifWrite drives the VCC ZIF pin high.
+    //    Bare fixture: VCC logical pin write is a no-op (GPP CH2 supplies 5 V);
+    //    frontendResetLow() drives D40 high to sink RESET.
+    frontendResetLow(currentMCU.RESET, true);
     zifWrite(currentMCU.VCC1, HIGH);          // Zapni VCC (5V)
     if (currentMCU.VCC2)
       zifWrite(currentMCU.VCC2, HIGH);
-    delayMicroseconds(100);                       // Stabilizácia
+    delayMicroseconds(100);                   // Stabilizácia
 
-    // 3. Activate 12V to RESET pin
-    HV_apply(currentMCU.HVPP);
-    digitalWrite(HVxP_ON_12V, LOW);               // LOW value Power switch ON 12V
-    delayMicroseconds(10);                        // Short delay on apply 12V
-    if (digitalRead(VPP_CSENSE)) {                // Check if 12V not high currency
-      digitalWrite(HVxP_ON_12V, HIGH);            // and disable 12V if high currency
+    // 2b. ATmega64A HVPP entry requires XTAL1 toggled at least 6 times
+    //     while RESET is low and Prog_enable pins are 0000, before +12 V.
+    uint8_t xtalCycles = STKP_latchCycles;
+    if (xtalCycles < 6) xtalCycles = 6;
+    for (uint8_t i = 0; i < xtalCycles; ++i)
+      toggleXTAL();
+
+    // 3. Apply 12 V to the RESET frontend (4053 on shield, D39/Q3/Q4 on bare)
+    frontendHvOn(currentMCU.HVPP);
+    delayMicroseconds(10);                    // Short delay on apply 12V
+    if (frontendHvFault()) {                  // Shield: VPP_CSENSE; bare: always false
+      frontendHvOff();
       setupHVxP(currentMCUpackage, false);
+      frontendDisconnect();
       STKError = msgBuffer[0];
       msgLength = 2;
       msgBuffer[1] = STATUS_CMD_FAILED;
@@ -945,8 +965,9 @@ Index  Názov param. Dĺžka Popis
 //*****************************************************  
   } else if (cmd == CMD_LEAVE_PROGMODE_PP) {    // 0x21
                                                           if (STKdump) lcdPrintln("EndPP");
-    digitalWrite(HVxP_ON_12V, HIGH);              // HIGH value Power switch OFF 12V
+    frontendHvOff();
     setupHVxP(currentMCUpackage, false);
+    frontendDisconnect();
 
     progMode = STK_PROGMODE_NONE;
 
@@ -1268,6 +1289,14 @@ Index  Názov param. Dĺžka Popis
   } else if (cmd == CMD_ENTER_PROGMODE_HVSP) {  // 0x30
 //                                                          if (STKdump) lcdDump(msgBuffer, msgLength);
 
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+    // Bare fixture supports HVPP only.
+    STKError = msgBuffer[0];
+    msgLength = 2;
+    msgBuffer[1] = STATUS_CMD_FAILED;
+    return;
+#endif
+
     // If current MCU package is none, disable progmode and answer timeout
     if (!currentMCUpackage) {
       STKError = msgBuffer[0];
@@ -1305,12 +1334,12 @@ Index  Názov param. Dĺžka Popis
     //   for (byte i = 0; i < synchCycles; i++) toggleSCI();
 
     // 3. Apply HV to RESET
-    HV_apply(currentMCU.HVPP);
-    digitalWrite(HVxP_ON_12V, LOW);               // LOW value Power switch ON 12V
+    frontendHvOn(currentMCU.HVPP);
     delayMicroseconds(10);
-    if (digitalRead(VPP_CSENSE)) {                // Check if 12V not high currency
-      digitalWrite(HVxP_ON_12V, HIGH);            // and disable 12V if high currency
+    if (frontendHvFault()) {
+      frontendHvOff();
       setupHVxP(currentMCUpackage, false);
+      frontendDisconnect();
       STKError = msgBuffer[0];
       msgLength = 2;
       msgBuffer[1] = STATUS_CMD_FAILED;
@@ -1334,8 +1363,9 @@ Index  Názov param. Dĺžka Popis
                                                           if (STKdump) lcdPrintln("EndSP");
     zifWrite(HVSP.SCI, LOW);
     zifWrite(currentMCU.RESET, LOW);
-    digitalWrite(HVxP_ON_12V, HIGH);              // HIGH value Power switch OFF 12V
+    frontendHvOff();
     setupHVxP(currentMCUpackage, false);
+    frontendDisconnect();
 
     progMode = STK_PROGMODE_NONE;
 
