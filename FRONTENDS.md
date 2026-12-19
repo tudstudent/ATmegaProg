@@ -66,6 +66,21 @@ profile index 10 in `src/avr_setup.h`). ISP/HVSP enter commands return
 `STATUS_CMD_FAILED`. No 12 V current-sense (`VPP_CSENSE`) feedback exists on
 the bare fixture; `frontendHvFault()` returns false.
 
+## Host test / avrdude usage
+
+`avrdude` talks to the bare fixture through the `stk500pp` programmer type:
+
+```sh
+# read-only preflight (signature + fuses + lock bits)
+avrdude -c stk500pp -p m64a -P COMx -b 115200 -v \
+  -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h
+```
+
+- Supply target VDD from GPP CH2 at 5.00 V before starting avrdude; the bare
+  frontend does not switch target VCC.
+- GPP CH1 provides the 12 V rail for the external reset switch (Q3/Q4).
+- Do not expect ISP or HVSP commands to work on the bare frontend.
+
 ## Upstream files
 
 - `LICENSE` - GPL-3.0 from upstream

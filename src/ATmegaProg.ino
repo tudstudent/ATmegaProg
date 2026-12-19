@@ -139,7 +139,7 @@ void lcdPrintHex(uint32_t c, char e = ' ') {
   display.sendBuffer();
 }
 
-void lcdPrintln(char* c) {
+void lcdPrintln(const char* c) {
   display.setCursor(display.getCursorX(), display.getCursorY() + 8);
   display.print(c);
   display.sendBuffer();
@@ -266,7 +266,7 @@ uint8_t voltageSense() {
 
 inline void lcdClear() {}
 inline void lcdPrintHex(uint32_t /*c*/, char /*e*/ = ' ') {}
-inline void lcdPrintln(char* /*c*/) {}
+inline void lcdPrintln(const char* /*c*/) {}
 inline void lcdDump(uint8_t* /*buffer*/, uint16_t /*size*/) {}
 
 #endif
@@ -344,9 +344,6 @@ void setup() {
   // setup ATmega328
   currentMCUpackage = 0;
 
-
-  // setup Target
-  bool targetISP = ZIF40;
 
   // run xtal clock
   //xtalSetup(48);

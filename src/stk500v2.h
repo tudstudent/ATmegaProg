@@ -52,6 +52,7 @@ uint16_t msgCPoint = 0;
 uint8_t msgBuffer[285];
 uint8_t msgState = 0;
 uint8_t msgChecksum = 0;
+uint32_t msgLastByteMs = 0;
 
 uint8_t STKP_timeout = 0;           // Command time-out (in ms)
 uint8_t STKP_stabDelay = 0;         // Delay (in ms) used for pin stabilization
@@ -940,13 +941,22 @@ Index  Názov param. Dĺžka Popis
       return;
     }
 
+    // Honor avrdude's reset-delay parameters after +12 V is applied.
+    // resetDelayMs is in ms; resetDelayUs is in 0.1 ms units (STK500v2).
+    if (STKP_resetDelayMs) {
+      delay(STKP_resetDelayMs);
+    }
+    if (STKP_resetDelayUs) {
+      delayMicroseconds((uint16_t)STKP_resetDelayUs * 10U);
+    }
+
     // 4. Dokončenie sekvencie vstupu
     // Niektoré čipy vyžadujú počas držania 12V krátky pulz na XTAL alebo WR
     zifWrite(HVPP.WR, HIGH);
     zifWrite(HVPP.OE, HIGH);
     
     // 5. Počkáme, kým čip potvrdí pripravenosť (ak RDY pin existuje)
-    uint16_t timeout = 100;  // 1 ms
+    uint16_t timeout = 5000;  // 50 ms
     while(zifRead(HVPP.RDY) == LOW && timeout > 0) {
       delayMicroseconds(10);
       timeout--;
@@ -1711,6 +1721,16 @@ Index  Názov param. Dĺžka Popis
 
 void stk500v2_process(uint8_t ch) {
 //                                                          if (STKdump) lcdPrintHex(ch);
+
+  // Inter-byte timeout: abandon a partial STK500v2 packet after 100 ms so
+  // a dropped byte cannot leave the parser wedged until the next command.
+  uint32_t now = millis();
+  if (msgState != STK_START && (now - msgLastByteMs) > 100UL) {
+    msgState = STK_START;
+    msgCPoint = 0;
+    msgLength = 0;
+  }
+  msgLastByteMs = now;
   
   if (msgState != STK_START && msgState != STK_GET_CHECK) {
     msgChecksum ^= ch;

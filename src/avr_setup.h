@@ -260,7 +260,7 @@ const AVRDevice signatureTable[] PROGMEM = {
   // ATmega 64 / 128 (TQFP64)
   {0x97, 0x01, 0 , 0 , "ATmega103"      },
 
-  {0x96, 0x02, 0 , 0 , "ATmega64/L"     },  // TQFP64, QFN64, VQFN64, MLF64
+  {0x96, 0x02, 0 , 0 , "ATmega64/64A"   },  // TQFP64, QFN64, VQFN64, MLF64 (64 and 64A share signature)
   {0x97, 0x02, 0 , 0 , "ATmega128/L"    },  // TQFP64, MLF64
   
   {0x97, 0x04, 0 , 0 , "ATmega1281"     }, // TQFP64, QFN64, MLF64
