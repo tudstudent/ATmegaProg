@@ -120,18 +120,18 @@ const AVRDevice signatureTable[] PROGMEM = {
   //***************************************************************************
 
   // ATtiny 28 (DIP28)
-  {0x91, 0x07, 1 , 0 , "ATtiny28L/V"    },  // only HVPP, not yet tested
+  {0x91, 0x07, 1 , 0 , "ATtiny28L/V"    },  // HVPP only (avrdude prog_modes PM_HVPP)
 
   // ATtiny 48 / 88 (DIP28)
-  {0x92, 0x09, 1 , 0 , "ATtiny48"       },  // not yet tested
+  {0x92, 0x09, 1 , 0 , "ATtiny48"       },  // ISP + HVPP (avrdude PM_ISP|PM_HVPP)
   {0x93, 0x11, 1 , 0 , "ATtiny88"       },
   
   // ATtiny 2313 / 4313 (DIP20)
   {0x91, 0x0A, 2 , 0 , "ATtiny2313/A"   },
-  {0x92, 0x0D, 2 , 0 , "ATtiny4313"     },  // 4313 tested ISP, HVPP
+  {0x92, 0x0D, 2 , 0 , "ATtiny4313"     },  // ISP + HVPP
 
   // ATtiny 26 / 261 / 461 / 861 (DIP20)
-  {0x91, 0x09, 3 , 0 , "ATtiny26/L"     },  // 26L tested ISP, HVPP
+  {0x91, 0x09, 3 , 0 , "ATtiny26/L"     },  // ISP + HVPP
   {0x91, 0x0C, 3 , 0 , "ATtiny261/A"    },
   {0x92, 0x08, 3 , 0 , "ATtiny461/A"    },
   {0x93, 0x0D, 3 , 0 , "ATtiny861/A"    },
@@ -139,24 +139,25 @@ const AVRDevice signatureTable[] PROGMEM = {
   // ATtiny 24 / 44 / 84 (DIP14)
   {0x91, 0x0B, 4 , 0 , "ATtiny24/A/V"   },
   {0x92, 0x07, 4 , 0 , "ATtiny44/A/V"   },
-  {0x93, 0x0C, 4 , 0 , "ATtiny84/A/V"   },  // 84A tested ISP, HVSP
+  {0x93, 0x0C, 4 , 0 , "ATtiny84/A/V"   },  // ISP + HVSP
 
   // ATtiny 11 / 12 (DIP8)
-  {0x90, 0x04, 5 , 0 , "ATtiny11/L"     },  // only HVSP, not yet tested
-  {0x90, 0x05, 5 , 0 , "ATtiny12/L/V"   },  // not yet tested
+  {0x90, 0x04, 5 , 0 , "ATtiny11/L"     },  // HVSP only (avrdude PM_HVSP)
+  {0x90, 0x05, 5 , 0 , "ATtiny12/L/V"   },  // ISP + HVSP
 
   // ATtiny 15 (DIP8)
-  // for HVSP: SCI is pin 3 and requires 16 pulses per 1 SCI clock
-  {0x90, 0x06, 5 , 0 , "ATtiny15/L"     },  // not yet tested
+  // HVSP SCI is PB3 (physical pin 2): 16 SCI pulses per internal clock
+  // (ATtiny15L datasheet DS1187H; avrdude t15 sets latchcycles=16).
+  {0x90, 0x06, 5 , 0 , "ATtiny15/L"     },  // ISP + HVSP (16-pulse SCI mode)
 
   // ATtiny 13A (DIP8)
-  {0x90, 0x07, 5 , 0 , "ATtiny13/A"     },  // not yet tested
+  {0x90, 0x07, 5 , 0 , "ATtiny13/A"     },  // ISP + HVSP
 
   // ATtiny 22 (DIP8)
-  {0x91, 0x06, 5 , 0 , "ATtiny22/L"     },  // not yet tested
+  {0x91, 0x06, 5 , 0 , "ATtiny22/L"     },  // ISP + HVSP
 
   // ATtiny 25 / 45 / 85 (DIP8)
-  {0x91, 0x08, 5 , 0 , "ATtiny25/V"     },  // 25 tested ISP, HVSP
+  {0x91, 0x08, 5 , 0 , "ATtiny25/V"     },  // ISP + HVSP
   {0x92, 0x06, 5 , 0 , "ATtiny45/V"     },
   {0x93, 0x0B, 5 , 0 , "ATtiny85/V"     },
 
@@ -189,7 +190,7 @@ const AVRDevice signatureTable[] PROGMEM = {
   {0x94, 0x0B, 1 , 0 , "ATmega168P"     },
   {0x94, 0x15, 1 , 0 , "ATmega168PB"    },
   {0x95, 0x14, 1 , 0 , "ATmega328"      },
-  {0x95, 0x0F, 1 , 0 , "ATmega328P"     },  // 328P tested ISP, HVPP
+  {0x95, 0x0F, 1 , 0 , "ATmega328P"     },  // ISP + HVPP
   {0x95, 0x16, 1 , 0 , "ATmega328PB"    },
 
   // ATmega 161 / 163 / 323 (DIP40)
@@ -207,7 +208,7 @@ const AVRDevice signatureTable[] PROGMEM = {
   {0x93, 0x06, 7 , 0 , "ATmega8515/L"   },  // DIP40, TQFP44, PLCC44, QFN44, VFQFN44, MLF44
 
   // ATmega 164 / 324 / 644 / 1284 (DIP40)
-  {0x94, 0x0A, 6 , 0 , "ATmega164P/PA"  },  // not yet tested
+  {0x94, 0x0A, 6 , 0 , "ATmega164P/PA"  },  // ISP + HVPP
   {0x94, 0x0F, 6 , 0 , "ATmega164A"     },
   {0x95, 0x08, 6 , 0 , "ATmega324P"     },
   {0x95, 0x15, 6 , 0 , "ATmega324A"     },

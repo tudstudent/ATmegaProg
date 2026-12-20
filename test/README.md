@@ -6,7 +6,7 @@ host `g++` against a fake HAL and fake UI, plus a host firmware simulator,
 Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests, and a firmware size/symbol gate.
 
-Current host results: **189** C++ tests in `host_tests_bare` and **183** in
+Current host results: **194** C++ tests in `host_tests_bare` and **187** in
 `host_tests_shield` (0 failed); **30** Python tests in `test/py` (including
 the golden vector suite, 0 skipped); **17** tools tests in `tools/` (8 serial
 smoke + 9 XPROG/PDI smoke); all PlatformIO size/symbol checks pass. The bare
@@ -106,12 +106,13 @@ test/
 │   ├── test_pdi_phy.cpp             PDI enable timing/VCC safety/key/NVMEN, PHY errors, LEAVE reset retries/tristate, gating
 │   ├── test_pdi_mem.cpp             PDI LDS/repeat reads, page/EEPROM/usersig/fuse/lock writes, 256 limits, malformed
 │   ├── test_pdi_erase_crc.cpp       PDI erase commands/EEPROM page-size sequence, CRC mapping/byte order/errors, NVMBASE
-│   ├── hvsp_test_utils.h            shield package-4 / bare profile 12/13 HVSP pin/event helpers, ENTER helper
-│   ├── fake_hvsp_target.h           bit-level fake HVSP target (11-clock frames, SDO response/poll timing, memory/page buffers)
-│   ├── test_hvsp_validation.cpp     HVSP gating, ENTER/malformed validation; bare auto-profile + shield no-package TOUT
+│   ├── hvsp_test_utils.h            shield package-4 / bare wiring preset 12/13 HVSP pin/event helpers, ENTER helper
+│   ├── fake_hvsp_target.h           bit-level fake HVSP target (11-clock + ATtiny15 16-pulse frames, SDO response/poll timing, memory/page buffers)
+│   ├── test_hvsp_validation.cpp     HVSP gating, ENTER/malformed validation; bare auto-preset + shield no-package TOUT
 │   ├── test_hvsp_enter_leave.cpp    shield ENTER timing/VCC/fault/LEAVE/STK600 aliases + bare reset-driver/package-switch tests
 │   ├── test_hvsp_mem.cpp            chip erase, flash/EEPROM page+word/byte sequences, fuse/lock/signature/OSCCAL, 272 limit
 │   ├── test_hvsp_poll.cpp           SDO ready/busy/timeout/skip polling, per-word/byte polls, transfer bit order/framing
+│   ├── test_hvsp_attiny15.cpp       ATtiny15L 16-pulse SCI mode selection, 176 pulses/transfer, 8th/9th edge timing, memory reads
 │   ├── test_hvpp_hardware_baseline.cpp  HVPP enter/leave/read-sig/program-flash traces,
 │   │                                    bare ISP/HVSP enter leave, shield ISP enter/leave, fault
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
@@ -138,7 +139,7 @@ test binary / simulator twice:
 
 | Variant | Compile flag | Frontend under test |
 |---|---|---|
-| `bare` | `-DATMEGAPROG_FRONTEND=2` | `frontend_bare` (all protocols: HVPP D22-D40 + reset driver, ISP D50-D53, XPROG D41-D43, HVSP D44-D49/A8 profiles 12/13) |
+| `bare` | `-DATMEGAPROG_FRONTEND=2` | `frontend_bare` (all protocols: target-independent fixed-signal HVPP fixture D22-D40 + reset driver, ISP D50-D53, XPROG D41-D43, HVSP D44-D49/A8 wiring presets 12/13) |
 | `shield` | `-DATMEGAPROG_FRONTEND=1` | `frontend_shield` (ZIF40/4053, IDC06, Timer2 clock-out, fake UI sink) |
 
 Common sources compiled into every host binary: `programmer/session.cpp`,
@@ -671,18 +672,21 @@ target VDD supply)
 
 **Hardened HVSP completeness (locked by `test_hvsp_validation.cpp`,
 `test_hvsp_enter_leave.cpp`, `test_hvsp_mem.cpp`, `test_hvsp_poll.cpp`,
-updated package/baseline/Python tests):**
+`test_hvsp_attiny15.cpp`, updated package/baseline/Python tests):**
 
 * Frontend behavior/gating: `cmd_hvsp.cpp` and `targets/hvsp.cpp` are compiled
   on both frontends. On shield all HVSP data/control commands `0x32-0x3C` and
   LEAVE (`0x31`/`0x3E`) require `progMode == STK_PROGMODE_HVSP`; ENTER
   (`0x30`/`0x3D`) is ungated and keeps no-package `STATUS_CMD_TOUT`.
   On bare ENTER auto-selects `ATMEGAPROG_BARE_HVSP_PACKAGE` (12 default 8-pin
-  ATtiny25/45/85, or 13 via `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` for 14-pin
-  ATtiny24/44/84) and proceeds even if the session package was 0; external
+  wiring preset, or 13 via `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` for 14-pin
+  positions) and proceeds even if the session package was 0; external
   target VCC is used and target RESET is driven by the D39/D40 reset-driver
-  output. Bare HVSP leaves all D44-D49/A8 pins inputs/low; HVPP ENTER resets
-  `currentMCUpackage` to fixture package 10. STK600 aliases map to the same
+  output. Bare HVSP leaves all D44-D49/A8 pins inputs/low. HVPP ENTER uses
+  the target-independent fixed-signal fixture profile (10) via a local
+  selector and does **not** overwrite `currentMCUpackage`; a bare HVPP test
+  with session packages 0/1/2 and an uploaded control stack verifies any
+  HVPP part works without an ATmega64A assumption. STK600 aliases map to the same
   handlers and echo the request command byte; tests for aliases and shield
   timing remain shield-only, while HVSP memory/poll/validation suites run on
   both frontends with the fake HVSP target.
@@ -708,19 +712,25 @@ updated package/baseline/Python tests):**
   (`0x4C`/`0x00`) is sent even after a timeout.
 * ENTER/LEAVE timing and safety: pins/PEN=0 → RESET low → VCC low,
   `powerOffDelay` ms if nonzero, VCC high → 100 µs stabilization →
-  `synchCycles` SCI sync pulses (high/low 10 µs via `toggleSCI`) → HV on
-  via `frontendHvOn` → 10 µs → `frontendHvFault` check (fault: HvOff,
-  `setupHVxP(false)`, `frontendDisconnect`, `FAILED`, `progMode = NONE`) →
-  `resetDelayMs` + `resetDelayUs * 10` µs → 300 µs (≥ 50 µs) wait → release
-  PEN2/SDO to inputs → `progMode = STK_PROGMODE_HVSP`. `stabDelay`,
-  `cmdexeDelay`, `latchCycles` and `toggleVtg` are parsed/stored only
-  (ignored, like ScratchMonkey/HVPP). LEAVE traces `EndSP`, HV off,
+  `synchCycles` SCI sync cycles (one 10 µs high/low pulse via `toggleSCI`, or
+  16 pulses per logical cycle in ATtiny15 mode) → HV on via `frontendHvOn` →
+  10 µs → `frontendHvFault` check (fault: HvOff, `setupHVxP(false)`,
+  `frontendDisconnect`, `FAILED`, `progMode = NONE`) → `resetDelayMs` +
+  `resetDelayUs * 10` µs → 300 µs (≥ 50 µs) wait → release PEN2/SDO to
+  inputs → `progMode = STK_PROGMODE_HVSP`. `stabDelay`, `cmdexeDelay` and
+  `toggleVtg` are parsed/stored only; `latchCycles >= 16` selects the
+  ATtiny15L 16-pulse SCI clock mode (avrdude `t15` sends 16). LEAVE traces
+  `EndSP`, HV off,
   `setupHVxP(false)` (all ZIF pins inputs), `frontendDisconnect`,
   `progMode = NONE`, `newClear = true`, OK.
-* `doubleTransfer` / SDO: 11-clock HVSP transfer (leading 0, 8 instruction
-  bits SII + 8 data bits SDI MSB-first with 4 µs pulse width, 2 stop zero
-  bits) matching ScratchMonkey HVSPBit; returned byte is initialized (`o = 0`)
-  and samples SDO MSB-first on the first 8 clocks. `setupHVxP` HVSP branch
+* `doubleTransfer` / SDO: standard 11-clock HVSP transfer (leading 0, 8
+  instruction bits SII + 8 data bits SDI MSB-first with 4 µs pulse width,
+  2 stop zero bits; returned byte initialized to 0 and SDO sampled MSB-first
+  on the first 8 clocks) per Microchip HVSP timing. In ATtiny15L mode
+  (`latchCycles >= 16`) each logical bit is clocked by 16 SCI pulses on PB3
+  (physical DIP8 pin 2); SDI/SII are latched on the 8th rising edge, SDO is
+  sampled after the 9th rising edge, and one 11-bit transfer uses 176 pulses
+  (datasheet DS1187H Tables 25/26, Figures 30/31). `setupHVxP` HVSP branch
   configures SDO as input (target data output); ENTER explicitly drives
   PEN pins (including PEN2/SDO-shared parts) low until the post-HV release.
   READ_FLASH caches high address per 256-word page (first page 0xFF loaded),
@@ -730,11 +740,11 @@ updated package/baseline/Python tests):**
 
 **Remaining baseline behavior (intentional; later branches):**
 
-* `test_commands_baseline.cpp` / `test_hvpp_hardware_baseline.cpp`:
-  `ENTER_PROGMODE_PP` without a package returns `STATUS_CMD_TOUT`; bare
-  rejects ISP/HVSP enter with `STATUS_CMD_FAILED`; shield
-  `ENTER_PROGMODE_PP` fault path drives HV off and reports
-  `STATUS_CMD_FAILED`.
+* `test_commands_baseline.cpp` / `test_hvpp_hardware_baseline.cpp`: on
+  shield `ENTER_PROGMODE_PP` without a package returns `STATUS_CMD_TOUT` and
+  the fault path drives HV off and reports `STATUS_CMD_FAILED`; on bare
+  `ENTER_PROGMODE_PP`, ISP ENTER and HVSP ENTER are accepted through the
+  direct fixture/headers without a host-selected package.
 * `test_package_db.cpp`: `setupISP(pkg 0)` on the shield drives logical pin 0
   (PORTF bit0); HVSP/Fixture offset mappings as implemented.
 
@@ -775,8 +785,8 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 40,410 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B, in `feature/xprog-tpi` to 37,470 B and in `fix/hvsp-completeness` to 40,410 B; unchanged in `feature/bare-all-protocols`; see `BASELINE_HISTORY`) | 1,825 B (`b12558f`) |
-| `bare_atmega64a` | 20,748 B (was 11,216 B after `fix/hvpp-command-correctness`; updated in `feature/bare-all-protocols` from 11,216 B when all protocol engines were enabled on bare; see `BASELINE_HISTORY`) | 617 B (was 607 B after `fix/general-params-and-compat`; updated in `feature/bare-all-protocols`) |
+| `shield` | 40,636 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B, in `feature/xprog-tpi` to 37,470 B, in `fix/hvsp-completeness` to 40,410 B and in `feature/hvsp-attiny15-bare-hvpp-adapters` to 40,636 B; see `BASELINE_HISTORY`) | 1,825 B (`b12558f`) |
+| `bare_atmega64a` | 20,942 B (was 11,216 B after `fix/hvpp-command-correctness`; updated in `feature/bare-all-protocols` to 20,748 B and in `feature/hvsp-attiny15-bare-hvpp-adapters` to 20,942 B; see `BASELINE_HISTORY`) | 617 B (was 607 B after `fix/general-params-and-compat`; unchanged in `feature/hvsp-attiny15-bare-hvpp-adapters`) |
 
 Current sizes after `feature/bare-all-protocols` (within limits; **explicit
 bare flash/RAM baseline update**, shield unchanged — see
@@ -784,15 +794,15 @@ bare flash/RAM baseline update**, shield unchanged — see
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 40,410 B (limit 42,430) | 1,880 B (limit 1,916) |
-| `bare_atmega64a` | 20,748 B (limit 21,785) | 617 B (limit 647) |
+| `shield` | 40,636 B (limit 42,667) | 1,880 B (limit 1,916) |
+| `bare_atmega64a` | 20,942 B (limit 21,989) | 617 B (limit 647) |
 
-The bare frontend now compiles/links ISP, HVSP, XPROG wrapper, TPI and
-PDI/XMEGA engines plus the bare pin map and HVSP profiles 12/13 (bare-only
-profiles are conditionally compiled so shield flash stays at 40,410 B and RAM
-at 1,880 B). Old +5% bare limits were 11,776 B flash / 637 B RAM; the
-explicit baseline update sets the limits to 21,785 B flash and 647 B RAM
-(tolerance +5% unchanged).
+The bare frontend compiles/links ISP, HVPP, HVSP, XPROG wrapper, TPI and
+PDI/XMEGA engines plus the bare pin map and HVSP wiring presets 12/13. This
+branch grows flash for the ATtiny15L 16-pulse SCI engine and the generic bare
+HVPP selector (shield 40,410 -> 40,636 B; bare 20,748 -> 20,942 B; RAM
+unchanged); the explicit baseline updates set limits to 42,667 B / 21,989 B
+flash (tolerance +5% unchanged) and 1,916 B / 647 B RAM.
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

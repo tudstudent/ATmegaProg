@@ -21,29 +21,32 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | Value | Macro | Target hardware |
 |---|---|---|
 | `1` | `ATMEGAPROG_FRONTEND_SHIELD` | Stock ATmegaProg Mega 2560 shield: ZIF40, 4053 HV switch, IDC06 ISP, OLED/keys/LEDs. Default; upstream behaviour. |
-| `2` | `ATMEGAPROG_FRONTEND_BARE_MEGA2560` | Bare Mega 2560 direct-wired all-protocol fixture: existing ATmega64A HVPP D22-D40 + direct ISP/XPROG/HVSP headers, no ZIF/4053/OLED. |
+| `2` | `ATMEGAPROG_FRONTEND_BARE_MEGA2560` | Bare Mega 2560 direct-wired all-protocol frontend: target-independent fixed-signal HVPP fixture D22-D40 + direct ISP/XPROG/HVSP headers with user-supplied passive adapters and external reset driver (no onboard ZIF/4053/OLED; the `bare_atmega64a` env name is kept for compatibility). |
 
 | Capability | Shield | Bare direct-wire |
 |---|---|---|
 | ISP | ZIF40 bit-bang or IDC06 hardware SPI | direct D50-D53 header (hardware SPI + software limp fallback) |
-| HVPP | yes (ZIF) | yes (ATmega64A fixture D22-D40 + D39/D40 reset driver) |
-| HVSP (+ STK600 aliases 0x3D/0x3E) | yes (ZIF packages 4/5) | yes (direct header, profile 12/13, external VCC) |
+| HVPP | yes (ZIF package profiles 1/2/3/6/7) | yes (target-independent fixed-signal fixture D22-D40 + D39/D40 reset driver; any HVPP target via passive adapter and host control stack) |
+| HVSP (+ STK600 aliases 0x3D/0x3E) | yes (ZIF packages 4/5) | yes (direct header D44-D49/A8 + reset driver; wiring presets 12/13; any HVSP part via passive adapter, including ATtiny15L 16-pulse SCI mode) |
 | XPROG/TPI (reduced-core tinyAVR) | yes via ZIF XPROG adapter | yes via direct D41/D42/D43 header, external VCC |
 | XPROG/PDI (XMEGA NVM) | yes via ZIF XPROG adapter | yes via D41/D42 + external 3.3 V + level-safe adapter |
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
 | Target VCC switching | yes | no (target VDD always from an external target VDD supply) |
 | HV fault sense (`VPP_CSENSE`) / clock-out | yes | no (fault sense always false; no clock-out) |
 
-Not supported on either frontend: UPDI, JTAG, debugWIRE, and the XMEGA PDI
-hardware-USART fast path (PDI is software bit-bang). Target-specific caveats:
+Not supported on either frontend: UPDI, JTAG, debugWIRE, the XMEGA PDI
+hardware-USART fast path (PDI is software bit-bang), and MCS-51/AT89
+programming. Hardware/electrical requirements for the bare direct-wire setup:
 
 - Classic AVR ISP/HVPP/HVSP targets require **external target VCC** on bare
-  (5 V for ATmega64A/ATmega644/HVSP parts; XMEGA is 3.3 V only). The bare
-  `VCC`/`GND` logical pins 19/20 are no-op placeholders; real GND is
-  hardwired.
-- XMEGA PDI on bare **requires level shifting/level-safe adapter** on
-  PDI_CLK/PDI_DATA because Mega outputs 5 V and XMEGA is a 3.3 V part; see
-  [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
+  (5 V for classic AVR/HVSP parts; XMEGA is 3.3 V only). The bare `VCC`/`GND`
+  logical pins 19/20 are no-op placeholders; real GND is hardwired.
+- XMEGA PDI on bare requires an external 3.3 V target supply and a level-safe
+  adapter on PDI_CLK/PDI_DATA because Mega outputs 5 V and XMEGA is a 3.3 V
+  part; see [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
+- The bare headers expose the same protocol functionality as the shield on
+  fixed Mega pins; the user adds the passive package adapters and reset driver
+  described in [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md) and [`docs/hardware/bare_reset_driver.md`](docs/hardware/bare_reset_driver.md).
 
 ### Build and test
 
@@ -78,7 +81,7 @@ for the host harness and test layers.
 
 ## Bare direct-wire fixture (`bare_atmega64a`)
 
-### Existing HVPP pin map (unchanged)
+### HVPP fixed-signal pin map (target-independent)
 
 | Signal | Mega pin | AVR port | Logical ID |
 |---|---|---|---|
@@ -144,14 +147,17 @@ and [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
 
 ### HVSP on bare
 
-Two bare-specific package/HVxP profiles are appended for the bare build only
-(shield indices 0..11 and shield sizes are unchanged):
+Two bare-specific direct-header wiring presets are appended for the bare
+build only (shield indices 0..11 and shield sizes are unchanged). They define
+where the fixture pins are expected; any HVSP-capable part can be wired to
+those header pins with a passive adapter:
 
-- **Profile 12 (default)** — 8-pin ATtiny25/45/85:
+- **Profile 12 (default wiring preset)** — 8-pin DIP families (ATtiny25/45/85,
+  ATtiny11/12/15/13/22 and compatible 8-pin parts):
   `HVxP` row `{PEN3,PEN2,PEN1,PEN0,SCI,SDI,SII,SDO} = {0,34,33,32,31,32,33,34}`.
   D44 SCI, D45 PEN0/SDI, D46 PEN1/SII, D47 PEN2/SDO; D48/D49/A8/A9 unused;
   target DIP1 RESET→`HVPP_Reset`, DIP4 GND, DIP8 VCC external.
-- **Profile 13** — 14-pin ATtiny24/44/84: row
+- **Profile 13** — 14-pin DIP families (ATtiny24/44/84): row
   `{0,37,36,35,31,32,33,34}`. D44 SCI, D45 SDI, D46 SII, D47 SDO,
   D48 PEN0, D49 PEN1, A8 PEN2; RESET DIP4→`HVPP_Reset`, VCC DIP1 external,
   GND DIP14.
@@ -161,12 +167,15 @@ Compile-time macro in `src/config.h`:
 Override with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` (add to PlatformIO
 `bare_atmega64a` `build_flags` or Arduino compiler flags) and rebuild.
 `handleEnterProgmodeHvsp` sets `currentMCUpackage = ATMEGAPROG_BARE_HVSP_PACKAGE`
-on bare before setup; `handleEnterProgmodePp` always sets
-`currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE` (10) so switching
-HVSP→HVPP in one session works. Target VCC is from an external target VDD
-supply (the `drivesVcc=false` path skips VCC toggling); target RESET must be
-jumpered to the existing `HVPP_Reset` reset-driver output. Only one
-reset-driver target at a time.
+on bare before setup and programs `latchCycles` from the ENTER body; a value
+`>= 16` selects the ATtiny15L 16-pulse SCI clock mode (SCI is PB3 = physical
+pin 2 on DIP8, 16 SCI pulses per internal clock bit). HVPP ENTER uses the
+target-independent fixed-signal fixture profile (`ATMEGAPROG_BARE_HVPP_PROFILE`
+= 10) via a local selector and does **not** overwrite `currentMCUpackage`, so
+switching HVSP→HVPP in one session works without assuming a target. Target
+VCC is from an external target VDD supply (the `drivesVcc=false` path skips
+VCC toggling); target RESET must be jumpered to the existing `HVPP_Reset`
+reset-driver output. Only one reset-driver target at a time.
 
 ### Reset sequencing
 
@@ -186,7 +195,7 @@ BOM, netlist, equations and bring-up checks) is in
 [PDF](docs/hardware/bare_reset_driver.pdf)). It is part of this repository and
 does not depend on any other rig schematics.
 
-This matches the ATmega64A HVPP and ATtiny HVSP entry sequence: VCC present ->
+This matches the classic HVPP (ATmega64A reference datasheet) and ATtiny HVSP entry sequence: VCC present ->
 RESET low -> (HVPP: >= 6 XTAL1 pulses with Prog_enable = 0000; HVSP: SCI sync
 pulses) -> apply 12 V. No 12 V current-sense (`VPP_CSENSE`) feedback exists on
 the bare fixture; `frontendHvFault()` returns false. Never connect
@@ -197,9 +206,9 @@ the bare fixture; `frontendHvFault()` returns false. Never connect
 `avrdude` talks to the bare frontend through the standard STK500v2-style
 programmer types sharing the framed serial protocol:
 
-- HVPP ATmega64A: `-c stk500pp -p m64a` (read-only preflight wrapper below).
+- HVPP (any HVPP-capable part wired through a passive adapter): `-c stk500pp -p <part>`, e.g. `-p m64a`, `-p m328p`, `-p t2313` (read-only preflight wrapper below defaults to a spare ATmega64A).
 - ISP 5 V AVR (e.g. ATmega644): `-c stk500v2 -p m644`.
-- HVSP tiny (profile 12/13): `-c stk500hvsp -p t85` / `-p t84`.
+- HVSP tiny (direct header preset 12/13 wiring): `-c stk500hvsp -p t85` / `-p t84`; ATtiny15L uses `-p t15` (16-pulse SCI mode selected automatically from the host's HVSP ENTER `latchCycles`).
 
 ```powershell
 # Read-only HVPP preflight (dry-run by default; -Execute runs it on a spare):

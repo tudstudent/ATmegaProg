@@ -2,7 +2,7 @@
 <style>@page { size: 1600px 1240px; margin: 0; } svg { display: block; }</style>
 <rect x="0" y="0" width="1600" height="1240" fill="#ffffff"/>
 <rect x="14" y="14" width="1572" height="1212" rx="10" fill="none" stroke="#333" stroke-width="2"/>
-<text x="36" y="52" font-family="Arial,Helvetica,sans-serif" font-size="21" font-weight="bold" text-anchor="start" fill="#111">Bare ATmega64A HVPP fixture — all-MOSFET RESET driver (D39/Q2 → Q1 12 V high-side + D40/Q3 low-side sink)</text>
+<text x="36" y="52" font-family="Arial,Helvetica,sans-serif" font-size="21" font-weight="bold" text-anchor="start" fill="#111">Bare fixed-signal HVPP/HVSP fixture — all-MOSFET RESET driver (D39/Q2 → Q1 12 V high-side + D40/Q3 low-side sink)</text>
 <text x="36" y="78" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="normal" text-anchor="start" fill="#555">ATmegaProg fork · frontend bare_atmega64a · standalone fixture schematic (part of this repository)</text>
 <text x="96" y="126" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="start" fill="#b00">EXTERNAL +12 V RESET-DRIVER SUPPLY</text>
 <circle cx="80" cy="150" r="5.5" fill="#fff" stroke="#111" stroke-width="2.6"/>
@@ -162,7 +162,7 @@
 <line x1="1073" y1="868" x2="1087" y2="868" stroke="#111" stroke-width="2.8" stroke-linecap="round"/>
 <text x="1080" y="884" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">GND</text>
 <rect x="1340" y="390" width="220" height="120" rx="8" fill="#f7f9ff" stroke="#335" stroke-width="2" stroke-dasharray="7 5"/>
-<text x="1450" y="418" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="bold" text-anchor="middle" fill="#111">ATmega64A target (spare)</text>
+<text x="1450" y="418" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="bold" text-anchor="middle" fill="#111">Selected AVR target (spare)</text>
 <text x="1450" y="443" font-family="Arial,Helvetica,sans-serif" font-size="13.5" font-weight="normal" text-anchor="middle" fill="#111">pin 20 RESET ← HVPP_Reset</text>
 <text x="1450" y="466" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="normal" text-anchor="middle" fill="#444">VCC/AVCC = external +5 V</text>
 <text x="1450" y="488" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="normal" text-anchor="middle" fill="#444">GND = common ground</text>

@@ -8,7 +8,7 @@ ATmegaProg is a serial AVR programmer for classic AVR tiny/mega microcontrollers
 
 | Target family | Interfaces | How it is programmed |
 |---|---|---|
-| Classic AVR tiny/mega (8–40 pin DIP profiles) | **ISP**, **HVPP**, **HVSP** (incl. STK600 enter/leave aliases `0x3D`/`0x3E`) | Shield ZIF40/IDC06 or bare direct-wire headers; HVPP restores chips with disabled reset/ISP fuses |
+| Classic AVR tiny/mega/AT90 | **ISP**, **HVPP**, **HVSP** (incl. STK600 enter/leave aliases `0x3D`/`0x3E`) | Shield ZIF40/IDC06 or bare direct-wire headers with passive adapters; HVPP restores chips with disabled reset/ISP fuses; HVSP includes the ATtiny15L 16-pulse SCI clock mode |
 | Reduced-core tinyAVR (ATtiny4/5/9/10/20/40/102/104) | **TPI** via XPROG (`0x50`/`0x51`) | Shield XPROG adapter or bare XPROG header |
 | XMEGA with PDI | **PDI/XMEGA NVM** via XPROG (`0x50`/`0x51`) | Shield XPROG adapter or bare XPROG header; external 3.3 V target supply and level-safe adapter required |
 
@@ -17,7 +17,7 @@ The firmware also implements the usual STK500v2 general commands (`SIGN_ON`, `GE
 ## Hardware options
 
 - **`shield`** — the stock ATmegaProg Mega 2560 add-on board: ZIF40 socket for 8–40 pin DIP packages with package detection, 4053 high-voltage routing, 12 V switch, IDC06 ISP header, switched target VCC, HV fault sense, 100 kHz clock output, OLED/keys/LEDs and XPROG adapter support. All protocols are available: ISP, HVPP, HVSP and XPROG/TPI/PDI. See [`FRONTENDS.md`](FRONTENDS.md), [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md) and [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
-- **`bare_atmega64a`** — a bare Mega 2560 with direct-wire headers and no ZIF, 4053 or OLED/UI. All protocols are available through direct wiring: HVPP for the ATmega64A fixture on D22–D40 with an external RESET driver, ISP on D50–D53 (hardware SPI MISO/MOSI/SCK/RESET), XPROG TPI/PDI on D41–D43 (CLK/DATA/TPI RESET) and HVSP on D44–D49/A8 (ATtiny25/45/85 profile 12 by default, or ATtiny24/44/84 profile 13 with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13`). **Target VCC is always supplied externally and is never driven by the Mega**: provide external/bench power supplies for target VDD (+5 V for classic AVR/TPI, +3.3 V for XMEGA) and a +12 V reset-driver rail, with common ground. See [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md), [`docs/hardware/bare_reset_driver.md`](docs/hardware/bare_reset_driver.md) and [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
+- **`bare_atmega64a`** — a bare Mega 2560 with direct-wire headers (the environment name is kept for compatibility; it is not tied to one target). All protocols are available through the direct headers plus user-supplied passive adapters and the external RESET driver: HVPP uses a target-independent fixed-signal fixture on D22–D40 (DATA0–7, PAGEL, XA1, XA0, BS1, BS2, OE, WR, RDY, XTAL1) for **any HVPP-capable AVR**, with the target package wired to those signals through a passive adapter and the host supplying the part-specific control stack; ISP uses D50–D53 (hardware SPI MISO/MOSI/SCK/RESET); XPROG TPI/PDI uses D41–D43 (CLK/DATA/TPI RESET); and HVSP uses D44–D49/A8 plus the `HVPP_Reset` driver, with profile 12 as the default 8-pin direct-header wiring preset and profile 13 as the 14-pin preset selected by `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` (any HVSP part can be wired to the chosen preset through an adapter). DIP20/28/40 adapter tables and the direct-header wiring are in [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md). **Target VCC is always supplied externally and is never driven by the Mega**: provide external/bench power supplies for target VDD (+5 V for classic AVR/TPI, +3.3 V for XMEGA) and a +12 V reset-driver rail, with common ground. XMEGA PDI requires the external 3.3 V target supply and level-safe wiring because the Mega 2560 I/O is 5 V; see [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
 
 ## What this fork adds over upstream
 
@@ -40,7 +40,7 @@ pio run -e shield -t upload --upload-port COMx           # flash firmware to the
 pio run -e bare_atmega64a -t upload --upload-port COMx
 ```
 
-The bare HVSP profile defaults to 12 (ATtiny25/45/85); for ATtiny24/44/84 add `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` to the `bare_atmega64a` `build_flags` in `platformio.ini`.
+The bare HVSP header defaults to the 8-pin wiring preset (profile 12); for the 14-pin wiring preset add `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` to the `bare_atmega64a` `build_flags` in `platformio.ini`. The presets define fixture pin positions only; any HVSP-capable part (including ATtiny15L with its 16-pulse SCI mode selected by the host ENTER `latchCycles` value) can be wired to the header with a passive adapter.
 
 3. **Run the host test suite** (offline; requires MinGW `g++`, GNU `make`, Python 3 stdlib, and PlatformIO for the size gate):
 
@@ -54,19 +54,19 @@ This builds and runs the C++ host tests for both frontends, the simulator/Python
 
 ```powershell
 avrdude -c stk500v2   -p m328p -P COMx -b 115200 -U flash:w:app.hex:i   # classic AVR over ISP
-avrdude -c stk500pp   -p m64a  -P COMx -b 115200 -U signature:r:-:h     # ATmega64A HVPP (bare fixture)
-avrdude -c stk500hvsp -p t85   -P COMx -b 115200 -U flash:v:app.hex:i   # 8-pin tiny over HVSP
+avrdude -c stk500pp   -p m328p -P COMx -b 115200 -U signature:r:-:h     # any HVPP part over the bare fixed-signal fixture (adapter required)
+avrdude -c stk500hvsp -p t85   -P COMx -b 115200 -U flash:v:app.hex:i   # HVSP tiny (ATtiny15L: -p t15, 16-pulse SCI mode)
 ```
 
-Before connecting real hardware, read [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md) for the exact safe preflight commands, expected ATmega64A values, read-only smoke steps and XPROG/TPI/PDI flow. The safe helpers are `python tools\serial_smoke.py --port COMx` (read-only protocol smoke), `python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read` (read-only PDI check) and `powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx` (dry-run by default; `-Execute` runs the read-only ATmega64A preflight on a spare target only).
+Before connecting real hardware, read [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md) for the exact safe preflight commands, example target values, read-only smoke steps and XPROG/TPI/PDI flow. The safe helpers are `python tools\serial_smoke.py --port COMx` (read-only protocol smoke), `python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read` (read-only PDI check) and `powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx` (dry-run by default; `-Execute` runs the read-only ATmega64A preflight on a spare target only).
 
-## Not supported and limitations
+## Unsupported features and hardware notes
 
 - **UPDI**, **JTAG** (including XPROG JTAG mode) and **debugWIRE** are not supported; the **XMEGA hardware-USART PDI fast path** is not implemented (PDI is software bit-bang, ~500 kHz nominal).
 - **STK600-specific board features** (socket/routing-card selection, relay/voltage rails, programmable target VCC levels) are not implemented; the shield uses its fixed 5 V target supply and the bare frontend uses external supplies only.
-- The bare frontend has no ZIF/4053/OLED/UI and no HV current-sense feedback, and its HVPP support is fixed to the ATmega64A fixture profile 10; DIP20/28/40 HVPP parts need the shield frontend. XMEGA with PDI requires external 3.3 V target VCC and a level-safe adapter because Mega 2560 I/O is 5 V.
+- **AT89/MCS-51** names appear in the legacy signature table for identification only; there is no AT89 programming engine or package profile (avrdude's `89S51`/`89S52` entries are MCS-51, not AVR).
 - **Stock avrdude 8.3 cannot select XPROG over the serial `STK500_2` identity** (its XPROG path is tied to USB STK600/AVRISP-MKII/JTAGICE-MKII programmer types); use [`tools/xprog_pdi_smoke.py`](tools/xprog_pdi_smoke.py) or the documented invocations in [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md) for TPI/PDI verification.
-- Some legacy table entries are unverified or need special handling (for example ATtiny15's non-standard HVSP SCI mode); see [`docs/supported-ics.md`](docs/supported-ics.md) for the authoritative list and exclusions.
+- **Hardware differences, not missing protocol support:** the stock shield has a built-in ZIF40 socket, 4053 HV routing, switched VCC, HV fault sense and OLED/keys UI. The bare Mega 2560 exposes the same protocol engines on direct-wire headers; the user adds the passive package adapters, the external RESET driver and external target/12 V supplies shown in the wiring schematics. XMEGA PDI on bare requires an external 3.3 V target supply and a level-safe adapter because Mega 2560 I/O is 5 V. Every supported family, source-verified protocol mode, package profile and exclusion (with primary-source citations) is in [`docs/supported-ics.md`](docs/supported-ics.md).
 
 > **Project status and safety:** all automated verification is host-side only. **No real-chip hardware validation has been performed yet** — hardware bring-up is pending. Use spare/sacrificial targets only, never original or production chips, and stop immediately on an unexpected signature, overcurrent, heating, smoke or repeated timeout. Follow the bench setup, stop rules and sign-off record in [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
 

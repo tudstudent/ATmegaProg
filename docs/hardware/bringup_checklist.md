@@ -23,7 +23,7 @@ Related hardware docs:
 - [ ] Work on a current-limited bench supply; keep the spare target socketed
       so it can be removed quickly. Use **spare targets only**.
 - [ ] External **target VDD supply**, set per target: **5.00 V** for
-      ATmega64A/ATmega644/ATtiny HVSP/TPI; **3.30 V for XMEGA PDI only**.
+      classic AVR/HVPP/HVSP/TPI; **3.30 V for XMEGA PDI only**.
       Current limit start **0.10 A**, adjust only after confirming quiescent
       draw (no target short). Common ground with Mega 2560 and target. The
       bare Mega never drives target VCC.
@@ -32,9 +32,9 @@ Related hardware docs:
       R4+R6 = 430 Ω — see reset doc). Verify polarity before connecting; never
       connect the +12 V supply to a Mega GPIO or directly to a target.
 - [ ] Connect **only the fixture/target under test** (one at a time); keep
-      other headers disconnected or unpowered. The ATmega64A HVPP fixture and
-      HVSP header share the `HVPP_Reset` reset-driver output: use a selector
-      jumper or physically swap the target. See
+      other headers disconnected or unpowered. The HVPP fixed-signal fixture
+      and HVSP header share the `HVPP_Reset` reset-driver output: use a
+      selector jumper or physically swap the target. See
       [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
 - [ ] Use a DMM/scope with adequate probe ratings; never probe 12 V with a
       3.3 V-only input without attenuation. Verify XMEGA PDI_CLK/PDI_DATA
@@ -52,9 +52,9 @@ pio run -e shield -e bare_atmega64a
 # Flash the bare all-protocols image to the Mega 2560 (adjust COM port):
 pio run -e bare_atmega64a -t upload --upload-port COMx
 
-# Optional 14-pin HVSP profile 13 build (ATtiny24/44/84): add
+# Optional 14-pin HVSP wiring preset 13 (ATtiny24/44/84): add
 # -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to the bare_atmega64a build_flags, rebuild,
-# and reflash. Default 12 = 8-pin ATtiny25/45/85.
+# and reflash. Default 12 = 8-pin direct-header wiring preset.
 ```
 
 - [ ] Confirm the Mega runs the intended image:
@@ -93,22 +93,26 @@ Reference: [`bare_reset_driver.md`](bare_reset_driver.md).
 ## 3. Bare-only validation matrix (no shield)
 
 Run in the order below; stop on any anomaly. Each row is optional if the
-corresponding spare chip/header is not available, but at minimum validate the
-three core chips: ATmega64A HVPP, ATmega644 ISP, XMEGA128 PDI.
+corresponding spare chip/header is not available, but at minimum validate one
+HVPP target (for example a spare ATmega64A or ATmega328P wired per section 1.1),
+one ISP target (ATmega644) and one XMEGA PDI target.
 
 | # | Target (spare) | Interface / bare pins | Read-only check first | Expected identity / read | Then safe write test |
 |---:|---|---|---|---|---|
-| 1 | ATmega64A | HVPP D22-D40 + D39/D40 | `tools/avrdude_preflight.ps1 -Port COMx -Execute` (`stk500pp m64a`) | signature `1e9602`, hfuse `97`, lock `FC` | erase/program/readback + optional fuses |
+| 1 | ATmega64A (or other spare HVPP part such as ATmega328P/ATtiny2313 with its own control stack) | HVPP fixed-signal D22-D40 via passive adapter (section 1.1) + D39/D40 | `tools/avrdude_preflight.ps1 -Port COMx -Execute` (`stk500pp m64a`) or `avrdude -c stk500pp -p <part>` | ATmega64A: signature `1e9602`, hfuse `97`, lock `FC`; ATmega328P: `1e950f` | erase/program/readback + optional fuses |
 | 2 | ATmega644 (5 V) | ISP D50-D53 (+ D53 reset), external 5 V | `avrdude -c stk500v2 -p m644 ...` signature/fuse read | signature `1e9609` (`m644p`/`m644pa`: `1e960a`); record fuses/lock | erase/program/readback + verify |
 | 3 | XMEGA128 (3.3 V) | PDI D41/D42 + level-safe adapter, external 3.3 V | `python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read` (read-only PDI) | SIGN_ON `STK500_2`, PDI enter, 16 bytes at `0x00800000`, leave | any write/erase is explicit custom test only |
-| 4 | ATtiny85/45/25 or ATtiny84/44/24 (5 V) | HVSP D44-D49/A8 + `HVPP_Reset`; profile 12/13 | `avrdude -c stk500hvsp -p t85` / `t84` read signature/fuse/lock | `t85`: `1e930b`; `t84`: `1e930c` (record fuses/lock) | erase/program/readback + scope HVSP |
+| 4 | ATtiny85/45/25, ATtiny15L, or ATtiny84/44/24 (5 V) | HVSP D44-D49/A8 + `HVPP_Reset`; wiring preset 12/13 | `avrdude -c stk500hvsp -p t85` / `-p t15` / `-p t84` read signature/fuse/lock | `t85`: `1e930b`; `t15`: `1e9006`; `t84`: `1e930c` (record fuses/lock) | erase/program/readback + scope HVSP (ATtiny15L exercises 16-pulse SCI mode) |
 | 5 | Optional ATtiny4/5/9/10/20/40/102/104 (5 V) | TPI D41/D42/D43, external 5 V before ENTER | no stock avrdude path; use Python read-only XPROG note below | read-only TPI ENTER/READ_MEM/LEAVE | optional custom TPI test |
 
-### 3.1 ATmega64A HVPP (D22-D40 + reset driver)
+### 3.1 HVPP fixed-signal fixture (D22-D40 + reset driver; ATmega64A example)
 
-Connect **only a spare ATmega64A** (never the original chip). Ensure external
-target VDD = 5.00 V and external +12 V reset-driver supply present. Use the
-read-only preflight:
+The fixture works for any HVPP-capable AVR; wire the chosen spare part through
+a passive adapter per [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)
+section 1.1 and let avrdude send that part's control stack. The commands below
+use a spare ATmega64A as an example. Connect **only the spare target** (never
+the original chip). Ensure external target VDD = 5.00 V and external +12 V
+reset-driver supply present. Use the read-only preflight:
 
 ```powershell
 # Safe default: prints the exact command/warnings without running avrdude.
@@ -240,10 +244,11 @@ READ_MEM and XPROG LEAVE_PROGMODE; it refuses to open the port without
       default tool).
 - [ ] Leave PDI mode (tool attempts LEAVE) and power down.
 
-### 3.4 Optional HVSP tiny (profile 12 / 13)
+### 3.4 Optional HVSP tiny (direct-header wiring preset 12 / 13)
 
-Build/flash the bare image with default profile 12 (8-pin ATtiny25/45/85) or
-reflash with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` for 14-pin ATtiny24/44/84.
+Build/flash the bare image with default preset 12 (8-pin positions) or
+reflash with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` for 14-pin positions. Any
+HVSP-capable part can be wired to the chosen header through a passive adapter.
 Wire per [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)
 section 4: D44 SCI, D45 SDI, D46 SII, D47 SDO; D48/D49/A8 profile-specific
 PEN pins; target RESET to the `HVPP_Reset` reset-driver output (selector
@@ -254,16 +259,19 @@ Read-only preflight on a spare (avrdude's STK500v2 HVSP programmer type; it
 uses the framed serial STK500_2 path and does not need XPROG):
 
 ```powershell
-# Default profile 12 (ATtiny85/45/25):
+# Default preset 12 (ATtiny85/45/25; also ATtiny15L with -p t15):
 avrdude -c stk500hvsp -p t85 -P COMx -b 115200 -v `
   -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h
-# Profile 13 (ATtiny84/44/24) after reflashing with the build flag:
+# ATtiny15L on preset 12 wiring (16-pulse SCI mode selected by host latchCycles=16):
+avrdude -c stk500hvsp -p t15 -P COMx -b 115200 -v `
+  -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U lock:r:-:h
+# Preset 13 (ATtiny84/44/24) after reflashing with the build flag:
 avrdude -c stk500hvsp -p t84 -P COMx -b 115200 -v `
   -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h
 ```
 
 Expected identities: ATtiny85 `1e930b` (ATtiny45 `1e9206`, ATtiny25 `1e9108`);
-ATtiny84 `1e930c` (ATtiny44 `1e9207`, ATtiny24 `1e910b`). Confirm part name
+ATtiny15L `1e9006`; ATtiny84 `1e930c` (ATtiny44 `1e9207`, ATtiny24 `1e910b`). Confirm part name
 in avrdude matches the chip marking; stop (S*) on mismatch.
 
 - [ ] Verify D39/D40/Q1/Q2/Q3 reset sequencing on scope during HVSP
