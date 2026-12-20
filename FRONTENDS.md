@@ -56,11 +56,19 @@ no-ops. GND is common.
 ### Reset sequencing
 
 The bare frontend requires a low-side sink on `HVPP_Reset` in addition to the
-existing active-high Q3/Q4 12 V switch:
+active-high 12 V switch:
 
 - hold RESET low: D39 = 0, D40 = 1
 - apply 12 V: D40 = 0, 2 µs dead time, D39 = 1
 - remove 12 V/hold reset low: D39 = 0, 2 µs, D40 = 1
+
+The standalone fixture schematic (D39 high-side switch + D40 low-side sink,
+BOM, netlist and bring-up checks) is in
+[`docs/hardware/bare_reset_driver.md`](docs/hardware/bare_reset_driver.md)
+([SVG](docs/hardware/bare_reset_driver.svg) /
+[PNG](docs/hardware/bare_reset_driver.png) /
+[PDF](docs/hardware/bare_reset_driver.pdf)). It is part of this repository and
+does not depend on any other rig schematics.
 
 This matches the ATmega64A HVPP entry sequence added to the shared engine:
 VCC present -> RESET low -> >= 6 XTAL1 pulses with Prog_enable = 0000 ->
@@ -99,3 +107,4 @@ New/modified files:
 - `src/avr_setup.h` (added fixture profile index 10; removed shield-only `HV_apply`)
 - `src/stk500v2.h` (frontend HV/reset hooks, ATmega64A XTAL entry pulses, bare guards)
 - `src/ATmegaProg.ino` (conditional shield UI vs minimal bare loop; frontend init)
+- `docs/hardware/bare_reset_driver.*` (standalone bare-fixture RESET driver schematic: D39 12 V high-side + D40 low-side sink)
