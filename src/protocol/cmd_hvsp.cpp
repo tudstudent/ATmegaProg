@@ -2,8 +2,47 @@
   cmd_hvsp.cpp
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
-  HVSP commands 0x30-0x3C. Split mechanically from the former command chain.
+  HVSP commands 0x30-0x3C plus STK600 aliases 0x3D/0x3E (enter/leave).
+  Compiled for the shield frontend only; the bare HVPP-only build compiles
+  this file empty and rejects 0x30-0x3E in commands.cpp without pin activity.
+
+  Hardened rules:
+  - ENTER (0x30/0x3D) is not session-gated; it validates length >= 9 before
+    the no-package STATUS_CMD_TOUT check. All other HVSP commands and LEAVE
+    (0x31/0x3E) require progMode == STK_PROGMODE_HVSP; otherwise
+    STATUS_CMD_FAILED + STKError = cmd and no pin activity.
+  - All body fields are validated before reading/pin activity; malformed or
+    out-of-range requests fail with STATUS_CMD_FAILED + STKError = cmd and
+    leave STKP_address/state unchanged.
+  - Polling/commit waits use hvspWaitReady(s, pollTimeoutMs): pollTimeout 0
+    means no polling/OK; otherwise SDO is polled every 10 us up to exactly
+    pollTimeoutMs ms, then STATUS_RDY_BSY_TOUT + STKError = cmd.
+  - ENTER timing: VCC low -> powerOffDelay ms (if nonzero, shield VCC switch)
+    -> VCC high, 100 us stabilization, synchCycles SCI sync pulses (high/low
+    10 us each), HV on via frontendHvOn, 10 us fault check (fault -> HvOff,
+    setupHVxP(false), frontendDisconnect, FAILED), resetDelayMs +
+    resetDelayUs*10 after HV, 300 us (>= 50 us) wait, then release PEN2/SDO
+    to inputs and set progMode HVSP. stabDelay, cmdexeDelay, latchCycles and
+    toggleVtg are parsed/stored only (ignored, like ScratchMonkey/HVPP).
+  - LEAVE has no delay fields in AVR068/ScratchMonkey HVSP; body is ignored
+    (min length 1), safe HvOff/setupHVxP(false)/frontendDisconnect is applied.
+  - PROGRAM_FLASH/READ_FLASH: size even; PROGRAM_FLASH supports page mode
+    (mode bit0=1; bit7 commits page) and word mode (bit0=0, commit per word,
+    high address loaded once); READ_FLASH caches high address per 256-word
+    page (0x1C) and reloads on page change. Data at body[5].
+  - PROGRAM_EEPROM/READ_EEPROM: page mode (bit0=1; bit7 commits page) and
+    byte mode (bit0=0, poll after each byte, low address only); READ_EEPROM
+    reloads low+high address per byte. Read sizes <= 272 so response body
+    3+size <= 275.
+  - FUSE/LOCK: fuse addr 0..2 only (low/high/extended; ext2/index 3 is
+    rejected), fuse data body[2], pollTimeout body[3]. Read fuse 0..2 only.
+  - READ_SIGNATURE stores Session::signature[addr] only for addr <= 2.
+  - READ_LOCK uses the ScratchMonkey sequence 0x4C/0x04, 0x78, 0x6C.
 */
+
+#include "../config.h"
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 #include "../V2commands.h"
 #include "../hal/hal.h"
@@ -13,394 +52,441 @@
 #include "../targets/package_db.h"
 #include "../targets/hvsp.h"
 #include "commands_internal.h"
+#include "parser.h"
+#include "respond.h"
+
+namespace {
+
+const uint16_t kHvspMaxReadSize = STK_MAX_REQUEST_BODY - 3;  // 272 data bytes
+const uint16_t kHvspEnterMinLength = 9;  // cmd + 8 parameter bytes
+const uint16_t kHvspFinalDelayUs = 300;  // >= 50 us after HV apply
+
+uint16_t readBe16(uint8_t hi, uint8_t lo) {
+  return (uint16_t)(((uint16_t)hi << 8) | lo);
+}
+
+bool requireLength(Session& s, uint16_t minLength) {
+  if (s.msgLength < minLength) {
+    respondFailed(s);
+    return false;
+  }
+  return true;
+}
+
+// HVSP data/control commands (and LEAVE) only run in an active HVSP session.
+bool validateHvsp(Session& s, uint16_t minLength) {
+  if (s.progMode != STK_PROGMODE_HVSP) {
+    respondFailed(s);
+    return false;
+  }
+  return requireLength(s, minLength);
+}
+
+uint8_t readByteResponse(Session& s, uint8_t value) {
+  s.msgLength = 3;
+  s.msgBuffer[1] = STATUS_CMD_OK;
+  s.msgBuffer[2] = value;
+  return value;
+}
+
+}  // namespace
 
 void handleEnterProgmodeHvsp(Session& s) {
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
-  // Bare fixture supports HVPP only.
-  s.STKError = s.msgBuffer[0];
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_FAILED;
-  return;
-#endif
+  if (!requireLength(s, kHvspEnterMinLength)) return;
 
-  // If current MCU package is none, disable progmode and answer timeout
+  // If current MCU package is none, disable progmode and answer timeout.
   if (!s.currentMCUpackage) {
-    s.STKError = s.msgBuffer[0];
-    s.msgLength = 2;
-    s.msgBuffer[1] = STATUS_CMD_TOUT;
+    respondError(s, STATUS_CMD_TOUT);
     return;
   }
 
-  s.STKP_stabDelay    = s.msgBuffer[1];   // 100 ms used for pin stabilization
-  s.STKP_cmdexeDelay  = s.msgBuffer[2];   // 0 ms Delay in connection with the EnterProgMode
-  uint8_t synchCycles  = s.msgBuffer[3];   // 6 Number of synchronization clock cycles
-  s.STKP_latchCycles  = s.msgBuffer[4];   // 1 Number of PulseXtal1_HVSP cycles
-  s.STKP_toggleVtg    = s.msgBuffer[5];   // 1 Toggle Vtg when entering prog.mode (0=no, 1=yes).
-                                      // For parts with RSTDSBL functionality
-  s.STKP_powerOffDelay= s.msgBuffer[6];   // 25 ms Power-off delay. Additional delay after Vtg is turned off
-  s.STKP_resetDelayMs = s.msgBuffer[7];   // 0 ms Additional delay between Vtg is turned on and reset goes high.
-  s.STKP_resetDelayUs = s.msgBuffer[8];   // 70 x10us Additional delay between Vtg is turned on and
-                        // reset goes high. Total delay is RSTDELAY #1 (ms) + RSTDELAY #2 (us x 10)
+  s.STKP_stabDelay = s.msgBuffer[1];      // parsed/stored only (ignored)
+  s.STKP_cmdexeDelay = s.msgBuffer[2];    // parsed/stored only (ignored)
+  s.STKP_synchLoops = s.msgBuffer[3];     // syncCycles: SCI sync pulses
+  s.STKP_latchCycles = s.msgBuffer[4];    // parsed/stored only (no XTAL pin)
+  s.STKP_toggleVtg = s.msgBuffer[5];      // parsed/stored only (ignored)
+  s.STKP_powerOffDelay = s.msgBuffer[6];  // ms VCC off delay (shield)
+  s.STKP_resetDelayMs = s.msgBuffer[7];   // ms after HV applied
+  s.STKP_resetDelayUs = s.msgBuffer[8];   // x10 us after HV applied
 
-  // 0. Load pins
+  // 1. Load pins: all low, RESET low, HVSP pins outputs, SDO input. Also
+  //    explicitly drive PEN0..PEN3 and serial inputs low here so a pin shared
+  //    with SDO (ATtinyX5 PEN2/SDO) is held low until HV entry completes.
   setupHVxP(s, s.currentMCUpackage);
+  if (s.HVSP.PEN0) {
+    zifMode(s.HVSP.PEN0, HAL_OUTPUT);
+    zifWrite(s.HVSP.PEN0, false);
+  }
+  if (s.HVSP.PEN1) {
+    zifMode(s.HVSP.PEN1, HAL_OUTPUT);
+    zifWrite(s.HVSP.PEN1, false);
+  }
+  if (s.HVSP.PEN2) {
+    zifMode(s.HVSP.PEN2, HAL_OUTPUT);
+    zifWrite(s.HVSP.PEN2, false);
+  }
+  if (s.HVSP.PEN3) {
+    zifMode(s.HVSP.PEN3, HAL_OUTPUT);
+    zifWrite(s.HVSP.PEN3, false);
+  }
+  if (s.HVSP.SCI) {
+    zifMode(s.HVSP.SCI, HAL_OUTPUT);
+    zifWrite(s.HVSP.SCI, false);
+  }
+  if (s.HVSP.SDI) {
+    zifMode(s.HVSP.SDI, HAL_OUTPUT);
+    zifWrite(s.HVSP.SDI, false);
+  }
+  if (s.HVSP.SII) {
+    zifMode(s.HVSP.SII, HAL_OUTPUT);
+    zifWrite(s.HVSP.SII, false);
+  }
+  zifMode(s.currentMCU.RESET, HAL_OUTPUT);
+  frontendResetLow(s.currentMCU.RESET, true);
 
-  // 1. Set the Prog_enable pins to “000” and wait at least 100ns.
-  if (s.HVSP.PEN0) zifWrite(s.HVSP.PEN0, false);
-  if (s.HVSP.PEN1) zifWrite(s.HVSP.PEN1, false);
-  if (s.HVSP.PEN2) zifWrite(s.HVSP.PEN2, false);
-  if (s.HVSP.PEN3) zifWrite(s.HVSP.PEN3, false);
-  zifWrite(s.currentMCU.RESET, false);
+  // 2. Target power: VCC low, powerOffDelay ms (if nonzero), VCC high.
+  if (g_frontendCaps.drivesVcc) {
+    zifWrite(s.currentMCU.VCC1, false);
+    if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, false);
+    if (s.STKP_powerOffDelay) halDelayMs(s.STKP_powerOffDelay);
+    zifWrite(s.currentMCU.VCC1, true);
+    if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, true);
+  }
+  halDelayUs(100);  // stabilization
 
-  // 2. Apply 4.5 - 5.5V between VCC and GND. Ensure that VCC reaches at least 1.8V within the next 20 µs
-  zifWrite(s.currentMCU.VCC1, true);          // Zapni VCC (5V)
-  halDelayUs(100);                       // Stabilizácia
+  // Some parts require SCI synchronization pulses while VCC is applied.
+  for (uint8_t i = 0; i < s.STKP_synchLoops; i++) toggleSCI(s);
 
-  // Note: some parts (e.g. tiny25 with SDO == PEN2) require toggling SCI at least six times.
-
-  // 3. Apply HV to RESET
+  // 3. Apply HV to RESET through the frontend (4053/12 V on shield).
   frontendHvOn(s.currentMCU.HVPP);
   halDelayUs(10);
   if (frontendHvFault()) {
     frontendHvOff();
     setupHVxP(s, s.currentMCUpackage, false);
     frontendDisconnect();
-    s.STKError = s.msgBuffer[0];
-    s.msgLength = 2;
-    s.msgBuffer[1] = STATUS_CMD_FAILED;
+    s.progMode = STK_PROGMODE_NONE;
+    respondFailed(s);
     return;
   }
 
-  // 4. Release the Prog_enable[2]/SDO pin after tHVRST has elapsed.
-  zifMode(s.HVSP.PEN2, HAL_INPUT);
-  zifMode(s.HVSP.SDO, HAL_INPUT);
+  // Reset delays after HV is applied (ms + x10 us, like HVPP).
+  if (s.STKP_resetDelayMs) halDelayMs(s.STKP_resetDelayMs);
+  if (s.STKP_resetDelayUs) {
+    halDelayUs((uint16_t)s.STKP_resetDelayUs * 10U);
+  }
 
-  // 5. Wait at least 50µs before giving any serial instructions on SDI/SII.
-  halDelayUs(300);                        // Short pause after 12V apply
+  // 4. Wait >= 50 us, then release PEN2/SDO to inputs for target SDO.
+  halDelayUs(kHvspFinalDelayUs);
+  if (s.HVSP.PEN2) zifMode(s.HVSP.PEN2, HAL_INPUT);
+  if (s.HVSP.SDO) zifMode(s.HVSP.SDO, HAL_INPUT);
 
   s.progMode = STK_PROGMODE_HVSP;
-
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
+  respondOk(s);
 }
 
 void handleLeaveProgmodeHvsp(Session& s) {
+  // Body has no delay fields for HVSP (AVR068/ScratchMonkey); min length 1.
+  if (!validateHvsp(s, 1)) return;
   uiTraceLine(s, "EndSP");
+  frontendHvOff();
   zifWrite(s.HVSP.SCI, false);
   zifWrite(s.currentMCU.RESET, false);
-  frontendHvOff();
   setupHVxP(s, s.currentMCUpackage, false);
   frontendDisconnect();
 
   s.progMode = STK_PROGMODE_NONE;
-
   s.newClear = true;
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
+  respondOk(s);
 }
 
 void handleChipEraseHvsp(Session& s) {
-  uint16_t timeout = 100 * s.msgBuffer[1];  // 0x28 eq 40 ms - Poll timeout
-  uint8_t eraseTime = s.msgBuffer[2];       // 0x00 Delay (in ms) to ensure that the erase of the
-                                          // device is finished. If 0, polling will be used.
+  if (!validateHvsp(s, 3)) return;
+  const uint8_t pollTimeout = s.msgBuffer[1];
+  const uint8_t eraseTime = s.msgBuffer[2];
 
-  doubleTransfer(s, 0x80, 0x4C);
+  doubleTransfer(s, 0x80, 0x4C);  // load CHIP ERASE command
   doubleTransfer(s, 0x00, 0x64);
   doubleTransfer(s, 0x00, 0x6C);
 
-  if (eraseTime) halDelayMs(eraseTime);
-  else while(zifRead(s.HVSP.SDO) == false && timeout > 0) {
-    halDelayUs(10);
-    timeout--;
+  // ScratchMonkey parity: pollTimeout nonzero polls; pollTimeout 0 delays
+  // eraseTime ms instead (no false timeout for timeout == 0).
+  if (pollTimeout) {
+    if (!hvspWaitReady(s, pollTimeout)) {
+      respondError(s, STATUS_RDY_BSY_TOUT);
+      return;
+    }
+  } else if (eraseTime) {
+    halDelayMs(eraseTime);
   }
-
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  if (!timeout) {
-    s.msgBuffer[1] = STATUS_RDY_BSY_TOUT;
-    s.STKError = s.msgBuffer[0];
-  }
+  respondOk(s);
 }
 
 void handleProgramFlashHvsp(Session& s) {
-  uint16_t size = ((uint16_t)s.msgBuffer[1] << 8) | s.msgBuffer[2];
-  uint8_t  mode = s.msgBuffer[3]; // 0xCD
-                                                                // bug t26 sends 0xC0
-  /*  Bit Function
-        0   0 = Word mode, 1 = Page mode
-        1-3 Page size Bit 3 2 1
-                          0 0 0   256
-                          0 0 1   2
-                          0 1 0   4
-                          0 1 1   8
-                          1 0 0   16
-                          1 0 1   32
-                          1 1 0   64
-                          1 1 1   128
-        4-5 no function
-        6   1 = Last page sent
-        7   0 = Don't write page, 1 = Write page
-    */
+  if (!validateHvsp(s, 5)) return;
+  const uint16_t size = readBe16(s.msgBuffer[1], s.msgBuffer[2]);
+  const uint8_t mode = s.msgBuffer[3];
+  const uint8_t pollTimeout = s.msgBuffer[4];
+  // Validation before any pins/fields: even size, data fully present.
+  if ((size & 0x01) != 0 || size > (uint16_t)(s.msgLength - 5)) {
+    respondFailed(s);
+    return;
+  }
 
-  uint16_t timeout = 100 * s.msgBuffer[4]; // 6 ms
   uint16_t p = 5;
+  bool ready = true;
+  const uint32_t startAddress = s.STKP_address;
 
-  doubleTransfer(s, 0x10, 0x4C);     // Load “Write FLASH Command
+  // Enter flash programming mode (Load Write Flash command).
+  doubleTransfer(s, 0x10, 0x4C);
 
-  if (mode & 0x01) {                // PAGE MODE
+  if (mode & 0x01) {  // Page mode
     for (uint16_t i = 0; i < (size >> 1); i++) {
-      doubleTransfer(s, (s.STKP_address + i) & 0xFF, 0x0C);
-      doubleTransfer(s, s.msgBuffer[p++]     , 0x2C);  // LOW byte
+      doubleTransfer(s, (uint8_t)((startAddress + i) & 0xFF), 0x0C);
+      doubleTransfer(s, s.msgBuffer[p++], 0x2C);  // low byte
       doubleTransfer(s, 0x00, 0x6D);
       doubleTransfer(s, 0x00, 0x6C);
-      doubleTransfer(s, s.msgBuffer[p++]     , 0x3C);  // HIGH byte
+      doubleTransfer(s, s.msgBuffer[p++], 0x3C);  // high byte
       doubleTransfer(s, 0x00, 0x7D);
       doubleTransfer(s, 0x00, 0x7C);
     }
-    if (mode & 0x80) {              // WRITE PAGE
-      doubleTransfer(s, (s.STKP_address >> 8) & 0xFF, 0x1C);
+    if (mode & 0x80) {  // write page (high address from page start)
+      doubleTransfer(s, (uint8_t)((startAddress >> 8) & 0xFF), 0x1C);
       doubleTransfer(s, 0x00, 0x64);
       doubleTransfer(s, 0x00, 0x6C);
-
-      while(zifRead(s.HVSP.SDO) == false && timeout > 0) {
-        halDelayUs(10);
-        timeout--;
-      }
+      ready = hvspWaitReady(s, pollTimeout);
     }
     s.STKP_address += (size >> 1);
-
+  } else {  // Word mode (ATtiny11/12 style): high address once, commit/poll per word
+    doubleTransfer(s, (uint8_t)((startAddress >> 8) & 0xFF), 0x1C);
+    for (uint16_t i = 0; i < (size >> 1); i++) {
+      doubleTransfer(s, (uint8_t)(s.STKP_address & 0xFF), 0x0C);
+      doubleTransfer(s, s.msgBuffer[p++], 0x2C);
+      doubleTransfer(s, 0x00, 0x64);
+      doubleTransfer(s, 0x00, 0x6C);
+      doubleTransfer(s, s.msgBuffer[p++], 0x3C);
+      doubleTransfer(s, 0x00, 0x74);
+      doubleTransfer(s, 0x00, 0x7C);
+      s.STKP_address++;
+      if (!hvspWaitReady(s, pollTimeout)) {
+        ready = false;
+        break;
+      }
+    }
   }
 
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  if (!timeout) {
-    s.msgBuffer[1] = STATUS_RDY_BSY_TOUT;
-    s.STKError = s.msgBuffer[0];
+  // Always leave flash programming mode (No Operation command).
+  doubleTransfer(s, 0x00, 0x4C);
+  if (!ready) {
+    respondError(s, STATUS_RDY_BSY_TOUT);
+    return;
   }
+  respondOk(s);
 }
 
 void handleReadFlashHvsp(Session& s) {
-  uint16_t size = ((uint16_t)s.msgBuffer[1] << 8) | s.msgBuffer[2];
-  uint8_t p = 2;
-
-  doubleTransfer(s, 0x02, 0x4C);     // Load “Read FLASH" Command
-
-  for (uint16_t i = 0; i < (size >> 1); i++) {
-    doubleTransfer(s,  s.STKP_address       & 0xFF, 0x0C);
-    doubleTransfer(s, (s.STKP_address >> 8) & 0xFF, 0x1C);
-    doubleTransfer(s, 0x00, 0x68);
-    s.msgBuffer[p++] = doubleTransfer(s, 0x00, 0x6C);  // LOW byte
-    doubleTransfer(s, 0x00, 0x78);
-    s.msgBuffer[p++] = doubleTransfer(s, 0x00, 0x7C);  // HIGH byte
-    s.STKP_address++;
+  if (!validateHvsp(s, 3)) return;
+  const uint16_t size = readBe16(s.msgBuffer[1], s.msgBuffer[2]);
+  if ((size & 0x01) != 0 || size > kHvspMaxReadSize) {
+    respondFailed(s);
+    return;
   }
 
-  s.msgLength = 3 + size;
+  uint16_t p = 2;
+  uint16_t prevPage = 0x100;  // sentinel: first page 0xFF is loaded too
+  doubleTransfer(s, 0x02, 0x4C);  // load Read Flash command
+  for (uint16_t i = 0; i < (size >> 1); i++) {
+    doubleTransfer(s, (uint8_t)(s.STKP_address & 0xFF), 0x0C);
+    const uint16_t page = (uint16_t)((s.STKP_address >> 8) & 0xFF);
+    if (page != prevPage) {
+      doubleTransfer(s, (uint8_t)page, 0x1C);
+      prevPage = page;
+    }
+    doubleTransfer(s, 0x00, 0x68);
+    s.msgBuffer[p++] = doubleTransfer(s, 0x00, 0x6C);  // low byte
+    doubleTransfer(s, 0x00, 0x78);
+    s.msgBuffer[p++] = doubleTransfer(s, 0x00, 0x7C);  // high byte
+    s.STKP_address++;
+  }
   s.msgBuffer[1] = STATUS_CMD_OK;
-  s.msgBuffer[p] = STATUS_CMD_OK;
+  s.msgBuffer[p++] = STATUS_CMD_OK;
+  s.msgLength = p;
 }
 
 void handleProgramEepromHvsp(Session& s) {
-  uint16_t size = ((uint16_t)s.msgBuffer[1] << 8) | s.msgBuffer[2];
-  uint8_t  mode = s.msgBuffer[3]; // 0xC5
-                                                                // bug t26 sends 0xC0
-  /*  Bit Function
-        0   0 = Word mode, 1 = Page mode
-        1-3 Page size Bit 3 2 1
-                          0 0 0   256
-                          0 0 1   2
-                          0 1 0   4
-                          0 1 1   8
-                          1 0 0   16
-                          1 0 1   32
-                          1 1 0   64
-                          1 1 1   128
-        4-5 no function
-        6   1 = Last page sent
-        7   0 = Don't write page, 1 = Write page
-    */
+  if (!validateHvsp(s, 5)) return;
+  const uint16_t size = readBe16(s.msgBuffer[1], s.msgBuffer[2]);
+  const uint8_t mode = s.msgBuffer[3];
+  const uint8_t pollTimeout = s.msgBuffer[4];
+  if (size > (uint16_t)(s.msgLength - 5)) {
+    respondFailed(s);
+    return;
+  }
 
-  uint16_t timeout = 100 * s.msgBuffer[4];     // 20 ms
   uint16_t p = 5;
+  bool ready = true;
+  doubleTransfer(s, 0x11, 0x4C);  // load Write EEPROM command
 
-  doubleTransfer(s, 0x11, 0x4C);             // Load “Write EEPROM” Command
-
-  if (mode & 0x01) {                // PAGE MODE
+  if (mode & 0x01) {  // Page mode
     for (uint16_t i = 0; i < size; i++) {
-      doubleTransfer(s,  s.STKP_address       & 0xFF, 0x0C);
-      doubleTransfer(s, (s.STKP_address >> 8) & 0xFF, 0x1C);
-      doubleTransfer(s, s.msgBuffer[p++]            , 0x2C);
+      doubleTransfer(s, (uint8_t)(s.STKP_address & 0xFF), 0x0C);
+      doubleTransfer(s, (uint8_t)((s.STKP_address >> 8) & 0xFF), 0x1C);
+      doubleTransfer(s, s.msgBuffer[p++], 0x2C);
       doubleTransfer(s, 0x00, 0x6D);
       doubleTransfer(s, 0x00, 0x6C);
       s.STKP_address++;
     }
-    if (mode & 0x80) {              // WRITE PAGE
+    if (mode & 0x80) {  // write page
       doubleTransfer(s, 0x00, 0x64);
       doubleTransfer(s, 0x00, 0x6C);
-
-      while(zifRead(s.HVSP.SDO) == false && timeout > 0) {
-        halDelayUs(10);
-        timeout--;
+      ready = hvspWaitReady(s, pollTimeout);
+    }
+  } else {  // Byte mode (ATtiny12): low address, write+poll per byte
+    for (uint16_t i = 0; i < size; i++) {
+      doubleTransfer(s, (uint8_t)(s.STKP_address & 0xFF), 0x0C);
+      doubleTransfer(s, s.msgBuffer[p++], 0x2C);
+      doubleTransfer(s, 0x00, 0x64);
+      doubleTransfer(s, 0x00, 0x6C);
+      s.STKP_address++;
+      if (!hvspWaitReady(s, pollTimeout)) {
+        ready = false;
+        break;
       }
     }
-
-  } else {                          // BYTE MODE
-    for (uint16_t i = 0; i < size; i++) {
-      doubleTransfer(s,  s.STKP_address       & 0xFF, 0x0C);
-      doubleTransfer(s, (s.STKP_address >> 8) & 0xFF, 0x1C);
-      doubleTransfer(s, s.msgBuffer[p++]            , 0x2C);
-      doubleTransfer(s, 0x00, 0x6D);
-      doubleTransfer(s, 0x00, 0x64);
-      doubleTransfer(s, 0x00, 0x6C);
-      s.STKP_address++;
-    }
   }
 
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  if (!timeout) {
-    s.msgBuffer[1] = STATUS_RDY_BSY_TOUT;
-    s.STKError = s.msgBuffer[0];
+  doubleTransfer(s, 0x00, 0x4C);  // leave EEPROM programming mode
+  if (!ready) {
+    respondError(s, STATUS_RDY_BSY_TOUT);
+    return;
   }
+  respondOk(s);
 }
 
 void handleReadEepromHvsp(Session& s) {
-  uint16_t size = ((uint16_t)s.msgBuffer[1] << 8) | s.msgBuffer[2];
-  uint8_t p = 2;
+  if (!validateHvsp(s, 3)) return;
+  const uint16_t size = readBe16(s.msgBuffer[1], s.msgBuffer[2]);
+  if (size > kHvspMaxReadSize) {
+    respondFailed(s);
+    return;
+  }
 
-  doubleTransfer(s, 0x03, 0x4C);             // Load “Read EEPROM” Command
-
+  uint16_t p = 2;
+  doubleTransfer(s, 0x03, 0x4C);  // load Read EEPROM command
   for (uint16_t i = 0; i < size; i++) {
-    doubleTransfer(s,  s.STKP_address       & 0xFF, 0x0C);
-    doubleTransfer(s, (s.STKP_address >> 8) & 0xFF, 0x1C);
+    doubleTransfer(s, (uint8_t)(s.STKP_address & 0xFF), 0x0C);
+    doubleTransfer(s, (uint8_t)((s.STKP_address >> 8) & 0xFF), 0x1C);
     doubleTransfer(s, 0x00, 0x68);
     s.msgBuffer[p++] = doubleTransfer(s, 0x00, 0x6C);
     s.STKP_address++;
   }
-
-  s.msgLength = 3 + size;
   s.msgBuffer[1] = STATUS_CMD_OK;
-  s.msgBuffer[p] = STATUS_CMD_OK;
+  s.msgBuffer[p++] = STATUS_CMD_OK;
+  s.msgLength = p;
 }
 
 void handleProgramFuseHvsp(Session& s) {
-  uint8_t addr = s.msgBuffer[1];            // Address of fuse byte (low, high, ext, ext2)
-  uint8_t fuse = s.msgBuffer[2];            // Fuse data
-  uint16_t timeout = 100 * s.msgBuffer[3];  // 0x19 eq 25 ms - Poll timeout
+  if (!validateHvsp(s, 4)) return;
+  const uint8_t addr = s.msgBuffer[1];  // 0=low, 1=high, 2=extended
+  if (addr > 2) {                       // ext2/index 3 unsupported by HVSP
+    respondFailed(s);
+    return;
+  }
+  const uint8_t fuse = s.msgBuffer[2];
+  const uint8_t pollTimeout = s.msgBuffer[3];
 
+  uint8_t i2, i3;
+  if (addr == 0) {
+    i2 = 0x64;
+    i3 = 0x6C;
+  } else if (addr == 1) {
+    i2 = 0x74;
+    i3 = 0x7C;
+  } else {
+    i2 = 0x66;
+    i3 = 0x6E;
+  }
   doubleTransfer(s, 0x40, 0x4C);
   doubleTransfer(s, fuse, 0x2C);
+  doubleTransfer(s, 0x00, i2);
+  doubleTransfer(s, 0x00, i3);
 
-  if (addr == 0) {
-    doubleTransfer(s, 0x00, 0x64);
-    doubleTransfer(s, 0x00, 0x6C);
-  } else
-  if (addr == 1) {
-    doubleTransfer(s, 0x00, 0x74);
-    doubleTransfer(s, 0x00, 0x7C);
-  } else
-  if (addr == 2) {
-    doubleTransfer(s, 0x00, 0x66);
-    doubleTransfer(s, 0x00, 0x6E);
+  if (!hvspWaitReady(s, pollTimeout)) {
+    respondError(s, STATUS_RDY_BSY_TOUT);
+    return;
   }
-
-  while(zifRead(s.HVSP.SDO) == false && timeout > 0) {
-    halDelayUs(10);
-    timeout--;
-  }
-
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  if (!timeout) {
-    s.msgBuffer[1] = STATUS_RDY_BSY_TOUT;
-    s.STKError = s.msgBuffer[0];
-  }
+  respondOk(s);
 }
 
 void handleReadFuseHvsp(Session& s) {
-  uint8_t val = 0;
-  uint8_t addr = s.msgBuffer[1];            // Address of fuse byte (low, high, ext, ext2)
-
-  doubleTransfer(s, 0x04, 0x4C);
-
-  if (addr == 0) {
-    doubleTransfer(s, 0x00, 0x68);
-    val = doubleTransfer(s, 0x00, 0x6C);
-  } else
-  if (addr == 1) {
-    doubleTransfer(s, 0x00, 0x7A);
-    val = doubleTransfer(s, 0x00, 0x7C);
-  } else
-  if (addr == 2) {
-    doubleTransfer(s, 0x00, 0x6A);
-    val = doubleTransfer(s, 0x00, 0x6E);
+  if (!validateHvsp(s, 2)) return;
+  const uint8_t addr = s.msgBuffer[1];  // 0=low, 1=high, 2=extended
+  if (addr > 2) {
+    respondFailed(s);
+    return;
   }
-
-  s.msgLength = 3;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  s.msgBuffer[2] = val;
+  uint8_t i1, i2;
+  if (addr == 0) {
+    i1 = 0x68;
+    i2 = 0x6C;
+  } else if (addr == 1) {
+    i1 = 0x7A;
+    i2 = 0x7C;
+  } else {
+    i1 = 0x6A;
+    i2 = 0x6E;
+  }
+  doubleTransfer(s, 0x04, 0x4C);
+  doubleTransfer(s, 0x00, i1);
+  const uint8_t val = doubleTransfer(s, 0x00, i2);
+  readByteResponse(s, val);
 }
 
 void handleProgramLockHvsp(Session& s) {
-  uint8_t fuse = s.msgBuffer[2];           // Fuse data
-  uint16_t timeout = 100 * s.msgBuffer[3];  // 0x19 eq 25 ms - Poll timeout
+  // Body: cmd, unused, lock data, pollTimeout (>= 4).
+  if (!validateHvsp(s, 4)) return;
+  const uint8_t data = s.msgBuffer[2];
+  const uint8_t pollTimeout = s.msgBuffer[3];
 
   doubleTransfer(s, 0x20, 0x4C);
-  doubleTransfer(s, fuse, 0x2C);
+  doubleTransfer(s, data, 0x2C);
   doubleTransfer(s, 0x00, 0x64);
   doubleTransfer(s, 0x00, 0x6C);
 
-  while(zifRead(s.HVSP.SDO) == false && timeout > 0) {
-    halDelayUs(10);
-    timeout--;
+  if (!hvspWaitReady(s, pollTimeout)) {
+    respondError(s, STATUS_RDY_BSY_TOUT);
+    return;
   }
-
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  if (!timeout) {
-    s.msgBuffer[1] = STATUS_RDY_BSY_TOUT;
-    s.STKError = s.msgBuffer[0];
-  }
+  respondOk(s);
 }
 
 void handleReadLockHvsp(Session& s) {
-  uint8_t val = 0;
+  if (!validateHvsp(s, 1)) return;
   doubleTransfer(s, 0x04, 0x4C);
   doubleTransfer(s, 0x00, 0x78);
-  // doubleTransfer(0x00, 0x68);
-  val = doubleTransfer(s, 0x00, 0x6C);
-
-  s.msgLength = 3;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  s.msgBuffer[2] = val;
+  const uint8_t val = doubleTransfer(s, 0x00, 0x6C);
+  readByteResponse(s, val);
 }
 
 void handleReadSignatureHvsp(Session& s) {
-  uint8_t val = 0;
-  uint8_t addr = s.msgBuffer[1];            // Address of signature byte
-
+  if (!validateHvsp(s, 2)) return;
+  const uint8_t addr = s.msgBuffer[1];
   doubleTransfer(s, 0x08, 0x4C);
   doubleTransfer(s, addr, 0x0C);
   doubleTransfer(s, 0x00, 0x68);
-  val = doubleTransfer(s, 0x00, 0x6C);
-
-  if (s.msgBuffer[1] <= 2) {
-    s.signature[s.msgBuffer[1]] = val;        // Store signature
+  const uint8_t val = doubleTransfer(s, 0x00, 0x6C);
+  if (addr <= 2) {
+    s.signature[addr] = val;
   }
-
-  s.msgLength = 3;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  s.msgBuffer[2] = val;
+  readByteResponse(s, val);
 }
 
 void handleReadOsccalHvsp(Session& s) {
-  uint8_t val = 0;
+  if (!validateHvsp(s, 1)) return;
   doubleTransfer(s, 0x08, 0x4C);
   doubleTransfer(s, 0x00, 0x0C);
   doubleTransfer(s, 0x00, 0x78);
-  val = doubleTransfer(s, 0x00, 0x7C);
-
-  s.msgLength = 3;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  s.msgBuffer[2] = val;
+  const uint8_t val = doubleTransfer(s, 0x00, 0x7C);
+  readByteResponse(s, val);
 }
+
+#endif /* ATMEGAPROG_FRONTEND_SHIELD */

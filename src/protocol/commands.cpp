@@ -94,9 +94,18 @@ bool stk500v2Commands(Session& s) {
     case CMD_READ_SIGNATURE_PP:       handleReadSignaturePp(s); return true;
     case CMD_READ_OSCCAL_PP:          handleReadOsccalPp(s); return true;
 
-    // HVSP commands
-    case CMD_ENTER_PROGMODE_HVSP:     handleEnterProgmodeHvsp(s); return true;
-    case CMD_LEAVE_PROGMODE_HVSP:     handleLeaveProgmodeHvsp(s); return true;
+    // HVSP commands 0x30-0x3C plus STK600 enter/leave aliases 0x3D/0x3E.
+    // Shield frontend only; the bare HVPP-only build rejects all of them
+    // cleanly without linking HVSP helpers.
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+    case CMD_ENTER_PROGMODE_HVSP:
+    case CMD_ENTER_PROGMODE_HVSP_STK600:
+      handleEnterProgmodeHvsp(s);
+      return true;
+    case CMD_LEAVE_PROGMODE_HVSP:
+    case CMD_LEAVE_PROGMODE_HVSP_STK600:
+      handleLeaveProgmodeHvsp(s);
+      return true;
     case CMD_CHIP_ERASE_HVSP:         handleChipEraseHvsp(s); return true;
     case CMD_PROGRAM_FLASH_HVSP:      handleProgramFlashHvsp(s); return true;
     case CMD_READ_FLASH_HVSP:         handleReadFlashHvsp(s); return true;
@@ -108,6 +117,25 @@ bool stk500v2Commands(Session& s) {
     case CMD_READ_LOCK_HVSP:          handleReadLockHvsp(s); return true;
     case CMD_READ_SIGNATURE_HVSP:     handleReadSignatureHvsp(s); return true;
     case CMD_READ_OSCCAL_HVSP:        handleReadOsccalHvsp(s); return true;
+#else
+    case CMD_ENTER_PROGMODE_HVSP:
+    case CMD_LEAVE_PROGMODE_HVSP:
+    case CMD_CHIP_ERASE_HVSP:
+    case CMD_PROGRAM_FLASH_HVSP:
+    case CMD_READ_FLASH_HVSP:
+    case CMD_PROGRAM_EEPROM_HVSP:
+    case CMD_READ_EEPROM_HVSP:
+    case CMD_PROGRAM_FUSE_HVSP:
+    case CMD_READ_FUSE_HVSP:
+    case CMD_PROGRAM_LOCK_HVSP:
+    case CMD_READ_LOCK_HVSP:
+    case CMD_READ_SIGNATURE_HVSP:
+    case CMD_READ_OSCCAL_HVSP:
+    case CMD_ENTER_PROGMODE_HVSP_STK600:
+    case CMD_LEAVE_PROGMODE_HVSP_STK600:
+      respondFailed(s);
+      return true;
+#endif
     default:
       break;
   }

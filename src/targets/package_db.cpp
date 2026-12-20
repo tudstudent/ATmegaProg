@@ -184,7 +184,10 @@ uint8_t setupHVxP(Session& s, uint8_t p, bool connect) {
       if (s.HVSP.SCI)  zifMode(s.HVSP.SCI, HAL_OUTPUT);
       if (s.HVSP.SII)  zifMode(s.HVSP.SII, HAL_OUTPUT);
       if (s.HVSP.SDI)  zifMode(s.HVSP.SDI, HAL_OUTPUT);
-      if (s.HVSP.SDO)  zifMode(s.HVSP.SDO, HAL_OUTPUT);
+      // SDO is the target's data output -> input. On parts where SDO shares
+      // a pin with PEN2 (ATtinyX5), ENTER re-drives PEN2 low until the post-HV
+      // release, then releases both PEN2/SDO back to inputs.
+      if (s.HVSP.SDO)  zifMode(s.HVSP.SDO, HAL_INPUT);
       return 2;
     }
   } else {

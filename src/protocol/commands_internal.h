@@ -58,7 +58,7 @@ void handleReadLockPp(Session& s);
 void handleReadSignaturePp(Session& s);
 void handleReadOsccalPp(Session& s);
 
-/* HVSP commands 0x30-0x3C (cmd_hvsp.cpp) */
+/* HVSP commands 0x30-0x3C/0x3D-0x3E (cmd_hvsp.cpp, shield only) */
 void handleEnterProgmodeHvsp(Session& s);
 void handleLeaveProgmodeHvsp(Session& s);
 void handleChipEraseHvsp(Session& s);
