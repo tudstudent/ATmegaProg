@@ -58,7 +58,7 @@ test/
 │   ├── commands_test_utils.h shared command-test helpers (fresh Session, event queries)
 │   ├── test_main.cpp         test binary entry point
 │   ├── test_frame.cpp        frame codec, checksum, sequence wrap
-│   ├── test_parser.cpp       BASELINE parser characterization (timeouts, drops, quirks)
+│   ├── test_parser.cpp       hardened parser spec (275-byte limit, error responses, resync, timeout, fuzz)
 │   ├── test_session_defaults.cpp  Session defaults + type layout invariants
 │   ├── test_device_db.cpp    signature lookup (ATmega64A 1E 96 02, clones, unknown)
 │   ├── test_package_db.cpp   package profiles, DIP offsets, setupISP/setupHVxP,
@@ -150,19 +150,42 @@ Python tests use the vendored `stk500v2.py` (`PipeTransport` +
 `Stk500v2Client`) to speak to these processes; the same client can later be
 pointed at a real COM port via `SerialTransport`.
 
-## Baseline vs hardened expectations
+## Hardened parser spec vs remaining baseline quirks
 
-Tests marked `BASELINE` (in names or comments) intentionally lock the current
-firmware behavior inherited from `b12558f`; branch 3 (parser hardening) and
-later command-fix branches should update those expectations in the same
-commit that changes the behavior. Baseline quirks currently asserted:
+**Hardened parser behavior (locked by `test_parser.cpp` and Python
+`MalformedStreamSimTests`):**
 
-* `test_parser.cpp`: inter-byte timeout is `> 100 ms` (exactly 100 ms accepted),
-  100 ms recovery via idle gap, silent drop of bad checksums (no
-  `ANSWER_CKSUM_ERROR` response), body length 285 accepted / 286 dropped, a
-  zero-length body frame wedges in `STK_GET_DATA` until the next timeout, a
-  truncated frame can swallow the following frame (no mid-frame resync), and
-  `MESSAGE_START` inside a payload is treated as data.
+* Request body limit is `STK_MAX_REQUEST_BODY = 275` bytes (AVR068/STK500
+  hardware limit; `Session::msgBuffer` stays 285). 275-byte bodies are
+  accepted and delivered; 276+ headers are dropped silently to idle, except
+  that `MESSAGE_START` bytes restart header parsing (see resync).
+* Zero-length body frames (`1B seq 00 00 0E cs`, token still present) go
+  straight to the checksum state. On a valid checksum no handler is
+  dispatched; the reply is a 2-byte body `[0x00, STATUS_CMD_UNKNOWN]` with
+  the request seq and normal frame checksum. A zero-length frame with a bad
+  checksum returns the checksum-error response instead.
+* Bad checksum returns a 2-byte body `[ANSWER_CKSUM_ERROR,
+  ANSWER_CKSUM_ERROR]` (`0xB0 0xB0`) with the request seq, never executes the
+  command, and the parser is immediately ready for the next frame.
+* Safe header resync: `MESSAGE_START` in place of `TOKEN` or as the size-high
+  byte restarts header parsing at that byte; in the size-low byte it restarts
+  only when the combined length would exceed 275 (so a size-low `0x1B` for a
+  valid small length such as 27 still works); sequence number `0x1B` is
+  accepted; `0x1B` inside a body or as checksum byte is data. Bad token /
+  non-restart oversized headers drop to idle. A truncated frame that runs
+  into the next frame is reported as a checksum error for the first frame
+  (no mid-body resync).
+* Unchanged: 100 ms inter-byte timeout (`> 100` boundary, wrap-safe across the
+  32-bit `millis()` rollover), sequence echo, concatenated frames, garbage
+  before/between frames, and a deterministic seeded fuzz test (80 rounds)
+  that checks parser invariants, Session guard canaries and timeout recovery.
+* Unknown command bytes return `STATUS_CMD_UNKNOWN` (`0xC9`) with
+  `STKError = cmd` (previously `0xC0`); fixed handlers that already returned
+  `0xC9` (`SET_DEVICE_PARAMETERS`, `OSCCAL`, `FIRMWARE_UPGRADE`) are
+  unchanged.
+
+**Remaining baseline behavior (intentional; later branches):**
+
 * `test_commands_baseline.cpp` / `test_hvpp_hardware_baseline.cpp`: unknown
   GET parameter returns OK/0; unknown SET parameter returns `0x82` and latches
   `STKError`; `CMD_SET_CONTROL_STACK` is acknowledged but ignored; short
@@ -173,10 +196,9 @@ commit that changes the behavior. Baseline quirks currently asserted:
   off and reports `STATUS_CMD_FAILED`.
 * `test_package_db.cpp`: `setupISP(pkg 0)` on the shield drives logical pin 0
   (PORTF bit0); HVSP/Fixture offset mappings as implemented.
-* Python `test_zero_length_body_wedges_until_timeout_BASELINE`.
 
-Do not "fix" these in the harness; change the firmware in its own branch and
-update the affected assertions there.
+Do not "fix" baseline-labeled quirks in the harness; change the firmware in
+its own branch and update the affected assertions there.
 
 ## Vendored assets and golden vectors
 
@@ -185,12 +207,12 @@ update the affected assertions there.
 transports, synchronous client). If the shared asset is updated, re-copy it.
 
 `test/py/test_golden_vectors.py` looks for `test/py/golden_vectors.json`. The
-shared `golden_vectors.json` was not present in `analysis/test-assets/` when
-this harness was written, so the module skips with a clear message. When the
-file is published, drop it next to `test/py/` and the test will validate its
-shape, decode/re-encode every valid request/response frame and report the
+shared `golden_vectors.json` was not present in `analysis/test-assets/` as of
+the parser-hardening branch, so the module skips with a clear message. When
+the file is published, drop it next to `test/py/` and the test will validate
+its shape, decode/re-encode every valid request/response frame and report the
 baseline/hardened split; hardened-spec vectors are documented in the file and
-are intentionally not asserted against the baseline firmware.
+are not asserted against older firmware.
 
 ## Firmware size / symbol gate
 
