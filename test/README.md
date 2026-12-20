@@ -82,10 +82,16 @@ test/
 │   ├── xprog_test_utils.h           XPROG response framing, pin/delay trace and enterTpi helpers
 │   ├── fake_tpi_target.h            bit-level fake TPI target on shield XPROG adapter pins
 │   │                                (12-bit frame decode, parity/stop checks, registers, NVM model)
-│   ├── test_xprog_wrapper.cpp       bare 0x50/0x51 rejection, SETMODE, XPROG framing, PDI stub, shared SET_PARAM
+│   ├── test_xprog_wrapper.cpp       bare 0x50/0x51 rejection, SETMODE, XPROG framing, PDI gating, shared SET_PARAM
 │   ├── test_tpi_enter.cpp           TPI entry timing/pins/key, identity/PHY failures, NVMEN timeout, LEAVE
 │   ├── test_tpi_erase.cpp           TPI erase pointer/NVMCMD/poll sequence, config section, bounds, malformed
 │   ├── test_tpi_mem.cpp             TPI word write/read, limits, malformed, parity/stop/timeout errors
+│   ├── pdi_test_utils.h             PDI/XPROG request builders, ENTER helper, pin/delay trace helpers
+│   ├── fake_xmega_target.h          bit-level fake XMEGA PDI target (enable timing, frames/guard, PDI regs/instructions,
+│   │                                NVM controller/memory/page buffers, busy/error injection)
+│   ├── test_pdi_phy.cpp             PDI enable timing/VCC safety/key/NVMEN, PHY errors, LEAVE reset retries/tristate, gating
+│   ├── test_pdi_mem.cpp             PDI LDS/repeat reads, page/EEPROM/usersig/fuse/lock writes, 256 limits, malformed
+│   ├── test_pdi_erase_crc.cpp       PDI erase commands/EEPROM page-size sequence, CRC mapping/byte order/errors, NVMBASE
 │   ├── test_hvpp_hardware_baseline.cpp  HVPP enter/leave/read-sig/program-flash traces,
 │   │                                    bare ISP/HVSP rejection, shield ISP enter/leave, fault
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
@@ -108,10 +114,10 @@ test binary / simulator twice:
 
 Common sources compiled into every host binary: `programmer/session.cpp`,
 `protocol/{frame,parser,commands,cmd_general,cmd_xprog,cmd_isp,cmd_hvpp,cmd_hvsp}.cpp`,
-`targets/{device_db,package_db,hvpp,hvsp,isp,bitbang_spi,tpi}.cpp`,
+`targets/{device_db,package_db,hvpp,hvsp,isp,bitbang_spi,tpi,pdi,xmega_nvm}.cpp`,
 `frontends/frontend_{bare,shield}.cpp` (the non-selected one compiles to an
-empty TU; `cmd_xprog.cpp` and `tpi.cpp` are also shield-only) plus
-`test/host/host_hal.cpp` and `test/host/fake_ui_shield.cpp`.
+empty TU; `cmd_xprog.cpp`, `tpi.cpp`, `pdi.cpp` and `xmega_nvm.cpp` are also
+shield-only) plus `test/host/host_hal.cpp` and `test/host/fake_ui_shield.cpp`.
 `frontend_bare`-only tests are compiled under `#if AT...BARE_MEGA2560`,
 shield-only tests under `#if ...SHIELD`; the general/protocol tests run in
 both binaries.
@@ -257,8 +263,9 @@ pointed at a real COM port via `SerialTransport`.
 * `SIGN_ON` (`"STK500_2"`), `SET_DEVICE_PARAMETERS`/`OSCCAL`/`FIRMWARE_UPGRADE`
   (0xC9) and all other command families are unchanged in this branch.
 
-**XPROG wrapper and TPI engine (locked by `test_xprog_wrapper.cpp`,
-`test_tpi_enter.cpp`, `test_tpi_erase.cpp`, `test_tpi_mem.cpp`, updated
+**XPROG wrapper, TPI and PDI/XMEGA engines (locked by `test_xprog_wrapper.cpp`,
+`test_tpi_enter.cpp`, `test_tpi_erase.cpp`, `test_tpi_mem.cpp`,
+`test_pdi_phy.cpp`, `test_pdi_mem.cpp`, `test_pdi_erase_crc.cpp`, updated
 general/device/package/session tests and Python sim tests):**
 
 * Shared XPROG state (`Session`): `xprogNvmBase` default `0x010001C0`,
@@ -269,11 +276,11 @@ general/device/package/session tests and Python sim tests):**
 * `CMD_XPROG` (0x50) framing on shield: request `[0x50, subcmd, ...]`,
   response `[0x50, subcmd, xprog_status, data...]` with `msgLength =
   3 + dataLen` and `XPRG_ERR_OK=0/FAILED=1/TIMEOUT=3`. Length < 2 echoes
-  subcmd `0` with `XPRG_ERR_FAILED`. Unknown subcommands, JTAG/unsupported
-  modes, and all non-SET_PARAM subcommands in PDI mode (default, engine next
-  branch) return `[0x50, subcmd, XPRG_ERR_FAILED]` without pin activity.
-  `XPRG_CMD_CRC` always returns `XPRG_ERR_FAILED` on TPI. XPROG error
-  responses do not change `STKError`.
+  subcmd `0` with `XPRG_ERR_FAILED`. Unknown subcommands and JTAG/unsupported
+  modes return `[0x50, subcmd, XPRG_ERR_FAILED]` without pin activity; TPI
+  and PDI dispatch by `xprogMode` (`XPRG_MODE_TPI`/`XPRG_MODE_PDI`).
+  `XPRG_CMD_CRC` returns `XPRG_ERR_FAILED` on TPI and is implemented on PDI.
+  XPROG error responses do not change `STKError`.
 * `XPRG_CMD_SET_PARAM` (0x07) is shared across modes and validates exact
   body length before storing anything: `NVMBASE` 4 bytes BE (body len 7),
   `EEPPAGESIZE` 2 bytes BE (5), `NVMCMD_ADDR`/`NVMCSR_ADDR` 1 byte (4),
@@ -316,6 +323,58 @@ general/device/package/session tests and Python sim tests):**
   length still programs the pointer). Pointer, then per byte `SLD_PI 0x24` +
   read response byte; OK response `[0x50,0x05,0x00,data...]` (max body 259);
   errors have no data bytes (`FAILED` parity/stop, `TIMEOUT` missing start).
+* PDI/XMEGA only when `xprogMode == XPRG_MODE_PDI`: `ENTER` is not gated;
+  `LEAVE`/`ERASE`/`WRITE_MEM`/`READ_MEM`/`CRC` validate length/fields first
+  and then require `progMode == STK_PROGMODE_PDI`, else `XPRG_ERR_FAILED` with
+  no pin activity. LEAVE clears `progMode`; failed ENTER also clears it.
+* PDI PHY (`targets/pdi.cpp`, fixed adapter pins; VCC logical pin 1 forced
+  input/high-Z and never driven): 12-bit frames (start low, 8 data bits
+  LSB-first, even parity, 2 stop high), clock idle low, data changes on
+  falling/sampled on rising edge, 1 us half-bit delays, DATA input pull-up
+  for reads, one leading IDLE high bit before every TX frame. Response scan
+  is bounded to 256 clock slots (guard + latency): missing start ->
+  `XPRG_ERR_TIMEOUT`; parity/stop error -> `XPRG_ERR_FAILED`.
+* PDI `ENTER`: GND low, VCC input; CLK high + DATA output low 100 us; DATA
+  high delay 20 us; 24 high-DATA clocks (two IDLE frames); DATA input
+  pull-up; `STCS RESET(0x01)<-0x59`, `STCS CTRL(0x02)<-0x02` (guard 32
+  bits), `KEY(0xE0)` + key `FF 88 D8 CD 45 AB 89 12`; bounded `LDCS
+  STATUS(0x00)` poll for bit 1 `NVMEN` (50 ms `halMillis()` deadline +
+  2000-attempt cap; exhausted/missing -> `TIMEOUT`, framing -> `FAILED`). On
+  failure releases reset key (`STCS RESET 0x00`), tristates DATA/CLK/VCC and
+  clears `progMode`; success sets `progMode = STK_PROGMODE_PDI` and holds the
+  target reset key.
+* PDI `LEAVE`: on active session, polls NVM ready (bounded, best-effort),
+  writes `STCS RESET 0x00` + `LDCS RESET` until 0 (up to 10 writes for XMEGA
+  silicon retry behaviour), then tristates DATA/CLK/VCC to inputs (GND stays
+  low), clears `progMode`, response OK.
+* PDI NVM engine (`targets/xmega_nvm.cpp`): NVM register base default
+  `0x010001C0` and EEPROM page size default 32 come from `SET_PARAM`;
+  4-byte LSB-first addresses; `STS/LDS(4,1)`, pointer direct 0x6B, indirect
+  LD 0x20/0x24, REPEAT 0xA0, indirect PI ST 0x64. NVM STATUS busy bit 7 is
+  polled bounded by the same 50 ms deadline + 2000-attempt cap (exhausted ->
+  `TIMEOUT`).
+* PDI `READ_MEM`: body len >= 9 `[memType,addr_be32,len_be16]`; `len <= 256`;
+  zero len returns OK with no PDI frames; len 1 uses `STS CMD<-READNVM(0x43)`
+  + `LDS(4,1)` + address; len > 1 uses `ST pointer direct`, `REPEAT(len-1)`,
+  `LD indirect PI` and streams response bytes; OK response body `3+len` (max
+  259), errors have no data bytes.
+* PDI `WRITE_MEM`: body len >= 10 `<memType,writeMode,addr_be32,len_be16,
+  data[len]>`; `len <= 256`, `10+len <= msgLength`, no even-length
+  restriction. APPL/BOOT/USERSIG use page-buffer load/erase (`0x23`/`0x26`)
+  + page write (`0x24`/`0x2C`/`0x1A`); EEPROM uses `0x36`/`0x33`/`0x35`;
+  writeMode bit0 erases buffer, bit1 commits page. FUSE (`0x4C`) and
+  LOCKBITS (`0x08`) are single-byte writes and reject zero length.
+  FACTORY_CALIBRATION and unknown types -> `FAILED` without activity.
+* PDI `ERASE`: body len >= 7 `[eraseType,addr_be32]`; maps CHIP->0x40,
+  APP->0x20, BOOT->0x68, EEPROM->0x30 (special page-buffer-tag + zero-fill
+  sequence using `EEPPAGESIZE`, valid 1..256; invalid rejected before pin
+  activity), APP_PAGE->0x22, BOOT_PAGE->0x2A, EEPROM_PAGE->0x32,
+  USERSIG->0x18. CONFIG and unknown types -> `FAILED` without activity.
+* PDI `CRC`: body len >= 3 `[crcType]`; APP->0x38, BOOT->0x39, FLASH/other
+  ->0x78; reads DAT0..DAT2 via pointer direct + `REPEAT(2)` + `LD PI` and
+  responds `[0x50,0x06,OK, DAT2, DAT0, DAT1]` (LUFA `crc>>16` then low16
+  little-endian), 6-byte body; errors no data bytes; malformed len < 3 ->
+  `FAILED` without activity.
 * Profiles/signatures: package index 11 is the XPROG adapter profile
   (`size=40,GND1=40,VCC1=1,HVPP/RESET=4,MOSI=0,MISO/DATA=3,SCK/CLK=2,XTAL=0`),
   bare fixture stays index 10, existing TPI profiles 8/9 stay. New signature
@@ -615,27 +674,22 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 | `shield` | 37,470 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B and in `feature/xprog-tpi` to 37,470 B; see `BASELINE_HISTORY`) | 1,825 B (`b12558f`) |
 | `bare_atmega64a` | 11,216 B (was 10,338 B at `b12558f`; +544 B over the previous 10,672 B in `fix/hvpp-command-correctness`) | 607 B (was 570 B at `b12558f`; +37 B `Session` state added in `fix/general-params-and-compat`) |
 
-Current sizes after the XPROG wrapper / TPI branch (within limits;
-**explicit shield-flash baseline update** in `8c6195f` — see
-`BASELINE_HISTORY`):
+Current sizes after the XPROG PDI/XMEGA branch (within limits; **no baseline
+update needed** — the previous shield-flash baseline update is `8c6195f`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 37,470 B (limit 39,343) | 1,880 B (limit 1,916) |
+| `shield` | 38,040 B (limit 39,343) | 1,880 B (limit 1,916) |
 | `bare_atmega64a` | 9,356 B (limit 11,776) | 608 B (limit 637) |
 
-The shield flash grew 34,062 → 37,470 B (+3,408 B) for the shared XPROG
-wrapper/subcommands, bit-banged TPI engine, XPROG adapter package profile and
-six TPI tinyAVR signature entries, exceeding the old +5% limit 35,765 B;
-`tools/check_size.py` updates only `shield.baseline_flash` 34,062 → 37,470
-(new limit 39,343 B, tolerance unchanged). Shield RAM grew 1,864 → 1,880 B
-and stays within the 1,916 B limit. Bare flash is effectively unchanged
-(9,350 → 9,356 B, XPROG/TPI compiled out) and bare RAM grew 600 → 608 B
-(eight bytes of shared `Session` XPROG state) within the existing 607 B
-baseline.
+The shield flash grew 37,470 → 38,040 B (+570 B) for the PDI physical layer
+and XMEGA NVM engine, remaining within the existing 39,343 B +5% limit; RAM
+is unchanged at 1,880 B (PDI state lives in existing `Session`/`progMode`
+fields, no new state bytes). Bare flash and RAM are unchanged (PDI/XMEGA
+code compiled out; `STK_PROGMODE_PDI` is a preprocessor constant only).
 
 Symbol assertions: `bare_atmega64a` must contain none of
-`u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize/spi_transaction/spi_transfer/ispLoadExtendedAddress/ispPollReady/BitBangedSPI/virtualSpi/handleXprog/cmd_xprog/tpiEnter/tpiLeave/tpiErase/tpiWriteMemory/tpiReadMemory/tpiSendBit/tpiReadBit/tpiSendByte/tpiReadByte/tpiPollNvmReady/tpiSetPointer/tpiSetNvmCommand/kTpiNvmKey`
+`u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize/spi_transaction/spi_transfer/ispLoadExtendedAddress/ispPollReady/BitBangedSPI/virtualSpi/handleXprog/cmd_xprog/tpiEnter/tpiLeave/tpiErase/tpiWriteMemory/tpiReadMemory/tpiSendBit/tpiReadBit/tpiSendByte/tpiReadByte/tpiPollNvmReady/tpiSetPointer/tpiSetNvmCommand/kTpiNvmKey/pdiEnablePhysical/pdiDisablePins/pdiSendByte/pdiReceiveByte/pdiTxBit/pdiRxBit/waitPdiNvmBusReady/xmegaEnter/xmegaLeave/xmegaErase/xmegaWriteMemory/xmegaReadMemory/xmegaCrc`
 and must keep `packageTable`/`HVxPpinsTable`; `shield` must keep
 `signatureTable`, `display`, `u8g2_font_lubB14_tr` and the Timer2 ISR
 (`__vector_39`). Uses PlatformIO's `toolchain-atmelavr` `avr-size`/`avr-nm`

@@ -25,6 +25,11 @@ pio run -e bare_atmega64a
 
 Outputs are in `.pio/build/<env>/firmware.hex` / `firmware.elf`.
 
+The shield frontend also supports XPROG/TPI and XPROG/PDI/XMEGA through the
+logical ZIF40 XPROG adapter described in
+[`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md); the bare
+ATmega64A fixture has no adapter pins and keeps XPROG compiled out.
+
 ## Bare fixture wiring (`bare_atmega64a`)
 
 Logical signal mapping (Mega 2560):
