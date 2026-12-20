@@ -2,16 +2,15 @@
   tpi.cpp
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
-  ScratchMonkey-parity TPI bit-bang engine on the shield XPROG adapter
-  logical pins (XPROG_PIN_VCC/CLK/DATA/RESET/GND): 12-bit frames (start low,
-  8 data bits LSB-first, even parity, 2 stop bits high), half-duplex DATA,
-  bounded response start-bit scan and NVM busy/NVMEN polling.
-  Compiled for the shield frontend only.
+  ScratchMonkey-parity TPI bit-bang engine on the frontend XPROG logical
+  pins (XPROG_PIN_VCC/CLK/DATA/RESET/GND): 12-bit frames (start low, 8 data
+  bits LSB-first, even parity, 2 stop bits high), half-duplex DATA, bounded
+  response start-bit scan and NVM busy/NVMEN polling. Compiled on both
+  frontends (shield ZIF adapter pins or bare D41/D42/D43 with external VCC).
 */
 
 #include "../config.h"
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 #include "../V2commands.h"
 #include "../hal/hal.h"
@@ -278,5 +277,3 @@ uint8_t tpiReadMemory(Session&, uint32_t address, uint8_t* out,
   }
   return XPRG_ERR_OK;
 }
-
-#endif /* ATMEGAPROG_FRONTEND_SHIELD */

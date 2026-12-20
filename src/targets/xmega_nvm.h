@@ -4,7 +4,7 @@
 
   XMEGA PDI command layer and NVM controller engine on top of targets/pdi.*.
   Protocol/command sequence facts from LUFA XMEGANVM.c/XPROGProtocol.c (MIT,
-  (c) Dean Camera) and AVR079/XPROG; compiled for the shield frontend only.
+  (c) Dean Camera) and AVR079/XPROG; compiled on both frontends.
   Functions return XPRG_ERR_* status codes from V2commands.h.
 */
 

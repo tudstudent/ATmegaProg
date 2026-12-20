@@ -3,8 +3,10 @@
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
   HVSP commands 0x30-0x3C plus STK600 aliases 0x3D/0x3E (enter/leave).
-  Compiled for the shield frontend only; the bare HVPP-only build compiles
-  this file empty and rejects 0x30-0x3E in commands.cpp without pin activity.
+  Available on both frontends: shield uses ZIF HVSP packages (e.g. package 4),
+  bare uses its direct HVSP header profiles (ATMEGAPROG_BARE_HVSP_PACKAGE:
+  12 = 8-pin ATtiny25/45/85 default, 13 = 14-pin ATtiny24/44/84) with external
+  target VCC from GPP CH2 and RESET via the D39/D40 reset-driver output.
 
   Hardened rules:
   - ENTER (0x30/0x3D) is not session-gated; it validates length >= 9 before
@@ -41,8 +43,6 @@
 */
 
 #include "../config.h"
-
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 #include "../V2commands.h"
 #include "../hal/hal.h"
@@ -93,6 +93,12 @@ uint8_t readByteResponse(Session& s, uint8_t value) {
 
 void handleEnterProgmodeHvsp(Session& s) {
   if (!requireLength(s, kHvspEnterMinLength)) return;
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+  // Bare frontend has no ZIF package selection: automatically use the
+  // compile-time bare HVSP profile (12 = 8-pin, 13 = 14-pin).
+  s.currentMCUpackage = ATMEGAPROG_BARE_HVSP_PACKAGE;
+#endif
 
   // If current MCU package is none, disable progmode and answer timeout.
   if (!s.currentMCUpackage) {
@@ -488,5 +494,3 @@ void handleReadOsccalHvsp(Session& s) {
   const uint8_t val = doubleTransfer(s, 0x00, 0x7C);
   readByteResponse(s, val);
 }
-
-#endif /* ATMEGAPROG_FRONTEND_SHIELD */

@@ -83,6 +83,13 @@ void loadReadPageIfChanged(Session& s, uint16_t& prevPage) {
 void handleEnterProgmodePp(Session& s) {
   if (!requireLength(s, 8)) return;
 
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+  // Bare frontend has a fixed ATmega64A fixture profile (10). Set it before
+  // the package check so switching from an HVSP session (which changes
+  // currentMCUpackage to 12/13) or a fresh session works in one session.
+  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+#endif
+
   // If current MCU package is none, disable progmode and answer timeout
   if (!s.currentMCUpackage) {
     respondError(s, STATUS_CMD_TOUT);

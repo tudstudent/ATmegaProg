@@ -62,7 +62,7 @@ bool    halSerialAvailable(void);
 uint8_t halSerialRead(void);
 void    halSerialWrite(uint8_t b);
 
-/* ---- hardware SPI (shield IDC06 path) ---- */
+/* ---- hardware SPI (shield IDC06 path or bare direct D50-D53 header) ---- */
 void    halSpiBegin(void);
 void    halSpiBeginTransaction(uint32_t clockHz);
 void    halSpiEnd(void);

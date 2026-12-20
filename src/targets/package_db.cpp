@@ -45,11 +45,23 @@ static const AVRPackage packageTable[] PROGMEM = {
 // HVPP=18/RESET=18 logical placeholder, XTAL=17.
   { 40,   20,   0 ,   19,   0 ,   18,   18,   0 ,   0 ,   0 ,   17,   0 },  // 10 ATmega64A bare fixture (Phase B/C)
 
-// XPROG adapter profile (shared by TPI now and PDI next branch): logical ZIF40
-// pins VCC=1, CLK=2 (SCK), DATA=3 (MISO), RESET=4, GND=40; size=40 keeps the
-// pin numbers unchanged. The TPI/PDI engines use the fixed frontend_shield.h
-// XPROG_PIN_* mapping; this profile is for UI/signature identification.
-  { 40,   40,   0 ,   1 ,   0 ,   4 ,   4 ,   0 ,   3 ,   2 ,   0 ,   0 }   // 11 ATtiny4/5/9/10/20/40 TPI adapter
+// XPROG adapter profile (shared by TPI and PDI): logical ZIF40 pins
+// VCC=1, CLK=2 (SCK), DATA=3 (MISO), RESET=4, GND=40; size=40 keeps the pin
+// numbers unchanged. The TPI/PDI engines use the frontend XPROG_PIN_*
+// mapping (shield: ZIF pins 1/2/3/4/40; bare: CLK=21, DATA=22, RESET=23 with
+// VCC/GND placeholders 19/20); this profile is for UI/signature identification.
+  { 40,   40,   0 ,   1 ,   0 ,   4 ,   4 ,   0 ,   3 ,   2 ,   0 ,   0 },  // 11 ATtiny4/5/9/10/20/40 TPI adapter
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+// Bare HVSP direct-header profiles (frontend_bare.h logical pins). size=40
+// keeps logical IDs unchanged. VCC1=19 and GND1=20 are no-op placeholders
+// (target VCC comes from external GPP CH2; GND is hardwired); HVPP=18/RESET=18
+// are placeholders because the actual HV/reset is the external D39/D40 reset
+// driver on HVPP_Reset, which must be jumpered to the HVSP target RESET pin.
+// Profile selected at compile time by ATMEGAPROG_BARE_HVSP_PACKAGE (config.h).
+  { 40,   20,   0 ,  19 ,   0 ,  18 ,  18 ,   0 ,   0 ,   0 ,   0 ,   0 },  // 12 bare HVSP 8-pin ATtiny25/45/85
+  { 40,   20,   0 ,  19 ,   0 ,  18 ,  18 ,   0 ,   0 ,   0 ,   0 ,   0 }   // 13 bare HVSP 14-pin ATtiny24/44/84
+#endif
 };
 
 static const int packageCount = sizeof(packageTable) / sizeof(AVRPackage);
@@ -76,7 +88,19 @@ static const HVPP_Pins HVxPpinsTable[] PROGMEM = {
 //PAGEL,XA1, XA0, BS1, BS2,  OE,  WR, RDY,          DATA D0-D7
   // Bare fixture logical pins: PAGEL=9, XA1=10, XA0=11, BS1=12, BS2=13,
   // OE=14, WR=15, RDY=16, DATA0..7=1..8 (see frontend_bare.h)
-  {  9,  10,  11,  12,  13,  14,  15,  16, { 1, 2, 3, 4, 5, 6, 7, 8} }  // 10 ATmega64A bare fixture
+  {  9,  10,  11,  12,  13,  14,  15,  16, { 1, 2, 3, 4, 5, 6, 7, 8} }, // 10 ATmega64A bare fixture
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+// 11 XPROG adapter profile (ISP/UI identity only; not an HVxP profile;
+// setupHVxP(11) remains a no-op so array slots stay aligned with packageTable).
+  {  0,   0,   0,   0,   0,   0,   0,   0, { 0, 0, 0, 0, 0, 0, 0, 0} }, // 11 none (XPROG adapter identity only)
+// Bare HVSP profiles: HVSP_Pins layout is {PEN3, PEN2, PEN1, PEN0, SCI, SDI, SII, SDO}.
+// All use D44=SCI(31), D45=SDI(32), D46=SII(33), D47=SDO(34); DATA is zero
+// (HVPP_Pins first 8 bytes are interpreted as HVSP_Pins in setupHVxP).
+// 12: 8-pin ATtiny25/45/85: DIP5 PEN0/SDI, DIP6 PEN1/SII, DIP7 PEN2/SDO.
+  {  0,  34,  33,  32,  31,  32,  33,  34, { 0, 0, 0, 0, 0, 0, 0, 0} }, // 12 bare HVSP ATtiny25/45/85
+// 13: 14-pin ATtiny24/44/84: DIP11 PEN2=A8(37), DIP12 PEN1=D49(36), D13 PEN0=D48(35).
+  {  0,  37,  36,  35,  31,  32,  33,  34, { 0, 0, 0, 0, 0, 0, 0, 0} }  // 13 bare HVSP ATtiny24/44/84
+#endif
 };
 
 static const int HVxPpackageCount = sizeof(HVxPpinsTable) / sizeof(HVPP_Pins);
@@ -128,7 +152,12 @@ void setupISP(Session& s, uint8_t p, bool connect) {
 }
 
 uint8_t setupHVxP(Session& s, uint8_t p, bool connect) {
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+  // Profile 11 is the XPROG adapter identity profile (not HVxP-capable).
+  if (p >= HVxPpackageCount || p == 11) return false;
+#else
   if (p >= HVxPpackageCount) return false;
+#endif
 
   if (connect) {
     memcpy_P(&s.currentMCU, &packageTable[p], sizeof(AVRPackage));
@@ -145,7 +174,15 @@ uint8_t setupHVxP(Session& s, uint8_t p, bool connect) {
     }
 
     for (int i = 1; i < 41; i++) {    // All pins to GROUND
-      zifWrite(i, false); }
+      zifWrite(i, false);
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+      // On the bare frontend also release every mapped logical pin to
+      // input/low first so shared extended pins (XPROG/ISP/HVSP) cannot keep
+      // actively driving from a previous protocol session. The active pins
+      // for the selected profile are configured as outputs below.
+      zifMode(i, HAL_INPUT);
+#endif
+    }
 
     // Connect Ground pins
     zifMode(s.currentMCU.GND1, HAL_OUTPUT);

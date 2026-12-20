@@ -2,13 +2,12 @@
   hvsp.cpp
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
-  HVSP low-level helpers. Compiled for the shield frontend only; the bare
-  ATmega64A fixture is HVPP-only and compiles this translation unit empty.
+  HVSP low-level helpers. Compiled on both frontends (shield ZIF HVSP or
+  bare direct HVSP header profiles with external target VCC).
 */
 
 #include "../config.h"
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 #include "../hal/hal.h"
 #include "../programmer/session.h"
@@ -69,5 +68,3 @@ bool hvspWaitReady(Session& s, uint8_t pollTimeoutMs) {
     waitedUs += 10;
   }
 }
-
-#endif /* ATMEGAPROG_FRONTEND_SHIELD */

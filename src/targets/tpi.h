@@ -3,8 +3,8 @@
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
   Tiny Programming Interface (TPI) engine for reduced-core tinyAVRs on the
-  shield XPROG adapter logical pins (frontend_shield.h XPROG_PIN_*).
-  Compiled for the shield frontend only. Functions return XPRG_ERR_* status
+  frontend XPROG logical pins (shield ZIF adapter or bare direct D41/D42/D43;
+  XPROG_PIN_*). Compiled on both frontends. Functions return XPRG_ERR_* status
   codes from V2commands.h; the XPROG wrapper in protocol/cmd_xprog.cpp
   serializes the responses.
 */

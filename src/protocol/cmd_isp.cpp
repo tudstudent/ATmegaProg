@@ -3,16 +3,17 @@
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
   ISP commands 0x10-0x1D imported from ScratchMonkey parity (SMoISP.cpp) with
-  hardened validation and bounded polling, plus the shield UI helpers
-  signatureReadISP/signatureReadOLD. Compiled for the shield frontend only;
-  the bare build rejects all ISP commands in the dispatcher.
+  hardened validation and bounded polling, plus the UI helpers
+  signatureReadISP/signatureReadOLD. Available on both frontends: the shield
+  uses ZIF40 bit-banged SPI or the IDC06 hardware-SPI connector; the bare
+  frontend always uses the IDC06 hardware-SPI path on its direct D50-D53
+  header (logical pins 24-27, reset D53/PB0) with external target VCC.
 */
 
 #include <string.h>
 
 #include "../config.h"
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 #include "../V2commands.h"
 #include "../hal/hal.h"
@@ -166,7 +167,12 @@ void releaseIspPins(Session& s) {
     virtualSpi().end();
     zifMode(s.ZIF40_PIN_RESET, HAL_INPUT);
   }
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   setupISP(s, s.currentMCUpackage, false);   // Disconnect MCU
+#else
+  // Bare frontend has no ZIF/package power pins to disconnect; IDC06 logical
+  // pins 24-27 were released above and external target VCC stays untouched.
+#endif
   s.ispLimpStep = 0;
 }
 
@@ -182,12 +188,18 @@ void handleEnterProgmodeIsp(Session& s) {
 
   s.ispLimpStep = 0;  // every ENTER starts in the normal SPI path
 
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   // If MCU package not inserted to ZIF, change ISP target to IDC06 connector
   if (s.currentMCUpackage) {
     s.targetISP = ZIF40;
   } else {
     s.targetISP = IDC06;
   }
+#else
+  // Bare frontend has no ZIF socket: always use its direct D50-D53 IDC06-
+  // style header and never touch package power pins.
+  s.targetISP = IDC06;
+#endif
 
   s.STKP_timeout =      s.msgBuffer[1];   // 200 ms
   s.STKP_stabDelay =    s.msgBuffer[2];   // 100 ms used for pin stabilization
@@ -201,7 +213,14 @@ void handleEnterProgmodeIsp(Session& s) {
   // msgBuffer[10]- cmd3 - eq 0x00
   // msgBuffer[11]- cmd4 - eq 0x00
 
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+  // Shield: load the ZIF package/VCC pins (or baseline package-0 state for
+  // IDC06).
   setupISP(s, s.currentMCUpackage);
+#else
+  // Bare: no ZIF/package table setup; D50-D53 are fixed direct pins and
+  // target VDD is supplied externally.
+#endif
 
   resetTarget(s);
 
@@ -211,6 +230,13 @@ void handleEnterProgmodeIsp(Session& s) {
   // a crystal). The manual shield xtalSetup() helper stays available.
   if (s.targetISP == IDC06) {
     zifMode(IDC06_PIN_RESET, HAL_OUTPUT);
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+    // Bare direct header: explicit pin directions matching hardware SPI on
+    // D50(MISO)/D51(MOSI)/D52(SCK)/D53(RESET) = PB3/PB2/PB1/PB0.
+    zifMode(IDC06_PIN_MOSI, HAL_OUTPUT);
+    zifMode(IDC06_PIN_MISO, HAL_INPUT);
+    zifMode(IDC06_PIN_SCK, HAL_OUTPUT);
+#endif
     halSpiBegin();
     halSpiBeginTransaction(ispSckClockHz(s));
     zifWrite(IDC06_PIN_SCK, false);
@@ -508,5 +534,3 @@ void signatureReadOLD(Session& s) {
   s.msgLength = 1;
   stk500v2Commands(s);
 }
-
-#endif /* ATMEGAPROG_FRONTEND_SHIELD */

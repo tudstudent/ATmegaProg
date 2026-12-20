@@ -3,7 +3,7 @@
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
   Bit-banged XMEGA PDI physical layer on the shield XPROG adapter logical
-  pins (XPROG_PIN_CLK/DATA/VCC/GND). Compiled for the shield frontend only.
+  pins (XPROG_PIN_CLK/DATA/VCC/GND). Compiled on both frontends.
   VCC (logical pin 1) is kept high-impedance (input); the XMEGA target must
   be powered externally at 3.3 V (see docs/hardware/xprog_adapter.md).
 */

@@ -5,7 +5,7 @@
   ISP low-level helpers (reset control, 4-byte SPI transactions, extended
   address load, bounded ready/value polling). targetISP (Session::targetISP)
   selects between the ZIF40 bit-banged SPI path (false) and the IDC06
-  hardware-SPI path (true). Compiled for the shield frontend only.
+  hardware-SPI path (true). Compiled on both frontends (bare uses IDC06 true).
 */
 
 #pragma once

@@ -4,12 +4,12 @@
 
   ISP low-level helpers, moved from stk500v2.h and extended with
   ScratchMonkey-parity transaction selection, extended address load and
-  bounded polling. Compiled for the shield frontend only.
+  bounded polling. Compiled on both frontends (shield ZIF40/IDC06 or bare
+  direct D50-D53 IDC06-style header).
 */
 
 #include "../config.h"
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 #include "../hal/hal.h"
 #include "../programmer/session.h"
@@ -156,5 +156,3 @@ bool ispPollValue(Session& s, uint8_t cmd3, uint32_t address, uint8_t pollVal) {
     halDelayUs(10);
   }
 }
-
-#endif /* ATMEGAPROG_FRONTEND_SHIELD */

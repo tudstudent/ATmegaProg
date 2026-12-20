@@ -2,8 +2,8 @@
   hvsp.h
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
-  HVSP (high voltage serial programming) low-level helpers for the shield
-  frontend. Compiled out of the bare HVPP-only build.
+  HVSP (high voltage serial programming) low-level helpers for both
+  frontends (shield ZIF HVSP package or bare direct HVSP header).
 */
 
 #pragma once

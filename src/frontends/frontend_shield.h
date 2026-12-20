@@ -100,6 +100,22 @@ inline bool zifRead(uint8_t pinIdx) {
   return (halPinGet(port) & mask) != 0;
 }
 
+// Frontend-agnostic logical-pin lookup helpers (used by host test helpers/fake
+// targets). Shield logical pins are dense ZIF40/IDC06 indices.
+inline bool frontendLogicalPin(uint8_t pinIdx, uint8_t& port, uint8_t& mask) {
+  port = shieldPort(pinIdx);
+  mask = (uint8_t)(1u << (pinIdx & 7));
+  return true;
+}
+
+inline uint8_t frontendPinPort(uint8_t pinIdx) {
+  return shieldPort(pinIdx);
+}
+
+inline uint8_t frontendPinMask(uint8_t pinIdx) {
+  return (uint8_t)(1u << (pinIdx & 7));
+}
+
 /*
   Atomic data-bus fast path: the shield routes its data pins across ZIF ports
   and package-dependent positions, so there is no single-port fast path; the

@@ -9,12 +9,12 @@
     clock idle low, data changes on falling edge and is sampled on rising
     edge; half-bit delay = 1 us (~500 kHz nominal, well above PDI's 10 kHz
     minimum). DATA is half-duplex; VCC logical pin 1 is never driven.
-  Compiled for the shield frontend only.
+  Compiled on both frontends (shield XPROG adapter pins or bare
+  D41/D42 with external 3.3 V XMEGA supply and level-safe adapter).
 */
 
 #include "../config.h"
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 #include "../V2commands.h"
 #include "../hal/hal.h"
@@ -136,5 +136,3 @@ uint8_t pdiReceiveByte(Session& s, uint8_t& out) {
   out = data;
   return XPRG_ERR_OK;
 }
-
-#endif /* ATMEGAPROG_FRONTEND_SHIELD */

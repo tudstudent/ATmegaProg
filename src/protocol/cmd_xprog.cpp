@@ -5,8 +5,8 @@
   Shared XPROG wrapper: CMD_XPROG_SETMODE (0x51), CMD_XPROG (0x50) framing,
   protocol-level SET_PARAM, and dispatch to the TPI engine (targets/tpi.cpp)
   and PDI/XMEGA engine (targets/xmega_nvm.cpp + targets/pdi.cpp).
-  Compiled for the shield frontend only; the bare HVPP-only build rejects
-  0x50/0x51 in commands.cpp without linking any XPROG code.
+  Available on both frontends; both use the frontend XPROG_PIN_* logical
+  mapping (shield ZIF adapter pins or bare D41/D42/D43 with external VCC).
 
   Responses use STK500v2 XPROG framing:
     [0x50, subcmd, xprog_status, data...]
@@ -15,7 +15,6 @@
 
 #include "../config.h"
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 #include "../V2commands.h"
 #include "../frontends/frontend.h"
@@ -259,5 +258,3 @@ void handleXprog(Session& s) {
   // JTAG/other modes unsupported.
   respondXprog(s, subcmd, XPRG_ERR_FAILED);
 }
-
-#endif /* ATMEGAPROG_FRONTEND_SHIELD */

@@ -2,12 +2,12 @@
   bitbang_spi.cpp
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
-  Bit-banged SPI implementation, moved verbatim from zif_io.h.
+  Bit-banged SPI implementation, moved verbatim from zif_io.h. Uses the
+frontend logical pin mapping on both frontends.
 */
 
 #include "../config.h"
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 #include "../hal/hal.h"
 #include "../frontends/frontend.h"
@@ -53,5 +53,3 @@ static BitBangedSPI g_virtualSpi;
 BitBangedSPI& virtualSpi() {
   return g_virtualSpi;
 }
-
-#endif /* ATMEGAPROG_FRONTEND_SHIELD */

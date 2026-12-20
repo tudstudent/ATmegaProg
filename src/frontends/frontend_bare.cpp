@@ -2,9 +2,11 @@
   frontend_bare.cpp
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
-  Bare Mega 2560 ATmega64A fixture: capability descriptor and frontend hooks
-  (reset-low sink D40/PG1, 12 V switch D39/PG2, non-overlapping dead time).
-  Moved from frontend_bare.h; uses HAL only.
+  Bare Mega 2560 direct-wired frontend: capability descriptor and frontend
+  hooks (reset-low sink D40/PG1, 12 V switch D39/PG2, non-overlapping dead
+  time). All protocol engines (ISP, HVPP, HVSP, TPI, PDI/XPROG) are compiled
+  and dispatched; target VCC is always external (GPP CH2) and never driven by
+  the Mega. Uses HAL only.
 */
 
 #include "../config.h"
@@ -14,18 +16,39 @@
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
 
 const FrontendCaps g_frontendCaps = {
-  false,  // hasIsp
-  false,  // hasHvsp
-  true,   // hasHvpp
-  false,  // hasZif
-  false,  // hasIdc06
-  false,  // drivesVcc
-  false,  // hasHvFaultSense
+  true,   // hasIsp          direct D50-D53 header via IDC06 hardware SPI path
+  true,   // hasHvsp         bare profile 12 (8-pin) or 13 (14-pin), external VCC
+  true,   // hasHvpp         ATmega64A fixture D22-D40
+  false,  // hasZif          no ZIF socket / no package power switching
+  true,   // hasIdc06        direct D50-D53 ISP header uses IDC06 path
+  false,  // drivesVcc       GPP CH2 supplies target VDD; VCC logical 19 is no-op
+  false,  // hasHvFaultSense no VPP_CSENSE divider on bare fixture
   false,  // hasUi
   false,  // hasClockOut
-  false,  // hasTpi
-  false   // hasPdi
+  true,   // hasTpi          XPROG header D41/D42/D43, external VCC
+  true    // hasPdi          XPROG header D41/D42, external 3.3 V + level shift
 };
+
+// Release all extended protocol pins (D41-D53 and A8/A9) to inputs low,
+// preserving unrelated bits and the D39/D40 reset-driver state. PORTL bits
+// 0..7 are all extended pins (D42..D49).
+static void releaseExtendedPins() {
+  const uint8_t pg0 = (uint8_t)(1u << BARE_BIT_PG0);
+  halDdrSet(HAL_PORTG, halDdrGet(HAL_PORTG) & ~pg0);
+  halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) & ~pg0);
+
+  halDdrSet(HAL_PORTL, 0x00);
+  halPortSet(HAL_PORTL, 0x00);
+
+  const uint8_t pkMask = (uint8_t)((1u << BARE_BIT_PK0) | (1u << BARE_BIT_PK1));
+  halDdrSet(HAL_PORTK, halDdrGet(HAL_PORTK) & ~pkMask);
+  halPortSet(HAL_PORTK, halPortGet(HAL_PORTK) & ~pkMask);
+
+  const uint8_t pbMask = (uint8_t)((1u << BARE_BIT_PB0) | (1u << BARE_BIT_PB1) |
+                                   (1u << BARE_BIT_PB2) | (1u << BARE_BIT_PB3));
+  halDdrSet(HAL_PORTB, halDdrGet(HAL_PORTB) & ~pbMask);
+  halPortSet(HAL_PORTB, halPortGet(HAL_PORTB) & ~pbMask);
+}
 
 // --- frontend hooks ---------------------------------------------------------
 
@@ -37,11 +60,13 @@ void frontendInit() {
   halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) | (1 << BARE_BIT_PG1));    // D40 = 1, RESET pulled low
   halDdrSet(HAL_PORTG, halDdrGet(HAL_PORTG) | (1 << BARE_BIT_PG1));
 
-  // Bus/control/XTAL start as inputs, low (no drive into target).
+  // Bus/control/XTAL and all extended protocol pins start as inputs, low
+  // (no drive into any connected target).
   halDdrSet(HAL_PORTA, 0x00); halPortSet(HAL_PORTA, 0x00);
   halDdrSet(HAL_PORTC, 0x00); halPortSet(HAL_PORTC, 0x00);
   halDdrSet(HAL_PORTD, halDdrGet(HAL_PORTD) & ~(1 << BARE_BIT_PD7));
   halPortSet(HAL_PORTD, halPortGet(HAL_PORTD) & ~(1 << BARE_BIT_PD7));
+  releaseExtendedPins();
 }
 
 void frontendResetLow(uint8_t /*resetPin*/, bool active) {
@@ -69,16 +94,17 @@ bool frontendHvFault() {
 }
 
 void frontendDisconnect() {
-  // Keep 12 V off and RESET held low while GPP target VDD remains present.
+  // Keep 12 V off and RESET held low while external target VDD remains present.
   halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) & ~(1 << BARE_BIT_PG2));
   halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) | (1 << BARE_BIT_PG1));
   halDdrSet(HAL_PORTG, halDdrGet(HAL_PORTG) | (1 << BARE_BIT_PG2) | (1 << BARE_BIT_PG1));
 
-  // Release programming bus/control/XTAL lines.
+  // Release programming bus/control/XTAL and all extended protocol pins.
   halDdrSet(HAL_PORTA, 0x00); halPortSet(HAL_PORTA, 0x00);
   halDdrSet(HAL_PORTC, 0x00); halPortSet(HAL_PORTC, 0x00);
   halDdrSet(HAL_PORTD, halDdrGet(HAL_PORTD) & ~(1 << BARE_BIT_PD7));
   halPortSet(HAL_PORTD, halPortGet(HAL_PORTD) & ~(1 << BARE_BIT_PD7));
+  releaseExtendedPins();
 }
 
 #endif /* ATMEGAPROG_FRONTEND_BARE_MEGA2560 */

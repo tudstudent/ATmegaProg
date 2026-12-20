@@ -3,7 +3,9 @@
 
   Frontend selection (compile-time):
     1 = ATMEGAPROG_FRONTEND_SHIELD       stock ATmegaProg Mega 2560 shield/ZIF40/4053
-    2 = ATMEGAPROG_FRONTEND_BARE_MEGA2560 bare Mega 2560 + direct-wired ATmega64A fixture
+    2 = ATMEGAPROG_FRONTEND_BARE_MEGA2560 bare Mega 2560 direct-wired fixture with
+                                          HVPP/ISP/HVSP/TPI/PDI headers and external
+                                          target VCC from GPP CH2
 
   Override with -DATMEGAPROG_FRONTEND=1 or -DATMEGAPROG_FRONTEND=2
   (PlatformIO does this per environment; Arduino IDE users can edit the default below).
@@ -23,9 +25,26 @@
 #error "Unknown ATMEGAPROG_FRONTEND selection"
 #endif
 
-/* Bare fixture profile: packageTable[]/HVxPpinsTable[] index in avr_setup.h */
-#define ATMEGAPROG_BARE_FIXTURE_PACKAGE 10
+/* Bare fixture profiles: packageTable[]/HVxPpinsTable[] indices in package_db.cpp */
+#define ATMEGAPROG_BARE_FIXTURE_PACKAGE 10  /* ATmega64A HVPP fixture */
 #define ATMEGAPROG_BARE_TARGET_NAME     "ATmega64A"
+
+/*
+  Bare HVSP profile (packageTable/HVxPpinsTable index):
+    12 = 8-pin ATtiny25/45/85 (default): PEN0=SDI, PEN1=SII, PEN2=SDO
+    13 = 14-pin ATtiny24/44/84: PEN0/1/2 on D48/D49/A8, SDO on D47
+  Override with -DATMEGAPROG_BARE_HVSP_PACKAGE=13 at build time (e.g. a
+  PlatformIO build_flags entry or Arduino compiler flag). The bare frontend
+  uses this profile automatically for every HVSP ENTER; no ZIF package
+  selection command is needed (target VCC is external, reset via D39/D40).
+*/
+#ifndef ATMEGAPROG_BARE_HVSP_PACKAGE
+#define ATMEGAPROG_BARE_HVSP_PACKAGE 12
+#endif
+#if (ATMEGAPROG_BARE_HVSP_PACKAGE != 12) && \
+    (ATMEGAPROG_BARE_HVSP_PACKAGE != 13)
+#error "ATMEGAPROG_BARE_HVSP_PACKAGE must be 12 (8-pin) or 13 (14-pin)"
+#endif
 
 #define ATMEGAPROG_BAUDRATE     115200
 #define ATMEGAPROG_SPI_CLOCK    (1000000UL/6)

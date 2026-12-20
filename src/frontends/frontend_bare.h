@@ -2,36 +2,69 @@
   frontend_bare.h
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
-  Bare Arduino Mega 2560 frontend for the direct-wired ATmega64A HVPP fixture
-  (Phase B / Phase C rig schematic, Mega labels Mega_HVPP_* on D22-D39).
+  Bare Arduino Mega 2560 direct-wired frontend for all protocol engines:
+  HVPP (ATmega64A fixture), ISP (direct header), XPROG/TPI, XPROG/PDI/XMEGA
+  and HVSP (direct headers). No ZIF socket, 4053, OLED or keys are needed;
+  target VCC is ALWAYS supplied externally (GPP CH2, per-target voltage) and
+  never driven by the Mega.
 
-  Wiring / logical pin map (values 1..20 are the "logical pins" used by the
-  fixture profile in avr_setup.h):
-    1..8   DATA0..DATA7  -> D22..D29 = PA0..PA7  (PORTA)
-    9      PAGEL         -> D36      = PC1
-    10     XA1           -> D35      = PC2
-    11     XA0           -> D34      = PC3
-    12     BS1           -> D33      = PC4
-    13     BS2           -> D37      = PC0
-    14     OE            -> D31      = PC6
-    15     WR            -> D32      = PC5
-    16     RDY/BSY       -> D30      = PC7 (input)
-    17     XTAL1         -> D38      = PD7
-    18     RESET (HVPP)  -> dedicated reset frontend (see below), logical pin ignored here
-    19     VCC           -> not driven by Mega; GPP CH2 supplies 5 V (ignored here)
-    20     GND           -> common ground (ignored here)
+  Logical pin map (1..40 are the IDs used by packageTable/HVxPpinsTable and
+  the protocol engines; getOffsetPin leaves them unchanged because all bare
+  profiles use size=40):
+    1..8   DATA0..DATA7    -> D22..D29 = PA0..PA7  (PORTA)   HVPP
+    9      PAGEL           -> D36      = PC1               HVPP
+    10     XA1             -> D35      = PC2               HVPP
+    11     XA0             -> D34      = PC3               HVPP
+    12     BS1             -> D33      = PC4               HVPP
+    13     BS2             -> D37      = PC0               HVPP
+    14     OE              -> D31      = PC6               HVPP
+    15     WR              -> D32      = PC5               HVPP
+    16     RDY/BSY         -> D30      = PC7 (input)       HVPP
+    17     XTAL1           -> D38      = PD7               HVPP
+    18     RESET (HVPP/HVSP placeholder; actual reset goes through D39/D40)
+    19     VCC placeholder (no-op; external GPP CH2 target VDD; XPROG VCC)
+    20     GND placeholder (no-op; common ground hardwired; XPROG GND)
+    21     XPROG_CLK       -> D41      = PG0               TPI/PDI (TPICLK/PDI_CLK)
+    22     XPROG_DATA      -> D42      = PL7               TPI/PDI (TPIDATA/PDI_DATA, half-duplex)
+    23     XPROG_RESET     -> D43      = PL6               TPI target RESET (unused for PDI)
+    24     ISP_RESET       -> D53      = PB0               ISP direct header
+    25     ISP_MOSI        -> D51      = PB2               ISP direct header (hardware SPI)
+    26     ISP_MISO        -> D50      = PB3               ISP direct header (hardware SPI)
+    27     ISP_SCK         -> D52      = PB1               ISP direct header (hardware SPI)
+    31     HVSP_SCI        -> D44      = PL5               HVSP direct header
+    32     HVSP_SDI        -> D45      = PL4               HVSP direct header (PEN0 on 8-pin)
+    33     HVSP_SII        -> D46      = PL3               HVSP direct header (PEN1 on 8-pin)
+    34     HVSP_SDO        -> D47      = PL2               HVSP direct header (PEN2 on 8-pin)
+    35     HVSP_PEN0       -> D48      = PL1               HVSP direct header (14-pin profile 13)
+    36     HVSP_PEN1       -> D49      = PL0               HVSP direct header (14-pin profile 13)
+    37     HVSP_PEN2       -> A8/D62   = PK0               HVSP direct header (14-pin profile 13)
+    38     HVSP_PEN3       -> A9/D63   = PK1 (reserved/future)
 
-  Reset frontend (external circuit):
+  XPROG adapter macros (same names as frontend_shield.h):
+    XPROG_PIN_VCC=19, XPROG_PIN_GND=20 are no-op placeholders: the bare board
+    never switches XMEGA/TPI VCC or grounds the target; both are hardwired to
+    the external bench supply/common ground. XPROG_PIN_CLK=21, DATA=22,
+    RESET=23 map to D41/D42/D43. TPI targets accept external 5 V; XMEGA PDI
+    targets require external 3.3 V and a level-safe adapter (see
+    docs/hardware/bare_all_protocols_wiring.md).
+
+  Reset frontend (external circuit, shared by HVPP ATmega64A and HVSP targets):
     D39 = PG2 : 12 V switch enable, active HIGH (Q3/Q4 2SA1943 high-side switch)
     D40 = PG1 : reset-low sink enable, active HIGH (low-side NPN/NFET on HVPP_Reset)
     D39 and D40 are driven non-overlapping:
       hold reset low : D39=0, D40=1
       apply 12 V     : D40=0, short dead time, D39=1
       remove 12 V    : D39=0, short dead time, D40=1
+    HVPP/HVSP target RESET must be connected to the reset-driver output (via a
+    selector jumper when both fixtures are wired); never connect it to a Mega
+    GPIO. No 12 V current-sense (VPP_CSENSE) feedback exists on this frontend.
 
-  No 4053, no ZIF socket, no OLED/keys, no HV current sense on this frontend.
-  Register access now goes through the portable HAL port bank so this file
-  is Arduino-independent.
+  All extended pins are put into safe input/low state by frontendInit() and
+  frontendDisconnect(); placeholders 18/19/20 and unmapped IDs are no-ops in
+  zifMode/zifWrite/zifRead.
+
+  Register access goes through the portable HAL port bank so this file is
+  Arduino-independent.
 */
 
 #pragma once
@@ -43,14 +76,21 @@
 #error "Bare fixture frontend requires ATmega2560"
 #endif
 
-// The bare fixture supports HVPP only. These placeholders keep the shared
-// ISP/HVSP protocol code compiling without enabling it on this frontend.
-#define IDC06_PIN_RESET 0
-#define IDC06_PIN_MOSI  0
-#define IDC06_PIN_MISO  0
-#define IDC06_PIN_SCK   0
+// Direct ISP header (uses the existing IDC06/hardware-SPI and software-SPI
+// limp-mode code paths; all four pins are on PORTB).
+#define IDC06_PIN_RESET 24  // D53 = PB0
+#define IDC06_PIN_MOSI  25  // D51 = PB2
+#define IDC06_PIN_MISO  26  // D50 = PB3
+#define IDC06_PIN_SCK   27  // D52 = PB1
 
-// Logical pin IDs (must match ATMEGAPROG_BARE_FIXTURE_PACKAGE tables)
+// XPROG adapter logical pins (VCC/GND are placeholders and are never driven).
+#define XPROG_PIN_VCC   19
+#define XPROG_PIN_CLK   21
+#define XPROG_PIN_DATA  22
+#define XPROG_PIN_RESET 23
+#define XPROG_PIN_GND   20
+
+// Logical pin IDs
 #define BARE_LP_DATA0   1
 #define BARE_LP_DATA7   8
 #define BARE_LP_PAGEL   9
@@ -66,13 +106,29 @@
 #define BARE_LP_VCC     19
 #define BARE_LP_GND     20
 
+#define BARE_LP_XPROG_CLK   21
+#define BARE_LP_XPROG_DATA  22
+#define BARE_LP_XPROG_RESET 23
+#define BARE_LP_ISP_RESET   24
+#define BARE_LP_ISP_MOSI    25
+#define BARE_LP_ISP_MISO    26
+#define BARE_LP_ISP_SCK     27
+#define BARE_LP_HVSP_SCI    31
+#define BARE_LP_HVSP_SDI    32
+#define BARE_LP_HVSP_SII    33
+#define BARE_LP_HVSP_SDO    34
+#define BARE_LP_HVSP_PEN0   35
+#define BARE_LP_HVSP_PEN1   36
+#define BARE_LP_HVSP_PEN2   37
+#define BARE_LP_HVSP_PEN3   38
+
 // Digital Mega pins
-#define BARE_PIN_RESET_12V  39   // PG2
-#define BARE_PIN_RESET_LOW  40   // PG1
+#define BARE_PIN_RESET_12V  39   // PG2 (12 V high-side enable)
+#define BARE_PIN_RESET_LOW  40   // PG1 (reset-low sink enable)
 #define BARE_PIN_XTAL       38   // PD7
 
-// AVR port bit positions used by the bare fixture (same values as the AVR
-// header macros PG1/PG2/PD7/PCx, defined here without Arduino headers).
+// AVR port bit positions used by the bare frontend (same values as the AVR
+// header macros PG0..PG2/PD7/PCx, defined here without Arduino headers).
 #define BARE_BIT_PC0  0
 #define BARE_BIT_PC1  1
 #define BARE_BIT_PC2  2
@@ -82,104 +138,125 @@
 #define BARE_BIT_PC6  6
 #define BARE_BIT_PC7  7
 #define BARE_BIT_PD7  7
+#define BARE_BIT_PG0  0
 #define BARE_BIT_PG1  1
 #define BARE_BIT_PG2  2
+#define BARE_BIT_PK0  0
+#define BARE_BIT_PK1  1
+#define BARE_BIT_PB0  0
+#define BARE_BIT_PB1  1
+#define BARE_BIT_PB2  2
+#define BARE_BIT_PB3  3
+#define BARE_BIT_PL0  0
+#define BARE_BIT_PL1  1
+#define BARE_BIT_PL2  2
+#define BARE_BIT_PL3  3
+#define BARE_BIT_PL4  4
+#define BARE_BIT_PL5  5
+#define BARE_BIT_PL6  6
+#define BARE_BIT_PL7  7
 
-// PORTC bit map for logical control pins
-inline uint8_t bareCtrlMask(uint8_t pinIdx) {
+/*
+  Map a bare logical pin ID to its HAL port and bit mask. Returns false for
+  placeholders (18/19/20) and unmapped IDs (no pin is ever driven for those).
+*/
+inline bool barePinMap(uint8_t pinIdx, uint8_t& port, uint8_t& mask) {
+  if (pinIdx >= BARE_LP_DATA0 && pinIdx <= BARE_LP_DATA7) {
+    port = HAL_PORTA;
+    mask = (uint8_t)(1u << (pinIdx - BARE_LP_DATA0));
+    return true;
+  }
   switch (pinIdx) {
-    case BARE_LP_PAGEL: return (1 << BARE_BIT_PC1);  // D36
-    case BARE_LP_XA1:   return (1 << BARE_BIT_PC2);  // D35
-    case BARE_LP_XA0:   return (1 << BARE_BIT_PC3);  // D34
-    case BARE_LP_BS1:   return (1 << BARE_BIT_PC4);  // D33
-    case BARE_LP_BS2:   return (1 << BARE_BIT_PC0);  // D37
-    case BARE_LP_OE:    return (1 << BARE_BIT_PC6);  // D31
-    case BARE_LP_WR:    return (1 << BARE_BIT_PC5);  // D32
-    case BARE_LP_RDY:   return (1 << BARE_BIT_PC7);  // D30
-    default:            return 0;
+    case BARE_LP_PAGEL: port = HAL_PORTC; mask = (1u << BARE_BIT_PC1); return true;
+    case BARE_LP_XA1:   port = HAL_PORTC; mask = (1u << BARE_BIT_PC2); return true;
+    case BARE_LP_XA0:   port = HAL_PORTC; mask = (1u << BARE_BIT_PC3); return true;
+    case BARE_LP_BS1:   port = HAL_PORTC; mask = (1u << BARE_BIT_PC4); return true;
+    case BARE_LP_BS2:   port = HAL_PORTC; mask = (1u << BARE_BIT_PC0); return true;
+    case BARE_LP_OE:    port = HAL_PORTC; mask = (1u << BARE_BIT_PC6); return true;
+    case BARE_LP_WR:    port = HAL_PORTC; mask = (1u << BARE_BIT_PC5); return true;
+    case BARE_LP_RDY:   port = HAL_PORTC; mask = (1u << BARE_BIT_PC7); return true;
+    case BARE_LP_XTAL:  port = HAL_PORTD; mask = (1u << BARE_BIT_PD7); return true;
+
+    case BARE_LP_XPROG_CLK:   port = HAL_PORTG; mask = (1u << BARE_BIT_PG0); return true;
+    case BARE_LP_XPROG_DATA:  port = HAL_PORTL; mask = (1u << BARE_BIT_PL7); return true;
+    case BARE_LP_XPROG_RESET: port = HAL_PORTL; mask = (1u << BARE_BIT_PL6); return true;
+
+    case BARE_LP_ISP_RESET: port = HAL_PORTB; mask = (1u << BARE_BIT_PB0); return true;
+    case BARE_LP_ISP_MOSI:  port = HAL_PORTB; mask = (1u << BARE_BIT_PB2); return true;
+    case BARE_LP_ISP_MISO:  port = HAL_PORTB; mask = (1u << BARE_BIT_PB3); return true;
+    case BARE_LP_ISP_SCK:   port = HAL_PORTB; mask = (1u << BARE_BIT_PB1); return true;
+
+    case BARE_LP_HVSP_SCI:  port = HAL_PORTL; mask = (1u << BARE_BIT_PL5); return true;
+    case BARE_LP_HVSP_SDI:  port = HAL_PORTL; mask = (1u << BARE_BIT_PL4); return true;
+    case BARE_LP_HVSP_SII:  port = HAL_PORTL; mask = (1u << BARE_BIT_PL3); return true;
+    case BARE_LP_HVSP_SDO:  port = HAL_PORTL; mask = (1u << BARE_BIT_PL2); return true;
+    case BARE_LP_HVSP_PEN0: port = HAL_PORTL; mask = (1u << BARE_BIT_PL1); return true;
+    case BARE_LP_HVSP_PEN1: port = HAL_PORTL; mask = (1u << BARE_BIT_PL0); return true;
+    case BARE_LP_HVSP_PEN2: port = HAL_PORTK; mask = (1u << BARE_BIT_PK0); return true;
+    case BARE_LP_HVSP_PEN3: port = HAL_PORTK; mask = (1u << BARE_BIT_PK1); return true;
+    default: return false;
   }
 }
 
+// Frontend-agnostic logical-pin lookup helpers (also used by host test
+// helpers/fake targets). Unmapped placeholders yield port 0xFF / mask 0.
+inline bool frontendLogicalPin(uint8_t pinIdx, uint8_t& port, uint8_t& mask) {
+  return barePinMap(pinIdx, port, mask);
+}
+
+inline uint8_t frontendPinPort(uint8_t pinIdx) {
+  uint8_t port = 0xFF;
+  uint8_t mask = 0;
+  if (!barePinMap(pinIdx, port, mask)) return 0xFF;
+  return port;
+}
+
+inline uint8_t frontendPinMask(uint8_t pinIdx) {
+  uint8_t port = 0xFF;
+  uint8_t mask = 0;
+  if (!barePinMap(pinIdx, port, mask)) return 0;
+  return mask;
+}
+
 inline void zifMode(uint8_t pinIdx, uint8_t mode) {
-  if (pinIdx >= BARE_LP_DATA0 && pinIdx <= BARE_LP_DATA7) {
-    uint8_t mask = 1 << (pinIdx - BARE_LP_DATA0);
-    if (mode == HAL_OUTPUT) {
-      halDdrSet(HAL_PORTA, halDdrGet(HAL_PORTA) | mask);
-    } else {
-      halDdrSet(HAL_PORTA, halDdrGet(HAL_PORTA) & ~mask);
-      if (mode == HAL_INPUT_PULLUP) halPortSet(HAL_PORTA, halPortGet(HAL_PORTA) | mask);
-      else                          halPortSet(HAL_PORTA, halPortGet(HAL_PORTA) & ~mask);
-    }
-    return;
-  }
-
-  if (pinIdx == BARE_LP_XTAL) {
-    uint8_t mask = (1 << BARE_BIT_PD7);
-    if (mode == HAL_OUTPUT) {
-      halDdrSet(HAL_PORTD, halDdrGet(HAL_PORTD) | mask);
-    } else {
-      halDdrSet(HAL_PORTD, halDdrGet(HAL_PORTD) & ~mask);
-      if (mode == HAL_INPUT_PULLUP) halPortSet(HAL_PORTD, halPortGet(HAL_PORTD) | mask);
-      else                          halPortSet(HAL_PORTD, halPortGet(HAL_PORTD) & ~mask);
-    }
-    return;
-  }
-
-  uint8_t mask = bareCtrlMask(pinIdx);
-  if (!mask) return;
+  uint8_t port = 0;
+  uint8_t mask = 0;
+  if (!barePinMap(pinIdx, port, mask)) return;
 
   // RDY (PC7) is always an input; ignore attempts to drive it.
   if (pinIdx == BARE_LP_RDY) {
-    halDdrSet(HAL_PORTC, halDdrGet(HAL_PORTC) & ~mask);
-    halPortSet(HAL_PORTC, halPortGet(HAL_PORTC) & ~mask);
+    halDdrSet(port, halDdrGet(port) & ~mask);
+    halPortSet(port, halPortGet(port) & ~mask);
     return;
   }
 
   if (mode == HAL_OUTPUT) {
-    halDdrSet(HAL_PORTC, halDdrGet(HAL_PORTC) | mask);
+    halDdrSet(port, halDdrGet(port) | mask);
   } else {
-    halDdrSet(HAL_PORTC, halDdrGet(HAL_PORTC) & ~mask);
-    if (mode == HAL_INPUT_PULLUP) halPortSet(HAL_PORTC, halPortGet(HAL_PORTC) | mask);
-    else                          halPortSet(HAL_PORTC, halPortGet(HAL_PORTC) & ~mask);
+    halDdrSet(port, halDdrGet(port) & ~mask);
+    if (mode == HAL_INPUT_PULLUP) halPortSet(port, halPortGet(port) | mask);
+    else                          halPortSet(port, halPortGet(port) & ~mask);
   }
 }
 
 inline void zifWrite(uint8_t pinIdx, bool state) {
-  if (pinIdx >= BARE_LP_DATA0 && pinIdx <= BARE_LP_DATA7) {
-    uint8_t mask = 1 << (pinIdx - BARE_LP_DATA0);
-    if (state) halPortSet(HAL_PORTA, halPortGet(HAL_PORTA) | mask);
-    else       halPortSet(HAL_PORTA, halPortGet(HAL_PORTA) & ~mask);
-    return;
-  }
+  uint8_t port = 0;
+  uint8_t mask = 0;
+  if (!barePinMap(pinIdx, port, mask)) return;
+  if (pinIdx == BARE_LP_RDY) return;
 
-  if (pinIdx == BARE_LP_XTAL) {
-    if (state) halPortSet(HAL_PORTD, halPortGet(HAL_PORTD) | (1 << BARE_BIT_PD7));
-    else       halPortSet(HAL_PORTD, halPortGet(HAL_PORTD) & ~(1 << BARE_BIT_PD7));
-    return;
-  }
-
-  uint8_t mask = bareCtrlMask(pinIdx);
-  if (!mask || pinIdx == BARE_LP_RDY) return;
-
-  if (state) halPortSet(HAL_PORTC, halPortGet(HAL_PORTC) | mask);
-  else       halPortSet(HAL_PORTC, halPortGet(HAL_PORTC) & ~mask);
+  if (state) halPortSet(port, halPortGet(port) | mask);
+  else       halPortSet(port, halPortGet(port) & ~mask);
 }
 
 inline bool zifRead(uint8_t pinIdx) {
-  if (pinIdx >= BARE_LP_DATA0 && pinIdx <= BARE_LP_DATA7) {
-    uint8_t mask = 1 << (pinIdx - BARE_LP_DATA0);
-    return (halPinGet(HAL_PORTA) & mask) != 0;
-  }
-
-  if (pinIdx == BARE_LP_RDY) {
-    return (halPinGet(HAL_PORTC) & (1 << BARE_BIT_PC7)) != 0;
-  }
-
-  if (pinIdx == BARE_LP_XTAL) {
-    return (halPinGet(HAL_PORTD) & (1 << BARE_BIT_PD7)) != 0;
-  }
-
-  return false;
+  uint8_t port = 0;
+  uint8_t mask = 0;
+  if (!barePinMap(pinIdx, port, mask)) return false;
+  // HVPP control outputs 9..15 were not readable through zifRead in the
+  // original bare frontend (only DATA/RDY/XTAL and the extended pins).
+  if (pinIdx >= BARE_LP_PAGEL && pinIdx <= BARE_LP_WR) return false;
+  return (halPinGet(port) & mask) != 0;
 }
 
 /*

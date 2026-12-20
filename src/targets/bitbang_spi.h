@@ -3,7 +3,7 @@
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
   Bit-banged SPI helper (formerly zif_io.h). Pin mapping is provided by the
-  selected frontend (zifMode/zifWrite/zifRead).
+  selected frontend (zifMode/zifWrite/zifRead) on both frontends.
 */
 
 #pragma once

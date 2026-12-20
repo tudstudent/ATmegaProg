@@ -5,12 +5,12 @@
   XMEGA PDI instructions + NVM controller engine (LUFA XMEGANVM.c,
   XPROGProtocol.c protocol sequence facts; independent HAL implementation).
   All polling is bounded by a halMillis() deadline plus a hard attempt cap.
-  Compiled for the shield frontend only.
+  Compiled on both frontends (shield XPROG adapter or bare D41/D42 PDI
+  header with external 3.3 V XMEGA supply and level-safe adapter).
 */
 
 #include "../config.h"
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 #include "../V2commands.h"
 #include "../hal/hal.h"
@@ -388,5 +388,3 @@ uint8_t xmegaCrc(Session& s, uint8_t crcType, uint8_t out[3]) {
   }
   return getCrc(s, cmd, out);
 }
-
-#endif /* ATMEGAPROG_FRONTEND_SHIELD */
