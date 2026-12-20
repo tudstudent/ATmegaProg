@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1060" viewBox="0 0 1500 1060">
+<rect x="0" y="0" width="1500" height="1060" fill="#ffffff"/>
+<rect x="14" y="14" width="1472" height="1032" rx="10" fill="none" stroke="#333" stroke-width="2"/>
+<text x="36" y="52" font-family="Arial,Helvetica,sans-serif" font-size="22" font-weight="bold" text-anchor="start" fill="#111">Bare ATmega64A HVPP fixture — RESET driver (D39 12 V high-side + D40 low-side sink)</text>
+<text x="36" y="76" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="normal" text-anchor="start" fill="#555">ATmegaProg fork · frontend bare_atmega64a · standalone fixture schematic (part of this repository, not the glitch-rig sheets)</text>
+<text x="64" y="114" font-family="Arial,Helvetica,sans-serif" font-size="17" font-weight="bold" text-anchor="start" fill="#b00">+12 V  (GPP CH1)</text>
+<path d="M 64 138 L 470 138" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="64" cy="138" r="5" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<line x1="440" y1="228" x2="440" y2="292" stroke="#111" stroke-width="4"/>
+<path d="M 440 246 L 470 224" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="435.2,249.5 442.1,237.0 449.2,246.7" fill="#111"/>
+<path d="M 440 274 L 470 296" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 470 224 L 470 138" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 470 296 L 470 360" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="520" y="232" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="start" fill="#111">Q1  2SA1943 (PNP)</text>
+<text x="520" y="253" font-family="Arial,Helvetica,sans-serif" font-size="12.5" font-weight="normal" text-anchor="start" fill="#444">12 V high-side switch</text>
+<text x="476" y="222" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="normal" text-anchor="start" fill="#555">E</text>
+<text x="476" y="316" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="normal" text-anchor="start" fill="#555">C</text>
+<path d="M 330 138 L 330 167.0" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 330 231.0 L 330 260" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="317" y="167.0" width="26" height="64" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="308" y="195.0" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="end" fill="#111">R2</text>
+<text x="308" y="214.0" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="normal" text-anchor="end" fill="#111">10 kΩ</text>
+<text x="308" y="232.0" font-family="Arial,Helvetica,sans-serif" font-size="12.5" font-weight="normal" text-anchor="end" fill="#444">Q1 base pull-up</text>
+<path d="M 330 260 L 440 260" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="430" y="252" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="normal" text-anchor="end" fill="#555">B</text>
+<circle cx="390" cy="260" r="5.5" fill="#111"/>
+<path d="M 390 260 L 390 303.0" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 390 367.0 L 390 410" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="377" y="303.0" width="26" height="64" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="368" y="331.0" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="end" fill="#111">R3</text>
+<text x="368" y="350.0" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="normal" text-anchor="end" fill="#111">10 kΩ</text>
+<text x="368" y="368.0" font-family="Arial,Helvetica,sans-serif" font-size="12.5" font-weight="normal" text-anchor="end" fill="#444">Q1 base drive</text>
+<line x1="348" y1="422" x2="348" y2="478" stroke="#111" stroke-width="3.4"/>
+<line x1="364" y1="422" x2="364" y2="435" stroke="#111" stroke-width="4"/>
+<line x1="364" y1="443" x2="364" y2="457" stroke="#111" stroke-width="4"/>
+<line x1="364" y1="465" x2="364" y2="478" stroke="#111" stroke-width="4"/>
+<path d="M 364 429 L 390 429" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 390 429 L 390 410" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 364 471 L 390 471" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 390 471 L 390 490" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 364 450 L 390 450" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 390 450 L 390 471" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="367,450 380,444 380,456" fill="#111"/>
+<path d="M 390 410 L 390 410" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 390 490 L 390 550" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 390 550 L 390 562" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="370" y1="562" x2="410" y2="562" stroke="#111" stroke-width="2.8"/>
+<line x1="377" y1="570" x2="403" y2="570" stroke="#111" stroke-width="2.8"/>
+<line x1="384" y1="578" x2="396" y2="578" stroke="#111" stroke-width="2.8"/>
+<text x="390" y="595" font-family="Arial,Helvetica,sans-serif" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#333">GND</text>
+<text x="408" y="420" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="normal" text-anchor="start" fill="#555">D</text>
+<text x="408" y="488" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="normal" text-anchor="start" fill="#555">S</text>
+<text x="354" y="454" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="normal" text-anchor="end" fill="#555">G</text>
+<text x="414" y="496" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="start" fill="#111">Q2  IRLZ44N (N-MOSFET)</text>
+<path d="M 348 450 L 64 450" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="64" cy="450" r="5" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="64" y="410" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="start" fill="#111">D39  (Mega 2560 D39 / PG2)</text>
+<text x="64" y="430" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#444">12 V enable, active HIGH</text>
+<circle cx="140" cy="450" r="5.5" fill="#111"/>
+<path d="M 140 450 L 140 468.0" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 140 532.0 L 140 550" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="127" y="468.0" width="26" height="64" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="162" y="496.0" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="start" fill="#111">R1</text>
+<text x="162" y="515.0" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="normal" text-anchor="start" fill="#111">10 kΩ</text>
+<path d="M 140 550 L 140 562" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="120" y1="562" x2="160" y2="562" stroke="#111" stroke-width="2.8"/>
+<line x1="127" y1="570" x2="153" y2="570" stroke="#111" stroke-width="2.8"/>
+<line x1="134" y1="578" x2="146" y2="578" stroke="#111" stroke-width="2.8"/>
+<text x="140" y="595" font-family="Arial,Helvetica,sans-serif" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#333">GND</text>
+<path d="M 470 360 L 573.0 360" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 637.0 360 L 740 360" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="573.0" y="347" width="64" height="26" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="605.0" y="318" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="middle" fill="#111">R4</text>
+<text x="605.0" y="337" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="normal" text-anchor="middle" fill="#111">100 Ω</text>
+<text x="605.0" y="394" font-family="Arial,Helvetica,sans-serif" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#444">12 V series resistor to target RESET</text>
+<path d="M 740 360 L 1130 360" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="770" y="344" font-family="Arial,Helvetica,sans-serif" font-size="17" font-weight="bold" text-anchor="start" fill="#0a4a9a">HVPP_Reset</text>
+<circle cx="740" cy="360" r="5.5" fill="#111"/>
+<text x="740" y="124" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="middle" fill="#060">+5 V  (target VDD, GPP CH2)</text>
+<circle cx="740" cy="140" r="5" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<path d="M 740 140 L 740 218.0" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 740 282.0 L 740 360" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="727" y="218.0" width="26" height="64" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="762" y="246.0" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="start" fill="#111">R5</text>
+<text x="762" y="265.0" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="normal" text-anchor="start" fill="#111">10 kΩ</text>
+<text x="762" y="283.0" font-family="Arial,Helvetica,sans-serif" font-size="12.5" font-weight="normal" text-anchor="start" fill="#444">RESET pull-up to VDD</text>
+<circle cx="890" cy="360" r="5.5" fill="#111"/>
+<path d="M 890 360 L 890 428.0" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 890 492.0 L 890 560" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="877" y="428.0" width="26" height="64" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="912" y="456.0" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="start" fill="#111">R6</text>
+<text x="912" y="475.0" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="normal" text-anchor="start" fill="#111">330 Ω, 0.5 W</text>
+<text x="912" y="493.0" font-family="Arial,Helvetica,sans-serif" font-size="12.5" font-weight="normal" text-anchor="start" fill="#444">limits 12 V overlap current</text>
+<line x1="860" y1="588" x2="860" y2="652" stroke="#111" stroke-width="4"/>
+<path d="M 860 606 L 890 586" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 860 634 L 890 654" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="890.0,654.0 875.0,651.2 881.7,641.2" fill="#111"/>
+<path d="M 890 560 L 890 586" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 890 654 L 890 720" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 890 720 L 890 732" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="870" y1="732" x2="910" y2="732" stroke="#111" stroke-width="2.8"/>
+<line x1="877" y1="740" x2="903" y2="740" stroke="#111" stroke-width="2.8"/>
+<line x1="884" y1="748" x2="896" y2="748" stroke="#111" stroke-width="2.8"/>
+<text x="890" y="765" font-family="Arial,Helvetica,sans-serif" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#333">GND</text>
+<text x="912" y="608" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="start" fill="#111">Q3  BC548C (NPN)</text>
+<text x="912" y="628" font-family="Arial,Helvetica,sans-serif" font-size="12.5" font-weight="normal" text-anchor="start" fill="#444">low-side RESET sink</text>
+<text x="900" y="590" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="normal" text-anchor="start" fill="#555">C</text>
+<text x="900" y="662" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="normal" text-anchor="start" fill="#555">E</text>
+<text x="846" y="640" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="normal" text-anchor="end" fill="#555">B</text>
+<path d="M 860 620 L 790 620" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="790" cy="620" r="5.5" fill="#111"/>
+<path d="M 790 620 L 790 638.0" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 790 702.0 L 790 720" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="777" y="638.0" width="26" height="64" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="768" y="666.0" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="end" fill="#111">R8</text>
+<text x="768" y="685.0" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="normal" text-anchor="end" fill="#111">10 kΩ</text>
+<path d="M 790 720 L 790 732" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="770" y1="732" x2="810" y2="732" stroke="#111" stroke-width="2.8"/>
+<line x1="777" y1="740" x2="803" y2="740" stroke="#111" stroke-width="2.8"/>
+<line x1="784" y1="748" x2="796" y2="748" stroke="#111" stroke-width="2.8"/>
+<path d="M 470 620 L 660 620" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 724 620 L 790 620" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="660" y="607" width="64" height="26" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="692" y="596" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="middle" fill="#111">R7  4.7 kΩ</text>
+<circle cx="470" cy="620" r="5" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="456" y="656" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="end" fill="#111">D40  (Mega 2560 D40 / PG1)</text>
+<text x="456" y="678" font-family="Arial,Helvetica,sans-serif" font-size="12.5" font-weight="normal" text-anchor="end" fill="#444">active HIGH: sink ON → target RESET low</text>
+<rect x="1130" y="304" width="290" height="112" rx="8" fill="#f7f9ff" stroke="#335" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="1275" y="331" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="bold" text-anchor="middle" fill="#111">ATmega64A target (spare)</text>
+<text x="1275" y="356" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="normal" text-anchor="middle" fill="#111">pin 20  RESET</text>
+<text x="1275" y="378" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="normal" text-anchor="middle" fill="#444">pin 21/52 VCC = +5 V</text>
+<text x="1275" y="398" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="normal" text-anchor="middle" fill="#444">pin 22/53/63 GND</text>
+<rect x="36" y="782" width="1428" height="228" rx="8" fill="#fafafa" stroke="#888" stroke-width="1.5"/>
+<text x="54" y="808" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="bold" text-anchor="start" fill="#111">Operating notes (firmware guarantees the 2 µs non-overlap dead time between D39 and D40)</text>
+<text x="54" y="832" font-family="Arial,Helvetica,sans-serif" font-size="13.5" font-weight="normal" text-anchor="start" fill="#222">• Idle / safe state: D39 = 0, D40 = 1 → Q1 off (no 12 V), Q3 ON → RESET held low (≈ 0.3 V via R6 + Q3 Vce(sat)).</text>
+<text x="54" y="852" font-family="Arial,Helvetica,sans-serif" font-size="13.5" font-weight="normal" text-anchor="start" fill="#222">• HVPP entry: D40 = 0 (sink off) → 2 µs dead time → D39 = 1 (Q1 ON → RESET ≈ 12 V through R4 100 Ω).</text>
+<text x="54" y="872" font-family="Arial,Helvetica,sans-serif" font-size="13.5" font-weight="normal" text-anchor="start" fill="#222">• HVPP exit: D39 = 0 → 2 µs dead time → D40 = 1 (RESET low again while target VDD remains present).</text>
+<text x="54" y="892" font-family="Arial,Helvetica,sans-serif" font-size="13.5" font-weight="normal" text-anchor="start" fill="#222">• Mega reset / Hi-Z: R1 keeps Q2/Q1 off; R8 keeps Q3 off, so R5 pulls RESET to target VDD (no unintended HV or reset hold).</text>
+<text x="54" y="912" font-family="Arial,Helvetica,sans-serif" font-size="13.5" font-weight="normal" text-anchor="start" fill="#222">• Overlap fault tolerance (12 V high-side and sink both conducting): R4 + R6 limit current to ≈ 27 mA; R6 dissipates ≈ 0.25 W</text>
+<text x="54" y="932" font-family="Arial,Helvetica,sans-serif" font-size="13.5" font-weight="normal" text-anchor="start" fill="#222">   (use 0.5 W part); Q3 Vce is well below 12 V (BC548C VCEO 30 V) and Ic is below the 100 mA rating. R6 is required — do not short it.</text>
+<text x="54" y="952" font-family="Arial,Helvetica,sans-serif" font-size="13.5" font-weight="normal" text-anchor="start" fill="#222">• Verify Q3 (BC548C, TO-92) pinout against the part datasheet (commonly 1 = C, 2 = B, 3 = E with flat face toward you, leads down).</text>
+<text x="54" y="972" font-family="Arial,Helvetica,sans-serif" font-size="13.5" font-weight="normal" text-anchor="start" fill="#222">• Target VDD (+5 V) must be present before HVPP entry (GPP CH2); +12 V rail is GPP CH1; all grounds common with the Mega 2560.</text>
+<text x="36" y="1036" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="normal" text-anchor="start" fill="#666">ATmegaProg fork (GPL-3.0) · docs/hardware/bare_reset_driver.svg · 2026-12-20 · standalone fixture schematic, independent of any glitch-rig sheets</text>
+</svg>
