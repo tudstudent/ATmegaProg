@@ -636,7 +636,8 @@ tests and Python sim tests):**
 * ENTER_PP timing (fields in protocol ms unless noted): `powerOffDelay` is
   honored only when the frontend drives target VCC (`g_frontendCaps.drivesVcc`
   true, shield): explicit VCC1/VCC2 low, `DelayMs(powerOffDelay)` if nonzero,
-  VCC high. On bare (`drivesVcc` false, VCC permanently supplied by GPP CH2)
+  VCC high. On bare (`drivesVcc` false, VCC permanently supplied by the external
+target VDD supply)
   VCC toggling and `powerOffDelay` are skipped entirely. `stabDelay` adds
   `DelayMs(stabDelay)` when nonzero after the always-kept 100 µs power-up
   stabilization (both frontends). `progModeDelay` and `toggleVtg` are parsed

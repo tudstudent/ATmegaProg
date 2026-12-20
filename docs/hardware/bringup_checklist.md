@@ -12,7 +12,7 @@ Related hardware docs:
 
 - bare all-protocol pin map, ISP/XPROG/HVSP circuits and level-shifting:
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)
-- bare fixture RESET driver (D39 12 V high-side + D40 low-side sink):
+- bare fixture all-MOSFET RESET driver (Q1 IRF9540N/IRF4905 P-MOSFET high-side, Q2/Q3 IRLZ44N N-MOSFET driver/sink):
   [`bare_reset_driver.md`](bare_reset_driver.md) (SVG/PNG/PDF alongside)
 - shield XPROG adapter (reference; not used for the bare-only matrix):
   [`xprog_adapter.md`](xprog_adapter.md)
@@ -22,15 +22,15 @@ Related hardware docs:
 
 - [ ] Work on a current-limited bench supply; keep the spare target socketed
       so it can be removed quickly. Use **spare targets only**.
-- [ ] GPP-4323 **CH2 = external target VDD**, set per target:
-      **5.00 V** for ATmega64A/ATmega644/ATtiny HVSP/TPI; **3.30 V for XMEGA
-      PDI only**. Current limit start **0.10 A**, adjust only after confirming
-      quiescent draw (no target short). Common GND with Mega 2560 and target.
-      The bare Mega never drives target VCC.
-- [ ] GPP-4323 **CH1 = +12.00 V** reset-driver rail, current limit start
-      **0.10 A** (normal reset load is ~1 mA; worst-case overlap fault is
-      ~27 mA with R4+R6 = 430 Ω — see reset doc). Verify polarity before
-      connecting; never connect CH1 to a Mega GPIO or directly to a target.
+- [ ] External **target VDD supply**, set per target: **5.00 V** for
+      ATmega64A/ATmega644/ATtiny HVSP/TPI; **3.30 V for XMEGA PDI only**.
+      Current limit start **0.10 A**, adjust only after confirming quiescent
+      draw (no target short). Common ground with Mega 2560 and target. The
+      bare Mega never drives target VCC.
+- [ ] External **+12 V reset-driver supply**, current limit start **0.10 A**
+      (normal reset load is ~1 mA; worst-case overlap fault is ~27 mA with
+      R4+R6 = 430 Ω — see reset doc). Verify polarity before connecting; never
+      connect the +12 V supply to a Mega GPIO or directly to a target.
 - [ ] Connect **only the fixture/target under test** (one at a time); keep
       other headers disconnected or unpowered. The ATmega64A HVPP fixture and
       HVSP header share the `HVPP_Reset` reset-driver output: use a selector
@@ -70,18 +70,21 @@ pio run -e bare_atmega64a -t upload --upload-port COMx
 
 Reference: [`bare_reset_driver.md`](bare_reset_driver.md).
 
-- [ ] Unpowered resistance checks per the reset doc (R4≈100 Ω, R5/R1/R2/R3/
-      R8≈10 kΩ, R6≈330 Ω/0.5 W, R7≈4.7 kΩ, no Q3 C–E short).
-- [ ] With rails on and Mega idle: D39≈0 V, D40≈5 V, `HVPP_Reset`≈0.3 V
-      (target held in reset, 12 V off).
-- [ ] Scope `D39`, `D40`, `HVPP_Reset` during PP ENTER/LEAVE (and an HVSP
-      ENTER/LEAVE on the spare tiny):
+- [ ] Unpowered resistance/continuity checks per the reset doc
+      (R1/R2/R5/R8≈10 kΩ, R3/R4≈100 Ω, R6≈330 Ω/0.5 W, R7≈1 kΩ; no D–S or
+      G–S short on Q1/Q2/Q3; verify TO-220 pinout against actual datasheets).
+- [ ] With rails on and Mega idle: D39≈0 V, D40≈5 V, `HVPP_Reset`≈0.16 V
+      (≤ 0.2 V; target held in reset, 12 V off; Q1 off, Q3 on with
+      VGS≈4.55 V through R7 1 kΩ / R8 10 kΩ).
+- [ ] Scope `D39`, `D40`, Q1/Q2/Q3 gates and `HVPP_Reset` during PP
+      ENTER/LEAVE (and an HVSP ENTER/LEAVE on the spare tiny):
       - ENTER: D40 falls to 0 before D39 rises to 5 V; dead time ~2 µs
         (firmware `frontendHvOn`: D40=0 → 2 µs → D39=1); `HVPP_Reset`
-        rises to ≈12 V only after D39; never D39=D40=1 together.
+        rises to ≈11.8–11.9 V only after D39 (Q1 gate ≈0.1 V, VGS≈−11.9 V;
+        Q3 gate ≈0 V); never D39=D40=1 together.
       - LEAVE: D39 falls before D40 rises (D39=0 → 2 µs → D40=1); no 12 V
         glitch on RESET.
-      - If transistor turn-off is slower than 2 µs on the built hardware,
+      - If MOSFET turn-off is slower than 2 µs on the built hardware,
         increase the firmware dead time and re-run host timing tests before
         continuing (hardware-dependent, document the value used).
 - [ ] Scope `RDY/BSY` (D30) and `WR` (D32) during a harmless HVPP read:
@@ -103,8 +106,9 @@ three core chips: ATmega64A HVPP, ATmega644 ISP, XMEGA128 PDI.
 
 ### 3.1 ATmega64A HVPP (D22-D40 + reset driver)
 
-Connect **only a spare ATmega64A** (never the original chip). Ensure GPP CH2
-target VDD = 5.00 V and CH1 +12 V present. Use the read-only preflight:
+Connect **only a spare ATmega64A** (never the original chip). Ensure external
+target VDD = 5.00 V and external +12 V reset-driver supply present. Use the
+read-only preflight:
 
 ```powershell
 # Safe default: prints the exact command/warnings without running avrdude.
@@ -126,7 +130,7 @@ avrdude -c stk500pp -p m64a -P COMx -b 115200 -v `
       fuses or memory yet.
 - [ ] Scope/confirm RDY behavior and reset/12 V transitions; no unexpected
       current draw (`VPP_CSENSE` fault sense does not exist on bare; watch
-      CH1/CH2 current limits and the reset driver).
+      external supply current limits and the reset driver).
 - [ ] Prepare a small known test image on the host. Chip erase the spare via
       `stk500pp`, read blank flash (`0xFF`) and confirm no timeout/error.
 - [ ] Program the small test image to flash; read back and compare
@@ -144,7 +148,7 @@ avrdude -c stk500pp -p m64a -P COMx -b 115200 -v `
 
 Wire per [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)
 section 2: D53→ATmega644 DIP pin 9 RESET, D51→pin 6 MOSI, D50→pin 7 MISO,
-D52→pin 8 SCK; external 5.00 V from GPP CH2 to pins 10 (VCC) and 30 (AVCC);
+D52→pin 8 SCK; external 5.00 V target VDD supply to pins 10 (VCC) and 30 (AVCC);
 pins 11/31 GND common; 100 nF decoupling; optional 100-330 Ω series
 resistors and 10 k RESET pull-up. Confirm target VCC is 5.00 V and no short
 before applying target power.
@@ -182,7 +186,7 @@ avrdude -c stk500v2 -p m644 -P COMx -b 115200 -v `
 XMEGA VCC.** Build the bidirectional BSS138 MOSFET level shifter for PDI_DATA
 and the 3.3 V buffer/divider for PDI_CLK described in
 [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md) section 3.
-Power target VCC/AVCC from external 3.3 V GPP CH2, common GND. Confirm with a
+Power target VCC/AVCC from the external 3.3 V target VDD supply, common GND. Confirm with a
 DMM that logical VCC placeholder/pin is never driven by the Mega before
 inserting the spare.
 
@@ -243,7 +247,7 @@ reflash with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` for 14-pin ATtiny24/44/84.
 Wire per [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)
 section 4: D44 SCI, D45 SDI, D46 SII, D47 SDO; D48/D49/A8 profile-specific
 PEN pins; target RESET to the `HVPP_Reset` reset-driver output (selector
-jumper); external 5.00 V target VCC from CH2; common GND. Keep any other
+jumper); external 5.00 V target VCC from the external target VDD supply; common GND. Keep any other
 reset-driver target disconnected.
 
 Read-only preflight on a spare (avrdude's STK500v2 HVSP programmer type; it
@@ -262,9 +266,9 @@ Expected identities: ATtiny85 `1e930b` (ATtiny45 `1e9206`, ATtiny25 `1e9108`);
 ATtiny84 `1e930c` (ATtiny44 `1e9207`, ATtiny24 `1e910b`). Confirm part name
 in avrdude matches the chip marking; stop (S*) on mismatch.
 
-- [ ] Verify D39/D40 reset sequencing on scope during HVSP ENTER/LEAVE
-      (same non-overlap 2 µs dead time as HVPP; `HVPP_Reset` only to the
-      target RESET pin; never D39=D40=1).
+- [ ] Verify D39/D40/Q1/Q2/Q3 reset sequencing on scope during HVSP
+      ENTER/LEAVE (same non-overlap 2 µs dead time as HVPP; `HVPP_Reset` only
+      to the target RESET pin; never D39=D40=1; Q3 VGS≈4.55 V via R7/R8).
 - [ ] Verify PEN/SCI/SDI/SII/SDO pins on D44-D49/A8 per profile; SDO must be
       released to input after ENTER; no 12 V reaches Mega pins.
 - [ ] Read signature/fuses/lock as above; then only on spare test erase,
@@ -299,7 +303,7 @@ script on a spare only.
   off, target power removed/held safe, no further commands), record what
   failed; do not advance to the next step until reviewed.
 - **S* — Stop all:** immediately stop the entire run and remove/disable
-  power rails (CH1/CH2) for: unexpected signature/identity, overcurrent,
+  power rails (target VDD and +12 V reset-driver supplies) for: unexpected signature/identity, overcurrent,
   HV fault/abnormal current, smoke/heat/odour, target or Mega reset/brownout,
   PDI signal above 3.6 V, repeated timeouts, or any doubt about
   adapter/target wiring. Disconnect the spare target only after rails are
@@ -323,7 +327,7 @@ remains **host-verified only**.
 ## Appendix: original shield smoke order (reference only, not part of bare-only validation)
 
 Run in this order on spare targets; exact protocol/status expectations are in
-[`../test-plan.md`](../test-plan.md) and [`../test/README.md`](../test/README.md).
+[`../test-plan.md`](../test-plan.md) and [`../../test/README.md`](../../test/README.md).
 1. Serial/smoke (no target): `tools/serial_smoke.py --port COMx`.
 2. ISP: spare ATmega328P/ATtiny in ZIF/IDC06; verify scope edges and status,
    read signature, erase/program/verify, test limp-mode SCK if needed.

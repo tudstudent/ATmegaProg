@@ -14,8 +14,8 @@ Safety:
     XPROG READ_MEM (application flash by default) and XPROG LEAVE_PROGMODE
     are ever sent. No ERASE, WRITE_MEM, fuse/lock, CRC or ISP/HVPP/HVSP/TPI
     commands exist in this tool.
-  * XMEGA VCC must be external 3.3 V from GPP CH2 and PDI_CLK/PDI_DATA must go
-    through a level-safe adapter (see docs/hardware/bare_all_protocols_wiring.md).
+  * XMEGA VCC must come from an external 3.3 V target supply and PDI_CLK/PDI_DATA
+    must go through a level-safe adapter (see docs/hardware/bare_all_protocols_wiring.md).
   * Use a spare target only; run tools/serial_smoke.py first.
 
 Examples:

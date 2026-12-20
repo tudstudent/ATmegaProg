@@ -70,7 +70,7 @@ References: `analysis/01-scratchmonkey-vs-atmegaprog.md` (R1), `analysis/02-atme
 | XTAL1 | PORTD PD7 | D38 | out (clock pulses) |
 | RESET 12 V switch enable | PORTG PG2 | D39 | out, active high (12 V on) |
 | RESET low sink enable | PORTG PG1 | D40 | out, active high (sink on = RESET low) |
-| GPP VDD 5 V / 12 V rail / GND | external | — | test fixture knobs (`vdd_present`, `hv12_present`) |
+| External target VDD 5 V / +12 V reset-driver rail / common GND | external | — | test fixture knobs (`vdd_present`, `hv12_present`) |
 | XPROG_CLK | PORTG PG0 | D41 | out (TPI/PDI clock) |
 | XPROG_DATA | PORTL PL7 | D42 | half-duplex in/out |
 | XPROG_RESET | PORTL PL6 | D43 | out (TPI reset) |
@@ -156,14 +156,14 @@ uint64_t ready_at_us;        // when busy ends; 0 = ready
 Configurable knobs (test constructor/`--target-opt`): `readyAfterUs` (per op or default e.g. 100 µs), `neverReady`,
 `entryReadyUs` (default 100 µs after 12 V), `ignoreProgramEnable` (never enables -> RDY stays low),
 `minXtalPulses` (default 6; can be set to 7 to test clamp), `page_words` (default 128), `prog_enable_ok` (default all
-zero on DATA+control), `vdd_present` (GPP CH2 5 V; default true), `hv12_present` (GPP CH1; if false target never
+zero on DATA+control), `vdd_present` (external target VDD 5 V; default true), `hv12_present` (external +12 V reset-driver supply; if false target never
 enables), `fuse_write_map` (see §1.6), `chip_erase_eeprom` (default true), `drive_data_when_disabled` (default false).
 
 ### 1.2 Entry sequence detector (golden `PP-ENTER-*`, HVPE-002..011, R1 §6.2)
 
 The target observes physical pins continuously. Expected valid entry (bare):
 
-1. VDD present (GPP CH2 5 V; external, fixture knob).
+1. VDD present (external target VDD 5 V; fixture knob).
 2. Control/data bus driven low (Prog_enable = 0000). **NEEDS_DATASHEET_CONFIRMATION**: which physical ATmega64A
    pins are `Prog_enable[2:0]` and how our fixture maps them to DATA/control lines. Default model rule (matches
    firmware `setupHVxP` + `dataWrite(0x00)`): `prog_enable_ok = (PORTA==0 && control XA1/XA0/BS1/BS2/PAGEL==0)`.
