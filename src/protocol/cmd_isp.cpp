@@ -150,6 +150,26 @@ void programMemory(Session& s, bool wordBased) {
   respondOk(s);
 }
 
+// Restore safe idle after LEAVE or a failed limp-mode ENTER: release reset
+// (inactive), stop the active SPI path, drive ISP pins as inputs and
+// disconnect the package. ispLimpStep == 0 means hardware SPI is still active
+// on IDC06; limp mode already called halSpiEnd() when switching to software.
+void releaseIspPins(Session& s) {
+  resetTarget(s, false);
+  if (s.targetISP == IDC06) {
+    if (s.ispLimpStep == 0) halSpiEnd();
+    zifMode(IDC06_PIN_MOSI, HAL_INPUT);
+    zifMode(IDC06_PIN_SCK, HAL_INPUT);
+    zifMode(IDC06_PIN_RESET, HAL_INPUT);
+    zifMode(IDC06_PIN_MISO, HAL_INPUT);
+  } else {
+    virtualSpi().end();
+    zifMode(s.ZIF40_PIN_RESET, HAL_INPUT);
+  }
+  setupISP(s, s.currentMCUpackage, false);   // Disconnect MCU
+  s.ispLimpStep = 0;
+}
+
 }  // namespace
 
 void handleEnterProgmodeIsp(Session& s) {
@@ -159,6 +179,8 @@ void handleEnterProgmodeIsp(Session& s) {
   }
   uint8_t ins = 0;
   uint8_t val = 0;
+
+  s.ispLimpStep = 0;  // every ENTER starts in the normal SPI path
 
   // If MCU package not inserted to ZIF, change ISP target to IDC06 connector
   if (s.currentMCUpackage) {
@@ -183,15 +205,19 @@ void handleEnterProgmodeIsp(Session& s) {
 
   resetTarget(s);
 
+  // Shield clock-output note: ScratchMonkey's Timer1 1 MHz slave-clock output
+  // is intentionally not auto-enabled on ENTER: the stock Mega2560 shield has
+  // no safe dedicated ISP clock pin (D11 is KEY_DOWN; a ZIF XTAL pin may have
+  // a crystal). The manual shield xtalSetup() helper stays available.
   if (s.targetISP == IDC06) {
     zifMode(IDC06_PIN_RESET, HAL_OUTPUT);
     halSpiBegin();
-    halSpiBeginTransaction();
+    halSpiBeginTransaction(ispSckClockHz(s));
     zifWrite(IDC06_PIN_SCK, false);
   } else {
     zifMode(s.ZIF40_PIN_RESET, HAL_OUTPUT);
     virtualSpi().begin(s.ZIF40_PIN_MOSI, s.ZIF40_PIN_MISO, s.ZIF40_PIN_SCK); // ZIF40
-    virtualSpi().beginTransaction(vSPISettings(SPI_CLOCK, BITBANG_MSBFIRST, BITBANG_SPI_MODE0));
+    virtualSpi().beginTransaction(vSPISettings(ispSckClockHz(s), BITBANG_MSBFIRST, BITBANG_SPI_MODE0));
     zifWrite(s.ZIF40_PIN_SCK, false);
   }
 
@@ -205,30 +231,61 @@ void handleEnterProgmodeIsp(Session& s) {
     resetTarget(s);
     halDelayUs(100);
 
-    if (s.targetISP == IDC06) {
-      halSpiTransfer(s.msgBuffer[8]);
-      halSpiTransfer(s.msgBuffer[9]);
-      val = halSpiTransfer(s.msgBuffer[10]);
-      ins = halSpiTransfer(s.msgBuffer[11]);
-    } else {
-      virtualSpi().transfer(s.msgBuffer[8]);
-      virtualSpi().transfer(s.msgBuffer[9]);
-      val = virtualSpi().transfer(s.msgBuffer[10]);
-      ins = virtualSpi().transfer(s.msgBuffer[11]);
-    }
+    spi_transfer(s, s.msgBuffer[8]);
+    spi_transfer(s, s.msgBuffer[9]);
+    val = spi_transfer(s, s.msgBuffer[10]);
+    ins = spi_transfer(s, s.msgBuffer[11]);
     if (s.STKP_pollIndex == 4) val = ins;
     else if (s.STKP_pollIndex != 3) break;
     loops--;
   } while (s.STKP_pollValue != val && loops > 0);
 
-  s.progMode = STK_PROGMODE_ISP;
   uiTraceHex(s, loops, '#');
-  // send answer
-  if (!loops) {
-    respondError(s, STATUS_CMD_TOUT);
-  } else {
-    respondOk(s);
+
+  const bool pollActive =
+      (s.STKP_pollIndex == 3 || s.STKP_pollIndex == 4);
+  if (!pollActive) {
+    // Legacy no-pollIndex path unchanged: break leaves loops nonzero -> OK.
+    s.progMode = STK_PROGMODE_ISP;
+    if (!loops) {
+      respondError(s, STATUS_CMD_TOUT);
+    } else {
+      respondOk(s);
+    }
+    return;
   }
+  if (s.STKP_pollValue == val) {
+    // Normal poll succeeded (including on the last synch loop).
+    s.progMode = STK_PROGMODE_ISP;
+    respondOk(s);
+    return;
+  }
+
+  // Normal polling failed: bounded ScratchMonkey limp-mode fallback.
+  // Software SPI steps 2..7, reset pulse 50 ms high + 50 ms low per retry,
+  // pollIndex 3 captures byte 3, pollIndex 4 captures byte 4.
+  ispEnterSoftwareSpi(s);
+  bool limpOk = false;
+  while (!limpOk && ispSlowdownSoftwareSpi(s)) {
+    ispLimpResetPulse(s);
+    spi_transfer(s, s.msgBuffer[8]);
+    spi_transfer(s, s.msgBuffer[9]);
+    const uint8_t b3 = spi_transfer(s, s.msgBuffer[10]);
+    const uint8_t b4 = spi_transfer(s, s.msgBuffer[11]);
+    const uint8_t resp = (s.STKP_pollIndex == 4) ? b4 : b3;
+    limpOk = (resp == s.STKP_pollValue);
+  }
+  if (limpOk) {
+    s.progMode = STK_PROGMODE_ISP;
+    respondOk(s);
+    return;
+  }
+
+  // All limp retries exhausted: restore sane idle pins and report
+  // ScratchMonkey-parity STATUS_CMD_FAILED (STKError = cmd).
+  releaseIspPins(s);
+  s.progMode = STK_PROGMODE_NONE;
+  respondFailed(s);
 }
 
 void handleLeaveProgmodeIsp(Session& s) {
@@ -237,19 +294,7 @@ void handleLeaveProgmodeIsp(Session& s) {
   // msgBuffer[1];   // preDelay  (in ms)
   // msgBuffer[2];   // postDelay (in ms)
 
-  resetTarget(s, false);
-
-  if (s.targetISP == IDC06) {
-    halSpiEnd();
-    zifMode(IDC06_PIN_MOSI, HAL_INPUT);
-    zifMode(IDC06_PIN_SCK, HAL_INPUT);
-    zifMode(IDC06_PIN_RESET, HAL_INPUT);
-  } else {
-    virtualSpi().end();
-    zifMode(s.ZIF40_PIN_RESET, HAL_INPUT);
-  }
-
-  setupISP(s, s.currentMCUpackage, false);   // Disconnet MCU
+  releaseIspPins(s);
 
   s.progMode = STK_PROGMODE_NONE;
   s.newClear = true;

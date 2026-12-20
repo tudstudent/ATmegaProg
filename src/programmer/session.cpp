@@ -15,7 +15,7 @@
     PARAM_RESET_POLARITY_VAL = 1, PARAM_CONTROLLER_INIT_VAL = 0,
     PARAM_DISCHARGEDELAY_VAL = 0, statusLedMask = 0,
     controlStack = {0}, controlStackLoaded = false, xprogMode = 0
-    ZIF40_PIN_* = 0, targetISP = false (ZIF40), STKError = 0,
+    ZIF40_PIN_* = 0, targetISP = false (ZIF40), ispLimpStep = 0, STKError = 0,
     progMode = STK_PROGMODE_NONE, signature = {0,0,0}, newClear = true,
     STKdump = false, viewMode = 0, currentMCU = {0}, currentMCUpackage = 0,
     HVPP = {0}, HVSP = {0}

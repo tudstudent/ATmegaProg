@@ -308,12 +308,6 @@ void halSpiBegin(void) {
   hosthal::detail::st().spiBeginCnt++;
   hosthal::detail::logEvent(hosthal::EventType::SpiBegin);
 }
-// Old no-arg HAL signature still used by the pre-SCK firmware; the new
-// clockHz overload records the configured rate for the new tests.
-void halSpiBeginTransaction(void) {
-  hosthal::detail::st().spiBeginTxCnt++;
-  hosthal::detail::logEvent(hosthal::EventType::SpiBeginTransaction);
-}
 void halSpiBeginTransaction(uint32_t clockHz) {
   hosthal::detail::st().spiClockHz = clockHz;
   hosthal::detail::st().spiBeginTxCnt++;

@@ -64,7 +64,7 @@ void    halSerialWrite(uint8_t b);
 
 /* ---- hardware SPI (shield IDC06 path) ---- */
 void    halSpiBegin(void);
-void    halSpiBeginTransaction(void);
+void    halSpiBeginTransaction(uint32_t clockHz);
 void    halSpiEnd(void);
 uint8_t halSpiTransfer(uint8_t b);
 

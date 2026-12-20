@@ -17,9 +17,30 @@ struct Session;
 #define ZIF40 false
 #define IDC06 true
 
+// ISP SCK rate mapping (ScratchMonkey SetupHardwareSPI semantics):
+//   PARAM_SCK_DURATION_VAL == 0 -> 2,000,000 Hz (16 MHz / 8)
+//   PARAM_SCK_DURATION_VAL == 1 ->   500,000 Hz (16 MHz / 32)
+//   anything else (default 4)   ->   125,000 Hz (16 MHz / 128)
+// Nominal target clock; AVR SPISettings may quantize to the nearest divider.
+uint32_t ispSckClockHz(const Session& s);
+
 void resetTarget(Session& s, bool val = true);
-// Send one byte over the selected ISP SPI path.
+// Send one byte over the active ISP SPI path: software-SPI limp mode when
+// Session::ispLimpStep != 0, else IDC06 hardware SPI or ZIF40 bit-banged SPI.
 uint8_t spi_transfer(Session& s, uint8_t b);
+
+// Software-SPI limp mode (ScratchMonkey SMoHWIF_ISP):
+// - ispEnterSoftwareSpi stops the normal SPI path, switches the active ISP
+//   logical pins (IDC06 or ZIF40) to software SPI (MOSI/SCK output, MISO
+//   input) and sets Session::ispLimpStep = 1.
+// - ispSlowdownSoftwareSpi pre-increments the step and returns false once it
+//   reaches 8; retries therefore run at steps 2..7 with quarter-cycle delays
+//   1<<step us = 4, 8, 16, 32, 64, 128 us (bounded).
+// - ispLimpResetPulse performs the ScratchMonkey retry reset sequence:
+//   RESET high (inactive), SCK low, 50 ms, RESET low (active), 50 ms.
+void ispEnterSoftwareSpi(Session& s);
+bool ispSlowdownSoftwareSpi(Session& s);
+void ispLimpResetPulse(Session& s);
 
 // ScratchMonkey SPITransaction(sendData, responseIndex): send four bytes
 // (sendData[0..3] or a,b,c,d) and return the byte received during the

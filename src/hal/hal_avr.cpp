@@ -18,8 +18,8 @@ void halSpiBegin(void) {
   SPI.begin();
 }
 
-void halSpiBeginTransaction(void) {
-  SPI.beginTransaction(SPISettings(SPI_CLOCK, MSBFIRST, SPI_MODE0));
+void halSpiBeginTransaction(uint32_t clockHz) {
+  SPI.beginTransaction(SPISettings(clockHz, MSBFIRST, SPI_MODE0));
 }
 
 void halSpiEnd(void) {
