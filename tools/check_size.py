@@ -7,8 +7,8 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         45,940 B flash / 1,902 B RAM (see BASELINE_HISTORY)
-    bare_atmega64a 26,246 B flash /   639 B RAM (see BASELINE_HISTORY)
+    shield         45,922 B flash / 1,904 B RAM (see BASELINE_HISTORY)
+    bare_atmega64a 26,928 B flash /   641 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -105,18 +105,27 @@ TOLERANCE_DEFAULT = 0.05
 #     baseline update: new +5% limits int(45940*1.05)=48237 B flash /
 #     int(1902*1.05)=1997 B RAM (shield) and int(26246*1.05)=27558 B flash /
 #     int(639*1.05)=670 B RAM (bare).
+#   feature/pdi-usart-cleanup: removed 35 legacy non-AVR AT89/MCS-51 names from
+#     signatureTable, added the optional hardware-USART3 PDI fast path (HAL
+#     USART3 synchronous 8E2 code on AVR, Session xprogPdiUsart flag, vendor
+#     XPROG parameter 0xE0, host byte-level PDI tests) and docs/tests cleanup.
+#     Actual sizes: shield 45922 B flash (-18) / 1904 B RAM (+2);
+#     bare 26928 B flash (+682) / 641 B RAM (+2). Explicit baseline update:
+#     baselines set to 45922 / 1904 (shield) and 26928 / 641 (bare); new +5%
+#     limits int(45922*1.05)=48218 B flash / int(1904*1.05)=1999 B RAM
+#     (shield), int(26928*1.05)=28274 B flash / int(641*1.05)=673 B RAM (bare).
 ENVS = {
     "shield": {
-        "baseline_flash": 45940,  # combined integration baseline (see BASELINE_HISTORY)
-        "baseline_ram": 1902,  # updated for UPDI engine; see BASELINE_HISTORY
+        "baseline_flash": 45922,  # updated in feature/pdi-usart-cleanup (see BASELINE_HISTORY)
+        "baseline_ram": 1904,  # updated in feature/pdi-usart-cleanup (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 26246,  # combined integration baseline (see BASELINE_HISTORY)
-        "baseline_ram": 639,  # updated for UPDI engine; see BASELINE_HISTORY
+        "baseline_flash": 26928,  # updated in feature/pdi-usart-cleanup (see BASELINE_HISTORY)
+        "baseline_ram": 641,  # updated in feature/pdi-usart-cleanup (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [

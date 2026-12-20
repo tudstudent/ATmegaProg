@@ -149,6 +149,16 @@ int spiEndCount();
 // Last clock rate (Hz) passed to halSpiBeginTransaction(clockHz).
 uint32_t spiBeginTransactionClockHz();
 
+// ---- optional hardware-USART PDI fast path (halPdiUsart*) ----
+typedef void (*PdiUsartTxHook)(void* ctx, uint8_t value);
+typedef bool (*PdiUsartRxHook)(void* ctx, uint8_t* value);
+void setPdiUsartHooks(PdiUsartTxHook tx, PdiUsartRxHook rx, void* ctx);
+bool pdiUsartActive();
+int pdiUsartBeginCount();
+int pdiUsartEndCount();
+int pdiUsartBeginRxCount();
+const std::vector<uint8_t>& pdiUsartTxLog();
+
 // ---- clock output (shield Timer2 stand-in) ----
 bool clockOutActive();
 uint8_t clockOutPort();

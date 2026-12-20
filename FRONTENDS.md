@@ -29,20 +29,18 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | HVPP | yes (ZIF package profiles 1/2/3/6/7) | yes (target-independent fixed-signal fixture D22-D40 + D39/D40 reset driver; any HVPP target via passive adapter and host control stack) |
 | HVSP (+ STK600 aliases 0x3D/0x3E) | yes (ZIF packages 4/5) | yes (direct header D44-D49/A8 + reset driver; wiring presets 12/13; any HVSP part via passive adapter, including ATtiny15L 16-pulse SCI mode) |
 | XPROG/TPI (reduced-core tinyAVR) | yes via ZIF XPROG adapter | yes via direct D41/D42/D43 header, external VCC |
-| XPROG/PDI (XMEGA NVM) | yes via ZIF XPROG adapter | yes via D41/D42 + external 3.3 V + level-safe adapter |
+| XPROG/PDI (XMEGA NVM) | yes via ZIF XPROG adapter (software bit-bang; optional USART3 fast path on D14/D15 + XCK3 TQFP pin 65) | yes via D41/D42 + external 3.3 V + level-safe adapter (software bit-bang; same optional USART3 fast path on D14/D15 + XCK3 TQFP pin 65) |
 | XPROG/UPDI (tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related) | yes via ZIF XPROG adapter DATA pin 3 only, external target VCC | yes via D42 DATA only + external target VCC (+ external DATA pull-up; level-safe adapter for 3.3 V parts) |
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
 | Target VCC switching | yes | no (target VDD always from an external target VDD supply) |
 | HV fault sense (`VPP_CSENSE`) / clock-out | yes | no (fault sense always false; no clock-out) |
 
-Not supported on either frontend: JTAG, debugWIRE, the XMEGA PDI
-hardware-USART fast path (PDI is software bit-bang), and MCS-51/AT89
-programming. UPDI is implemented on both frontends (host-tested only; hardware
-bring-up pending) with no NVMCTRL CRC (`XPRG_CMD_CRC` returns FAILED), no APP/BOOT
+UPDI is implemented on both frontends (host-tested only; hardware bring-up
+pending) with no NVMCTRL CRC (`XPRG_CMD_CRC` returns FAILED), no APP/BOOT
 section erase, and no 12 V HV-UPDI activation (`XPRG_PARAM_12V_UPDI_ACTIVATION=1`
 returns `XPRG_ERR_ILLEGAL_PARAM`; locked parts use software
 chip-erase-to-enter unlock, while fuse-disabled UPDI needs an external HV-UPDI
-programmer). Hardware/electrical requirements for the bare direct-wire setup:
+programmer). Hardware/electrical requirements for the direct-wire setups:
 
 - Classic AVR ISP/HVPP/HVSP targets require **external target VCC** on bare
   (5 V for classic AVR/HVSP parts; XMEGA is 3.3 V only). The bare `VCC`/`GND`
@@ -50,9 +48,14 @@ programmer). Hardware/electrical requirements for the bare direct-wire setup:
 - UPDI requires an external target VCC supply (5 V or 3.3 V per part), an
   external pull-up on the single-wire DATA line to target VDD, and level-safe
   wiring for 3.3 V-class parts because Mega I/O is 5 V.
-- XMEGA PDI on bare requires an external 3.3 V target supply and a level-safe
-  adapter on PDI_CLK/PDI_DATA because Mega outputs 5 V and XMEGA is a 3.3 V
-  part; see [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
+- XMEGA PDI requires an external 3.3 V target supply and a level-safe adapter
+  on PDI_CLK/PDI_DATA because Mega outputs 5 V and XMEGA is a 3.3 V part.
+  The optional hardware-USART PDI fast path uses USART3 TXD3=D14 and RXD3=D15
+  (each through 220 ? to PDI_DATA) plus XCK3=PJ2 (ATmega2560 TQFP-100 pin 65,
+  not on Arduino headers) to PDI_CLK; enable it with XPROG vendor parameter
+  `PDI_USART (0xE0) = 1` (default 0 = bit-bang on the XPROG header). See
+  [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
+  and [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
 - The bare headers expose the same protocol functionality as the shield on
   fixed Mega pins; the user adds the passive package adapters and reset driver
   described in [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md) and [`docs/hardware/bare_reset_driver.md`](docs/hardware/bare_reset_driver.md).
@@ -144,7 +147,10 @@ preserve unrelated port bits and the D39/D40 reset-driver state.
 XPROG adapter macros on bare: `XPROG_PIN_VCC=19`, `XPROG_PIN_CLK=21`,
 `XPROG_PIN_DATA=22`, `XPROG_PIN_RESET=23`, `XPROG_PIN_GND=20` (UPDI uses only
 DATA 22/D42; VCC/GND are no-op placeholders; external supply required).
-Shield keeps its own 1/2/3/4/40 macros unchanged.
+Shield keeps its own 1/2/3/4/40 macros unchanged. The optional PDI
+hardware-USART fast path is selected by XPROG SET_PARAM `PDI_USART (0xE0)=1`
+and uses USART3 pins D14/D15 plus XCK3 (ATmega2560 TQFP pin 65) on either
+frontend; all XPROG header pins are inputs in that mode.
 
 ### ISP on bare
 

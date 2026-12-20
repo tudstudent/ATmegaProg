@@ -49,6 +49,15 @@ struct State {
   int spiEndCnt = 0;
   uint32_t spiClockHz = 0;
 
+  bool pdiUsartActive = false;
+  int pdiUsartBeginCnt = 0;
+  int pdiUsartEndCnt = 0;
+  int pdiUsartBeginRxCnt = 0;
+  std::vector<uint8_t> pdiUsartTx;
+  PdiUsartTxHook pdiUsartTxHook = nullptr;
+  PdiUsartRxHook pdiUsartRxHook = nullptr;
+  void* pdiUsartCtx = nullptr;
+
   bool clockActive = false;
   uint8_t clockPort = 0;
   uint8_t clockMask = 0;
@@ -230,6 +239,18 @@ int spiBeginTransactionCount() { return detail::st().spiBeginTxCnt; }
 int spiEndCount() { return detail::st().spiEndCnt; }
 uint32_t spiBeginTransactionClockHz() { return detail::st().spiClockHz; }
 
+void setPdiUsartHooks(PdiUsartTxHook tx, PdiUsartRxHook rx, void* ctx) {
+  detail::State& s = detail::st();
+  s.pdiUsartTxHook = tx;
+  s.pdiUsartRxHook = rx;
+  s.pdiUsartCtx = ctx;
+}
+bool pdiUsartActive() { return detail::st().pdiUsartActive; }
+int pdiUsartBeginCount() { return detail::st().pdiUsartBeginCnt; }
+int pdiUsartEndCount() { return detail::st().pdiUsartEndCnt; }
+int pdiUsartBeginRxCount() { return detail::st().pdiUsartBeginRxCnt; }
+const std::vector<uint8_t>& pdiUsartTxLog() { return detail::st().pdiUsartTx; }
+
 bool clockOutActive() { return detail::st().clockActive; }
 uint8_t clockOutPort() { return detail::st().clockPort; }
 uint8_t clockOutMask() { return detail::st().clockMask; }
@@ -359,6 +380,34 @@ uint8_t halSpiTransfer(uint8_t b) {
   s.spiMiso.push_back(r);
   hosthal::detail::logEvent(hosthal::EventType::SpiTransfer, b, r);
   return r;
+}
+
+void halPdiUsartBegin(void) {
+  hosthal::detail::State& s = hosthal::detail::st();
+  s.pdiUsartActive = true;
+  s.pdiUsartBeginCnt++;
+  hosthal::detail::logEvent(hosthal::EventType::PinMode, 0xFE, 1);
+}
+void halPdiUsartEnd(void) {
+  hosthal::detail::State& s = hosthal::detail::st();
+  s.pdiUsartActive = false;
+  s.pdiUsartEndCnt++;
+  hosthal::detail::logEvent(hosthal::EventType::PinMode, 0xFE, 0);
+}
+void halPdiUsartSendByte(uint8_t b) {
+  hosthal::detail::State& s = hosthal::detail::st();
+  s.pdiUsartTx.push_back(b);
+  hosthal::detail::logEvent(hosthal::EventType::SpiTransfer, 0x100u + b, 0);
+  if (s.pdiUsartTxHook) s.pdiUsartTxHook(s.pdiUsartCtx, b);
+}
+void halPdiUsartBeginRx(void) {
+  hosthal::detail::st().pdiUsartBeginRxCnt++;
+}
+bool halPdiUsartRecvByte(uint8_t& out) {
+  hosthal::detail::State& s = hosthal::detail::st();
+  s.pdiUsartBeginRxCnt++;
+  if (!s.pdiUsartRxHook) return false;
+  return s.pdiUsartRxHook(s.pdiUsartCtx, &out);
 }
 
 void halClockOutStart(uint8_t port, uint8_t bitMask) {

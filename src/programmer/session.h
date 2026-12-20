@@ -44,8 +44,8 @@ struct Session {
   uint8_t STKP_cmdexeDelay;       // Delay (in ms) used for EnterProgMode command execution
   uint8_t STKP_synchLoops;        // Number of synchronization loops
   uint8_t STKP_byteDelay;         // Delay (in ms) between each byte in EnterProgMode
-  uint8_t STKP_pollValue;         // Poll value: 0x53 for AVR, 0x69 for AT89xx
-  uint8_t STKP_pollIndex;         // Start address, received byte: 0 = no polling, 3 = AVR, 4 = AT89xx
+  uint8_t STKP_pollValue;         // Poll value (AVR 0x53; 0x69 is the legacy MCS-51 convention)
+  uint8_t STKP_pollIndex;         // Start address, received byte: 0 = no polling, 3 = AVR, 4 = legacy MCS-51 poll index
   uint8_t STKP_progModeDelay;     // Delay (in ms) in connection with EnterProgMode
   uint8_t STKP_latchCycles;       // Number of xtal cycles used to latch OSCCAL
   uint8_t STKP_toggleVtg;         // Toggle Vtg when entering prog.mode (0=no, 1=yes)
@@ -64,6 +64,7 @@ struct Session {
   uint16_t xprogUpdiNvmBase;      // default 0x1000 (UPDI XPRG_PARAM_NVMCMD_ADDRX)
   uint8_t xprogUpdiNvmVer;        // SIB NVM version char ('0','2'..'6'); 0xFF unknown
   uint8_t xprogUpdiFlags;         // XPROG_UPDI_FLAG_*
+  bool    xprogPdiUsart;          // PDI fast path over ATmega2560 USART3 (XPROG vendor param 0xE0)
 
   /* ---- Writeable parameter values ---- */
   uint8_t PARAM_VTARGET_VAL;          // default 50

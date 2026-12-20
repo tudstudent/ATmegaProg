@@ -372,6 +372,18 @@ maximum). Never connect Mega D41/D42 directly to an XMEGA.** Use an external
   `python tools/xprog_pdi_smoke.py --port COMx --allow-pdi-read` for a
   read-only PDI ENTER + READ_MEM + LEAVE check.
 
+### Optional hardware-USART PDI fast path (D14/D15 + XCK3 TQFP pin 65)
+
+The default bare PDI wiring uses the XPROG header D41 (CLK) / D42 (DATA) with
+the software bit-bang transport. For the optional 2 MHz hardware-USART3 fast
+path (`XPRG_PARAM_PDI_USART (0xE0) = 1`): connect D14 (TXD3/PJ1) through 220 ?
+and D15 (RXD3/PJ0) through a second 220 ? resistor to PDI_DATA; connect
+XCK3/PJ2 (ATmega2560 TQFP-100 pin 65, not on the Arduino headers) to
+PDI_CLK; common GND and external 3.3 V XMEGA VCC as above. Use level-safe
+wiring for the 3.3 V target (Mega 2560 outputs are 5 V). In this mode D41/D42
+and the rest of the XPROG header stay inputs. See
+[`xprog_adapter.md`](xprog_adapter.md) for the full signal table and timing.
+
 ### UPDI direct wiring (external target VCC, DATA D42 only)
 
 Supported UPDI families are handled at family level (no per-device table):

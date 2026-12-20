@@ -72,6 +72,18 @@ uint8_t halSpiTransfer(uint8_t b);
 void    halClockOutStart(uint8_t port, uint8_t bitMask);
 void    halClockOutStop(void);
 
+/* ---- optional hardware-USART synchronous PDI fast path ----
+   ATmega2560 USART3: TXD3=D14/PJ1, RXD3=D15/PJ0, XCK3=PJ2 (TQFP-100 pin 65).
+   The application wires TXD3 and RXD3 each through a 220 ohm resistor to
+   the target PDI_DATA line, and XCK3 directly to PDI_CLK, with a common
+   ground. Target VCC is always supplied externally; 3.3 V XMEGA targets
+   require level-safe wiring. */
+void    halPdiUsartBegin(void);            // pin enable sequence + configure 2 MHz sync 8E2 master + 24 idle clocks
+void    halPdiUsartEnd(void);              // disable USART, tristate TXD/RXD/XCK
+void    halPdiUsartSendByte(uint8_t b);    // transmit one 8E2 frame
+void    halPdiUsartBeginRx(void);          // switch USART to RX (release TXD)
+bool    halPdiUsartRecvByte(uint8_t& out); // bounded RX wait; false on timeout
+
 #if defined(__AVR__)
 #include "hal_avr.h"
 #endif
