@@ -26,7 +26,7 @@ using cmdtest::fresh;
 using cmdtest::hasEvent;
 using cmdtest::hasHardwareActivity;
 
-TEST_CASE(commands_baseline_hvpp_program_flash_page_trace) {
+TEST_CASE(commands_hvpp_program_flash_page_trace) {
   Session s = fresh();
   s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
   frontendInit();
@@ -77,15 +77,18 @@ TEST_CASE(commands_baseline_hvpp_program_flash_page_trace) {
     CHECK_EQ((int)(ev[wrLow + 2].b & wrMask), (int)wrMask);
   }
 
-  // BASELINE: word mode (mode bit0 == 0) is a silent no-op returning OK.
+  // Hardened: word mode (mode bit0 == 0) is unsupported and cleanly
+  // rejected before any pin activity; address is unchanged.
   hosthal::clearEvents();
   out = testutil::send(s, 0x20,
                        {CMD_PROGRAM_FLASH_PP, 0x00, 0x04, 0x00, 0x05,
                         0x55, 0x66, 0x77, 0x88});
-  expectSimpleResponse(out, 0x20, CMD_PROGRAM_FLASH_PP, STATUS_CMD_OK);
+  expectSimpleResponse(out, 0x20, CMD_PROGRAM_FLASH_PP, STATUS_CMD_FAILED);
+  CHECK_EQ((int)s.STKError, CMD_PROGRAM_FLASH_PP);
   CHECK_EQ(s.STKP_address, (uint32_t)0x102);
-  CHECK(countBitTransitions(pagelPort, pagelMask) == 0);
-  CHECK(countBitTransitions(wrPort, wrMask, 0, (size_t)-1, true) == 0);
+  CHECK_EQ(countBitTransitions(pagelPort, pagelMask), 0);
+  CHECK_EQ(countBitTransitions(wrPort, wrMask, 0, (size_t)-1, true), 0);
+  CHECK(!hasHardwareActivity());
 
   // Last-page flag (bit6) without commit: load + loadCommand(0x00), no WR pulse.
   hosthal::clearEvents();

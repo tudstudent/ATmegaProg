@@ -234,6 +234,93 @@ class HvppSimTests(unittest.TestCase):
             frame = client.transact(s.CMD_ENTER_PROGMODE_PP, enter,
                                     expect_status=s.STATUS_CMD_TOUT)
             self.assertEqual(frame.status, s.STATUS_CMD_TOUT)
+            # No package -> still not in HVPP mode, so LEAVE is rejected too.
+            client.transact(s.CMD_LEAVE_PROGMODE_PP, b"",
+                            expect_status=s.STATUS_CMD_FAILED)
+
+    def test_hvpp_mode_gating_validation_and_poll_semantics(self) -> None:
+        enter = s.payload_enter_progmode_pp(stab_delay=10, progmode_delay=0,
+                                            latch_cycles=6, toggle_vtg=0,
+                                            power_off_delay=0, reset_delay_ms=0,
+                                            reset_delay_100us=0)
+        # No --ext: RDY/BSY stays low, so ENTER times out but still enters
+        # HVPP mode (RDY_BSY_TOUT); all PP data commands remain usable.
+        with running_sim("bare", "--package=10") as (_t, client, _p):
+            # Outside HVPP mode every data/control command including LEAVE fails.
+            client.transact(s.CMD_CHIP_ERASE_PP, bytes([0, 5]),
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_READ_SIGNATURE_PP, b"\x00",
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_LEAVE_PROGMODE_PP, b"",
+                            expect_status=s.STATUS_CMD_FAILED)
+            # Malformed ENTER body (len < 8) is rejected before pins.
+            client.transact(s.CMD_ENTER_PROGMODE_PP, b"\x0a\x00",
+                            expect_status=s.STATUS_CMD_FAILED)
+            frame = client.transact(s.CMD_ENTER_PROGMODE_PP, enter,
+                                    expect_status=s.STATUS_RDY_BSY_TOUT)
+            self.assertEqual(frame.status, s.STATUS_RDY_BSY_TOUT)
+            # pollTimeout == 0: OK immediately even though RDY is low.
+            self.assertTrue(client.transact(s.CMD_CHIP_ERASE_PP,
+                                            bytes([0, 0])).is_ok())
+            # pollTimeout 1 ms with RDY low -> RDY/BSY timeout.
+            client.transact(s.CMD_CHIP_ERASE_PP, bytes([0, 1]),
+                            expect_status=s.STATUS_RDY_BSY_TOUT)
+            # Word mode / odd or oversized reads / bad fuse index / truncated data.
+            client.transact(s.CMD_PROGRAM_FLASH_PP,
+                            bytes([0, 2, 0x00, 5, 0xAA, 0x55]),
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_PROGRAM_FLASH_PP,
+                            bytes([0, 4, 0x81, 5, 0xAA, 0x55]),
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_READ_FLASH_PP, bytes([0, 1]),
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_READ_FLASH_PP, bytes([0x01, 0x12]),
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_READ_EEPROM_PP, bytes([0x01, 0x11]),
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_PROGRAM_FUSE_PP,
+                            bytes([3, 0xE2, 0, 5]),
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_READ_FUSE_PP, b"\x03",
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_PROGRAM_EEPROM_PP,
+                            bytes([0, 1, 0x00, 5, 0xAA]),
+                            expect_status=s.STATUS_CMD_FAILED)
+            # Normal leave still works.
+            self.assertTrue(client.transact(s.CMD_LEAVE_PROGMODE_PP, b"").is_ok())
+
+    def test_hvpp_fuse_lock_signature_with_rdy_high(self) -> None:
+        args = ("--package=10", "--ext=C:0x80:0x80", "--ext=A:0xFF:0x5A")
+        with running_sim("bare", *args) as (_t, client, _p):
+            enter = s.payload_enter_progmode_pp(stab_delay=10, progmode_delay=0,
+                                                latch_cycles=6, toggle_vtg=0,
+                                                power_off_delay=0, reset_delay_ms=0,
+                                                reset_delay_100us=0)
+            self.assertTrue(client.transact(s.CMD_ENTER_PROGMODE_PP, enter).is_ok())
+            for fuse in (0, 1, 2):
+                self.assertTrue(client.transact(
+                    s.CMD_PROGRAM_FUSE_PP,
+                    s.payload_program_fuse_pp(fuse, 0xA5, 0, 5)).is_ok())
+                frame = client.transact(s.CMD_READ_FUSE_PP,
+                                        s.payload_read_fuse_pp(fuse))
+                self.assertEqual(frame.payload, b"\x5a")
+            client.transact(s.CMD_READ_FUSE_PP, s.payload_read_fuse_pp(3),
+                            expect_status=s.STATUS_CMD_FAILED)
+            self.assertTrue(client.transact(
+                s.CMD_PROGRAM_LOCK_PP,
+                s.payload_program_lock_pp(0xFC, 0, 5)).is_ok())
+            self.assertEqual(client.transact(
+                s.CMD_READ_LOCK_PP, s.payload_read_lock_pp()).payload, b"\x5a")
+            self.assertEqual(client.transact(
+                s.CMD_READ_SIGNATURE_PP, s.payload_read_signature_pp(0)).payload,
+                b"\x5a")
+            self.assertEqual(client.transact(
+                s.CMD_READ_OSCCAL_PP, s.payload_read_osccal_pp()).payload, b"\x5a")
+            # 272-byte flash read is the max accepted response body (275 bytes).
+            frame = client.transact(s.CMD_READ_FLASH_PP,
+                                    s.payload_read_mem_pp(272))
+            self.assertEqual(len(frame.body), 275)
+            self.assertEqual(frame.status, s.STATUS_CMD_OK)
             self.assertTrue(client.transact(s.CMD_LEAVE_PROGMODE_PP, b"").is_ok())
 
 
