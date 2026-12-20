@@ -66,6 +66,7 @@ test/
 │   ├── test_frontend_bare.cpp    D22-D40 map, D39/D40 dead-time trace, hooks
 │   ├── test_frontend_shield.cpp  ZIF map, 4053 HV_apply table, hooks, xtalSetup
 │   ├── test_commands_baseline.cpp   general commands golden responses + UI trace hooks
+│   ├── test_commands_general.cpp    parameter compat (1/2-byte), validation, control stack, XPROG_SETMODE, LED hook
 │   ├── test_hvpp_hardware_baseline.cpp  HVPP enter/leave/read-sig/program-flash traces,
 │   │                                    bare ISP/HVSP rejection, shield ISP enter/leave, fault
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
@@ -150,7 +151,7 @@ Python tests use the vendored `stk500v2.py` (`PipeTransport` +
 `Stk500v2Client`) to speak to these processes; the same client can later be
 pointed at a real COM port via `SerialTransport`.
 
-## Hardened parser spec vs remaining baseline quirks
+## Hardened behavior vs remaining baseline quirks
 
 **Hardened parser behavior (locked by `test_parser.cpp` and Python
 `MalformedStreamSimTests`):**
@@ -184,13 +185,55 @@ pointed at a real COM port via `SerialTransport`.
   `0xC9` (`SET_DEVICE_PARAMETERS`, `OSCCAL`, `FIRMWARE_UPGRADE`) are
   unchanged.
 
+**Hardened general commands / parameters (locked by
+`test_commands_general.cpp`, updated baseline tests and Python sim tests):**
+
+* `SET_PARAMETER` validates body length before reading: missing param byte,
+  truncated 1-byte value or truncated 2-byte value → `[02, 0xC0]`
+  (`STATUS_CMD_FAILED`) with `STKError = CMD_SET_PARAMETER`; no stale reads or
+  partial writes. Parameters `>= 0xC0` are 2-byte big-endian (hi, lo).
+* Handled params: `VTARGET`/`VADJUST` (permissive 1-byte store, no strict
+  50 mV rejection), `OSC_PSCALE`, `OSC_CMATCH`, `SCK_DURATION` (1-byte SET
+  zero-extends into the `uint16_t` storage), `PARAM2_SCK_DURATION` (0xC0,
+  full 16-bit SET), `RESET_POLARITY`, `CONTROLLER_INIT`, `DISCHARGEDELAY`
+  (0xA4, STK600 TPI param stored only), `PARAM_SCRATCHMONKEY_STATUS_LEDS`
+  (0x2A, vendor mask, see below). Unknown param (1-byte or 2-byte) →
+  `STATUS_CMD_FAILED` (0xC0, replacing the old `0x82`).
+* `GET_PARAMETER` validates body length >= 2. 1-byte reads: build/hw/sw ids,
+  VTARGET, VADJUST, OSC_PSCALE, OSC_CMATCH, SCK_DURATION (low byte), reset
+  polarity, controller init, explicit `0` stubs `TOPCARD_DETECT` (0x9A),
+  `STATUS` (0x9C), `DATA` (0x9D), `STATUS_TGT_CONN` (0xA1), and read-back of
+  stored `DISCHARGEDELAY` / LED mask. `PARAM2_SCK_DURATION` (0xC0) returns a
+  4-byte body `[cmd, STATUS_CMD_OK, hi, lo]`. Unknown param (incl. unknown
+  2-byte ids and missing param byte) → `[cmd, 0xC0]` + `STKError = cmd`
+  (previously OK with value 0).
+* `LOAD_ADDRESS` validates `msgLength == 5` before reading; malformed frames
+  return `[06, 0xC0]` + `STKError` and leave `STKP_address` unchanged.
+* `SET_CONTROL_STACK` requires exactly 33 bytes (cmd + 32), copies the 32
+  stack bytes into `Session::controlStack` and sets `controlStackLoaded`
+  (default false); malformed lengths fail without touching stored bytes. The
+  HVPP engine keeps its fixed-pin behavior in this branch (no control-stack
+  use yet).
+* `CMD_XPROG_SETMODE` (0x51) requires length >= 2, stores `Session::xprogMode`
+  and replies `[51, 00]`; malformed → `[51, C0]` + `STKError`. `CMD_XPROG`
+  (0x50) remains `STATUS_CMD_UNKNOWN` (0xC9) until the TPI branch.
+* Vendor status LED parameter (`PARAM_SCRATCHMONKEY_STATUS_LEDS` 0x2A,
+  masks RDY=0x01, PGM=0x02, VFY=0x04, ERR=0x08): SET stores `statusLedMask`
+  and calls `uiStatusLeds(s, mask)`. Shield mapping in `ui_u8g2.cpp`:
+  PGM → `LED_PROG`, ERR → `LED_ERR`, RDY or VFY → `LED_RUN` (steady on/off).
+  Once set, the vendor mask latches ownership of those LEDs: automatic
+  `app_shield` updates go through `uiAutoLedProg`/`uiAutoLedErr` and the
+  heartbeat is suppressed, so the last SET wins deterministically until reboot
+  (auto behavior before any SET is unchanged). Bare frontend uses inline
+  no-op UI stubs (no UI events), still stores/reads back the mask and returns
+  OK.
+* `SIGN_ON` (`"STK500_2"`), `SET_DEVICE_PARAMETERS`/`OSCCAL`/`FIRMWARE_UPGRADE`
+  (0xC9) and all other command families are unchanged in this branch.
+
 **Remaining baseline behavior (intentional; later branches):**
 
-* `test_commands_baseline.cpp` / `test_hvpp_hardware_baseline.cpp`: unknown
-  GET parameter returns OK/0; unknown SET parameter returns `0x82` and latches
-  `STKError`; `CMD_SET_CONTROL_STACK` is acknowledged but ignored; short
-  `LOAD_ADDRESS` reads stale buffer bytes then reports `STATUS_CMD_FAILED`;
-  HVPP word mode (`mode bit0 == 0`) is a silent OK no-op; `ENTER_PROGMODE_PP`
+* `test_commands_baseline.cpp` / `test_hvpp_hardware_baseline.cpp`: HVPP
+  word mode (`mode bit0 == 0`) is a silent OK no-op; `ENTER_PROGMODE_PP`
   without a package returns `STATUS_CMD_TOUT`; bare rejects ISP/HVSP enter
   with `STATUS_CMD_FAILED`; shield `ENTER_PROGMODE_PP` fault path drives HV
   off and reports `STATUS_CMD_FAILED`.
@@ -208,7 +251,7 @@ transports, synchronous client). If the shared asset is updated, re-copy it.
 
 `test/py/test_golden_vectors.py` looks for `test/py/golden_vectors.json`. The
 shared `golden_vectors.json` was not present in `analysis/test-assets/` as of
-the parser-hardening branch, so the module skips with a clear message. When
+this branch, so the module skips with a clear message. When
 the file is published, drop it next to `test/py/` and the test will validate
 its shape, decode/re-encode every valid request/response frame and report the
 baseline/hardened split; hardened-spec vectors are documented in the file and
@@ -219,12 +262,20 @@ are not asserted against older firmware.
 `tools/check_size.py` reads `.pio/build/<env>/firmware.elf` (or builds both
 envs with `--build`) and enforces per-env budgets relative to the accepted
 refactor baseline `b12558f` with a +5% tolerance (override with
-`--tolerance`):
+`--tolerance`). Per-branch baseline updates are explicit and recorded in
+`BASELINE_HISTORY` in the script:
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 32,158 B | 1,825 B |
-| `bare_atmega64a` | 10,338 B | 570 B |
+| `shield` | 32,158 B (`b12558f`) | 1,825 B (`b12558f`) |
+| `bare_atmega64a` | 10,338 B (`b12558f`) | 607 B (was 570 B at `b12558f`; +37 B `Session` state added in `fix/general-params-and-compat`) |
+
+Current sizes after the general-params branch (within limits):
+
+| env | flash | RAM |
+|---|---:|---:|
+| `shield` | 32,556 B (limit 33,765) | 1,863 B (limit 1,916) |
+| `bare_atmega64a` | 10,672 B (limit 10,854) | 607 B (limit 637) |
 
 Symbol assertions: `bare_atmega64a` must contain none of
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
