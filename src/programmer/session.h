@@ -22,6 +22,7 @@
 #define STK_PROGMODE_JTAG   4
 #define STK_PROGMODE_UPDI   5
 #define STK_PROGMODE_TPI    6
+#define STK_PROGMODE_PDI    7
 
 struct Session {
   /* ---- STK500v2 parser state ---- */

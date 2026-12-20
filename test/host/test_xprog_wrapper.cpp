@@ -90,12 +90,11 @@ TEST_CASE(xprog_setmode_validation) {
   CHECK(!hasHardwareActivity());
 }
 
-TEST_CASE(xprog_framing_unknown_subcmd_and_pdi_mode) {
+TEST_CASE(xprog_framing_unknown_subcmd_and_pdi_gating) {
   Session s = fresh();  // default xprogMode = PDI (0)
   CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
 
   // Missing subcommand byte: framing echoes subcmd 0 with XPRG_ERR_FAILED.
-  std::vector<uint8_t> out;
   expectXprogNoActivity(s, 0x50, {CMD_XPROG}, 0x00, XPRG_ERR_FAILED);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
 
@@ -105,10 +104,9 @@ TEST_CASE(xprog_framing_unknown_subcmd_and_pdi_mode) {
   expectXprogNoActivity(s, 0x52, {CMD_XPROG, 0xFF, 0x12}, 0xFF,
                         XPRG_ERR_FAILED);
 
-  // PDI selected (default or via SETMODE 0): subcommands return XPRG FAILED
-  // until the PDI engine arrives in the next branch; no pins touched.
+  // PDI mode selected (default): data/control commands require an active
+  // PDI session (ENTER); before ENTER they fail with no pin activity.
   const std::vector<std::vector<uint8_t> > pdiCmds = {
-      {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE},
       {CMD_XPROG, XPRG_CMD_LEAVE_PROGMODE},
       {CMD_XPROG, XPRG_CMD_ERASE, XPRG_ERASE_CHIP, 0, 0, 0, 0},
       {CMD_XPROG, XPRG_CMD_WRITE_MEM, XPRG_MEM_TYPE_APPL, 0x02,
@@ -122,13 +120,15 @@ TEST_CASE(xprog_framing_unknown_subcmd_and_pdi_mode) {
     CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
   }
 
-  // Explicit SETMODE PDI still returns XPRG FAILED for ENTER.
-  out = testutil::send(s, 0x68, {CMD_XPROG_SETMODE, XPRG_MODE_PDI});
+  // Explicit SETMODE PDI keeps the same gating; ENTER itself is covered by
+  // the PDI PHY/NVM suites with the fake XMEGA target.
+  std::vector<uint8_t> out =
+      testutil::send(s, 0x68, {CMD_XPROG_SETMODE, XPRG_MODE_PDI});
   expectSimpleResponse(out, 0x68, CMD_XPROG_SETMODE, STATUS_CMD_OK);
-  expectXprogNoActivity(s, 0x69, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE},
-                        XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_FAILED);
+  expectXprogNoActivity(s, 0x69, {CMD_XPROG, XPRG_CMD_CRC, XPRG_CRC_APP},
+                        XPRG_CMD_CRC, XPRG_ERR_FAILED);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
 }
-
 TEST_CASE(xprog_tpi_crc_unsupported_and_validation) {
   Session s = fresh();
   std::vector<uint8_t> out =

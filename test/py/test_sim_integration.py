@@ -370,9 +370,12 @@ class ShieldSimTests(unittest.TestCase):
             # Unknown XPROG subcmd -> [0x50, 0x7F, XPRG_ERR_FAILED=1].
             frame = client.transact(0x50, b"\x7f", expect_status=None)
             self.assertEqual(frame.body, bytes([0x50, 0x7f, 0x01]))
-            # PDI mode (selected above) ENTER -> XPROG_ERR_FAILED.
-            frame = client.transact(0x50, b"\x01", expect_status=None)
-            self.assertEqual(frame.body, bytes([0x50, 0x01, 0x01]))
+            # PDI mode (selected above): commands before ENTER are gated.
+            frame = client.transact(0x50, b"\x02", expect_status=None)
+            self.assertEqual(frame.body, bytes([0x50, 0x02, 0x01]))
+            frame = client.transact(0x50, b"\x05\x01\x00\x00\x00\x00\x00\x01",
+                                    expect_status=None)
+            self.assertEqual(frame.body, bytes([0x50, 0x05, 0x01]))
 
     def test_shield_isp_enter_leave_idc06(self) -> None:
         enter = bytes([200, 100, 25, 32, 0, 0x53, 3, 0xAC, 0x53, 0, 0])

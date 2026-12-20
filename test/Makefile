@@ -78,7 +78,10 @@ TEST_FILES := \
 	test_xprog_wrapper.cpp \
 	test_tpi_enter.cpp \
 	test_tpi_erase.cpp \
-	test_tpi_mem.cpp
+	test_tpi_mem.cpp \
+	test_pdi_phy.cpp \
+	test_pdi_mem.cpp \
+	test_pdi_erase_crc.cpp
 TEST_SRCS := $(addprefix $(HOST_DIR)/,$(TEST_FILES))
 
 TEST_BINS := $(BUILD)/host_tests_bare$(EXE) $(BUILD)/host_tests_shield$(EXE)

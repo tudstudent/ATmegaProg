@@ -366,11 +366,12 @@ TEST_CASE(general_xprog_setmode_and_xprog_wrapper) {
   CHECK_EQ((int)s.STKError, CMD_XPROG_SETMODE);
   CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
 
-  // PDI mode (default): ENTER returns XPRG_ERR_FAILED (engine next branch).
-  out = testutil::send(s, 0xB6, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
+  // PDI mode (default): commands before ENTER are gated; the PDI engine
+  // itself is covered by the PDI PHY/NVM host test suites.
+  out = testutil::send(s, 0xB6, {CMD_XPROG, XPRG_CMD_LEAVE_PROGMODE});
   CHECK(testutil::frameIsValid(out));
   CHECK_BYTES_EQ(testutil::frameBody(out),
-                 (std::vector<uint8_t>{0x50, XPRG_CMD_ENTER_PROGMODE,
+                 (std::vector<uint8_t>{0x50, XPRG_CMD_LEAVE_PROGMODE,
                                        XPRG_ERR_FAILED}));
 #else
   // Bare: XPROG commands are compiled out and rejected cleanly.
