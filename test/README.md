@@ -775,24 +775,27 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 40,410 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B, in `feature/xprog-tpi` to 37,470 B and in `fix/hvsp-completeness` to 40,410 B; unchanged in `feature/bare-all-protocols`; see `BASELINE_HISTORY`) | 1,825 B (`b12558f`) |
-| `bare_atmega64a` | 20,748 B (was 11,216 B after `fix/hvpp-command-correctness`; updated in `feature/bare-all-protocols` from 11,216 B when all protocol engines were enabled on bare; see `BASELINE_HISTORY`) | 617 B (was 607 B after `fix/general-params-and-compat`; updated in `feature/bare-all-protocols`) |
+| `shield` | 45,714 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B, in `feature/xprog-tpi` to 37,470 B, in `fix/hvsp-completeness` to 40,410 B and in `feature/updi-xprog` to 45,714 B; see `BASELINE_HISTORY`) | 1,902 B (1,825 B at `b12558f`, unchanged through earlier branches; updated in `feature/updi-xprog`; see `BASELINE_HISTORY`) |
+| `bare_atmega64a` | 26,052 B (was 11,216 B after `fix/hvpp-command-correctness`; updated in `feature/bare-all-protocols` to 20,748 B and in `feature/updi-xprog` to 26,052 B; see `BASELINE_HISTORY`) | 639 B (607 B after `fix/general-params-and-compat`, 617 B in `feature/bare-all-protocols`, 639 B in `feature/updi-xprog`; see `BASELINE_HISTORY`) |
 
-Current sizes after `feature/bare-all-protocols` (within limits; **explicit
-bare flash/RAM baseline update**, shield unchanged — see
-`BASELINE_HISTORY`):
+Current sizes after `feature/updi-xprog` (within limits; **explicit
+shield+bare flash/RAM baseline update** for the UPDI engine on both
+frontends — see `BASELINE_HISTORY`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 40,410 B (limit 42,430) | 1,880 B (limit 1,916) |
-| `bare_atmega64a` | 20,748 B (limit 21,785) | 617 B (limit 647) |
+| `shield` | 45,714 B (limit 47,999) | 1,902 B (limit 1,997) |
+| `bare_atmega64a` | 26,052 B (limit 27,354) | 639 B (limit 670) |
 
-The bare frontend now compiles/links ISP, HVSP, XPROG wrapper, TPI and
-PDI/XMEGA engines plus the bare pin map and HVSP profiles 12/13 (bare-only
-profiles are conditionally compiled so shield flash stays at 40,410 B and RAM
-at 1,880 B). Old +5% bare limits were 11,776 B flash / 637 B RAM; the
-explicit baseline update sets the limits to 21,785 B flash and 647 B RAM
-(tolerance +5% unchanged).
+Both frontends now compile/link ISP, HVPP (shield/bare fixture), HVSP, XPROG
+wrapper, TPI, PDI/XMEGA and UPDI engines. The UPDI addition grew flash by
+5,304 B and RAM by 22 B on both frontends over the previous actual sizes
+(shield 40,410 B / 1,880 B, bare 20,748 B / 617 B) for the single-wire UPDI
+PHY, XPROG UPDI wrapper/state and NVMCTRL v0/v2/v3/v4/v5/v6 engine. Old +5%
+limits were 42,430 B flash / 1,916 B RAM (shield) and 21,785 B flash / 647 B
+RAM (bare); the explicit baseline update sets the limits to 47,999 B flash /
+1,997 B RAM (shield) and 27,354 B flash / 670 B RAM (bare), tolerance +5%
+unchanged.
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

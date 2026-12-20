@@ -7,8 +7,8 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         40,410 B flash / 1,825 B RAM (see BASELINE_HISTORY)
-    bare_atmega64a 20,748 B flash /   617 B RAM (see BASELINE_HISTORY)
+    shield         45,714 B flash / 1,902 B RAM (see BASELINE_HISTORY)
+    bare_atmega64a 26,052 B flash /   639 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -82,18 +82,30 @@ TOLERANCE_DEFAULT = 0.05
 #     int(20748*1.05) = 21785 B flash and int(617*1.05) = 647 B RAM. Shield is
 #     unchanged at 40410 B flash / 1880 B RAM (bare-only profiles are
 #     conditionally compiled for the bare frontend).
+#   feature/updi-xprog:             shield flash baseline 40410 -> 45714 (+5304 B)
+#     and RAM baseline 1825 -> 1902 (+77 B baseline / +22 B over the previous
+#     actual 1880 B); bare flash baseline 20748 -> 26052 (+5304 B) and RAM
+#     baseline 617 -> 639 (+22 B). Adds the full UPDI engine on both frontends:
+#     XPROG UPDI mode/params/SETMODE/dispatch, bit-banged single-wire UPDI PHY
+#     (open-drain 8E2, BREAK/double-BREAK, SIB/key/CS/ASI), NVMCTRL v0/v2/v3/
+#     v4/v5/v6 flash/EEPROM/userrow/fuse/lock/erase engine (incl. >256-byte
+#     flash page chunking), and tiny Session UPDI state. Old +5% limits were
+#     42430 B flash / 1916 B RAM (shield) and 21785 B flash / 647 B RAM (bare);
+#     new limits are int(45714*1.05)=47999 B flash / int(1902*1.05)=1997 B RAM
+#     (shield) and int(26052*1.05)=27354 B flash / int(639*1.05)=670 B RAM
+#     (bare).
 ENVS = {
     "shield": {
-        "baseline_flash": 40410,  # updated from 37470 in fix/hvsp-completeness (see BASELINE_HISTORY)
-        "baseline_ram": 1825,
+        "baseline_flash": 45714,  # updated from 40410 in feature/updi-xprog (see BASELINE_HISTORY)
+        "baseline_ram": 1902,  # updated from 1825 in feature/updi-xprog (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 20748,  # updated from 11216 in feature/bare-all-protocols (see BASELINE_HISTORY)
-        "baseline_ram": 617,  # updated from 607 in feature/bare-all-protocols (see BASELINE_HISTORY)
+        "baseline_flash": 26052,  # updated from 20748 in feature/updi-xprog (see BASELINE_HISTORY)
+        "baseline_ram": 639,  # updated from 617 in feature/updi-xprog (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [
