@@ -197,7 +197,7 @@ Electrical/physical constraints:
 
 ## 4. Bare Mega 2560 fixture specifics (`bare_atmega64a`)
 
-The bare frontend has no ZIF40, no 4053, no OLED and **never generates target VCC**; every interface requires an external target supply (GPP/external bench supply) and a common ground. See [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md) (new with the bare all-protocols frontend), [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md) and [`../FRONTENDS.md`](../FRONTENDS.md).
+The bare frontend has no ZIF40, no 4053, no OLED and **never generates target VCC**; every interface requires an external target supply (GPP/external bench supply) and a common ground. See [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md), [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md) and [`../FRONTENDS.md`](../FRONTENDS.md).
 
 | Interface | Mega pins | Targets | Profile / selection | Power / notes |
 |---|---|---|---|---|
@@ -327,7 +327,7 @@ Also present in upstream source as **commented-out** (not active in `signatureTa
 - ATmega64/64A is profile `0` in `signatureTable`; it works on the bare fixture only because the bare frontend forces package profile 10 at boot.
 - The upstream README's "currently supported microprocessors" list mixed tested/untested parts and included commented-out entries (ATtiny43U, ATtiny87, ATtiny167, ATtiny441, ATtiny841, ATtiny828, ATtiny1634). Those are not active table entries in this fork.
 - `packageTable` profiles 8 and 9 (ATtiny102/104) are identification entries; the XPROG engines use fixed adapter logical pins, not the packageTable GND/VCC pins.
-- Bare profile numbers 12/13 and bare all-protocol pins (ISP D50–D53, XPROG D41–D43, HVSP D44–D49/A8) are part of the bare all-protocols frontend; see [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md) and verify against the built firmware before hardware use.
+- Bare profile numbers 12/13 and bare all-protocol pins (ISP D50–D53, XPROG D41–D43, HVSP D44–D49/A8) are implemented in the bare all-protocols frontend and covered by host tests; see [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md). Hardware validation is still pending for all interfaces.
 
 ---
 
