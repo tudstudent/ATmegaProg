@@ -64,6 +64,10 @@ struct Session {
   uint16_t xprogUpdiNvmBase;      // default 0x1000 (UPDI XPRG_PARAM_NVMCMD_ADDRX)
   uint8_t xprogUpdiNvmVer;        // SIB NVM version char ('0','2'..'6'); 0xFF unknown
   uint8_t xprogUpdiFlags;         // XPROG_UPDI_FLAG_*
+  uint8_t xprogJtagVariant;       // default 2 = XMEGA (1 = classic AVR JTAG)
+  uint8_t jtagActiveVariant;      // 0 none, 1 classic AVR, 2 XMEGA (JTAG ENTER)
+  uint16_t xprogJtagPageSize;     // default 256 (classic AVR flash page bytes)
+  uint32_t jtagIdcode;            // last IDCODE read at JTAG ENTER
 
   /* ---- Writeable parameter values ---- */
   uint8_t PARAM_VTARGET_VAL;          // default 50
