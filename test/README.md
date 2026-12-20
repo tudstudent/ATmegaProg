@@ -50,7 +50,8 @@ test/
 ├── host/
 │   ├── host_hal.h/.cpp       fake HAL: virtual/wall time + delay log, port bank
 │   │                         (PORT/DDR/PIN semantics), Arduino pins, serial ring
-│   │                         buffers, fake SPI, clock-out capture, event trace
+│   │                         buffers, fake SPI, clock-out capture, event trace,
+│   │                         synchronous PinObserver for bit-level fake targets
 │   ├── fake_ui_shield.cpp    fake ui_* sink for shield builds (records trace calls,
 │   │                         mirrors uiTraceCommand's newClear/viewMode side effect)
 │   ├── test_runner.h/.cpp    tiny dependency-free test registry + CHECK macros
@@ -78,6 +79,13 @@ test/
 │   ├── test_isp_program_read.cpp    extended address, flash/EEPROM modes/commit/polls, read bounds
 │   ├── test_isp_multi_poll.cpp      chip erase, fuse/lock/signature/OSCCAL pollIndex, SPI_MULTI, UI helpers
 │   ├── test_isp_limp_sck.cpp        SCK duration clock/bitbang mapping, software-SPI limp retries/state
+│   ├── xprog_test_utils.h           XPROG response framing, pin/delay trace and enterTpi helpers
+│   ├── fake_tpi_target.h            bit-level fake TPI target on shield XPROG adapter pins
+│   │                                (12-bit frame decode, parity/stop checks, registers, NVM model)
+│   ├── test_xprog_wrapper.cpp       bare 0x50/0x51 rejection, SETMODE, XPROG framing, PDI stub, shared SET_PARAM
+│   ├── test_tpi_enter.cpp           TPI entry timing/pins/key, identity/PHY failures, NVMEN timeout, LEAVE
+│   ├── test_tpi_erase.cpp           TPI erase pointer/NVMCMD/poll sequence, config section, bounds, malformed
+│   ├── test_tpi_mem.cpp             TPI word write/read, limits, malformed, parity/stop/timeout errors
 │   ├── test_hvpp_hardware_baseline.cpp  HVPP enter/leave/read-sig/program-flash traces,
 │   │                                    bare ISP/HVSP rejection, shield ISP enter/leave, fault
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
@@ -99,10 +107,11 @@ test binary / simulator twice:
 | `shield` | `-DATMEGAPROG_FRONTEND=1` | `frontend_shield` (ZIF40/4053, IDC06, Timer2 clock-out, fake UI sink) |
 
 Common sources compiled into every host binary: `programmer/session.cpp`,
-`protocol/{frame,parser,commands,cmd_general,cmd_isp,cmd_hvpp,cmd_hvsp}.cpp`,
-`targets/{device_db,package_db,hvpp,hvsp,isp,bitbang_spi}.cpp`,
+`protocol/{frame,parser,commands,cmd_general,cmd_xprog,cmd_isp,cmd_hvpp,cmd_hvsp}.cpp`,
+`targets/{device_db,package_db,hvpp,hvsp,isp,bitbang_spi,tpi}.cpp`,
 `frontends/frontend_{bare,shield}.cpp` (the non-selected one compiles to an
-empty TU) plus `test/host/host_hal.cpp` and `test/host/fake_ui_shield.cpp`.
+empty TU; `cmd_xprog.cpp` and `tpi.cpp` are also shield-only) plus
+`test/host/host_hal.cpp` and `test/host/fake_ui_shield.cpp`.
 `frontend_bare`-only tests are compiled under `#if AT...BARE_MEGA2560`,
 shield-only tests under `#if ...SHIELD`; the general/protocol tests run in
 both binaries.
@@ -121,6 +130,10 @@ both binaries.
 * **Event trace:** ordered `hosthal::events()` (port/DDR writes, pin writes,
   delays, serial writes, SPI transfers, clock-out, UI calls) and filtered
   `delayEvents()` for timing/order assertions (e.g. D39/D40 dead time).
+* **Pin observer:** `hosthal::setPinObserver(cb, ctx)` installs a synchronous
+  callback after every port/DDR write (cleared by `reset()`). The TPI fake
+  target uses it to decode clock edges, drive DATA on read clocks and model
+  the target registers/NVM without polling the event log.
 * **Serial:** `feedSerial()` input queue, `takeSerialOut()` output capture.
 * **SPI:** `setSpiFixedResponse(byte)` or `queueSpiResponse(bytes)`; MOSI/MISO
   logs + begin/transaction/end counters.
@@ -226,9 +239,11 @@ pointed at a real COM port via `SerialTransport`.
   touching stored bytes. The HVPP bus engine now uses the uploaded stack when
   loaded and falls back to the built-in standard default stack otherwise (see
   the control-stack HVPP engine section below).
-* `CMD_XPROG_SETMODE` (0x51) requires length >= 2, stores `Session::xprogMode`
-  and replies `[51, 00]`; malformed → `[51, C0]` + `STKError`. `CMD_XPROG`
-  (0x50) remains `STATUS_CMD_UNKNOWN` (0xC9) until the TPI branch.
+* `CMD_XPROG_SETMODE` (0x51) on shield requires length >= 2 and only accepts
+  PDI (`0`) or TPI (`2`), storing `Session::xprogMode`; response `[51, 00]`.
+  JTAG (`1`), other modes and missing mode byte → `[51, C0]` + `STKError`,
+  mode unchanged. Bare rejects `0x51`/`0x50` with `[cmd, C0]` + `STKError`
+  and no activity (XPROG compiled out).
 * Vendor status LED parameter (`PARAM_SCRATCHMONKEY_STATUS_LEDS` 0x2A,
   masks RDY=0x01, PGM=0x02, VFY=0x04, ERR=0x08): SET stores `statusLedMask`
   and calls `uiStatusLeds(s, mask)`. Shield mapping in `ui_u8g2.cpp`:
@@ -241,6 +256,70 @@ pointed at a real COM port via `SerialTransport`.
   OK.
 * `SIGN_ON` (`"STK500_2"`), `SET_DEVICE_PARAMETERS`/`OSCCAL`/`FIRMWARE_UPGRADE`
   (0xC9) and all other command families are unchanged in this branch.
+
+**XPROG wrapper and TPI engine (locked by `test_xprog_wrapper.cpp`,
+`test_tpi_enter.cpp`, `test_tpi_erase.cpp`, `test_tpi_mem.cpp`, updated
+general/device/package/session tests and Python sim tests):**
+
+* Shared XPROG state (`Session`): `xprogNvmBase` default `0x010001C0`,
+  `xprogEepPageSize` default `32`, `xprogNvmCmdReg` default `0x33`,
+  `xprogNvmCsrReg` default `0x32` (all restored by `sessionInitDefaults`).
+  Capabilities: `hasTpi`/`hasPdi` true on shield, false on bare; adapter
+  logical pins `XPROG_PIN_VCC=1`, `CLK=2`, `DATA=3`, `RESET=4`, `GND=40`.
+* `CMD_XPROG` (0x50) framing on shield: request `[0x50, subcmd, ...]`,
+  response `[0x50, subcmd, xprog_status, data...]` with `msgLength =
+  3 + dataLen` and `XPRG_ERR_OK=0/FAILED=1/TIMEOUT=3`. Length < 2 echoes
+  subcmd `0` with `XPRG_ERR_FAILED`. Unknown subcommands, JTAG/unsupported
+  modes, and all non-SET_PARAM subcommands in PDI mode (default, engine next
+  branch) return `[0x50, subcmd, XPRG_ERR_FAILED]` without pin activity.
+  `XPRG_CMD_CRC` always returns `XPRG_ERR_FAILED` on TPI. XPROG error
+  responses do not change `STKError`.
+* `XPRG_CMD_SET_PARAM` (0x07) is shared across modes and validates exact
+  body length before storing anything: `NVMBASE` 4 bytes BE (body len 7),
+  `EEPPAGESIZE` 2 bytes BE (5), `NVMCMD_ADDR`/`NVMCSR_ADDR` 1 byte (4),
+  `UNKNOWN_1` 2 bytes ignored (5). Truncated, oversized or unknown params →
+  `XPRG_ERR_FAILED` with no partial writes.
+* TPI only when `xprogMode == XPRG_MODE_TPI`: `ENTER`/`LEAVE` dispatch
+  without an active-session gate; `ERASE`/`WRITE_MEM`/`READ_MEM` validate the
+  request length/fields first and then require `progMode ==
+  STK_PROGMODE_TPI`, otherwise `XPRG_ERR_FAILED` with no pin activity.
+* TPI PHY (`targets/tpi.cpp`, fixed adapter pins): 12-bit frames (start low,
+  8 data bits LSB-first, even parity, 2 stop bits high), half-duplex DATA
+  driven then released to input pull-up for reads, 1 us HAL phase delays.
+  Response read scans at most 256 clock slots for the start bit
+  (`XPRG_ERR_TIMEOUT`), then validates parity + both stop bits
+  (`XPRG_ERR_FAILED`).
+* TPI `ENTER`: GND output low, VCC output low, 150 ms, RESET/DATA/CLK
+  outputs low, RESET high, VCC high, 150 ms, RESET low, 10 ms, 32 HIGH DATA
+  clocks, `SSTCS TPIPCR(0x02) <- 0x07`, `SLDCS TPIIR(0x0F)` must read `0x80`
+  (else `FAILED`), `SKEY 0xE0` + key `FF 88 D8 CD 45 AB 89 12`, then poll
+  `SLDCS TPISR(0x00)` bit 1 (`NVMEN`) at most 100 tries (exhausted →
+  `TIMEOUT`). Success sets `progMode = STK_PROGMODE_TPI`; any failure calls
+  the TPI leave cleanup (RESET output high, DATA/CLK inputs, `progMode =
+  NONE`; VCC/GND remain driven as set) and returns `FAILED`/`TIMEOUT`.
+* TPI `LEAVE`: no protocol frames; RESET output high, DATA/CLK inputs,
+  `progMode = NONE`, response OK. `xprogMode` stays TPI.
+* TPI `ERASE`: body len >= 7 `[0x50,0x03,eraseType,addr_be32]`. Programs the
+  pointer low 16 bits (`SSTPR+0=0x68` + LSB, `SSTPR+1=0x69` + second byte),
+  writes NVMCMD (`SOUT` with `SIO_ADDR(x)=((x&0x30)<<1)|(x&0x0F)`) `0x14` for
+  `XPRG_ERASE_CONFIG` else `0x10`, triggers with `SST 0x60` + `0xFF`, polls
+  NVMCSR busy bit 7 (`SIN NVMCSR`) up to 200 reads, writes NVMCMD `0x00` and
+  polls again. Status OK/TIMEOUT (plus PHY errors).
+* TPI `WRITE_MEM`: body len >= 10, `<memType,writeMode,addr_be32,len_be16,
+  data[len]>`; requires even `len <= 256` and `10 + len <= msgLength`
+  (zero length accepted). Pointer + NVMCMD `0x1D`, then per 2-byte word
+  `SST_PI 0x64` + low, `SST_PI 0x64` + high, poll NVMCSR (200 bound); ends
+  with NVMCMD `0x00` + poll. Status OK/TIMEOUT; timeout returns immediately
+  before no-op cleanup (remaining NVMCMD observed).
+* TPI `READ_MEM`: body len >= 9,
+  `[0x50,0x05,memType,addr_be32,len_be16]`; requires `len <= 256` (zero
+  length still programs the pointer). Pointer, then per byte `SLD_PI 0x24` +
+  read response byte; OK response `[0x50,0x05,0x00,data...]` (max body 259);
+  errors have no data bytes (`FAILED` parity/stop, `TIMEOUT` missing start).
+* Profiles/signatures: package index 11 is the XPROG adapter profile
+  (`size=40,GND1=40,VCC1=1,HVPP/RESET=4,MOSI=0,MISO/DATA=3,SCK/CLK=2,XTAL=0`),
+  bare fixture stays index 10, existing TPI profiles 8/9 stay. New signature
+  entries map ATtiny4/5/9/10/20/40 to profile 11 (ATtiny102/104 stay 8/9).
 
 **Hardened ISP protocol behavior (locked by `test_isp_validation.cpp`,
 `test_isp_program_read.cpp`, `test_isp_multi_poll.cpp`,
@@ -533,26 +612,30 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 34,062 B (was 32,158 B at `b12558f`; +544 B over the previous 33,518 B in `feature/isp-limp-mode-and-sck`; see `BASELINE_HISTORY`) | 1,825 B (`b12558f`) |
+| `shield` | 37,470 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B and in `feature/xprog-tpi` to 37,470 B; see `BASELINE_HISTORY`) | 1,825 B (`b12558f`) |
 | `bare_atmega64a` | 11,216 B (was 10,338 B at `b12558f`; +544 B over the previous 10,672 B in `fix/hvpp-command-correctness`) | 607 B (was 570 B at `b12558f`; +37 B `Session` state added in `fix/general-params-and-compat`) |
 
-Current sizes after the ISP SCK / limp-mode branch (within limits; **explicit
-shield-flash baseline update** in `b7c3cda` — see `BASELINE_HISTORY`):
+Current sizes after the XPROG wrapper / TPI branch (within limits;
+**explicit shield-flash baseline update** in `8c6195f` — see
+`BASELINE_HISTORY`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 34,062 B (limit 35,765) | 1,864 B (limit 1,916) |
-| `bare_atmega64a` | 9,350 B (limit 11,776) | 600 B (limit 637) |
+| `shield` | 37,470 B (limit 39,343) | 1,880 B (limit 1,916) |
+| `bare_atmega64a` | 9,356 B (limit 11,776) | 608 B (limit 637) |
 
-The shield flash grew 33,518 → 34,062 B (+544 B) for the SCK mapping/HAL
-clock argument, software-SPI limp helper/state and bounded ENTER retries,
-exceeding the old +5% limit 33,765 B; `tools/check_size.py` updates only
-`shield.baseline_flash` 32,158 → 34,062 (new limit 35,765 B, tolerance
-unchanged). Bare flash is unchanged (ISP compiled out) and bare RAM grew
-599 → 600 B (`Session::ispLimpStep`) within the existing 607 B baseline.
+The shield flash grew 34,062 → 37,470 B (+3,408 B) for the shared XPROG
+wrapper/subcommands, bit-banged TPI engine, XPROG adapter package profile and
+six TPI tinyAVR signature entries, exceeding the old +5% limit 35,765 B;
+`tools/check_size.py` updates only `shield.baseline_flash` 34,062 → 37,470
+(new limit 39,343 B, tolerance unchanged). Shield RAM grew 1,864 → 1,880 B
+and stays within the 1,916 B limit. Bare flash is effectively unchanged
+(9,350 → 9,356 B, XPROG/TPI compiled out) and bare RAM grew 600 → 608 B
+(eight bytes of shared `Session` XPROG state) within the existing 607 B
+baseline.
 
 Symbol assertions: `bare_atmega64a` must contain none of
-`u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize/spi_transaction/spi_transfer/ispLoadExtendedAddress/ispPollReady/BitBangedSPI/virtualSpi`
+`u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize/spi_transaction/spi_transfer/ispLoadExtendedAddress/ispPollReady/BitBangedSPI/virtualSpi/handleXprog/cmd_xprog/tpiEnter/tpiLeave/tpiErase/tpiWriteMemory/tpiReadMemory/tpiSendBit/tpiReadBit/tpiSendByte/tpiReadByte/tpiPollNvmReady/tpiSetPointer/tpiSetNvmCommand/kTpiNvmKey`
 and must keep `packageTable`/`HVxPpinsTable`; `shield` must keep
 `signatureTable`, `display`, `u8g2_font_lubB14_tr` and the Timer2 ISR
 (`__vector_39`). Uses PlatformIO's `toolchain-atmelavr` `avr-size`/`avr-nm`
