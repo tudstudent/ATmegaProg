@@ -7,7 +7,7 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **211** C++ tests in `host_tests_bare` and **204** in
+Current host results: **214** C++ tests in `host_tests_bare` and **207** in
 `host_tests_shield` (0 failed); **30** Python tests in `test/py` (including
 the golden vector suite and UPDI SETMODE/SET_PARAM simulator checks, 0
 skipped); **17** tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke;
@@ -441,6 +441,15 @@ general/device/package/session tests and Python sim tests):**
   EEPROM page/userrow; `CRC` returns FAILED. 12 V UPDI activation returns
   `XPRG_ERR_ILLEGAL_PARAM`; no pin is ever driven 12 V. NVM polling is
   bounded (500 reads/200 ms) and ASI status polls bounded (1200 read cap).
+* PDI hardware-USART fast path (`test_pdi_usart.cpp`): vendor XPROG SET_PARAM
+  `PDI_USART (0xE0)` accepts 0 (default bit-bang) / 1 (USART3 2 MHz sync 8E2
+  master on D14/D15 + XCK3 TQFP pin 65) and rejects other values/lengths.
+  `pdiEnablePhysical`/`pdiSendByte`/`pdiReceiveByte`/`pdiDisablePins` route
+  to `halPdiUsartBegin/End/SendByte/BeginRx/RecvByte` when enabled, leaving
+  XPROG header pins inputs and never driving target VCC. Tests cover ENTER /
+  single LDS read / REPEAT+LD_PI read / LEAVE and timeout cleanup; AVR HAL
+  configures USART3 UBRR3=F_CPU/(2*2MHz)-1, UMSEL30=1 (synchronous), even
+  parity, 2 stop, UCPOL3=1 and the 100 us/20 us/24 idle-clock PDI enable.
 * Profiles/signatures: package index 11 is the XPROG adapter profile
   (`size=40,GND1=40,VCC1=1,HVPP/RESET=4,MOSI=0,MISO/DATA=3,SCK/CLK=2,XTAL=0`),
   bare fixture stays index 10, existing TPI profiles 8/9 stay. New signature
@@ -818,26 +827,17 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 45,940 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B, in `feature/xprog-tpi` to 37,470 B, in `fix/hvsp-completeness` to 40,410 B, in `feature/hvsp-attiny15-bare-hvpp-adapters` to 40,636 B and in `integration/complete` to 45,940 B; see `BASELINE_HISTORY`) | 1,902 B (1,825 B at `b12558f`; updated for UPDI in `feature/updi-xprog`; see `BASELINE_HISTORY`) |
-| `bare_atmega64a` | 26,246 B (was 11,216 B after `fix/hvpp-command-correctness`; updated in `feature/bare-all-protocols` to 20,748 B, in `feature/hvsp-attiny15-bare-hvpp-adapters` to 20,942 B, in `feature/updi-xprog` to 26,052 B and in `integration/complete` to 26,246 B; see `BASELINE_HISTORY`) | 639 B (607 B after `fix/general-params-and-compat`, 617 B in `feature/bare-all-protocols`, 639 B in `feature/updi-xprog`; see `BASELINE_HISTORY`) |
+| `shield` | 45,922 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B, in `feature/xprog-tpi` to 37,470 B, in `fix/hvsp-completeness` to 40,410 B, in `feature/hvsp-attiny15-bare-hvpp-adapters` to 40,636 B, in `integration/complete` to 45,940 B and in `feature/pdi-usart-cleanup` to 45,922 B; see `BASELINE_HISTORY`) | 1,904 B (1,825 B at `b12558f`; updated for UPDI in `feature/updi-xprog` and fast path in `feature/pdi-usart-cleanup`; see `BASELINE_HISTORY`) |
+| `bare_atmega64a` | 26,928 B (was 11,216 B after `fix/hvpp-command-correctness`; updated in `feature/bare-all-protocols` to 20,748 B, in `feature/hvsp-attiny15-bare-hvpp-adapters` to 20,942 B, in `feature/updi-xprog` to 26,052 B, in `integration/complete` to 26,246 B and in `feature/pdi-usart-cleanup` to 26,928 B; see `BASELINE_HISTORY`) | 641 B (607 B after `fix/general-params-and-compat`, 617 B in `feature/bare-all-protocols`, 639 B in `feature/updi-xprog`, 641 B in `feature/pdi-usart-cleanup`; see `BASELINE_HISTORY`) |
 
-Current sizes after `integration/complete` (within limits; **explicit
-shield+bare flash/RAM baseline update** for the combined ATtiny15/bare-HVPP/
-UPDI state — see `BASELINE_HISTORY`):
+Current sizes after `feature/pdi-usart-cleanup` (within limits; **explicit
+shield+bare flash/RAM baseline update** for AT89 removal plus USART3 PDI fast
+path ? see `BASELINE_HISTORY`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 45,940 B (limit 48,237) | 1,902 B (limit 1,997) |
-| `bare_atmega64a` | 26,246 B (limit 27,558) | 639 B (limit 670) |
-
-Both frontends compile/link ISP, HVPP (shield/bare fixture), HVSP (*including*
-ATtiny15L 16-pulse SCI mode), XPROG wrapper, TPI, PDI/XMEGA and UPDI engines
-plus the bare pin map, generic bare HVPP selector and HVSP wiring presets
-12/13. The UPDI addition grew flash by 5,304 B and RAM by 22 B on both
-frontends over the previous actual sizes before the HVSP/bare-HVPP branch was
-merged; the combined baseline adds the +226 B shield / +194 B bare flash from
-the ATtiny15L/HVPP branch, giving new +5% limits of 48,237 B flash / 1,997 B
-RAM (shield) and 27,558 B flash / 670 B RAM (bare).
+| `shield` | 45,922 B (limit 48,218) | 1,904 B (limit 1,999) |
+| `bare_atmega64a` | 26,928 B (limit 28,274) | 641 B (limit 673) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

@@ -30,6 +30,104 @@ uint8_t halSpiTransfer(uint8_t b) {
   return SPI.transfer(b);
 }
 
+
+/* ---- ATmega2560 USART3 synchronous PDI fast path ----
+   USART3: TXD3 = PJ1 (Arduino D14), RXD3 = PJ0 (Arduino D15),
+   XCK3 = PJ2 (ATmega2560 TQFP-100 pin 65, not on the Arduino headers).
+   Synchronous USART master, 8 data bits LSB-first, even parity, 2 stop bits,
+   UCPOL=1 (data changes on falling XCK edge, sampled on rising edge),
+   clock idle low, 2 MHz nominal (UBRR = F_CPU/2/2MHz - 1 = 3 at 16 MHz).
+   TXD and RXD are tied externally through 220 ohm resistors to PDI_DATA. */
+static bool halPdiUsartRxMode = false;
+
+static void halPdiUsartTxMode(void) {
+  if (!halPdiUsartRxMode) return;
+  // Wait for the last TX frame to complete before switching direction.
+  while (!(UCSR3A & (1 << TXC3))) {}
+  UCSR3A |= (1 << TXC3);
+  UCSR3B &= ~(1 << RXEN3);
+  UCSR3B |= (1 << TXEN3);
+  DDRJ |= (1 << PJ1);
+  PORTJ |= (1 << PJ1);
+  halPdiUsartRxMode = false;
+}
+
+void halPdiUsartBegin(void) {
+  // Ensure the USART releases the pins while we run the PDI enable sequence.
+  UCSR3B = 0;
+  UCSR3A = (1 << TXC3) | (1 << RXC3);
+  UCSR3C = 0;
+  DDRJ |= (1 << PJ1) | (1 << PJ2);   // TXD3, XCK3 outputs
+  DDRJ &= ~(1 << PJ0);               // RXD3 input
+  PORTJ |= (1 << PJ1) | (1 << PJ2);  // DATA high, clock high
+  PORTJ &= ~(1 << PJ0);
+  // XMEGA PDI physical enable: clock high + DATA low >= 100 us, then DATA
+  // high >= 20 us (AVR079 / AVRISP-MKII XPROGTarget_EnableTargetPDI).
+  PORTJ &= ~(1 << PJ1);
+  halDelayUs(100);
+  PORTJ |= (1 << PJ1);
+  halDelayUs(20);
+
+  // 2 MHz synchronous master, 8E2, UCPOL=1.
+  UBRR3 = (uint16_t)((F_CPU / 2UL / 2000000UL) - 1UL);
+  UCSR3A = (1 << TXC3) | (1 << RXC3);
+  UCSR3C = (1 << UMSEL30) | (1 << UPM31) | (1 << UPM30) |
+           (1 << USBS3) | (1 << UCSZ31) | (1 << UCSZ30) | (1 << UCPOL3);
+  UCSR3B = (1 << TXEN3);
+  PORTJ |= (1 << PJ1);
+  halPdiUsartRxMode = false;
+  // With TXEN set in synchronous master mode the clock runs; hold TXD high
+  // for >= 24 idle clocks (>= 16 required) to enable the PDI interface.
+  uint16_t idleClocks = 0;
+  uint32_t started = halMillis();
+  bool lastHigh = (PINJ & (1 << PJ2)) != 0;
+  while (idleClocks < 24) {
+    const bool high = (PINJ & (1 << PJ2)) != 0;
+    if (lastHigh && !high) idleClocks++;  // count falling edges
+    lastHigh = high;
+    if ((uint32_t)(halMillis() - started) > 5) break;  // bounded fallback
+  }
+  if (idleClocks < 24) halDelayUs(20);  // safe idle time fallback
+}
+
+void halPdiUsartEnd(void) {
+  UCSR3B = 0;
+  UCSR3C = 0;
+  UCSR3A = (1 << TXC3) | (1 << RXC3);
+  DDRJ &= ~((1 << PJ1) | (1 << PJ2) | (1 << PJ0));
+  PORTJ &= ~((1 << PJ1) | (1 << PJ2) | (1 << PJ0));
+  halPdiUsartRxMode = false;
+}
+
+void halPdiUsartSendByte(uint8_t b) {
+  halPdiUsartTxMode();
+  while (!(UCSR3A & (1 << UDRE3))) {}
+  UCSR3A |= (1 << TXC3);
+  UDR3 = b;
+}
+
+void halPdiUsartBeginRx(void) {
+  if (halPdiUsartRxMode) return;
+  while (!(UCSR3A & (1 << TXC3))) {}
+  UCSR3A |= (1 << TXC3);
+  UCSR3B &= ~(1 << TXEN3);
+  UCSR3B |= (1 << RXEN3);
+  DDRJ &= ~(1 << PJ1);   // release PDI_DATA
+  PORTJ &= ~(1 << PJ1);
+  halPdiUsartRxMode = true;
+}
+
+bool halPdiUsartRecvByte(uint8_t& out) {
+  halPdiUsartBeginRx();
+  const uint32_t start = halMillis();
+  while (!(UCSR3A & (1 << RXC3))) {
+    if ((uint32_t)(halMillis() - start) >= 5) return false;
+  }
+  out = UDR3;
+  UCSR3A |= (1 << RXC3);
+  return true;
+}
+
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 /*
   Timer2 CTC clock output. The ISR toggles the output pin by writing the bit

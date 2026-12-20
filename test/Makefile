@@ -86,6 +86,7 @@ TEST_FILES := \
 	test_pdi_phy.cpp \
 	test_pdi_mem.cpp \
 	test_pdi_erase_crc.cpp \
+	test_pdi_usart.cpp \
 	test_updi_xprog.cpp \
 	test_updi_enter.cpp \
 	test_updi_mem.cpp \

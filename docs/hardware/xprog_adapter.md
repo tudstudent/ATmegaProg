@@ -90,7 +90,7 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
   while reading.
 * Bit-banged on GPIO with 1 us HAL phase delays (roughly 3 us per transmitted
   bit, ~333 kbit/s nominal). Slow but functional; timing jitter scales with
-  interrupt load. No hardware-USART fast path is implemented.
+  interrupt load. TPI uses this software bit-bang only (no hardware-USART fast path for TPI).
 * Entry sequence: drive GND low, VCC low, wait 150 ms, drive RESET/DATA/CLK
   low, RESET high, VCC high, wait 150 ms, RESET low, wait 10 ms, clock 32
   HIGH bits on DATA, write `TPIPCR(0x02) <- 0x07`, read `TPIIR(0x0F)` and
@@ -112,8 +112,8 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
   two stop bits HIGH; IDLE is 12 high bits. Clock idles low; data changes on
   the falling PDI_CLK edge and is sampled on the rising edge. Half-bit delay
   is 1 us (`halDelayUs(1)`), giving ~2 us per bit (~500 kHz nominal), well
-  above the PDI minimum clock (~10 kHz). This is a software bit-bang; no
-  hardware USART fast path is implemented.
+  above the PDI minimum clock (~10 kHz). This is the default software bit-bang
+  transport; an optional 2 MHz hardware-USART3 fast path is described below.
 * Half-duplex DATA: output during TX, input pull-up during RX. `pdiSendByte`
   emits one leading IDLE high bit before every TX frame, guaranteeing at
   least one idle bit for RX->TX turnaround. Response reads scan up to 256
@@ -163,6 +163,37 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
     `xprogMode == PDI`; data/control commands and LEAVE require an active PDI
     session (`progMode == STK_PROGMODE_PDI`, set by ENTER and cleared by
     LEAVE/failed ENTER). XPROG errors do not modify `STKError`.
+
+## Optional hardware-USART PDI fast path
+
+The default PDI transport is the software bit-bang on the XPROG adapter pins
+(CLK/DATA, ~500 kHz nominal). A synchronous hardware-USART fast path is also
+implemented for both frontends over ATmega2560 USART3, selected by vendor XPROG
+parameter `XPRG_PARAM_PDI_USART (0xE0) = 1` (default `0` keeps the standard
+XPROG adapter wiring unchanged). It runs at 2 MHz (8 data bits, even parity,
+2 stop bits, UCPOL=1; 8E2 PDI frames).
+
+| USART3 signal | ATmega2560 pin | Connect to | Notes |
+|---|---|---|---|
+| TXD3 | PJ1 = Arduino D14 | PDI_DATA through a 220 ? resistor | Released (input) in RX mode |
+| RXD3 | PJ0 = Arduino D15 | PDI_DATA through a second 220 ? resistor | Receives target responses |
+| XCK3 | PJ2 = TQFP-100 pin 65 | PDI_CLK | **Not on the Arduino Mega headers**; requires a solder wire to the ATmega2560 pin (or an equivalent direct connection) |
+| GND | board GND | Target GND | Common ground |
+
+- Wire both 220 ? resistors from D14 and D15 to the single PDI_DATA line
+  (AVRISP-MKII XPROG hardware-USART method); XCK3 drives PDI_CLK directly
+  through the same level-safe adapter used for the bit-bang pins.
+- Target VCC remains external (3.3 V for XMEGA; never driven by the Mega);
+  Mega 2560 outputs are 5 V, so use level shifting/series protection on
+  TXD3/XCK3 and level-safe RX wiring for the 3.3 V target.
+- In fast-path mode the firmware leaves all XPROG adapter pins (VCC, CLK,
+  DATA, RESET, GND) as inputs and drives PDI only through USART3/XCK3.
+  ENTER performs the PDI enable sequence (XCK3 high + DATA low 100 ?s, DATA
+  high 20 ?s, then >=24 idle clocks) and LEAVE tristates TXD3/RXD3/XCK3.
+- Protocol facts and timing: Microchip AVR079 XPROG/PDI documentation, XMEGA
+  PDI datasheet sections, AVRISP-MKII `XPROGTarget` hardware-USART method and
+  ATmega2560 datasheet USART synchronous timing/alternate functions (PD5/PH2/
+  PJ2 are XCK1/XCK2/XCK3; only PJ2 is wired as XCK3 here).
 
 ## UPDI physical layer and engine
 

@@ -179,8 +179,8 @@ state (`integration/complete`, merging the ATtiny15/bare-HVPP and UPDI branches)
 
 | Env | Flash | Limit | RAM | Limit |
 |---|---:|---:|---:|---:|
-| shield | 45,940 B (baseline) | 48,237 B | 1,902 B (baseline) | 1,997 B |
-| bare_atmega64a | 26,246 B (baseline) | 27,558 B | 639 B (baseline) | 670 B |
+| shield | 45,922 B (baseline) | 48,218 B | 1,904 B (baseline) | 1,999 B |
+| bare_atmega64a | 26,928 B (baseline) | 28,274 B | 641 B (baseline) | 673 B |
 
 History: baseline `b12558f` shield 32,158 B/1,825 B RAM, bare 10,338 B/570 B
 RAM; updates in parser/params/HVPP/ISP-limp/XPROG-TPI/HVSP branches; bare
@@ -188,8 +188,7 @@ all-protocols baseline 11,216 B -> 20,748 B flash and 607 B -> 617 B RAM;
 `feature/hvsp-attiny15-bare-hvpp-adapters` baseline shield 40,410 -> 40,636 B
 and bare 20,748 -> 20,942 B; `feature/updi-xprog` added the UPDI engine on
 both frontends (+5,304 B flash, +22 B RAM); the combined integration baseline
-is shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM with explicit
-documented limits. See the comments in `tools/check_size.py`.
+was shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-cleanup` removed the legacy AT89 entries and added the optional USART3 PDI fast path, giving current sizes shield 45,922 B/1,904 B RAM and bare 26,928 B/641 B RAM with explicit documented limits. See the comments in `tools/check_size.py`.
 
 ## Protocol and target support matrix
 
@@ -201,8 +200,8 @@ documented limits. See the comments in `tools/check_size.py`.
 | Reduced-core tinyAVR (ATtiny4/5/9/10/20/40/102/104) | TPI via XPROG 0x50/0x51 | shield XPROG adapter; bare D41/D42/D43 | Implemented: bit-bang PHY, enter/leave, chip/section erase, word write, read, NVM polling; signatures/profile 8/9/11; bare VCC/GND placeholders require external VCC before ENTER. |
 | XMEGA | PDI via XPROG 0x50/0x51 | shield XPROG adapter; bare D41/D42 level-safe adapter | Implemented: bit-bang PDI PHY, enter/leave with reset-clear retries, NVM read/write page+byte, erase, CRC; external 3.3 V VCC required, plus level shifting on bare. |
 | tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related UPDI parts | UPDI via XPROG 0x50/0x51 (mode 3) | shield XPROG DATA pin 3; bare D42 DATA only | Implemented at family level: single-wire open-drain 8E2 PHY on DATA (~100 kbaud nominal), BREAK/double-BREAK, link init, SIB/NVM version detection, key/lock sequence, NVMCTRL v0/v2..v6 flash/EEPROM/user-row/fuse/lock read/write and chip/page/EEPROM/user-row erase; no NVMCTRL CRC, no APP/BOOT section erase, no 12 V HV-UPDI activation; external target VCC + external DATA pull-up, level-safe wiring for 3.3 V parts; host-tested only. |
-| AVR | JTAG / debugWIRE | — | **Not supported**; `CMD_XPROG_SETMODE` rejects JTAG and debugWIRE is not implemented. |
-| XMEGA PDI | hardware USART fast path | — | **Not implemented**; PDI is software bit-bang (~500 kHz nominal, 1 µs half-bit). |
+| AVR | JTAG / debugWIRE | ? | Handled by the dedicated JTAG/debugWIRE engine branches (pending final merge into this combined branch). |
+| XMEGA PDI | hardware USART fast path | ? | **Implemented** (`XPRG_PARAM_PDI_USART=1`): ATmega2560 USART3 synchronous 8E2 at 2 MHz on D14/D15 + XCK3 (TQFP pin 65); default remains software bit-bang (~500 kHz on the XPROG pins). |
 
 ## HVPP control stack
 

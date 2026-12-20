@@ -70,7 +70,7 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **211 tests, 0 failed**; shield **204 tests, 0
+- **C++ host tests:** bare **214 tests, 0 failed**; shield **207 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`). Bare now runs all ISP,
   TPI, PDI, UPDI, XPROG-wrapper and HVSP memory/poll/validation suites on its
   real frontend pin map, plus bare-specific pin/ISP/HVSP and ATtiny15L tests.
@@ -89,12 +89,12 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **45,940 B flash / 1,902 B RAM**
-  (limit 48,237 / 1,997; baseline updated from 40,410 / 1,825 via the
-  ATtiny15/HVPP and UPDI branches); bare **26,246 B flash / 639 B RAM**
-  (limit 27,558 / 670; baseline updated from 20,748 / 617). All baseline
-  updates, including the combined integration baseline, are documented in
-  `BASELINE_HISTORY` in `tools/check_size.py`.
+- **Firmware size/symbol gate:** shield **45,922 B flash / 1,904 B RAM**
+  (limit 48,218 / 1,999; updated in `feature/pdi-usart-cleanup` after AT89
+  removal plus USART3 PDI fast-path HAL code); bare **26,928 B flash / 641 B
+  RAM** (limit 28,274 / 673; same branch). All baseline updates, including the
+  combined integration baseline, are documented in `BASELINE_HISTORY` in
+  `tools/check_size.py`.
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
 
 ## Coverage map (implemented tests)
@@ -203,6 +203,12 @@ erase/write/program commands exist in the tool).
   timeout; NVMBASE parameter. Bare tests run the same end-to-end flows on
   D41/D42 with the fake XMEGA target (updated to observe separate CLK/DATA
   ports) and verify VCC is never driven; shield tests remain unchanged.
+- `test_pdi_usart.cpp`: optional hardware-USART3 PDI fast path
+  (`XPRG_PARAM_PDI_USART=1`); vendor SET_PARAM validation/default off,
+  SETMODE PDI + ENTER/READ_MEM (LDS and REPEAT/LD_PI)/LEAVE through a
+  byte-level fake USART PDI responder, VCC never driven, XPROG header pins
+  left inputs, RX/TX direction switch, timeout cleanup on RX drop; runs on
+  both frontends.
 - **UPDI (`test_updi_xprog/enter/mem/erase.cpp`, both frontends):**
   `test_updi_xprog.cpp` covers `hasUpdi`, SETMODE UPDI/JTAG rejection,
   UPDI SET_PARAM storage/one-shot flag/12 V activation rejection, active
@@ -265,6 +271,10 @@ frontends:
 - `test/host/fake_hvsp_target.h`: bit-level HVSP target for shield package 4
   or bare wiring presets 12/13 (11-clock + ATtiny15 16-pulse transfer decode,
   SDO response timing, memory/page buffers, busy read-observer polling).
+- Byte-level USART PDI responder in `test_pdi_usart.cpp`: observes
+  `halPdiUsartSendByte` frames and returns PDI responses through
+  `halPdiUsartRecvByte` (registers/KEY/STS/LDS/ST pointer/LD indirect/
+  REPEAT/ST indirect) to exercise the hardware-USART PDI fast path.
 - `test/host/fake_updi_target.h`: virtual-time bit-level UPDI target on
   XPROG DATA (shield pin 3 / bare D42) using pin/time/read observers: open-drain
   8E2 host frame decode, BREAK/double-BREAK detection, target response bit
@@ -295,11 +305,14 @@ frontends:
 
 ## Out-of-scope / intentionally not tested here
 
-- JTAG and debugWIRE (not implemented). UPDI is implemented and host-tested
-  only; real-chip UPDI hardware validation, 12 V HV-UPDI activation (not
-  available) and fuse-disabled UPDI recovery need manual bench work / external
-  HV equipment.
-- XMEGA PDI hardware-USART fast path (not implemented; software bit-bang only).
+- JTAG and debugWIRE are covered by their dedicated engine branches (pending
+  final merge into this combined branch). UPDI is implemented and host-tested
+  only; real-chip UPDI hardware validation and fuse-disabled UPDI recovery need
+  manual bench work / external HV equipment (UPDI NVMCTRL has no CRC or section
+  erase command; 12 V HV-UPDI activation needs external hardware).
+- XMEGA PDI hardware-USART fast path is implemented (`XPRG_PARAM_PDI_USART=1`,
+  USART3 2 MHz); its real-chip timing/level-shifter behavior remains part of
+  manual hardware bring-up, like the bit-bang path.
 - Real hardware electrical timing, HV current limits, XMEGA/UPDI level-shifter
   behavior and avrdude/Python end-to-end programming are manual hardware
   checklist items, not host tests. Stock avrdude 8.3 cannot use XPROG over

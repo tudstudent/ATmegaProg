@@ -54,10 +54,19 @@ bool pdiRxBit() {
 }  // namespace
 
 void pdiEnablePhysical(Session& s) {
-  (void)s;
   // Never drive the XMEGA VCC pin (5 V shield output would damage a 3.3 V
   // target); make sure it is high-impedance even after a TPI session.
   zifMode(XPROG_PIN_VCC, HAL_INPUT);
+  if (s.xprogPdiUsart) {
+    // Optional hardware-USART fast path: USART3 TXD3/RXD3/XCK3 pins carry
+    // PDI_DATA/PDI_CLK; keep all XPROG header pins released to inputs.
+    zifMode(XPROG_PIN_CLK, HAL_INPUT);
+    zifMode(XPROG_PIN_DATA, HAL_INPUT);
+    zifMode(XPROG_PIN_RESET, HAL_INPUT);
+    zifMode(XPROG_PIN_GND, HAL_INPUT);
+    halPdiUsartBegin();
+    return;
+  }
 
   // Shared ground; CLK idle high during the DATA-low /RESET-disable phase.
   zifMode(XPROG_PIN_GND, HAL_OUTPUT);
@@ -81,7 +90,15 @@ void pdiEnablePhysical(Session& s) {
 }
 
 void pdiDisablePins(Session& s) {
-  (void)s;
+  if (s.xprogPdiUsart) {
+    halPdiUsartEnd();
+    zifMode(XPROG_PIN_DATA, HAL_INPUT);
+    zifMode(XPROG_PIN_CLK, HAL_INPUT);
+    zifMode(XPROG_PIN_VCC, HAL_INPUT);
+    zifMode(XPROG_PIN_RESET, HAL_INPUT);
+    zifMode(XPROG_PIN_GND, HAL_INPUT);
+    return;
+  }
   zifMode(XPROG_PIN_DATA, HAL_INPUT);
   zifMode(XPROG_PIN_CLK, HAL_INPUT);
   zifMode(XPROG_PIN_VCC, HAL_INPUT);
@@ -89,7 +106,10 @@ void pdiDisablePins(Session& s) {
 }
 
 void pdiSendByte(Session& s, uint8_t b) {
-  (void)s;
+  if (s.xprogPdiUsart) {
+    halPdiUsartSendByte(b);
+    return;
+  }
   zifMode(XPROG_PIN_DATA, HAL_OUTPUT);
   zifWrite(XPROG_PIN_DATA, true);
   // At least one IDLE high bit before every frame: guarantees the RX->TX
@@ -109,7 +129,9 @@ void pdiSendByte(Session& s, uint8_t b) {
 }
 
 uint8_t pdiReceiveByte(Session& s, uint8_t& out) {
-  (void)s;
+  if (s.xprogPdiUsart) {
+    return halPdiUsartRecvByte(out) ? XPRG_ERR_OK : XPRG_ERR_TIMEOUT;
+  }
   zifMode(XPROG_PIN_DATA, HAL_INPUT_PULLUP);
   halDelayUs(kPdiHalfBitUs);
   uint16_t slot = 0;

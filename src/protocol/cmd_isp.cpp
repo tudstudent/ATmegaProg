@@ -207,8 +207,8 @@ void handleEnterProgmodeIsp(Session& s) {
   s.STKP_cmdexeDelay =  s.msgBuffer[3];   // 25 ms
   s.STKP_synchLoops =   s.msgBuffer[4];   // 32
   s.STKP_byteDelay =    s.msgBuffer[5];   // 0 ms
-  s.STKP_pollValue =    s.msgBuffer[6];   // 0x53 for AVR (0x69 for AT89xx)
-  s.STKP_pollIndex =    s.msgBuffer[7];   // 3 (0 no polling, 3 AVR, 4 AT89xx)
+  s.STKP_pollValue =    s.msgBuffer[6];   // 0x53 for AVR (0x69 was the legacy MCS-51 convention)
+  s.STKP_pollIndex =    s.msgBuffer[7];   // 3 (0 no polling, 3 AVR, 4 legacy MCS-51 poll index)
   // msgBuffer[8] - cmd1 - eq 0xAC
   // msgBuffer[9] - cmd2 - eq 0x53
   // msgBuffer[10]- cmd3 - eq 0x00

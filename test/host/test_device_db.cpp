@@ -63,12 +63,17 @@ TEST_CASE(device_db_tpi_tiny_signatures) {
   CHECK(found);
 }
 
-TEST_CASE(device_db_non_avr_old_parts) {
-  bool found = false;
-  CHECK_EQ(lookup(0x51, 0x06, &found), std::string("AT89S51"));
-  CHECK(found);
-  CHECK_EQ(lookup(0x52, 0x06, &found), std::string("AT89S52"));
-  CHECK(found);
+TEST_CASE(device_db_legacy_mcs51_entries_removed) {
+  // Legacy non-AVR AT89/MCS-51 names must not appear in the AVR signature
+  // table (they were inherited upstream but are not supported devices).
+  bool found = true;
+  CHECK_EQ(findDevice(0x51, 0x06, nullptr), false);
+  CHECK_EQ(findDevice(0x52, 0x06, nullptr), false);
+  char buf[16];
+  std::strcpy(buf, "UNCHANGED");
+  CHECK_EQ(findDevice(0x51, 0x06, buf), false);
+  CHECK_EQ(std::string(buf), std::string("UNCHANGED"));
+  (void)found;
 }
 
 TEST_CASE(device_db_clone_entries_first_match_wins) {
@@ -85,7 +90,7 @@ TEST_CASE(device_db_clone_entries_first_match_wins) {
 
 TEST_CASE(device_db_first_table_entry) {
   bool found = false;
-  CHECK_EQ(lookup(0x51, 0x06, &found), std::string("AT89S51"));
+  CHECK_EQ(lookup(0x90, 0x01, &found), std::string("AT90S1200/A"));
   CHECK(found);
 }
 

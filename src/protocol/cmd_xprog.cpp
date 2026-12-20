@@ -93,6 +93,13 @@ uint8_t handleXprogSetParam(Session& s) {
       else s.xprogUpdiFlags &= (uint8_t)~XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER;
       return XPRG_ERR_OK;
     }
+    case XPRG_PARAM_PDI_USART: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 1) return XPRG_ERR_ILLEGAL_PARAM;
+      s.xprogPdiUsart = (value != 0);
+      return XPRG_ERR_OK;
+    }
     default:
       return XPRG_ERR_FAILED;
   }
