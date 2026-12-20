@@ -1,0 +1,253 @@
+/*
+  test_frontend_shield.cpp
+  Stock ATmegaProg shield frontend tests (frontend_shield.h/.cpp), compiled
+  only for the shield frontend build (-DATMEGAPROG_FRONTEND=1).
+*/
+
+#include "config.h"
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+
+#include <vector>
+
+#include "frontends/frontend.h"
+#include "hal/hal.h"
+#include "host_hal.h"
+#include "test_runner.h"
+
+// HV_apply is defined in frontend_shield.cpp (internal helper not declared
+// in frontend_shield.h); tests exercise it directly.
+void HV_apply(uint8_t p);
+
+namespace {
+
+uint8_t shieldPortOf(uint8_t lp) {
+  static const uint8_t map[6] = {HAL_PORTF, HAL_PORTK, HAL_PORTL,
+                                 HAL_PORTC, HAL_PORTA, HAL_PORTB};
+  return map[lp >> 3];
+}
+uint8_t shieldMaskOf(uint8_t lp) { return (uint8_t)(1 << (lp & 7)); }
+
+}  // namespace
+
+TEST_CASE(frontend_shield_capabilities) {
+  CHECK_EQ(g_frontendCaps.hasIsp, true);
+  CHECK_EQ(g_frontendCaps.hasHvsp, true);
+  CHECK_EQ(g_frontendCaps.hasHvpp, true);
+  CHECK_EQ(g_frontendCaps.hasZif, true);
+  CHECK_EQ(g_frontendCaps.hasIdc06, true);
+  CHECK_EQ(g_frontendCaps.drivesVcc, true);
+  CHECK_EQ(g_frontendCaps.hasHvFaultSense, true);
+  CHECK_EQ(g_frontendCaps.hasUi, true);
+  CHECK_EQ(g_frontendCaps.hasClockOut, true);
+}
+
+TEST_CASE(frontend_shield_zif_logical_pin_to_port_mapping) {
+  // ZIF logical pins 0..47 map to ports F,K,L,C,A,B (8 bits each).
+  for (uint8_t lp = 0; lp < 48; lp++) {
+    uint8_t port = shieldPortOf(lp);
+    uint8_t mask = shieldMaskOf(lp);
+
+    hosthal::reset();
+    zifMode(lp, HAL_OUTPUT);
+    for (uint8_t p = 0; p < HAL_PORT_COUNT; p++) {
+      CHECK_EQ((int)hosthal::ddrReg(p), p == port ? (int)mask : 0);
+      CHECK_EQ((int)hosthal::portReg(p), 0);
+    }
+
+    zifWrite(lp, true);
+    CHECK_EQ((int)hosthal::portReg(port), (int)mask);
+    zifWrite(lp, false);
+    CHECK_EQ((int)hosthal::portReg(port), 0);
+
+    zifMode(lp, HAL_INPUT_PULLUP);
+    CHECK_EQ((int)hosthal::ddrReg(port), 0);
+    CHECK_EQ((int)hosthal::portReg(port), (int)mask);
+    zifMode(lp, HAL_INPUT);
+    CHECK_EQ((int)hosthal::ddrReg(port), 0);
+    CHECK_EQ((int)hosthal::portReg(port), 0);
+  }
+}
+
+TEST_CASE(frontend_shield_zif_reads_pin_register_with_pullup_semantics) {
+  hosthal::reset();
+  const uint8_t lp = 10;  // port K bit 2
+  const uint8_t port = shieldPortOf(lp);
+  const uint8_t mask = shieldMaskOf(lp);
+
+  hosthal::driveExternal(port, mask, mask);
+  CHECK_EQ(zifRead(lp), true);
+  hosthal::driveExternal(port, mask, 0);
+  CHECK_EQ(zifRead(lp), false);
+  hosthal::releaseExternal(port);
+
+  zifMode(lp, HAL_INPUT_PULLUP);
+  CHECK_EQ(zifRead(lp), true);   // internal pull-up
+  zifMode(lp, HAL_INPUT);
+  CHECK_EQ(zifRead(lp), false);  // floating reads low in fake model
+}
+
+TEST_CASE(frontend_shield_hv_apply_4053_truth_table) {
+  struct Entry {
+    uint8_t p;
+    uint8_t a, b, c;
+  };
+  const Entry table[] = {
+      {9, 0, 0, 0},   {31, 1, 0, 0},  {10, 0, 1, 0},  {1, 1, 1, 0},
+      {41, 0, 0, 1},  {4, 1, 0, 1},   {0, 1, 1, 1},   {2, 1, 1, 1},
+      {5, 1, 1, 1},   {8, 1, 1, 1},   {20, 1, 1, 1},  {40, 1, 1, 1},
+      {48, 1, 1, 1},
+  };
+  for (const Entry& e : table) {
+    hosthal::reset();
+    HV_apply(e.p);
+    CHECK_EQ((int)hosthal::pinOut(HVxP_ON_12V), (int)HAL_HIGH);  // HV always disabled first
+    CHECK_EQ((int)hosthal::pinOut(SELA), (int)e.a);
+    CHECK_EQ((int)hosthal::pinOut(SELB), (int)e.b);
+    CHECK_EQ((int)hosthal::pinOut(SELC), (int)e.c);
+
+    const std::vector<hosthal::Event>& ev = hosthal::events();
+    CHECK_EQ((size_t)ev.size(), (size_t)4);
+    if (ev.size() == 4) {
+      CHECK(ev[0].type == hosthal::EventType::DigitalWrite);
+      CHECK_EQ((int)ev[0].a, (int)HVxP_ON_12V);
+      CHECK_EQ((int)ev[0].b, (int)HAL_HIGH);
+      CHECK_EQ((int)ev[1].a, (int)SELA);
+      CHECK_EQ((int)ev[2].a, (int)SELB);
+      CHECK_EQ((int)ev[3].a, (int)SELC);
+    }
+  }
+}
+
+TEST_CASE(frontend_shield_init_is_noop) {
+  hosthal::reset();
+  hosthal::clearEvents();
+  frontendInit();
+  CHECK(hosthal::events().empty());
+  for (uint8_t p = 0; p < HAL_PORT_COUNT; p++) {
+    CHECK_EQ((int)hosthal::ddrReg(p), 0);
+    CHECK_EQ((int)hosthal::portReg(p), 0);
+  }
+}
+
+TEST_CASE(frontend_shield_reset_low_hook_drives_zif_pin) {
+  hosthal::reset();
+  frontendResetLow(5, true);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTF), 0x20);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTF), 0x00);  // active low = LOW
+  frontendResetLow(5, false);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTF), 0x20);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTF), 0x20);  // inactive high
+
+  hosthal::reset();
+  frontendResetLow(18, true);  // logical 18 = port L bit 2
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTL), 0x04);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTL), 0x00);
+}
+
+TEST_CASE(frontend_shield_hv_on_applies_4053_then_switches_12v_low_active) {
+  hosthal::reset();
+  hosthal::clearEvents();
+  frontendHvOn(9);
+  CHECK_EQ((int)hosthal::pinOut(HVxP_ON_12V), (int)HAL_LOW);  // LOW = 12 V on
+  CHECK_EQ((int)hosthal::pinOut(SELA), 0);
+  CHECK_EQ((int)hosthal::pinOut(SELB), 0);
+  CHECK_EQ((int)hosthal::pinOut(SELC), 0);
+
+  const std::vector<hosthal::Event>& ev = hosthal::events();
+  CHECK_EQ((size_t)ev.size(), (size_t)5);
+  if (ev.size() == 5) {
+    CHECK(ev[0].type == hosthal::EventType::DigitalWrite);
+    CHECK_EQ((int)ev[0].a, (int)HVxP_ON_12V);
+    CHECK_EQ((int)ev[0].b, (int)HAL_HIGH);  // disable HV before re-routing
+    CHECK_EQ((int)ev[4].a, (int)HVxP_ON_12V);
+    CHECK_EQ((int)ev[4].b, (int)HAL_LOW);   // then enable 12 V
+  }
+
+  hosthal::reset();
+  frontendHvOn(31);  // 31 -> SEL 1,0,0
+  CHECK_EQ((int)hosthal::pinOut(SELA), 1);
+  CHECK_EQ((int)hosthal::pinOut(SELB), 0);
+  CHECK_EQ((int)hosthal::pinOut(SELC), 0);
+  CHECK_EQ((int)hosthal::pinOut(HVxP_ON_12V), (int)HAL_LOW);
+}
+
+TEST_CASE(frontend_shield_hv_off_switches_12v_high_inactive) {
+  hosthal::reset();
+  frontendHvOn(9);
+  hosthal::clearEvents();
+  frontendHvOff();
+  CHECK_EQ((int)hosthal::pinOut(HVxP_ON_12V), (int)HAL_HIGH);
+  const std::vector<hosthal::Event>& ev = hosthal::events();
+  CHECK_EQ((size_t)ev.size(), (size_t)1);
+  if (ev.size() == 1) {
+    CHECK(ev[0].type == hosthal::EventType::DigitalWrite);
+    CHECK_EQ((int)ev[0].a, (int)HVxP_ON_12V);
+    CHECK_EQ((int)ev[0].b, (int)HAL_HIGH);
+  }
+}
+
+TEST_CASE(frontend_shield_hv_fault_reads_vpp_csense_pin2) {
+  hosthal::reset();
+  CHECK_EQ(frontendHvFault(), false);
+  hosthal::setPinInput(VPP_CSENSE, true);
+  CHECK_EQ(frontendHvFault(), true);
+  hosthal::setPinInput(VPP_CSENSE, false);
+  CHECK_EQ(frontendHvFault(), false);
+}
+
+TEST_CASE(frontend_shield_disconnect_is_noop) {
+  hosthal::reset();
+  hosthal::setPortReg(HAL_PORTF, 0xA5);
+  hosthal::setDdrReg(HAL_PORTF, 0x5A);
+  hosthal::clearEvents();
+  frontendDisconnect();
+  CHECK(hosthal::events().empty());
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTF), 0xA5);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTF), 0x5A);
+}
+
+TEST_CASE(frontend_shield_xtal_setup_maps_pin_and_controls_clock_out) {
+  hosthal::reset();
+  CHECK_EQ((int)xtalPin, 0);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+
+  hosthal::clearEvents();
+  xtalSetup(47);  // logical 47 -> port B bit 7
+  CHECK_EQ((int)xtalPin, 47);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0x80);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0x00);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTB);
+  CHECK_EQ((int)hosthal::clockOutMask(), 0x80);
+  CHECK_EQ(hosthal::clockOutStartCount(), 1);
+  CHECK_EQ(hosthal::clockOutStopCount(), 0);
+  const std::vector<hosthal::Event>& ev = hosthal::events();
+  CHECK_EQ((size_t)ev.size(), (size_t)2);
+  if (ev.size() == 2) {
+    CHECK(ev[0].type == hosthal::EventType::DdrWrite);
+    CHECK(ev[1].type == hosthal::EventType::ClockOutStart);
+  }
+
+  xtalSetup(0);  // disable
+  CHECK_EQ((int)xtalPin, 0);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  CHECK_EQ(hosthal::clockOutStopCount(), 1);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0x00);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0x00);
+
+  xtalSetup(9);  // logical 9 -> port K bit 1
+  CHECK_EQ((int)xtalPin, 9);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTK), 0x02);
+  CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTK);
+  CHECK_EQ((int)hosthal::clockOutMask(), 0x02);
+
+  xtalSetup(49);  // out of range (> 48) -> disable
+  CHECK_EQ((int)xtalPin, 0);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  CHECK_EQ(hosthal::clockOutStopCount(), 2);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTK), 0x00);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTK), 0x00);
+}
+
+#endif /* ATMEGAPROG_FRONTEND_SHIELD */

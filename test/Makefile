@@ -1,0 +1,93 @@
+# Host-side tests for the portable ATmegaProg core (protocol/programmer/
+# targets/frontends) compiled with the host g++ against test/host fake HAL.
+#
+#   make            build host_tests_{bare,shield}
+#   make check      run both C++ test binaries
+#   make clean      remove build/
+#
+# Run from test/ (or `make -C test ...`). No network, no PlatformIO needed.
+
+CXX ?= g++
+CXXFLAGS ?= -std=c++11 -Wall -Wextra -O1 -g
+SRC_DIR := ../src
+HOST_DIR := host
+BUILD := build
+
+ifeq ($(OS),Windows_NT)
+  EXE := .exe
+  MKDIR_BUILD = if not exist "$(BUILD)" mkdir "$(BUILD)"
+  RMDIR_BUILD = if exist "$(BUILD)" rmdir /S /Q "$(BUILD)"
+else
+  EXE :=
+  MKDIR_BUILD = mkdir -p "$(BUILD)"
+  RMDIR_BUILD = rm -rf "$(BUILD)"
+endif
+
+# Portable core sources (same files on AVR and host; hal_avr.*, ui_u8g2.cpp
+# and app_shield.cpp are AVR-only and deliberately excluded).
+CORE_FILES := \
+	programmer/session.cpp \
+	protocol/frame.cpp \
+	protocol/parser.cpp \
+	protocol/commands.cpp \
+	protocol/cmd_general.cpp \
+	protocol/cmd_isp.cpp \
+	protocol/cmd_hvpp.cpp \
+	protocol/cmd_hvsp.cpp \
+	targets/device_db.cpp \
+	targets/package_db.cpp \
+	targets/hvpp.cpp \
+	targets/hvsp.cpp \
+	targets/isp.cpp \
+	targets/bitbang_spi.cpp \
+	frontends/frontend_bare.cpp \
+	frontends/frontend_shield.cpp
+
+CORE_SRCS := $(addprefix $(SRC_DIR)/,$(CORE_FILES))
+CORE_HDRS := $(wildcard $(SRC_DIR)/*/*.h) $(SRC_DIR)/config.h $(SRC_DIR)/V2commands.h
+
+HOST_LIB_SRCS := $(HOST_DIR)/host_hal.cpp $(HOST_DIR)/fake_ui_shield.cpp
+HOST_HDRS := $(wildcard $(HOST_DIR)/*.h)
+
+TEST_FILES := \
+	test_main.cpp \
+	test_runner.cpp \
+	test_frame.cpp \
+	test_parser.cpp \
+	test_session_defaults.cpp \
+	test_device_db.cpp \
+	test_package_db.cpp \
+	test_frontend_bare.cpp \
+	test_frontend_shield.cpp \
+	test_commands_baseline.cpp \
+	test_hvpp_hardware_baseline.cpp
+TEST_SRCS := $(addprefix $(HOST_DIR)/,$(TEST_FILES))
+
+TEST_BINS := $(BUILD)/host_tests_bare$(EXE) $(BUILD)/host_tests_shield$(EXE)
+
+HOST_INCLUDES := -I$(SRC_DIR) -I$(HOST_DIR)
+
+.PHONY: all check clean host_tests
+
+all: host_tests
+
+host_tests: $(TEST_BINS)
+
+# ---- C++ unit test binaries -------------------------------------------------
+$(BUILD)/host_tests_bare$(EXE): $(CORE_SRCS) $(CORE_HDRS) $(HOST_LIB_SRCS) $(TEST_SRCS) $(HOST_HDRS)
+	@$(MKDIR_BUILD)
+	$(CXX) $(CXXFLAGS) -DATMEGAPROG_FRONTEND=2 $(HOST_INCLUDES) $(CORE_SRCS) $(HOST_LIB_SRCS) $(TEST_SRCS) -o $@
+
+$(BUILD)/host_tests_shield$(EXE): $(CORE_SRCS) $(CORE_HDRS) $(HOST_LIB_SRCS) $(TEST_SRCS) $(HOST_HDRS)
+	@$(MKDIR_BUILD)
+	$(CXX) $(CXXFLAGS) -DATMEGAPROG_FRONTEND=1 $(HOST_INCLUDES) $(CORE_SRCS) $(HOST_LIB_SRCS) $(TEST_SRCS) -o $@
+
+# ---- Run C++ tests ----------------------------------------------------------
+check: $(TEST_BINS)
+	@echo "== host_tests [bare_atmega64a] =="
+	@"$(BUILD)/host_tests_bare$(EXE)"
+	@echo "== host_tests [shield] =="
+	@"$(BUILD)/host_tests_shield$(EXE)"
+
+clean:
+	@$(RMDIR_BUILD)

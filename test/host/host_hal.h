@@ -1,0 +1,146 @@
+/*
+  host_hal.h
+  Test-only fake HAL for compiling the portable ATmegaProg core on a host.
+
+  Implements the symbols declared in src/hal/hal.h (virtual time, port bank,
+  Arduino-numbered pins, serial, hardware SPI, clock-out) and records an
+  ordered event trace so tests can assert timing / ordering / pin activity.
+  Also hosts the UI call capture used by fake_ui_shield.cpp.
+*/
+
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+#include <vector>
+
+namespace hosthal {
+
+// One entry per recorded HAL mutation / delay / SPI / clock-out / UI call.
+enum class EventType : uint8_t {
+  PortWrite,
+  DdrWrite,
+  PinMode,
+  DigitalWrite,
+  DelayUs,
+  DelayMs,
+  SerialBegin,
+  SerialWrite,
+  SpiBegin,
+  SpiBeginTransaction,
+  SpiEnd,
+  SpiTransfer,
+  ClockOutStart,
+  ClockOutStop,
+  UiCall
+};
+
+struct Event {
+  EventType type;
+  uint64_t time_us;
+  uint32_t a;
+  uint32_t b;
+  uint32_t c;
+};
+
+struct DelayEvent {
+  uint64_t time_us;  // time at which the delay started
+  uint32_t value;    // microseconds or milliseconds as requested
+  bool is_ms;
+  bool operator==(const DelayEvent& o) const {
+    return time_us == o.time_us && value == o.value && is_ms == o.is_ms;
+  }
+};
+
+struct UiEvent {
+  enum Kind : uint8_t {
+    UiBegin = 1,
+    UiPrintLogo,
+    UiShowVTarget,
+    UiAnalogInit,
+    UiHeartbeat,
+    UiViewMcu,
+    UiPrintInfo,
+    UiTraceCommand,
+    UiTraceParam,
+    UiTraceHex,
+    UiTraceLine
+  };
+  Kind kind;
+  uint32_t a;
+  uint32_t b;
+  uint32_t c;
+  std::string text;
+};
+
+// ---- lifecycle ----
+// Resets all fake hardware, virtual time, event/UI/Delay logs and buffers.
+void reset();
+// Event recording is enabled by default; sim_main disables it for speed.
+void setEventLog(bool enabled);
+bool eventLogEnabled();
+
+// Simulator support: when enabled, halMillis() advances with the real wall
+// clock (plus virtual delays), so inter-byte timeouts work while blocked on
+// stdin. Unit tests keep the default deterministic virtual clock.
+void useWallClock(bool enable);
+
+// ---- time helpers (deterministic tests) ----
+void advanceUs(uint64_t us);
+void advanceMs(uint32_t ms);
+uint64_t nowUs();
+uint32_t nowMs();
+
+// ---- fake port bank (port ids: HAL_PORTA..HAL_PORTL from hal.h) ----
+uint8_t portReg(uint8_t port);
+uint8_t ddrReg(uint8_t port);
+uint8_t pinReg(uint8_t port);
+// Direct backdoor writes for test setup (do not record events).
+void setPortReg(uint8_t port, uint8_t value);
+void setDdrReg(uint8_t port, uint8_t value);
+// Strong external drive for input pins: bit set in mask -> pin reads value bit;
+// bit clear -> pulled up/down by PORT bit (AVR pull-up semantics).
+void driveExternal(uint8_t port, uint8_t mask, uint8_t value);
+void releaseExternal(uint8_t port);
+
+// ---- Arduino-numbered pins (halPinMode / halDigitalWrite / halDigitalRead) ----
+uint8_t pinDir(uint8_t pin);
+uint8_t pinOut(uint8_t pin);
+void setPinInput(uint8_t pin, bool high);
+
+// ---- serial ----
+void feedSerial(const uint8_t* data, size_t len);
+void feedSerial(const std::vector<uint8_t>& bytes);
+size_t serialPending();
+std::vector<uint8_t> takeSerialOut();
+void clearSerialOut();
+
+// ---- hardware SPI ----
+void setSpiFixedResponse(uint8_t value);
+void queueSpiResponse(const std::vector<uint8_t>& bytes);
+const std::vector<uint8_t>& spiMosiLog();
+const std::vector<uint8_t>& spiMisoLog();
+int spiBeginCount();
+int spiBeginTransactionCount();
+int spiEndCount();
+
+// ---- clock output (shield Timer2 stand-in) ----
+bool clockOutActive();
+uint8_t clockOutPort();
+uint8_t clockOutMask();
+int clockOutStartCount();
+int clockOutStopCount();
+
+// ---- event / delay / UI capture ----
+const std::vector<Event>& events();
+const std::vector<DelayEvent>& delayEvents();
+void clearEvents();
+void clearUiEvents();
+const std::vector<UiEvent>& uiEvents();
+
+// Used by fake_ui_shield.cpp.
+void recordUi(UiEvent::Kind kind, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0,
+              const char* text = 0);
+
+}  // namespace hosthal

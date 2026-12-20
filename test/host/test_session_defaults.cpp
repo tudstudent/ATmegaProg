@@ -1,0 +1,135 @@
+/*
+  test_session_defaults.cpp
+  Session initialisation/default value tests (src/programmer/session.cpp).
+*/
+
+#include <cstddef>
+#include <cstring>
+
+#include "programmer/session.h"
+#include "targets/types.h"
+#include "test_runner.h"
+
+TEST_CASE(session_defaults_parameter_values) {
+  Session s;
+  sessionInitDefaults(s);
+  CHECK_EQ((int)s.PARAM_VTARGET_VAL, 50);
+  CHECK_EQ((int)s.PARAM_VADJUST_VAL, 50);
+  CHECK_EQ((int)s.PARAM_OSC_PSCALE_VAL, 1);
+  CHECK_EQ((int)s.PARAM_OSC_CMATCH_VAL, 80);
+  CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 4);
+  CHECK_EQ((int)s.PARAM_RESET_POLARITY_VAL, 1);
+  CHECK_EQ((int)s.PARAM_CONTROLLER_INIT_VAL, 0);
+}
+
+TEST_CASE(session_defaults_state_flags) {
+  Session s;
+  sessionInitDefaults(s);
+  CHECK_EQ((int)s.seqNum, 0);
+  CHECK_EQ((int)s.msgLength, 0);
+  CHECK_EQ((int)s.msgCPoint, 0);
+  CHECK_EQ((int)s.msgState, 0);
+  CHECK_EQ((int)s.msgChecksum, 0);
+  CHECK_EQ(s.msgLastByteMs, (uint32_t)0);
+  CHECK_EQ((int)s.STKError, 0);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
+  CHECK_EQ((int)s.currentMCUpackage, 0);
+  CHECK_EQ((int)s.targetISP, 0);  // ZIF40
+  CHECK_EQ(s.newClear, true);
+  CHECK_EQ(s.STKdump, false);
+  CHECK_EQ((int)s.viewMode, 0);
+  CHECK_EQ((int)s.STKP_address, 0);
+}
+
+TEST_CASE(session_defaults_all_bytes_zero_then_defaults) {
+  Session s;
+  std::memset(&s, 0xAA, sizeof(s));
+  sessionInitDefaults(s);
+
+  for (size_t i = 0; i < sizeof(s.msgBuffer); i++) {
+    if (s.msgBuffer[i] != 0) {
+      FAIL_MSG("msgBuffer not zeroed");
+      break;
+    }
+  }
+  CHECK_EQ((int)s.signature[0], 0);
+  CHECK_EQ((int)s.signature[1], 0);
+  CHECK_EQ((int)s.signature[2], 0);
+  CHECK_EQ((int)s.ZIF40_PIN_RESET, 0);
+  CHECK_EQ((int)s.ZIF40_PIN_MOSI, 0);
+  CHECK_EQ((int)s.ZIF40_PIN_MISO, 0);
+  CHECK_EQ((int)s.ZIF40_PIN_SCK, 0);
+
+  CHECK_EQ((int)s.STKP_timeout, 0);
+  CHECK_EQ((int)s.STKP_stabDelay, 0);
+  CHECK_EQ((int)s.STKP_cmdexeDelay, 0);
+  CHECK_EQ((int)s.STKP_synchLoops, 0);
+  CHECK_EQ((int)s.STKP_byteDelay, 0);
+  CHECK_EQ((int)s.STKP_pollValue, 0);
+  CHECK_EQ((int)s.STKP_pollIndex, 0);
+  CHECK_EQ((int)s.STKP_progModeDelay, 0);
+  CHECK_EQ((int)s.STKP_latchCycles, 0);
+  CHECK_EQ((int)s.STKP_toggleVtg, 0);
+  CHECK_EQ((int)s.STKP_powerOffDelay, 0);
+  CHECK_EQ((int)s.STKP_resetDelayMs, 0);
+  CHECK_EQ((int)s.STKP_resetDelayUs, 0);
+
+  CHECK_EQ((int)s.currentMCU.size, 0);
+  CHECK_EQ((int)s.currentMCU.RESET, 0);
+  CHECK_EQ((int)s.HVPP.DATA[7], 0);
+  CHECK_EQ((int)s.HVSP.SDO, 0);
+}
+
+TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
+  Session s;
+  sessionInitDefaults(s);
+  s.seqNum = 9;
+  s.msgLength = 123;
+  s.msgCPoint = 45;
+  s.msgBuffer[0] = 0x55;
+  s.msgState = 4;
+  s.msgChecksum = 0x77;
+  s.msgLastByteMs = 9999;
+  s.STKP_address = 0x12345678;
+  s.PARAM_VTARGET_VAL = 10;
+  s.STKError = 0x20;
+  s.progMode = STK_PROGMODE_HVPP;
+  s.signature[1] = 0x96;
+  s.newClear = false;
+  s.STKdump = true;
+  s.viewMode = 2;
+  s.currentMCUpackage = 10;
+  s.targetISP = true;
+
+  sessionInitDefaults(s);
+  CHECK_EQ((int)s.seqNum, 0);
+  CHECK_EQ((int)s.msgLength, 0);
+  CHECK_EQ((int)s.msgCPoint, 0);
+  CHECK_EQ((int)s.msgBuffer[0], 0);
+  CHECK_EQ((int)s.msgState, 0);
+  CHECK_EQ((int)s.msgChecksum, 0);
+  CHECK_EQ(s.msgLastByteMs, (uint32_t)0);
+  CHECK_EQ(s.STKP_address, (uint32_t)0);
+  CHECK_EQ((int)s.PARAM_VTARGET_VAL, 50);
+  CHECK_EQ((int)s.STKError, 0);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
+  CHECK_EQ((int)s.signature[1], 0);
+  CHECK_EQ(s.newClear, true);
+  CHECK_EQ(s.STKdump, false);
+  CHECK_EQ((int)s.viewMode, 0);
+  CHECK_EQ((int)s.currentMCUpackage, 0);
+  CHECK_EQ(s.targetISP, false);
+}
+
+TEST_CASE(types_layout_invariants_used_by_progmem_and_hvsp_copy) {
+  CHECK_EQ(sizeof(AVRDevice), (size_t)20);
+  CHECK_EQ(sizeof(AVRPackage), (size_t)12);
+  CHECK_EQ(sizeof(HVSP_Pins), (size_t)8);
+  CHECK_EQ(sizeof(HVPP_Pins), (size_t)16);
+  CHECK_EQ(offsetof(HVPP_Pins, DATA), (size_t)8);
+  CHECK_EQ(offsetof(HVPP_Pins, RDY), (size_t)7);
+  CHECK_EQ(offsetof(HVSP_Pins, SDO), (size_t)7);
+  CHECK_EQ(offsetof(HVSP_Pins, PEN3), (size_t)0);
+  CHECK_EQ(offsetof(AVRPackage, RESET), (size_t)6);
+  CHECK_EQ(offsetof(AVRPackage, XTAL), (size_t)10);
+}
