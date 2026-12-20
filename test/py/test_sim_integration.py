@@ -120,8 +120,9 @@ class GeneralCommandSimTests(unittest.TestCase):
             self.assertEqual(client.transact(s.CMD_FIRMWARE_UPGRADE, b"\x00",
                                              expect_status=s.STATUS_CMD_UNKNOWN).status,
                              s.STATUS_CMD_UNKNOWN)
-            frame = client.transact(0x5A, b"\x11\x22", expect_status=s.STATUS_CMD_FAILED)
+            frame = client.transact(0x5A, b"\x11\x22", expect_status=s.STATUS_CMD_UNKNOWN)
             self.assertEqual(frame.command, 0x5A)
+            self.assertEqual(frame.payload, b"")
 
     def test_bare_rejects_isp_and_hvsp_enter(self) -> None:
         isp_enter = bytes([200, 100, 25, 32, 0, 0x53, 3, 0xAC, 0x53, 0, 0])
@@ -199,7 +200,7 @@ class ShieldSimTests(unittest.TestCase):
 
 
 class MalformedStreamSimTests(unittest.TestCase):
-    """Raw byte-stream behavior of the baseline parser via the simulator."""
+    """Raw byte-stream behavior of the hardened parser via the simulator."""
 
     def test_garbage_before_frame_ignored(self) -> None:
         with running_sim("bare", timeout_ms=500) as (transport, client, _p):
@@ -210,26 +211,49 @@ class MalformedStreamSimTests(unittest.TestCase):
             self.assertEqual(frame.command, s.CMD_SIGN_ON)
             self.assertEqual(frame.payload, b"\x08STK500_2")
 
-    def test_bad_checksum_silently_dropped_then_valid_frame_works(self) -> None:
-        with running_sim("bare", timeout_ms=250) as (transport, client, _p):
-            bad = bytearray(s.Frame.request(1, s.CMD_SIGN_ON).encode())
-            bad[-1] ^= 0xFF
-            transport.send_bytes(bytes(bad))
-            with self.assertRaises(s.StkTimeoutError):
-                client.receive_frame(timeout_ms=250)
-            transport.send_bytes(s.Frame.request(2, s.CMD_SIGN_ON).encode())
-            frame = client.receive_frame(timeout_ms=1000)
-            self.assertEqual(frame.seq, 2)
-            self.assertEqual(frame.command, s.CMD_SIGN_ON)
+    def test_bad_checksum_returns_ack_error_and_skips_command(self) -> None:
+        with running_sim("bare", timeout_ms=500) as (transport, client, _p):
+            req = bytearray(s.Frame.request(
+                1, s.CMD_SET_PARAMETER, bytes([s.PARAM_VTARGET, 45])).encode())
+            req[-1] ^= 0xFF
+            transport.send_bytes(bytes(req))
+            resp = client.receive_frame(timeout_ms=1000)
+            expected = s.Frame.response(1, s.ANSWER_CKSUM_ERROR,
+                                        s.ANSWER_CKSUM_ERROR).encode()
+            self.assertEqual(resp.encode(), expected)
+            self.assertEqual(resp.seq, 1)
+            self.assertEqual(resp.body, bytes([s.ANSWER_CKSUM_ERROR,
+                                               s.ANSWER_CKSUM_ERROR]))
+            # Handler did not run...
+            self.assertEqual(client.get_parameter(s.PARAM_VTARGET), 50)
+            # ...and the next valid frame works immediately.
+            self.assertEqual(client.sign_on().payload, b"\x08STK500_2")
 
     def test_oversize_header_dropped_then_valid_frame_works(self) -> None:
         with running_sim("bare", timeout_ms=500) as (transport, client, _p):
-            oversize = bytes([0x1B, 0x00, 0x01, 0x1E, 0x0E]) + bytes(12)
+            # 276-byte header (0x0114) exceeds the 275-byte AVR068 limit.
+            oversize = bytes([0x1B, 0x00, 0x01, 0x14, 0x0E]) + bytes(12)
             transport.send_bytes(oversize)
             self.assertEqual(transport.recv_bytes(timeout_ms=80), b"")
             transport.send_bytes(s.Frame.request(3, s.CMD_SIGN_ON).encode())
             frame = client.receive_frame(timeout_ms=1000)
             self.assertEqual(frame.seq, 3)
+
+    def test_max_body_275_accepted_276_dropped(self) -> None:
+        with running_sim("bare", timeout_ms=500) as (transport, client, _p):
+            # Body = command + 275 payload bytes = 276 -> dropped silently.
+            oversize = s.Frame.request(2, s.CMD_SIGN_ON, bytes(275)).encode()
+            self.assertEqual((oversize[2] << 8) | oversize[3], 276)
+            transport.send_bytes(oversize)
+            self.assertEqual(transport.recv_bytes(timeout_ms=80), b"")
+            # Body = command + 274 payload bytes = 275 -> accepted.
+            req = s.Frame.request(3, s.CMD_SIGN_ON, bytes(274)).encode()
+            self.assertEqual((req[2] << 8) | req[3], 275)
+            transport.send_bytes(req)
+            resp = client.receive_frame(timeout_ms=1000)
+            self.assertEqual(resp.seq, 3)
+            self.assertEqual(resp.command, s.CMD_SIGN_ON)
+            self.assertEqual(resp.payload, b"\x08STK500_2")
 
     def test_truncated_frame_abandoned_after_100ms_inter_byte_timeout(self) -> None:
         with running_sim("bare", timeout_ms=500) as (transport, client, _p):
@@ -242,18 +266,42 @@ class MalformedStreamSimTests(unittest.TestCase):
             self.assertEqual(resp.seq, 5)
             self.assertEqual(resp.command, s.CMD_SIGN_ON)
 
-    def test_zero_length_body_wedges_until_timeout_BASELINE(self) -> None:
-        # Baseline quirk: a zero-length body frame is stored as data with
-        # msgLength == 0, so the parser only recovers via the 100 ms timeout.
-        zero_body = bytes([0x1B, 0x05, 0x00, 0x00, 0x0E, 0x1B ^ 0x05 ^ 0x0E])
+    def test_zero_length_body_returns_unknown_without_dispatch(self) -> None:
         with running_sim("bare", timeout_ms=500) as (transport, client, _p):
+            # Prime the session/msgBuffer with a real command first.
+            self.assertEqual(client.get_parameter(s.PARAM_VTARGET), 50)
+            # Zero-length body: token is still present, checksum B5 for seq 5.
+            zero_body = bytes([0x1B, 0x05, 0x00, 0x00, 0x0E, 0x1B ^ 0x05 ^ 0x0E])
             transport.send_bytes(zero_body)
-            self.assertEqual(transport.recv_bytes(timeout_ms=80), b"")
-            time.sleep(0.15)
-            transport.send_bytes(s.Frame.request(6, s.CMD_SIGN_ON).encode())
             resp = client.receive_frame(timeout_ms=1000)
-            self.assertEqual(resp.seq, 6)
-            self.assertEqual(resp.command, s.CMD_SIGN_ON)
+            expected = s.Frame.response(5, 0x00, s.STATUS_CMD_UNKNOWN).encode()
+            self.assertEqual(resp.encode(), expected)
+            self.assertEqual(resp.seq, 5)
+            self.assertEqual(resp.body, bytes([0x00, s.STATUS_CMD_UNKNOWN]))
+            # No timeout needed: next valid frame works immediately.
+            self.assertEqual(client.sign_on().payload, b"\x08STK500_2")
+
+    def test_header_resync_on_message_start(self) -> None:
+        with running_sim("bare", timeout_ms=500) as (transport, client, _p):
+            # 1B 22 00 01 expects TOKEN; 0x1B restarts header parsing and the
+            # remaining bytes are a complete SIGN_ON frame for seq 0x33.
+            stream = (bytes([0x1B, 0x22, 0x00, 0x01]) +
+                      s.Frame.request(0x33, s.CMD_SIGN_ON).encode())
+            transport.send_bytes(stream)
+            resp = client.receive_frame(timeout_ms=1000)
+            self.assertEqual((resp.seq, resp.command), (0x33, s.CMD_SIGN_ON))
+            self.assertEqual(resp.payload, b"\x08STK500_2")
+
+    def test_sequence_0x1b_and_size_low_0x1b_are_valid(self) -> None:
+        with running_sim("bare", timeout_ms=500) as (transport, client, _p):
+            # Body length 27 (0x001B) and seq 0x1B in one valid frame.
+            req = s.Frame.request(0x1B, s.CMD_SIGN_ON, bytes(26)).encode()
+            self.assertEqual(req[1], 0x1B)
+            self.assertEqual(req[3], 0x1B)
+            transport.send_bytes(req)
+            resp = client.receive_frame(timeout_ms=1000)
+            self.assertEqual((resp.seq, resp.command), (0x1B, s.CMD_SIGN_ON))
+            self.assertEqual(resp.payload, b"\x08STK500_2")
 
     def test_concatenated_frames_in_one_write(self) -> None:
         req = (s.Frame.request(10, s.CMD_SIGN_ON).encode() +

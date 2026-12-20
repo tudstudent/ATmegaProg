@@ -1,13 +1,18 @@
 /*
   test_parser.cpp
-  BASELINE CHARACTERIZATION of src/protocol/parser.cpp (as of b12558f).
+  Hardened STK500v2 frame parser tests (src/protocol/parser.cpp).
 
-  These tests intentionally lock the CURRENT parser behavior, including its
-  known quirks (zero-length body wedging, silent checksum drop, no mid-frame
-  resync). Branch 3 (parser hardening) is expected to update the tests marked
-  "BASELINE:" when the hardened spec lands.
+  Spec locked here:
+    - request body limit STK_MAX_REQUEST_BODY = 275; oversized header dropped;
+    - zero-length body -> response body [0x00, STATUS_CMD_UNKNOWN], no handler;
+    - bad checksum -> response body [ANSWER_CKSUM_ERROR, ANSWER_CKSUM_ERROR];
+    - safe header resync on MESSAGE_START in GET_TOKEN / MSG_SIZE_1 and in
+      MSG_SIZE_2 only when the combined length is oversized; GET_SEQ_NUM
+      accepts any byte incl. 0x1B; body/checksum treat 0x1B as data;
+    - unchanged 100 ms (wrap-safe, > 100) inter-byte timeout and seq echo.
 */
 
+#include <cstring>
 #include <vector>
 
 #include "V2commands.h"
@@ -30,18 +35,60 @@ void feedPartial(Session& s, const std::vector<uint8_t>& bytes) {
   for (uint8_t b : bytes) stk500v2Process(s, b);
 }
 
+const std::vector<uint8_t>& signOnResponseBody() {
+  static const std::vector<uint8_t> body = {CMD_SIGN_ON, STATUS_CMD_OK, 0x08,
+                                            'S', 'T', 'K', '5', '0', '0', '_', '2'};
+  return body;
+}
+
+void expectSignOnResponse(const std::vector<uint8_t>& out, uint8_t seq) {
+  CHECK(testutil::frameIsValid(out));
+  CHECK_EQ((int)testutil::frameSeq(out), (int)seq);
+  CHECK_BYTES_EQ(testutil::frameBody(out), signOnResponseBody());
+}
+
+struct Rng {
+  uint32_t x;
+  explicit Rng(uint32_t seed) : x(seed) {}
+  uint32_t next() {
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return x;
+  }
+};
+
+// Session embedded between canary buffers to catch msgBuffer overruns.
+struct GuardedSession {
+  uint8_t pre[32];
+  Session s;
+  uint8_t post[32];
+};
+
+bool canariesIntact(const GuardedSession& g) {
+  for (int i = 0; i < 32; i++) {
+    if (g.pre[i] != 0xA5 || g.post[i] != 0xA5) return false;
+  }
+  return true;
+}
+
+bool parserInvariantsHold(const Session& s) {
+  if (s.msgState > STK_PROCESS) return false;
+  if (s.msgState != STK_MSG_SIZE_2 && s.msgLength > STK_MAX_REQUEST_BODY) return false;
+  if (s.msgCPoint > s.msgLength) return false;
+  if (s.msgState == STK_GET_DATA && !(s.msgLength > 0 && s.msgCPoint < s.msgLength)) {
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 TEST_CASE(parser_valid_frame_dispatches_and_responds) {
   Session s = fresh();
   hosthal::reset();
   std::vector<uint8_t> out = testutil::send(s, 0x31, {CMD_SIGN_ON});
-
-  CHECK(testutil::frameIsValid(out));
-  CHECK_EQ((int)testutil::frameSeq(out), 0x31);
-  std::vector<uint8_t> expectedBody = {CMD_SIGN_ON, STATUS_CMD_OK, 0x08,
-                                       'S', 'T', 'K', '5', '0', '0', '_', '2'};
-  CHECK_BYTES_EQ(testutil::frameBody(out), expectedBody);
+  expectSignOnResponse(out, 0x31);
   CHECK_EQ((int)s.msgState, (int)STK_START);
   CHECK_EQ((int)s.seqNum, 0x32);
 }
@@ -58,14 +105,13 @@ TEST_CASE(parser_concatenated_frames_in_one_stream) {
   testutil::feed(s, stream);
   std::vector<uint8_t> out = hosthal::takeSerialOut();
   CHECK_EQ((size_t)out.size(), (size_t)(17 + 9));
-
   std::vector<uint8_t> r1(out.begin(), out.begin() + 17);
   std::vector<uint8_t> r2(out.begin() + 17, out.end());
-  CHECK(testutil::frameIsValid(r1));
+  expectSignOnResponse(r1, 0x40);
   CHECK(testutil::frameIsValid(r2));
-  CHECK_EQ((int)testutil::frameSeq(r1), 0x40);
   CHECK_EQ((int)testutil::frameSeq(r2), 0x41);
-  CHECK_BYTES_EQ(testutil::frameBody(r2), (std::vector<uint8_t>{CMD_GET_PARAMETER, STATUS_CMD_OK, 0x10}));
+  CHECK_BYTES_EQ(testutil::frameBody(r2),
+                 (std::vector<uint8_t>{CMD_GET_PARAMETER, STATUS_CMD_OK, 0x10}));
   CHECK_EQ((int)s.seqNum, 0x42);
 }
 
@@ -87,32 +133,36 @@ TEST_CASE(parser_garbage_bytes_ignored_before_and_between_frames) {
   std::vector<uint8_t> r2(out.begin() + 17, out.end());
   CHECK(testutil::frameIsValid(r2));
   CHECK_EQ((int)testutil::frameSeq(r2), 0x11);
-  CHECK_BYTES_EQ(testutil::frameBody(r2), (std::vector<uint8_t>{CMD_GET_PARAMETER, STATUS_CMD_OK, 0x02}));
+  CHECK_BYTES_EQ(testutil::frameBody(r2),
+                 (std::vector<uint8_t>{CMD_GET_PARAMETER, STATUS_CMD_OK, 0x02}));
 }
 
-TEST_CASE(parser_false_start_and_bad_token_or_oversize_header_dropped) {
+TEST_CASE(parser_bad_token_and_oversize_drop_to_idle) {
   Session s = fresh();
   hosthal::reset();
 
-  // 0x1B followed by header with a bad TOKEN -> dropped.
+  // 0x1B header with a bad TOKEN (not 0x1B) -> dropped to idle, no response.
   feedPartial(s, {MESSAGE_START, 0x22, 0x00, 0x05, 0x0F});
   CHECK_EQ((int)s.msgState, (int)STK_START);
+  CHECK(hosthal::takeSerialOut().empty());
 
-  // 0x1B header claiming 0x0120 = 288 bytes (> 285) -> dropped at size byte.
-  feedPartial(s, {MESSAGE_START, 0x33, 0x01, 0x20});
+  // Header claiming 276 bytes (0x0114) and size-low != 0x1B -> idle.
+  feedPartial(s, {MESSAGE_START, 0x33, 0x01, 0x14});
+  CHECK_EQ((int)s.msgState, (int)STK_START);
+  CHECK(hosthal::takeSerialOut().empty());
+
+  // Any non-start bytes after the drop are ignored.
+  feedPartial(s, std::vector<uint8_t>(8, 0x5A));
   CHECK_EQ((int)s.msgState, (int)STK_START);
 
-  std::vector<uint8_t> out = testutil::send(s, 0x34, {CMD_SIGN_ON});
-  CHECK(testutil::frameIsValid(out));
-  CHECK_EQ((int)testutil::frameSeq(out), 0x34);
-  CHECK_BYTES_EQ(testutil::frameBody(out),
-                 (std::vector<uint8_t>{CMD_SIGN_ON, STATUS_CMD_OK, 0x08, 'S', 'T', 'K', '5', '0', '0', '_', '2'}));
+  expectSignOnResponse(testutil::send(s, 0x34, {CMD_SIGN_ON}), 0x34);
 }
 
-TEST_CASE(parser_request_sequence_is_echoed) {
+TEST_CASE(parser_request_sequence_is_echoed_including_0x1b) {
   Session s = fresh();
   hosthal::reset();
-  for (uint8_t seq : {(uint8_t)0x00, (uint8_t)0x7F, (uint8_t)0xFF}) {
+  // 0x1B is a valid sequence number and must NOT be treated as a restart.
+  for (uint8_t seq : {(uint8_t)0x00, (uint8_t)0x1B, (uint8_t)0x7F, (uint8_t)0xFF}) {
     std::vector<uint8_t> out = testutil::send(s, seq, {CMD_GET_PARAMETER, PARAM_SW_MAJOR});
     CHECK(testutil::frameIsValid(out));
     CHECK_EQ((int)testutil::frameSeq(out), (int)seq);
@@ -128,8 +178,184 @@ TEST_CASE(parser_start_byte_inside_payload_is_data) {
   std::vector<uint8_t> out = testutil::send(
       s, 0x12, {CMD_LOAD_ADDRESS, MESSAGE_START, MESSAGE_START, MESSAGE_START, MESSAGE_START});
   CHECK(testutil::frameIsValid(out));
-  CHECK_BYTES_EQ(testutil::frameBody(out), (std::vector<uint8_t>{CMD_LOAD_ADDRESS, STATUS_CMD_OK}));
+  CHECK_BYTES_EQ(testutil::frameBody(out),
+                 (std::vector<uint8_t>{CMD_LOAD_ADDRESS, STATUS_CMD_OK}));
   CHECK_EQ(s.STKP_address, (uint32_t)0x1B1B1B1B);
+  CHECK_EQ((int)s.msgState, (int)STK_START);
+}
+
+TEST_CASE(parser_header_resync_restarts_on_message_start_in_token_state) {
+  // Header 1B 22 00 01 (body length 1) followed by 0x1B instead of TOKEN:
+  // the 0x1B restarts header parsing and the remaining bytes are a valid frame.
+  Session s = fresh();
+  hosthal::reset();
+  hosthal::clearSerialOut();
+  std::vector<uint8_t> stream = {MESSAGE_START, 0x22, 0x00, 0x01};
+  std::vector<uint8_t> valid = testutil::buildFrame(0x33, {CMD_SIGN_ON});
+  stream.insert(stream.end(), valid.begin(), valid.end());
+  testutil::feed(s, stream);
+  std::vector<uint8_t> out = hosthal::takeSerialOut();
+  expectSignOnResponse(out, 0x33);
+  CHECK_EQ((int)s.msgState, (int)STK_START);
+}
+
+TEST_CASE(parser_header_resync_restarts_on_message_start_in_size_high_state) {
+  // 1B 22 then 0x1B where the size high byte belongs: 0x1B as size-high can
+  // never be valid (>= 0x1B00 > 275), so it restarts the header.
+  Session s = fresh();
+  hosthal::reset();
+  hosthal::clearSerialOut();
+  std::vector<uint8_t> stream = {MESSAGE_START, 0x22};
+  std::vector<uint8_t> valid = testutil::buildFrame(0x33, {CMD_SIGN_ON});
+  stream.insert(stream.end(), valid.begin(), valid.end());
+  testutil::feed(s, stream);
+  std::vector<uint8_t> out = hosthal::takeSerialOut();
+  expectSignOnResponse(out, 0x33);
+}
+
+TEST_CASE(parser_header_resync_restarts_on_message_start_when_size_low_overflows) {
+  // 1B 44 01 starts a 0x0100 (256) byte body; the following 0x1B makes
+  // 0x011B = 283 > 275, so that 0x1B restarts the header instead of idling.
+  Session s = fresh();
+  hosthal::reset();
+  hosthal::clearSerialOut();
+  std::vector<uint8_t> stream = {MESSAGE_START, 0x44, 0x01};
+  std::vector<uint8_t> valid = testutil::buildFrame(0x45, {CMD_SIGN_ON});
+  stream.insert(stream.end(), valid.begin(), valid.end());
+  testutil::feed(s, stream);
+  std::vector<uint8_t> out = hosthal::takeSerialOut();
+  expectSignOnResponse(out, 0x45);
+}
+
+TEST_CASE(parser_valid_frame_with_size_low_0x1b_body_length_27) {
+  // Size low 0x1B is valid when the combined length is small (27 == 0x001B);
+  // 0x1B bytes inside the body are payload data.
+  Session s = fresh();
+  hosthal::reset();
+  std::vector<uint8_t> body(27, 0);
+  body[0] = CMD_SIGN_ON;
+  for (size_t i = 1; i < body.size(); i++) body[i] = (uint8_t)i;
+  body[5] = MESSAGE_START;
+  body[13] = MESSAGE_START;
+  body[26] = MESSAGE_START;
+  std::vector<uint8_t> frame = testutil::buildFrame(0x47, body);
+  CHECK_EQ((int)frame[2], 0x00);
+  CHECK_EQ((int)frame[3], 0x1B);
+
+  std::vector<uint8_t> out = testutil::send(s, 0x47, body);
+  expectSignOnResponse(out, 0x47);
+  CHECK_EQ((int)s.msgState, (int)STK_START);
+}
+
+TEST_CASE(parser_size_low_0x1b_with_bad_token_is_dropped) {
+  Session s = fresh();
+  hosthal::reset();
+  hosthal::clearSerialOut();
+  // Header 1B 48 00 1B (length 27) followed by token 0x0F (not 0x0E/0x1B).
+  feedPartial(s, {MESSAGE_START, 0x48, 0x00, 0x1B, 0x0F});
+  CHECK_EQ((int)s.msgState, (int)STK_START);
+  CHECK(hosthal::takeSerialOut().empty());
+  expectSignOnResponse(testutil::send(s, 0x49, {CMD_SIGN_ON}), 0x49);
+}
+
+TEST_CASE(parser_max_body_275_accepted_276_dropped) {
+  Session s = fresh();
+  hosthal::reset();
+  hosthal::clearSerialOut();
+
+  // 276-byte body header (0x0114) -> dropped at size-low byte (not 0x1B).
+  feedPartial(s, {MESSAGE_START, 0x90, 0x01, 0x14});
+  CHECK_EQ((int)s.msgState, (int)STK_START);
+  feedPartial(s, std::vector<uint8_t>(10, 0x00));
+  CHECK(hosthal::takeSerialOut().empty());
+
+  // 275-byte body (0x0113) is accepted and delivered to the handler intact.
+  std::vector<uint8_t> body(275, 0x00);
+  body[0] = CMD_SIGN_ON;
+  body[274] = 0xA5;
+  std::vector<uint8_t> out = testutil::send(s, 0x91, body);
+  expectSignOnResponse(out, 0x91);
+  CHECK_EQ((int)s.msgState, (int)STK_START);
+  CHECK_EQ((int)s.msgBuffer[274], 0xA5);
+}
+
+TEST_CASE(parser_zero_length_body_returns_unknown_without_dispatch) {
+  Session s = fresh();
+  hosthal::reset();
+  // Prime msgBuffer with a real command so stale-content dispatch is detectable.
+  std::vector<uint8_t> out =
+      testutil::send(s, 0x9E, {CMD_SET_PARAMETER, PARAM_VTARGET, 45});
+  CHECK(testutil::frameIsValid(out));
+  CHECK_EQ((int)s.PARAM_VTARGET_VAL, 45);
+
+  hosthal::clearSerialOut();
+  // Zero-length frame: 1B A0 00 00 0E cs (cs = 1B^A0^0E = B5).
+  testutil::feed(s, {MESSAGE_START, 0xA0, 0x00, 0x00, TOKEN, 0xB5});
+  // Response: seq A0, len 2, body [0x00, STATUS_CMD_UNKNOWN], checksum 7E.
+  std::vector<uint8_t> expected = {MESSAGE_START, 0xA0, 0x00, 0x02, TOKEN,
+                                   0x00, STATUS_CMD_UNKNOWN, 0x7E};
+  CHECK_BYTES_EQ(hosthal::takeSerialOut(), expected);
+  CHECK_EQ((int)s.msgState, (int)STK_START);
+  CHECK_EQ((int)s.msgLength, 0);
+  CHECK_EQ((int)s.PARAM_VTARGET_VAL, 45);  // stale SET_PARAMETER not re-run
+  CHECK_EQ((int)s.STKError, 0);
+
+  // Next valid frame works immediately (no timeout needed).
+  expectSignOnResponse(testutil::send(s, 0xA1, {CMD_SIGN_ON}), 0xA1);
+}
+
+TEST_CASE(parser_zero_length_body_with_bad_checksum_returns_checksum_error) {
+  Session s = fresh();
+  hosthal::reset();
+  hosthal::clearSerialOut();
+  // Expected checksum is B5; send 00 instead -> checksum error, not [00,C9].
+  testutil::feed(s, {MESSAGE_START, 0xA2, 0x00, 0x00, TOKEN, 0x00});
+  std::vector<uint8_t> expected = {MESSAGE_START, 0xA2, 0x00, 0x02, TOKEN,
+                                   ANSWER_CKSUM_ERROR, ANSWER_CKSUM_ERROR, 0xB5};
+  CHECK_BYTES_EQ(hosthal::takeSerialOut(), expected);
+  CHECK_EQ((int)s.msgState, (int)STK_START);
+  expectSignOnResponse(testutil::send(s, 0xA3, {CMD_SIGN_ON}), 0xA3);
+}
+
+TEST_CASE(parser_bad_checksum_returns_ack_error_and_skips_handler) {
+  Session s = fresh();
+  hosthal::reset();
+  hosthal::clearSerialOut();
+  std::vector<uint8_t> frame =
+      testutil::buildFrame(0x80, {CMD_SET_PARAMETER, PARAM_VTARGET, 0x99});
+  frame.back() ^= 0xFF;
+  testutil::feed(s, frame);
+
+  // Response: seq 80, len 2, body [B0, B0], checksum 97.
+  std::vector<uint8_t> expected = {MESSAGE_START, 0x80, 0x00, 0x02, TOKEN,
+                                   ANSWER_CKSUM_ERROR, ANSWER_CKSUM_ERROR, 0x97};
+  CHECK_BYTES_EQ(hosthal::takeSerialOut(), expected);
+  CHECK_EQ((int)s.msgState, (int)STK_START);
+  CHECK_EQ((int)s.PARAM_VTARGET_VAL, 50);  // handler must not run
+  CHECK_EQ((int)s.STKError, 0);
+
+  // Next valid frame works immediately.
+  expectSignOnResponse(testutil::send(s, 0x81, {CMD_SIGN_ON}), 0x81);
+}
+
+TEST_CASE(parser_truncated_frame_yields_checksum_error_then_recovers) {
+  // A truncated header/body swallows the beginning of the next frame as body
+  // data (0x1B is data in GET_DATA), then reports a checksum error for the
+  // truncated frame. The next complete frame afterwards is processed normally.
+  Session s = fresh();
+  hosthal::reset();
+  hosthal::clearSerialOut();
+  std::vector<uint8_t> stream = {MESSAGE_START, 0x60, 0x00, 0x05, TOKEN, 0x01, 0x00};
+  std::vector<uint8_t> swallowed = testutil::buildFrame(0x61, {CMD_SIGN_ON});
+  stream.insert(stream.end(), swallowed.begin(), swallowed.end());
+  testutil::feed(s, stream);
+
+  std::vector<uint8_t> expected = {MESSAGE_START, 0x60, 0x00, 0x02, TOKEN,
+                                   ANSWER_CKSUM_ERROR, ANSWER_CKSUM_ERROR, 0x77};
+  CHECK_BYTES_EQ(hosthal::takeSerialOut(), expected);
+  CHECK_EQ((int)s.msgState, (int)STK_START);
+
+  expectSignOnResponse(testutil::send(s, 0x62, {CMD_SIGN_ON}), 0x62);
 }
 
 TEST_CASE(parser_inter_byte_gap_up_to_100ms_is_accepted) {
@@ -142,11 +368,10 @@ TEST_CASE(parser_inter_byte_gap_up_to_100ms_is_accepted) {
     stk500v2Process(s, frame[i]);
   }
   std::vector<uint8_t> out = hosthal::takeSerialOut();
-  CHECK(testutil::frameIsValid(out));
-  CHECK_EQ((int)testutil::frameSeq(out), 0x20);
+  expectSignOnResponse(out, 0x20);
 }
 
-TEST_CASE(parser_BASELINE_inter_byte_timeout_101ms_discards_partial_frame) {
+TEST_CASE(parser_inter_byte_timeout_101ms_discards_partial_frame) {
   Session s = fresh();
   hosthal::reset();
   hosthal::clearSerialOut();
@@ -180,9 +405,7 @@ TEST_CASE(parser_inter_byte_gap_of_101ms_between_frame_bytes_times_out) {
   for (size_t i = 2; i < frame.size(); i++) stk500v2Process(s, frame[i]);
   CHECK(hosthal::takeSerialOut().empty());
 
-  std::vector<uint8_t> out = testutil::send(s, 0x61, {CMD_SIGN_ON});
-  CHECK(testutil::frameIsValid(out));
-  CHECK_EQ((int)testutil::frameSeq(out), 0x61);
+  expectSignOnResponse(testutil::send(s, 0x61, {CMD_SIGN_ON}), 0x61);
 }
 
 TEST_CASE(parser_timeout_arithmetic_is_wrap_safe_across_millis_rollover) {
@@ -195,8 +418,7 @@ TEST_CASE(parser_timeout_arithmetic_is_wrap_safe_across_millis_rollover) {
   hosthal::advanceMs(0x20);  // crosses the 32-bit millis wrap, delta = 32 ms
   for (size_t i = 4; i < frame.size(); i++) stk500v2Process(s, frame[i]);
   std::vector<uint8_t> out = hosthal::takeSerialOut();
-  CHECK(testutil::frameIsValid(out));
-  CHECK_EQ((int)testutil::frameSeq(out), 0x70);
+  expectSignOnResponse(out, 0x70);
 
   hosthal::advanceMs(0xFFFFFF00u);
   std::vector<uint8_t> frame2 = testutil::buildFrame(0x71, {CMD_SIGN_ON});
@@ -207,107 +429,79 @@ TEST_CASE(parser_timeout_arithmetic_is_wrap_safe_across_millis_rollover) {
   CHECK_EQ((int)s.msgLength, 0);
 }
 
-TEST_CASE(parser_bad_checksum_dropped_silently_BASELINE) {
-  // BASELINE: no ANSWER_CKSUM_ERROR response is sent; frame is dropped and
-  // the parser returns to idle. Branch 3 changes this to a checksum error
-  // response.
+TEST_CASE(parser_stale_start_byte_is_cleared_by_timeout_then_frame_works) {
   Session s = fresh();
   hosthal::reset();
-  hosthal::clearSerialOut();
-  std::vector<uint8_t> frame = testutil::buildFrame(0x80, {CMD_SIGN_ON});
-  frame.back() ^= 0xFF;
-  testutil::feed(s, frame);
-  CHECK(hosthal::takeSerialOut().empty());
-  CHECK_EQ((int)s.msgState, (int)STK_START);
-
-  std::vector<uint8_t> out = testutil::send(s, 0x81, {CMD_SIGN_ON});
-  CHECK(testutil::frameIsValid(out));
-  CHECK_EQ((int)testutil::frameSeq(out), 0x81);
-}
-
-TEST_CASE(parser_body_length_286_is_dropped_285_is_accepted) {
-  Session s = fresh();
-  hosthal::reset();
-  hosthal::clearSerialOut();
-
-  // Oversized: header claims 286 bytes; parser drops at the size check and
-  // ignores the following non-start bytes.
-  std::vector<uint8_t> oversize = {MESSAGE_START, 0x90, 0x01, 0x1E, TOKEN};
-  testutil::feed(s, oversize);
-  testutil::feed(s, std::vector<uint8_t>(10, 0x00));
-  CHECK_EQ((int)s.msgState, (int)STK_START);
-  CHECK(hosthal::takeSerialOut().empty());
-
-  // Boundary: 285-byte body is accepted (msgBuffer capacity), handler replies.
-  std::vector<uint8_t> body(285, 0x00);
-  body[0] = CMD_SIGN_ON;
-  std::vector<uint8_t> out = testutil::send(s, 0x91, body);
-  CHECK(testutil::frameIsValid(out));
-  CHECK_EQ((int)testutil::frameSeq(out), 0x91);
-  CHECK_EQ((int)s.msgState, (int)STK_START);
-}
-
-TEST_CASE(parser_zero_length_body_wedges_until_timeout_BASELINE) {
-  // BASELINE: a zero-length body frame (1B seq 00 00 0E cs) enters
-  // STK_GET_DATA with msgLength == 0. The checksum byte is stored as data and
-  // no response is produced; the parser only recovers via the 100 ms timeout.
-  // Branch 3 must reject zero-length bodies safely instead.
-  Session s = fresh();
-  hosthal::reset();
-  hosthal::clearSerialOut();
-  uint8_t seq = 0xA0;
-  uint8_t cs = (uint8_t)(MESSAGE_START ^ seq ^ 0x00 ^ 0x00 ^ TOKEN);
-  testutil::feed(s, std::vector<uint8_t>{MESSAGE_START, seq, 0x00, 0x00, TOKEN, cs});
-
-  CHECK(hosthal::takeSerialOut().empty());
-  CHECK_EQ((int)s.msgLength, 0);
-  CHECK_EQ((int)s.msgState, (int)STK_GET_DATA);
-  CHECK_EQ((int)s.msgCPoint, 1);  // the checksum byte was consumed as body data
-
-  hosthal::advanceMs(101);
-  stk500v2Process(s, 0x00);  // timeout resets state first; 0x00 is garbage
-  CHECK_EQ((int)s.msgState, (int)STK_START);
-  CHECK_EQ((int)s.msgCPoint, 0);
-  CHECK_EQ((int)s.msgLength, 0);
-
-  std::vector<uint8_t> out = testutil::send(s, 0xA1, {CMD_SIGN_ON});
-  CHECK(testutil::frameIsValid(out));
-  CHECK_EQ((int)testutil::frameSeq(out), 0xA1);
-}
-
-TEST_CASE(parser_truncated_frame_swallows_following_frame_BASELINE) {
-  // BASELINE: there is no MESSAGE_START resync inside a frame body. A
-  // truncated frame that claims more body bytes than supplied consumes the
-  // next frame's bytes as its own payload/checksum; that next frame is lost.
-  Session s = fresh();
-  hosthal::reset();
-  hosthal::clearSerialOut();
-  std::vector<uint8_t> stream = {MESSAGE_START, 0x60, 0x00, 0x05, TOKEN, 0x01, 0x00};
-  std::vector<uint8_t> swallowed = testutil::buildFrame(0x61, {CMD_SIGN_ON});
-  stream.insert(stream.end(), swallowed.begin(), swallowed.end());
-  testutil::feed(s, stream);
-
-  CHECK(hosthal::takeSerialOut().empty());
-  CHECK_EQ((int)s.msgState, (int)STK_START);
-
-  // A complete frame after that is processed normally.
-  std::vector<uint8_t> out = testutil::send(s, 0x62, {CMD_SIGN_ON});
-  CHECK(testutil::frameIsValid(out));
-  CHECK_EQ((int)testutil::frameSeq(out), 0x62);
-}
-
-TEST_CASE(parser_invalid_frame_without_checksum_match_keeps_idle) {
-  Session s = fresh();
-  hosthal::reset();
-  // A lone 0x1B at the end of a chunk leaves the parser waiting for seq; the
-  // next valid frame still parses because its first byte is consumed as seq
-  // only if it arrives without timeout. Feed 0x1B, then wait >100 ms, then a
-  // valid frame: the stale 0x1B is discarded by timeout and the frame works.
   hosthal::clearSerialOut();
   stk500v2Process(s, MESSAGE_START);
   CHECK_EQ((int)s.msgState, (int)STK_GET_SEQ_NUM);
   hosthal::advanceMs(101);
-  std::vector<uint8_t> out = testutil::send(s, 0x77, {CMD_SIGN_ON});
-  CHECK(testutil::frameIsValid(out));
-  CHECK_EQ((int)testutil::frameSeq(out), 0x77);
+  expectSignOnResponse(testutil::send(s, 0x77, {CMD_SIGN_ON}), 0x77);
+}
+
+TEST_CASE(parser_fuzz_deterministic_invariants_and_recovery) {
+  Rng rng(0x12345678u);
+  for (int round = 0; round < 80; round++) {
+    GuardedSession g;
+    std::memset(&g, 0xA5, sizeof(g));
+    sessionInitDefaults(g.s);
+    hosthal::reset();
+    hosthal::clearSerialOut();
+
+    std::vector<uint8_t> stream;
+    if (round % 3 == 0) {
+      // Structured partially formed frame (random header/body truncation).
+      uint16_t claimed = (uint16_t)(rng.next() % 320);
+      stream.push_back(MESSAGE_START);
+      stream.push_back((uint8_t)rng.next());
+      stream.push_back((uint8_t)(claimed >> 8));
+      stream.push_back((uint8_t)(claimed & 0xFF));
+      stream.push_back((round % 2 == 0) ? TOKEN : (uint8_t)(rng.next() & 0xFF));
+      size_t partial = rng.next() % 12;
+      for (size_t i = 0; i < partial; i++) stream.push_back((uint8_t)rng.next());
+    } else if (round % 3 == 1) {
+      // Raw random bytes.
+      size_t len = 1 + (rng.next() % 48);
+      for (size_t i = 0; i < len; i++) stream.push_back((uint8_t)rng.next());
+    } else {
+      // False headers interleaved with random noise, biased towards 0x1B/TOKEN.
+      size_t len = 8 + (rng.next() % 24);
+      for (size_t i = 0; i < len; i++) {
+        uint32_t r = rng.next();
+        switch (r % 6) {
+          case 0: stream.push_back(MESSAGE_START); break;
+          case 1: stream.push_back(TOKEN); break;
+          case 2: stream.push_back(0x00); break;
+          default: stream.push_back((uint8_t)(r >> 8)); break;
+        }
+      }
+    }
+
+    for (uint8_t b : stream) {
+      stk500v2Process(g.s, b);
+      if (!parserInvariantsHold(g.s)) {
+        FAIL_MSG("parser invariants violated while feeding fuzz stream");
+        break;
+      }
+    }
+    if (!canariesIntact(g)) {
+      FAIL_MSG("Session guard canaries corrupted by fuzz stream");
+    }
+
+    // Any partial state must be abandoned by the 100 ms inter-byte timeout and
+    // a following valid SIGN_ON frame must parse and respond.
+    hosthal::advanceMs(101);
+    hosthal::clearSerialOut();
+    uint8_t seq = (uint8_t)(0x80 + round);
+    std::vector<uint8_t> out = testutil::send(g.s, seq, {CMD_SIGN_ON});
+    CHECK(testutil::frameIsValid(out));
+    if (testutil::frameIsValid(out)) {
+      CHECK_EQ((int)testutil::frameSeq(out), (int)seq);
+      CHECK_BYTES_EQ(testutil::frameBody(out), signOnResponseBody());
+    }
+    CHECK_EQ((int)g.s.msgState, (int)STK_START);
+    if (!canariesIntact(g)) {
+      FAIL_MSG("Session guard canaries corrupted after recovery");
+    }
+  }
 }

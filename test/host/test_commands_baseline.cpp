@@ -97,7 +97,7 @@ TEST_CASE(commands_baseline_load_address_and_short_frame) {
   CHECK_EQ(s.STKP_address, (uint32_t)0xAB345678);
 }
 
-TEST_CASE(commands_baseline_fixed_unknown_and_generic_unknown_commands) {
+TEST_CASE(commands_fixed_unknown_and_generic_unknown_status) {
   Session s = fresh();
   std::vector<uint8_t> out =
       testutil::send(s, 0x17, {CMD_SET_DEVICE_PARAMETERS, 0x41, 0, 1, 0, 1});
@@ -112,9 +112,10 @@ TEST_CASE(commands_baseline_fixed_unknown_and_generic_unknown_commands) {
   expectSimpleResponse(out, 0x19, CMD_FIRMWARE_UPGRADE, STATUS_CMD_UNKNOWN);
   CHECK_EQ((int)s.STKError, 0);
 
-  // Unknown command byte: STATUS_CMD_FAILED + STKError = cmd.
+  // Unknown command byte: STATUS_CMD_UNKNOWN (0xC9) + STKError = cmd; the
+  // "FAILED" uiTraceLine is unchanged.
   out = testutil::send(s, 0x1A, {0x7F, 0x00, 0x11});
-  expectSimpleResponse(out, 0x1A, 0x7F, STATUS_CMD_FAILED);
+  expectSimpleResponse(out, 0x1A, 0x7F, STATUS_CMD_UNKNOWN);
   CHECK_EQ((int)s.STKError, 0x7F);
 }
 
