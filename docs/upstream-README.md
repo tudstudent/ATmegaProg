@@ -1,49 +1,16 @@
 # Upstream ATmegaProg README (historical)
 
-> This is the upstream ATmegaProg README text retained for credits, background
-> and the original hardware description. It describes upstream
-> [rocob/ATmegaProg](https://github.com/rocob/ATmegaProg) (v1.1.0 / Rev2,
-> GPL-3.0). Fork-specific capabilities, protocol support and limits are
-> documented in the top-level [`README.md`](../README.md) and the authoritative
-> device list in [`supported-ics.md`](supported-ics.md); the upstream list below
-> is historical and mixes tested/untested and in some cases inaccurate entries.
-> The Slovak upstream README is kept as [`README_SK.md`](../README_SK.md).
+> This is the upstream ATmegaProg README text retained for credits, background and the original hardware description. It describes upstream [rocob/ATmegaProg](https://github.com/rocob/ATmegaProg) (v1.1.0 / Rev2, GPL-3.0). Fork-specific capabilities, protocol support and limits are documented in the top-level [`README.md`](../README.md) and the authoritative device list in [`supported-ics.md`](supported-ics.md); the upstream list below is historical and mixes tested/untested and in some cases inaccurate entries. The Slovak upstream README is kept as [`README_SK.md`](../README_SK.md).
 
-The idea of this project was to create the most universal and, above all,
-simple programmer for AVR microprocessors. To support as many processors as
-possible, my requirement was a ZIF40 socket and programming using a high
-voltage of 12V. I chose high voltage support so that it would be possible to
-save microprocessors that were disabled by incorrect fuse settings, or if you
-previously needed another pin by melting the RSTDISBL fuse and you need to
-reload a new program. This required programming software that supports the
-ISP (In-System Programming), HVPP (High Voltage Parallel Programming) and
-HVSP (High Voltage Serial Programming) protocols. My requirement was also PC
-software support (Avrdude, Atmel Studio). For this compatibility, I chose the
-STK500 version 2 communication protocol, which is described in the AVR068
-document on the Microchip website, and is supported by all of the
-aforementioned programs. The STK500 protocol communicates with a PC via a
-serial interface, which greatly simplifies the resulting programmer. You can
-use an Arduino board that has a built-in USB -> Serial converter for
-programming and monitoring. I chose the Arduino Mega 2560 board for a
-sufficient number of pins. The resulting programmer board contains only 4
-IOs, a few diodes, resistors and capacitors. A somewhat experienced
-electronics technician can solder the board himself (SMT soldering is
-required). The entire programmer is then simply inserted into the Arduino Mega
-2560 board, and after uploading the firmware to the mega2560, it can be used
-immediately. The versatility of the programmer board also predetermines it for
-the implementation of other protocols such as TPI, PDI and UPDI (implemented
-in this fork: TPI and PDI/XMEGA are supported; UPDI is not).
+The idea of this project was to create the most universal and, above all, simple programmer for AVR microprocessors. To support as many processors as possible, my requirement was a ZIF40 socket and programming using a high voltage of 12V. I chose high voltage support so that it would be possible to save microprocessors that were disabled by incorrect fuse settings, or if you previously needed another pin by melting the RSTDISBL fuse and you need to reload a new program. This required programming software that supports the ISP (In-System Programming), HVPP (High Voltage Parallel Programming) and HVSP (High Voltage Serial Programming) protocols. My requirement was also PC software support (Avrdude, Atmel Studio). For this compatibility, I chose the STK500 version 2 communication protocol, which is described in the AVR068 document on the Microchip website, and is supported by all of the aforementioned programs. The STK500 protocol communicates with a PC via a serial interface, which greatly simplifies the resulting programmer. You can use an Arduino board that has a built-in USB -> Serial converter for programming and monitoring. I chose the Arduino Mega 2560 board for a sufficient number of pins. The resulting programmer board contains only 4 IOs, a few diodes, resistors and capacitors. A somewhat experienced electronics technician can solder the board himself (SMT soldering is required). The entire programmer is then simply inserted into the Arduino Mega 2560 board, and after uploading the firmware to the mega2560, it can be used immediately. The versatility of the programmer board also predetermines it for the implementation of other protocols such as TPI, PDI and UPDI (implemented in this fork: TPI and PDI/XMEGA are supported; UPDI is not).
 
 ## Main features (upstream)
 
-- support for Avrdude, Atmel Studio and others that support the STK500v2
-  protocol.
+- support for Avrdude, Atmel Studio and others that support the STK500v2 protocol.
 - support for ISP, HVPP and HVSP protocols.
 - ZIF40 socket for various package sizes from 8 pin to 40 pin.
-- using the built-in 6 pin ISP connector, it is possible to program MCUs in
-  larger packages.
-- the built-in HV 12V power supply can be programmatically applied to one of
-  the five pins of the ZIF socket (1, 4, 9, 10 and 31).
+- using the built-in 6 pin ISP connector, it is possible to program MCUs in larger packages.
+- the built-in HV 12V power supply can be programmatically applied to one of the five pins of the ZIF socket (1, 4, 9, 10 and 31).
 - connection of a small display to display the programmer status.
 - autodetection of the package size.
 
@@ -51,16 +18,11 @@ in this fork: TPI and PDI/XMEGA are supported; UPDI is not).
 
 <img src="https://github.com/rocob/ATmegaProg/blob/main/images/4053_Example.webp" width="350">
 
-A CMOS 4053 switch is used to switch the pin between the mega2560 MCU and the
-High Voltage 12V. By default, the pin is connected to the mega2560, which is
-ensured by a logic level of 1 using a resistor R. After applying Log. 0 to the
-SEL input, the TARGET pin is switched to HV +12V. This is how pins 1, 4, 9,
-10 and 31 of the ZIF socket are connected.
+A CMOS 4053 switch is used to switch the pin between the mega2560 MCU and the High Voltage 12V. By default, the pin is connected to the mega2560, which is ensured by a logic level of 1 using a resistor R. After applying Log. 0 to the SEL input, the TARGET pin is switched to HV +12V. This is how pins 1, 4, 9, 10 and 31 of the ZIF socket are connected.
 
 ## Currently supported microprocessors (upstream historical list)
 
-> Historical upstream list; see [`supported-ics.md`](supported-ics.md) for the
-> current maintained-fork list and limitations.
+> Historical upstream list; see [`supported-ics.md`](supported-ics.md) for the current maintained-fork list and limitations.
 
 ```
 ATmega168/A     tested ISP, HVPP
@@ -140,15 +102,11 @@ ATtiny40          // SO20, TSSOP20
 
 ## Bugs (upstream)
 
-Users are encouraged to post their bug reports using git issues or opening an
-issue in git:
+Users are encouraged to post their bug reports using git issues or opening an issue in git:
 
 https://github.com/rocob/ATmegaProg/issues
 
-All problem reports must be accompanied by a proper problem definition.
-This should include how the problem occurred, the command line and
-output from the programmer showing the startup messages and any errors.
-A history is also useful, ie did it work before.
+All problem reports must be accompanied by a proper problem definition. This should include how the problem occurred, the command line and output from the programmer showing the startup messages and any errors. A history is also useful, ie did it work before.
 
 ## Donations (upstream)
 

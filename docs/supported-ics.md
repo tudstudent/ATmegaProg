@@ -1,37 +1,20 @@
 # Supported ICs, package profiles and target families
 
-This document is the authoritative list of what the firmware tables and
-protocol engines support, and in what manner. It is derived from the active
-firmware tables and engines, not from marketing lists:
+This document is the authoritative list of what the firmware tables and protocol engines support, and in what manner. It is derived from the active firmware tables and engines, not from marketing lists:
 
 - `src/targets/device_db.cpp` — active `signatureTable[]` entries (145 total; matches signature bytes 2 and 3, the first byte is implicitly `0x1E` for all AVR entries and is used as printed in avrdude listings).
 - `src/targets/package_db.cpp` — `packageTable[]` (package pin map, ISP pins, VCC/GND) and `HVxPpinsTable[]` (HVPP control/data pins or HVSP pins; index-matched by profile number).
 - `src/targets/isp.cpp`, `hvpp.cpp`, `hvsp.cpp`, `tpi.cpp`, `pdi.cpp`, `xmega_nvm.cpp` and `src/protocol/cmd_*.cpp` for engine/command behaviour.
 
-> **Status:** all verification in this fork is host-side (unit tests, fake
-> HAL/targets, simulator, golden vectors, size/symbol gate). No real-chip
-> hardware bring-up has been performed yet. "Supported" means implemented in
-> the firmware tables/engines; it is not a claim of hardware validation. See
-> [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md).
+> **Status:** all verification in this fork is host-side (unit tests, fake HAL/targets, simulator, golden vectors, size/symbol gate). No real-chip hardware bring-up has been performed yet. "Supported" means implemented in the firmware tables/engines; it is not a claim of hardware validation. See [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md).
 
 ## How support is determined
 
-A device name in `signatureTable` is only an identification/UI label. Actual
-programming depends on three independent layers:
+A device name in `signatureTable` is only an identification/UI label. Actual programming depends on three independent layers:
 
-1. **Package profile** (`packageTable[n]` / `HVxPpinsTable[n]`, number `n`):
-   defines pin numbers, VCC/GND, ISP pins, and either an HVPP control/data
-   bus (`HVxPpinsTable[n].DATA[0] != 0`) or HVSP pins (`DATA` all zero, fields
-   reused as PEN/SCI/SDI/SII/SDO). A signature entry with profile `0` has **no**
-   package profile.
-2. **Frontend** (`shield` or bare `bare_atmega64a`): maps logical ZIF/fixture
-   pins to Mega 2560 pins and supplies HV/reset/VCC hooks. The shield exposes
-   ZIF40 + IDC06 + XPROG adapter; the bare frontend exposes direct-wire HVPP, ISP, HVSP and
-   XPROG headers. **Target VCC is always external on the bare frontend.**
-3. **Protocol engine**: ISP, HVPP, HVSP (+ STK600 aliases `0x3D`/`0x3E`),
-   XPROG/TPI, XPROG/PDI-XMEGA. The host (avrdude or a custom STK500v2 client)
-   supplies device parameters (memory sizes, page sizes, timings, control
-   stack, XPROG `NVMBASE`/`EEPPAGESIZE`).
+1. **Package profile** (`packageTable[n]` / `HVxPpinsTable[n]`, number `n`): defines pin numbers, VCC/GND, ISP pins, and either an HVPP control/data bus (`HVxPpinsTable[n].DATA[0] != 0`) or HVSP pins (`DATA` all zero, fields reused as PEN/SCI/SDI/SII/SDO). A signature entry with profile `0` has **no** package profile.
+2. **Frontend** (`shield` or bare `bare_atmega64a`): maps logical ZIF/fixture pins to Mega 2560 pins and supplies HV/reset/VCC hooks. The shield exposes ZIF40 + IDC06 + XPROG adapter; the bare frontend exposes direct-wire HVPP, ISP, HVSP and XPROG headers. **Target VCC is always external on the bare frontend.**
+3. **Protocol engine**: ISP, HVPP, HVSP (+ STK600 aliases `0x3D`/`0x3E`), XPROG/TPI, XPROG/PDI-XMEGA. The host (avrdude or a custom STK500v2 client) supplies device parameters (memory sizes, page sizes, timings, control stack, XPROG `NVMBASE`/`EEPPAGESIZE`).
 
 ### Protocol support at a glance
 
@@ -49,10 +32,7 @@ programming depends on three independent layers:
 
 ## 1. Classic AVR devices with package profiles (shield ZIF40; generic ISP header on bare)
 
-The following devices have active signature entries assigned to package profiles
-1–7. "Protocols" are those provided by the package profile and its corresponding
-HV table entry (`HVxPpinsTable`): profiles 1, 2, 3, 6, 7 have a parallel data bus
-(HVPP); profiles 4 and 5 have HVSP pins and no parallel data bus (HVSP).
+The following devices have active signature entries assigned to package profiles 1–7. "Protocols" are those provided by the package profile and its corresponding HV table entry (`HVxPpinsTable`): profiles 1, 2, 3, 6, 7 have a parallel data bus (HVPP); profiles 4 and 5 have HVSP pins and no parallel data bus (HVSP).
 
 ### Profile summary
 
@@ -66,11 +46,7 @@ HV table entry (`HVxPpinsTable`): profiles 1, 2, 3, 6, 7 have a parallel data bu
 | 6 | DIP40: ATmega16/32/8535, ATmega164/324/644/1284, AT90S4434/8535 | size 40; GND1=11, GND2=31; VCC=10; HVPP=RESET=9; ISP MOSI=6, MISO=7, SCK=8; XTAL=13 | ISP, HVPP | ZIF40 DIP40 + 4053 HV | Generic ISP header only |
 | 7 | DIP40: ATmega162/8515, AT90S4414/8515 | size 40; GND=20; VCC=40; HVPP=RESET=9; ISP MOSI=6, MISO=7, SCK=8; XTAL=19 | ISP, HVPP | ZIF40 DIP40 + 4053 HV | Generic ISP header only |
 
-> On the bare frontend, ISP is a **generic** direct header (D50–D53 + external
-> VCC); the DIP ZIF package profiles above apply to the shield frontend (and to
-> bare HVSP profiles 12/13 for the two tiny families). Bare HVPP is fixed to
-> the ATmega64A fixture profile 10. See
-> [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
+> On the bare frontend, ISP is a **generic** direct header (D50–D53 + external VCC); the DIP ZIF package profiles above apply to the shield frontend (and to bare HVSP profiles 12/13 for the two tiny families). Bare HVPP is fixed to the ATmega64A fixture profile 10. See [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
 
 ### Profile 1 — DIP28 (21 devices)
 
@@ -172,15 +148,7 @@ HV table entry (`HVxPpinsTable`): profiles 1, 2, 3, 6, 7 have a parallel data bu
 
 ## 2. Reduced-core tinyAVR via TPI (profiles 8, 9, 11)
 
-TPI targets are reached through the XPROG protocol (`CMD_XPROG_SETMODE` with
-`XPRG_MODE_TPI`, then `CMD_XPROG` subcommands). On the shield the XPROG adapter
-uses fixed logical ZIF40 pins 1 (VCC), 2 (CLK), 3 (DATA), 4 (RESET), 40 (GND)
-and drives 5 V on pin 1 (TPI tinyAVRs accept 1.8–5.5 V). On the bare frontend
-the same engine uses the direct XPROG header D41 = CLK, D42 = DATA,
-D43 = TPI RESET and requires external target VCC. Profiles 8/9 (ATtiny102/104)
-and 11 (ATtiny4/5/9/10/20/40) are used for identification/UI and adapter
-selection; the engine itself always uses the fixed XPROG adapter pins (see
-[`hardware/xprog_adapter.md`](hardware/xprog_adapter.md)).
+TPI targets are reached through the XPROG protocol (`CMD_XPROG_SETMODE` with `XPRG_MODE_TPI`, then `CMD_XPROG` subcommands). On the shield the XPROG adapter uses fixed logical ZIF40 pins 1 (VCC), 2 (CLK), 3 (DATA), 4 (RESET), 40 (GND) and drives 5 V on pin 1 (TPI tinyAVRs accept 1.8–5.5 V). On the bare frontend the same engine uses the direct XPROG header D41 = CLK, D42 = DATA, D43 = TPI RESET and requires external target VCC. Profiles 8/9 (ATtiny102/104) and 11 (ATtiny4/5/9/10/20/40) are used for identification/UI and adapter selection; the engine itself always uses the fixed XPROG adapter pins (see [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md)).
 
 | Device | Signature (1E xx yy) | Profile | Protocols (profile/frontend) | Notes |
 |---|---|---:|---|---|
@@ -193,28 +161,18 @@ selection; the engine itself always uses the fixed XPROG adapter pins (see
 | ATtiny20 | `1E 91 0F` | 11 | TPI (XPROG) | TPI-only reduced-core tiny; SO14/TSSOP14; profile 11 (adapter). |
 | ATtiny40 | `1E 92 0E` | 11 | TPI (XPROG) | TPI-only reduced-core tiny; SO20/TSSOP20; profile 11 (adapter). |
 
-TPI engine constraints: max 256 bytes per `READ_MEM`/`WRITE_MEM`,
-`WRITE_MEM` requires an even length, no CRC command (`XPRG_CMD_CRC` returns
-`XPRG_ERR_FAILED`), bounded NVMEN/NVMCSR polling and response start-bit scan.
-See `src/targets/tpi.cpp` and [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md).
+TPI engine constraints: max 256 bytes per `READ_MEM`/`WRITE_MEM`, `WRITE_MEM` requires an even length, no CRC command (`XPRG_CMD_CRC` returns `XPRG_ERR_FAILED`), bounded NVMEN/NVMCSR polling and response start-bit scan. See `src/targets/tpi.cpp` and [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md).
 
 ---
 
 ## 3. XMEGA via PDI/XPROG (family-level, no per-device table)
 
-XMEGA devices are programmed through the generic PDI/XPROG engine
-(`src/targets/pdi.cpp`, `src/targets/xmega_nvm.cpp`,
-`src/protocol/cmd_xprog.cpp`). There is **no per-device table**: the host
-device configuration supplies the memory map/addresses, and the firmware
-receives XPROG parameters via `XPROG_CMD_SET_PARAM`:
+XMEGA devices are programmed through the generic PDI/XPROG engine (`src/targets/pdi.cpp`, `src/targets/xmega_nvm.cpp`, `src/protocol/cmd_xprog.cpp`). There is **no per-device table**: the host device configuration supplies the memory map/addresses, and the firmware receives XPROG parameters via `XPROG_CMD_SET_PARAM`:
 
 - `NVMBASE` (4-byte, default `0x010001C0`)
 - `EEPPAGESIZE` (2-byte, default `32`)
 
-Family coverage: any XMEGA device with a PDI interface (XMEGA A/B/C/D/E
-families; e.g. ATxmega* parts configured in avrdude) that is compatible with
-the generic NVM controller command set below. This is family-level engine
-support, not an individually validated device list.
+Family coverage: any XMEGA device with a PDI interface (XMEGA A/B/C/D/E families; e.g. ATxmega* parts configured in avrdude) that is compatible with the generic NVM controller command set below. This is family-level engine support, not an individually validated device list.
 
 Supported operations:
 
@@ -229,33 +187,17 @@ Supported operations:
 
 Electrical/physical constraints:
 
-- **XMEGA VCC is 3.3 V class and must be supplied externally** (shield XPROG
-  adapter pin 1 is kept high-Z for PDI; bare frontend never drives target VCC
-  on any header). Never connect XMEGA VCC to the shield's 5 V VCC pin.
-- Mega 2560 GPIO (shield adapter and bare XPROG header) is 5 V logic; use
-  series resistors and/or level shifting on PDI_CLK/PDI_DATA as described in
-  [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md) and
-  [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md).
-- PDI is software bit-banged at ~500 kHz nominal (1 µs half-bit); the XMEGA
-  hardware-USART PDI fast path is **not** implemented. No JTAG support.
+- **XMEGA VCC is 3.3 V class and must be supplied externally** (shield XPROG adapter pin 1 is kept high-Z for PDI; bare frontend never drives target VCC on any header). Never connect XMEGA VCC to the shield's 5 V VCC pin.
+- Mega 2560 GPIO (shield adapter and bare XPROG header) is 5 V logic; use series resistors and/or level shifting on PDI_CLK/PDI_DATA as described in [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md) and [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md).
+- PDI is software bit-banged at ~500 kHz nominal (1 µs half-bit); the XMEGA hardware-USART PDI fast path is **not** implemented. No JTAG support.
 
-> **Host tooling note:** avrdude's `stk500v2`/XPROG device-programmer
-> selection and exact invocations for TPI/PDI are documented in
-> [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md) and
-> [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md); stock avrdude
-> XPROG programmer selection can be version-dependent, so verify the
-> invocation for your avrdude build.
+> **Host tooling note:** avrdude's `stk500v2`/XPROG device-programmer selection and exact invocations for TPI/PDI are documented in [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md) and [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md); stock avrdude XPROG programmer selection can be version-dependent, so verify the invocation for your avrdude build.
 
 ---
 
 ## 4. Bare Mega 2560 fixture specifics (`bare_atmega64a`)
 
-The bare frontend has no ZIF40, no 4053, no OLED and **never generates target
-VCC**; every interface requires an external target supply (GPP/external bench
-supply) and a common ground. See
-[`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md)
-(new with the bare all-protocols frontend), [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md)
-and [`../FRONTENDS.md`](../FRONTENDS.md).
+The bare frontend has no ZIF40, no 4053, no OLED and **never generates target VCC**; every interface requires an external target supply (GPP/external bench supply) and a common ground. See [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md) (new with the bare all-protocols frontend), [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md) and [`../FRONTENDS.md`](../FRONTENDS.md).
 
 | Interface | Mega pins | Targets | Profile / selection | Power / notes |
 |---|---|---|---|---|
@@ -266,31 +208,16 @@ and [`../FRONTENDS.md`](../FRONTENDS.md).
 
 Bare profile notes:
 
-- Package profiles **12** (ATtiny25/45/85) and **13** (ATtiny24/44/84) are
-  the bare direct-wire HVSP profiles; profile 12 is the default and profile 13
-  is selected at build time. The signature entries for these devices remain
-  profiles 5 and 4 for shield ZIF use.
-- Bare HVPP supports only the fixed ATmega64A fixture profile 10; other
-  HVPP-capable packages (DIP20/28/40) require the shield ZIF40 frontend.
-- Bare ISP/XPROG headers are generic direct-wire interfaces: they do not
-  auto-detect package size and do not use ZIF pin routing; the host still
-  must supply correct device memory/page parameters.
-- ATmega64/64A has one signature entry `1E 96 02` and profile `0` in
-  `signatureTable` (it shares the signature with ATmega64). The bare frontend
-  sets the fixed fixture profile 10 at boot; the shield has no 64-pin profile.
+- Package profiles **12** (ATtiny25/45/85) and **13** (ATtiny24/44/84) are the bare direct-wire HVSP profiles; profile 12 is the default and profile 13 is selected at build time. The signature entries for these devices remain profiles 5 and 4 for shield ZIF use.
+- Bare HVPP supports only the fixed ATmega64A fixture profile 10; other HVPP-capable packages (DIP20/28/40) require the shield ZIF40 frontend.
+- Bare ISP/XPROG headers are generic direct-wire interfaces: they do not auto-detect package size and do not use ZIF pin routing; the host still must supply correct device memory/page parameters.
+- ATmega64/64A has one signature entry `1E 96 02` and profile `0` in `signatureTable` (it shares the signature with ATmega64). The bare frontend sets the fixed fixture profile 10 at boot; the shield has no 64-pin profile.
 
 ---
 
 ## 5. Known-signature-only entries (profile 0) — not in ZIF/HVPP/HVSP profiles
 
-These entries are present in `signatureTable[]` (mostly inherited from
-upstream) for signature lookup/UI identification but have **no package
-profile** (`pack1 = 0`). They are not available in the shield ZIF40/HVPP/HVSP
-package tables. For classic AVRs with an ISP interface, generic ISP commands
-can in principle be used only by wiring the chip externally to the shield
-IDC06 header or the bare ISP direct header with suitable external VCC and host
-part parameters — that is generic external wiring, not a tested ZIF/fixture
-profile, and is marked untested.
+These entries are present in `signatureTable[]` (mostly inherited from upstream) for signature lookup/UI identification but have **no package profile** (`pack1 = 0`). They are not available in the shield ZIF40/HVPP/HVSP package tables. For classic AVRs with an ISP interface, generic ISP commands can in principle be used only by wiring the chip externally to the shield IDC06 header or the bare ISP direct header with suitable external VCC and host part parameters — that is generic external wiring, not a tested ZIF/fixture profile, and is marked untested.
 
 | Device | Signature (1E xx yy) | Profile | Status | Notes |
 |---|---|---:|---|---|
@@ -371,83 +298,39 @@ profile, and is marked untested.
 | ATmega16U4 | `1E 94 88` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
 | ATmega32U4 | `1E 95 87` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
 
-Profile-0 breakdown: 35 legacy AT89/MCS-51 name entries (no AT89 engine or
-profile, not supported), 41 AVR entries with signature only (of
-which ATmega64/64A is supported via the fixed bare HVPP fixture profile 10).
+Profile-0 breakdown: 35 legacy AT89/MCS-51 name entries (no AT89 engine or profile, not supported), 41 AVR entries with signature only (of which ATmega64/64A is supported via the fixed bare HVPP fixture profile 10).
 
-Also present in upstream source as **commented-out** (not active in
-`signatureTable[]`, no package profile): ATtiny43U, ATtiny87, ATtiny167,
-ATtiny441, ATtiny841, ATtiny828, ATtiny1634. They are not supported.
+Also present in upstream source as **commented-out** (not active in `signatureTable[]`, no package profile): ATtiny43U, ATtiny87, ATtiny167, ATtiny441, ATtiny841, ATtiny828, ATtiny1634. They are not supported.
 
 ---
 
 ## 6. Not supported
 
-- **UPDI** — no engine, commands, or package profiles (tinyAVR 0/1/2-series,
-  megaAVR 0-series, AVR-Dx, etc.).
-- **JTAG** — not implemented (AVR JTAG / AVR32 JTAG constants exist only for
-  protocol completeness; `CMD_XPROG_SETMODE` rejects JTAG).
+- **UPDI** — no engine, commands, or package profiles (tinyAVR 0/1/2-series, megaAVR 0-series, AVR-Dx, etc.).
+- **JTAG** — not implemented (AVR JTAG / AVR32 JTAG constants exist only for protocol completeness; `CMD_XPROG_SETMODE` rejects JTAG).
 - **debugWIRE** — not implemented.
-- **XMEGA hardware-USART PDI fast path** — PDI is software bit-bang only
-  (~500 kHz nominal).
-- **AT89 / MCS-51 programming** — legacy signature names only (no AT89
-  protocol engine or package profile).
-- **ATtiny15 HVSP special SCI mode** — profile 5 is assigned but the generic
-  engine does not implement ATtiny15's 16-pulses-per-SCI-clock requirement on
-  pin 3; treat as unsupported/unverified.
-- **Target VCC generation on the bare frontend** — all bare interfaces need
-  external target VCC; the Mega never drives target VCC there.
-- **Bare HVPP for packages other than the fixed ATmega64A fixture profile** —
-  DIP20/28/40 HVPP devices require the shield frontend.
-- **Shield ZIF/HVPP profile for 64-pin ATmega64A** — ATmega64A is supported
-  on the bare fixture; on the shield only generic external ISP wiring exists.
-- **Signature-only devices without a package profile** — no ZIF/HVPP/HVSP
-  support. Large TQFP/QFN parts (ATmega2560, ATmega32U4, AT90USB, and
-  TQFP/QFN variants of parts whose DIP version has a profile, e.g. ATmega1284)
-  need external wiring to IDC06/bare ISP header for generic ISP and are not
-  in the DIP ZIF profiles; they are not supported via HVPP/HVSP. (DIP variants
-  that do have a profile are listed in section 1.)
-- **Devices absent from the tables** — any AVR family not listed above
-  (AVR-Dx, tinyAVR 0/1/2, megaAVR 0, AVR32/SAM, etc.) is not supported.
+- **XMEGA hardware-USART PDI fast path** — PDI is software bit-bang only (~500 kHz nominal).
+- **AT89 / MCS-51 programming** — legacy signature names only (no AT89 protocol engine or package profile).
+- **ATtiny15 HVSP special SCI mode** — profile 5 is assigned but the generic engine does not implement ATtiny15's 16-pulses-per-SCI-clock requirement on pin 3; treat as unsupported/unverified.
+- **Target VCC generation on the bare frontend** — all bare interfaces need external target VCC; the Mega never drives target VCC there.
+- **Bare HVPP for packages other than the fixed ATmega64A fixture profile** — DIP20/28/40 HVPP devices require the shield frontend.
+- **Shield ZIF/HVPP profile for 64-pin ATmega64A** — ATmega64A is supported on the bare fixture; on the shield only generic external ISP wiring exists.
+- **Signature-only devices without a package profile** — no ZIF/HVPP/HVSP support. Large TQFP/QFN parts (ATmega2560, ATmega32U4, AT90USB, and TQFP/QFN variants of parts whose DIP version has a profile, e.g. ATmega1284) need external wiring to IDC06/bare ISP header for generic ISP and are not in the DIP ZIF profiles; they are not supported via HVPP/HVSP. (DIP variants that do have a profile are listed in section 1.)
+- **Devices absent from the tables** — any AVR family not listed above (AVR-Dx, tinyAVR 0/1/2, megaAVR 0, AVR32/SAM, etc.) is not supported.
 
 ---
 
 ## 7. Table inconsistencies and upstream caveats found during verification
 
-- `device_db.cpp` upstream comments/README mislabel some tinyAVRs:
-  ATtiny24/44/84 are 14-pin **HVSP** parts (profile 4, no parallel data
-  bus), and ATtiny85 is an 8-pin **HVSP** part (profile 5); the upstream
-  README lists some of them as HVPP. This document follows the actual
-  package/HV tables.
-- Logic Green `LGT8F88P`, `LGT8F168P`, `LGT8F328P` entries duplicate the
-  ATmega88P/168P/328P signatures (`1E 93 0F`, `1E 94 0B`, `1E 95 0F`).
-  `findDevice()` returns the first matching entry, so the UI/name lookup
-  reports the ATmega part; the clone entries are effectively unreachable by
-  signature lookup.
-- ATmega64/64A is profile `0` in `signatureTable`; it works on the bare
-  fixture only because the bare frontend forces package profile 10 at boot.
-- The upstream README's "currently supported microprocessors" list mixed
-  tested/untested parts and included commented-out entries (ATtiny43U,
-  ATtiny87, ATtiny167, ATtiny441, ATtiny841, ATtiny828, ATtiny1634). Those
-  are not active table entries in this fork.
-- `packageTable` profiles 8 and 9 (ATtiny102/104) are identification entries;
-  the XPROG engines use fixed adapter logical pins, not the packageTable
-  GND/VCC pins.
-- Bare profile numbers 12/13 and bare all-protocol pins (ISP D50–D53, XPROG
-  D41–D43, HVSP D44–D49/A8) are part of the bare all-protocols frontend; see
-  [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md)
-  and verify against the built firmware before hardware use.
+- `device_db.cpp` upstream comments/README mislabel some tinyAVRs: ATtiny24/44/84 are 14-pin **HVSP** parts (profile 4, no parallel data bus), and ATtiny85 is an 8-pin **HVSP** part (profile 5); the upstream README lists some of them as HVPP. This document follows the actual package/HV tables.
+- Logic Green `LGT8F88P`, `LGT8F168P`, `LGT8F328P` entries duplicate the ATmega88P/168P/328P signatures (`1E 93 0F`, `1E 94 0B`, `1E 95 0F`). `findDevice()` returns the first matching entry, so the UI/name lookup reports the ATmega part; the clone entries are effectively unreachable by signature lookup.
+- ATmega64/64A is profile `0` in `signatureTable`; it works on the bare fixture only because the bare frontend forces package profile 10 at boot.
+- The upstream README's "currently supported microprocessors" list mixed tested/untested parts and included commented-out entries (ATtiny43U, ATtiny87, ATtiny167, ATtiny441, ATtiny841, ATtiny828, ATtiny1634). Those are not active table entries in this fork.
+- `packageTable` profiles 8 and 9 (ATtiny102/104) are identification entries; the XPROG engines use fixed adapter logical pins, not the packageTable GND/VCC pins.
+- Bare profile numbers 12/13 and bare all-protocol pins (ISP D50–D53, XPROG D41–D43, HVSP D44–D49/A8) are part of the bare all-protocols frontend; see [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md) and verify against the built firmware before hardware use.
 
 ---
 
 ## Generation and verification note
 
-Device/signature tables in this document were generated by parsing the active
-(non-commented) `signatureTable[]` entries in `src/targets/device_db.cpp`
-(145 entries: 76 profile 0, 21 profile 1, 4 profile 2, 4 profile 3, 3 profile 4, 10 profile 5, 15 profile 6, 4 profile 7, 1 profile 8, 1 profile 9, 6 profile 11)
-and cross-checked against `packageTable[]` / `HVxPpinsTable[]` in
-`src/targets/package_db.cpp` (profiles 0–11, plus bare HVSP profiles 12/13)
-and the engine sources listed at the
-top. Keep this file in sync whenever a signature entry, package profile or
-frontend capability changes; a quick sanity check is to compare the device
-counts and profile table above with those two source files.
+Device/signature tables in this document were generated by parsing the active (non-commented) `signatureTable[]` entries in `src/targets/device_db.cpp` (145 entries: 76 profile 0, 21 profile 1, 4 profile 2, 4 profile 3, 3 profile 4, 10 profile 5, 15 profile 6, 4 profile 7, 1 profile 8, 1 profile 9, 6 profile 11) and cross-checked against `packageTable[]` / `HVxPpinsTable[]` in `src/targets/package_db.cpp` (profiles 0–11, plus bare HVSP profiles 12/13) and the engine sources listed at the top. Keep this file in sync whenever a signature entry, package profile or frontend capability changes; a quick sanity check is to compare the device counts and profile table above with those two source files.
