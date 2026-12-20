@@ -83,7 +83,11 @@ TEST_FILES := \
 	test_tpi_mem.cpp \
 	test_pdi_phy.cpp \
 	test_pdi_mem.cpp \
-	test_pdi_erase_crc.cpp
+	test_pdi_erase_crc.cpp \
+	test_hvsp_validation.cpp \
+	test_hvsp_enter_leave.cpp \
+	test_hvsp_mem.cpp \
+	test_hvsp_poll.cpp
 TEST_SRCS := $(addprefix $(HOST_DIR)/,$(TEST_FILES))
 
 TEST_BINS := $(BUILD)/host_tests_bare$(EXE) $(BUILD)/host_tests_shield$(EXE)

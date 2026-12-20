@@ -74,6 +74,9 @@
 #define CMD_READ_LOCK_HVSP                  0x3A
 #define CMD_READ_SIGNATURE_HVSP             0x3B
 #define CMD_READ_OSCCAL_HVSP                0x3C
+// STK600 aliases: enter/leave map to the same HVSP handlers as 0x30/0x31.
+#define CMD_ENTER_PROGMODE_HVSP_STK600      0x3D
+#define CMD_LEAVE_PROGMODE_HVSP_STK600      0x3E
 
 // *****************[ XPROG command constants ]*******************************
 // CMD_XPROG (0x50) request: [0x50, subcmd, ...]; response: [0x50, subcmd, status, data...].

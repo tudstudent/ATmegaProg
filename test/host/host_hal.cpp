@@ -59,6 +59,8 @@ struct State {
 
   PinObserver pinObserver = nullptr;
   void* pinObserverCtx = nullptr;
+  PinReadObserver pinReadObserver = nullptr;
+  void* pinReadObserverCtx = nullptr;
 
   std::vector<Event> events;
   std::vector<DelayEvent> delays;
@@ -179,6 +181,10 @@ void setPinObserver(PinObserver observer, void* ctx) {
   detail::st().pinObserver = observer;
   detail::st().pinObserverCtx = ctx;
 }
+void setPinReadObserver(PinReadObserver observer, void* ctx) {
+  detail::st().pinReadObserver = observer;
+  detail::st().pinReadObserverCtx = ctx;
+}
 
 uint8_t pinDir(uint8_t pin) { return pin < detail::kPinCount ? detail::st().pinDir[pin] : 0; }
 uint8_t pinOut(uint8_t pin) { return pin < detail::kPinCount ? detail::st().pinOut[pin] : 0; }
@@ -282,6 +288,8 @@ void halDdrSet(uint8_t port, uint8_t value) {
   if (st.pinObserver) st.pinObserver(st.pinObserverCtx, port, true, value);
 }
 uint8_t halPinGet(uint8_t port) {
+  hosthal::detail::State& st = hosthal::detail::st();
+  if (st.pinReadObserver) st.pinReadObserver(st.pinReadObserverCtx, port);
   if (port >= HAL_PORT_COUNT) return 0;
   return hosthal::detail::pinReadSample(port);
 }

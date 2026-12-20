@@ -235,6 +235,15 @@ TEST_CASE(package_db_setupHVxP_hvsp_profile_pkg4_attiny84) {
   CHECK_EQ((int)s.HVSP.SDI, 7);
   CHECK_EQ((int)s.HVSP.SII, 34);   // 8 + 26
   CHECK_EQ((int)s.HVSP.SDO, 35);   // 9 + 26
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+  // HVSP pin modes: PEN0/1/2 and SII/SII outputs low on PORTA (0xE4);
+  // SDO (PORTA bit3 = 0x08) is the target's data output and must be input.
+  CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTA) & 0x08), 0);
+  CHECK_EQ((int)(hosthal::portReg(HAL_PORTA) & 0x08), 0);
+  CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTA) & 0xE4), 0xE4);
+  // SCI (PORTF bit2) and SDI (PORTF bit7) are outputs low.
+  CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTF) & 0x84), 0x84);
+#endif
 }
 
 TEST_CASE(package_db_setupHVxP_pkg0_and_out_of_range_behavior) {

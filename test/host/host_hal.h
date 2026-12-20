@@ -110,10 +110,15 @@ void releaseExternal(uint8_t port);
 void queuePinReads(uint8_t port, uint8_t mask,
                    const std::vector<uint8_t>& levels);
 // Optional synchronous observer invoked after every port/DDR write, used by
-// bit-level fake targets (e.g. TPI) that must react to pin edges. Cleared by
-// reset().
+// bit-level fake targets (e.g. TPI/PDI/HVSP) that must react to pin edges.
+// Cleared by reset().
 typedef void (*PinObserver)(void* ctx, uint8_t port, bool isDdr, uint8_t value);
 void setPinObserver(PinObserver observer, void* ctx);
+// Optional synchronous observer invoked before each halPinGet(port) sample,
+// used by bit-level fake targets that need dynamic poll/ready responses.
+// Cleared by reset().
+typedef void (*PinReadObserver)(void* ctx, uint8_t port);
+void setPinReadObserver(PinReadObserver observer, void* ctx);
 
 // ---- Arduino-numbered pins (halPinMode / halDigitalWrite / halDigitalRead) ----
 uint8_t pinDir(uint8_t pin);

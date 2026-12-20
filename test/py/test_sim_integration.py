@@ -201,6 +201,11 @@ class GeneralCommandSimTests(unittest.TestCase):
             f2 = client.transact(s.CMD_ENTER_PROGMODE_HVSP, hvsp_enter,
                                  expect_status=s.STATUS_CMD_FAILED)
             self.assertEqual(f2.command, s.CMD_ENTER_PROGMODE_HVSP)
+            # All HVSP commands incl. STK600 aliases 0x3D/0x3E are compiled out.
+            for cmd in range(0x30, 0x3F):
+                frame = client.transact(cmd, b"",
+                                        expect_status=s.STATUS_CMD_FAILED)
+                self.assertEqual(frame.command, cmd)
 
 
 class HvppSimTests(unittest.TestCase):
