@@ -119,6 +119,12 @@ void setPinObserver(PinObserver observer, void* ctx);
 // Cleared by reset().
 typedef void (*PinReadObserver)(void* ctx, uint8_t port);
 void setPinReadObserver(PinReadObserver observer, void* ctx);
+// Optional synchronous observer invoked after virtual time advances (delays
+// and advanceUs/advanceMs), used by asynchronous serial fake targets (UPDI)
+// to sample/decode host frames and schedule target responses.
+// Cleared by reset().
+typedef void (*TimeObserver)(void* ctx, uint64_t nowUs);
+void setTimeObserver(TimeObserver observer, void* ctx);
 
 // ---- Arduino-numbered pins (halPinMode / halDigitalWrite / halDigitalRead) ----
 uint8_t pinDir(uint8_t pin);

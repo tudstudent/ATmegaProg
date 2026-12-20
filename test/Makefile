@@ -46,6 +46,8 @@ CORE_FILES := \
 	targets/tpi.cpp \
 	targets/pdi.cpp \
 	targets/xmega_nvm.cpp \
+	targets/updi.cpp \
+	targets/updi_nvm.cpp \
 	frontends/frontend_bare.cpp \
 	frontends/frontend_shield.cpp
 
@@ -84,6 +86,10 @@ TEST_FILES := \
 	test_pdi_phy.cpp \
 	test_pdi_mem.cpp \
 	test_pdi_erase_crc.cpp \
+	test_updi_xprog.cpp \
+	test_updi_enter.cpp \
+	test_updi_mem.cpp \
+	test_updi_erase.cpp \
 	test_hvsp_validation.cpp \
 	test_hvsp_enter_leave.cpp \
 	test_hvsp_mem.cpp \

@@ -176,16 +176,29 @@ class GeneralCommandSimTests(unittest.TestCase):
 
     def test_xprog_setmode_and_status_led_parameter(self) -> None:
         with running_sim("bare") as (_t, client, _p):
-            # Bare now enables XPROG: SETMODE accepts PDI (0) and TPI (2),
-            # rejects JTAG/unknown/missing mode with FAILED.
+            # Bare now enables XPROG: SETMODE accepts PDI (0), TPI (2) and
+            # UPDI (3), rejects JTAG/unknown/missing mode with FAILED.
             self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x02").is_ok())
             self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x00").is_ok())
+            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x03").is_ok())
             client.transact(s.CMD_XPROG_SETMODE, b"\x01",
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_XPROG_SETMODE, b"\x04\x00",
                             expect_status=s.STATUS_CMD_FAILED)
             client.transact(s.CMD_XPROG_SETMODE, b"\xff\x00",
                             expect_status=s.STATUS_CMD_FAILED)
             client.transact(s.CMD_XPROG_SETMODE, b"",
                             expect_status=s.STATUS_CMD_FAILED)
+            # UPDI SET_PARAM: two-byte FLPAGESIZE/NVMCMD_ADDRX accepted,
+            # 12 V UPDI activation rejected with ILLEGAL_PARAM (no HV path).
+            frame = client.transact(0x50, b"\x07\x06\x20\x00", expect_status=None)
+            self.assertEqual(frame.body, bytes([0x50, 0x07, 0x00]))
+            frame = client.transact(0x50, b"\x07\x05\x00\x40", expect_status=None)
+            self.assertEqual(frame.body, bytes([0x50, 0x07, 0x00]))
+            frame = client.transact(0x50, b"\x07\x07\x01", expect_status=None)
+            self.assertEqual(frame.body, bytes([0x50, 0x07, 0x04]))
+            # Return to PDI mode for the gating check below.
+            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x00").is_ok())
             # Unknown XPROG subcmd -> [0x50, 0x7f, XPRG_ERR_FAILED=1].
             frame = client.transact(0x50, b"\x7f", expect_status=None)
             self.assertEqual(frame.body, bytes([0x50, 0x7f, 0x01]))
@@ -376,13 +389,18 @@ class HvppSimTests(unittest.TestCase):
 class ShieldSimTests(unittest.TestCase):
     def test_shield_xprog_setmode_and_framing(self) -> None:
         with running_sim("shield", "--package=0") as (_t, client, _p):
-            # SETMODE accepts PDI (0) and TPI (2); JTAG (1) rejected.
+            # SETMODE accepts PDI (0), TPI (2) and UPDI (3); JTAG (1) and
+            # unknown modes rejected.
             self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x02").is_ok())
             self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x00").is_ok())
+            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x03").is_ok())
             client.transact(s.CMD_XPROG_SETMODE, b"\x01",
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_XPROG_SETMODE, b"\x04",
                             expect_status=s.STATUS_CMD_FAILED)
             client.transact(s.CMD_XPROG_SETMODE, b"",
                             expect_status=s.STATUS_CMD_FAILED)
+            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x00").is_ok())
             # Unknown XPROG subcmd -> [0x50, 0x7F, XPRG_ERR_FAILED=1].
             frame = client.transact(0x50, b"\x7f", expect_status=None)
             self.assertEqual(frame.body, bytes([0x50, 0x7f, 0x01]))
