@@ -6,7 +6,7 @@ param(
 # One-command wrapper for all host-side checks:
 #   1. make -C test all            (host_tests_{bare,shield}, sim_main_{bare,shield})
 #   2. make -C test check          (C++ tests)
-#   3. python -m unittest ...      (simulator integration + golden vector + tools tests)
+#   3. python -m unittest ...      (simulator integration + golden vectors + tools unit tests)
 #   4. python tools/check_size.py  (firmware size + symbol assertions)
 #
 # Offline; needs MinGW g++/make, Python 3 and (for the size gate) PlatformIO.
@@ -59,7 +59,7 @@ try {
   & $pyCmd.Source -m unittest discover -s test/py -p "test_*.py" -v 2>&1 | ConvertTo-LogLine
   if ($LASTEXITCODE -ne 0) { throw "Python simulator tests failed (exit $LASTEXITCODE)" }
 
-  Write-Output "== [3b/4] Running tools serial-smoke unit tests =="
+  Write-Output "== [3b/4] Running tools unit tests (serial and XPROG/PDI smoke) =="
   & $pyCmd.Source -m unittest discover -s tools -p "test_*.py" -v 2>&1 | ConvertTo-LogLine
   if ($LASTEXITCODE -ne 0) { throw "Tools unit tests failed (exit $LASTEXITCODE)" }
 
