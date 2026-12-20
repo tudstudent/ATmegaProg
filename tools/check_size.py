@@ -7,7 +7,7 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         34,062 B flash / 1,825 B RAM (see BASELINE_HISTORY)
+    shield         37,470 B flash / 1,825 B RAM (see BASELINE_HISTORY)
     bare_atmega64a 11,216 B flash /   607 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
@@ -53,9 +53,17 @@ TOLERANCE_DEFAULT = 0.05
 #     limit was 33765 B, so 34062 B needs this explicit baseline update (new
 #     limit int(34062*1.05) = 35765 B). Shield RAM 1864 <= 1916, bare flash
 #     9350 <= 11776 and bare RAM 600 <= 637 still pass on the old baselines.
+#   feature/xprog-tpi:              shield flash baseline 34062 -> 37470 (+3408 B over
+#     the previous branch's 34062 B for the shared XPROG wrapper (0x50/0x51,
+#     SET_PARAM), bit-banged TPI engine (enter/leave, erase, word write/read,
+#     bounded NVM polling), XPROG adapter package profile and six TPI tinyAVR
+#     signature entries). Old +5% limit was 35765 B, so 37470 B needs this
+#     explicit baseline update (new limit int(37470*1.05) = 39343 B). Shield
+#     RAM 1880 <= 1916, bare flash 9356 <= 11776 and bare RAM 608 <= 637 still
+#     pass on the old baselines.
 ENVS = {
     "shield": {
-        "baseline_flash": 34062,  # updated from 32158 in feature/isp-limp-mode-and-sck (see BASELINE_HISTORY)
+        "baseline_flash": 37470,  # updated from 34062 in feature/xprog-tpi (see BASELINE_HISTORY)
         "baseline_ram": 1825,
         "max_flash": 253952,
         "max_ram": 8192,
@@ -76,6 +84,14 @@ ENVS = {
             # avr-nm -C on the shield ELF, absent from the bare ELF).
             "spi_transaction", "spi_transfer", "ispLoadExtendedAddress",
             "ispPollReady", "BitBangedSPI", "virtualSpi",
+            # XPROG wrapper and TPI engine are compiled for the shield
+            # frontend only; the bare HVPP-only build must not link them
+            # (names verified with avr-nm -C on the shield ELF, absent from
+            # the bare ELF).
+            "handleXprog", "cmd_xprog", "tpiEnter", "tpiLeave", "tpiErase",
+            "tpiWriteMemory", "tpiReadMemory", "tpiSendBit", "tpiReadBit",
+            "tpiSendByte", "tpiReadByte", "tpiPollNvmReady", "tpiSetPointer",
+            "tpiSetNvmCommand", "kTpiNvmKey",
         ],
         "required_symbols": ["packageTable", "HVxPpinsTable"],
     },
