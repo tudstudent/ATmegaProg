@@ -62,6 +62,7 @@ TEST_FILES := \
 	test_frontend_bare.cpp \
 	test_frontend_shield.cpp \
 	test_commands_baseline.cpp \
+	test_commands_general.cpp \
 	test_hvpp_hardware_baseline.cpp
 TEST_SRCS := $(addprefix $(HOST_DIR)/,$(TEST_FILES))
 

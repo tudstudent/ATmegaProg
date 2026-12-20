@@ -18,8 +18,11 @@ TEST_CASE(session_defaults_parameter_values) {
   CHECK_EQ((int)s.PARAM_OSC_PSCALE_VAL, 1);
   CHECK_EQ((int)s.PARAM_OSC_CMATCH_VAL, 80);
   CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 4);
+  CHECK_EQ(sizeof(s.PARAM_SCK_DURATION_VAL), (size_t)2);
   CHECK_EQ((int)s.PARAM_RESET_POLARITY_VAL, 1);
   CHECK_EQ((int)s.PARAM_CONTROLLER_INIT_VAL, 0);
+  CHECK_EQ((int)s.PARAM_DISCHARGEDELAY_VAL, 0);
+  CHECK_EQ((int)s.statusLedMask, 0);
 }
 
 TEST_CASE(session_defaults_state_flags) {
@@ -39,6 +42,8 @@ TEST_CASE(session_defaults_state_flags) {
   CHECK_EQ(s.STKdump, false);
   CHECK_EQ((int)s.viewMode, 0);
   CHECK_EQ((int)s.STKP_address, 0);
+  CHECK_EQ(s.controlStackLoaded, false);
+  CHECK_EQ((int)s.xprogMode, 0);
 }
 
 TEST_CASE(session_defaults_all_bytes_zero_then_defaults) {
@@ -78,6 +83,11 @@ TEST_CASE(session_defaults_all_bytes_zero_then_defaults) {
   CHECK_EQ((int)s.currentMCU.RESET, 0);
   CHECK_EQ((int)s.HVPP.DATA[7], 0);
   CHECK_EQ((int)s.HVSP.SDO, 0);
+  for (int i = 0; i < 32; i++) CHECK_EQ((int)s.controlStack[i], 0);
+  CHECK_EQ((int)s.PARAM_DISCHARGEDELAY_VAL, 0);
+  CHECK_EQ((int)s.statusLedMask, 0);
+  CHECK_EQ((int)s.xprogMode, 0);
+  CHECK_EQ(s.controlStackLoaded, false);
 }
 
 TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
@@ -100,6 +110,12 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   s.viewMode = 2;
   s.currentMCUpackage = 10;
   s.targetISP = true;
+  s.PARAM_SCK_DURATION_VAL = 0xBEEF;
+  s.PARAM_DISCHARGEDELAY_VAL = 0x44;
+  s.statusLedMask = 0x0F;
+  s.controlStackLoaded = true;
+  s.xprogMode = 0x55;
+  for (int i = 0; i < 32; i++) s.controlStack[i] = (uint8_t)(0xA0 + i);
 
   sessionInitDefaults(s);
   CHECK_EQ((int)s.seqNum, 0);
@@ -119,6 +135,12 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   CHECK_EQ((int)s.viewMode, 0);
   CHECK_EQ((int)s.currentMCUpackage, 0);
   CHECK_EQ(s.targetISP, false);
+  CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 4);
+  CHECK_EQ((int)s.PARAM_DISCHARGEDELAY_VAL, 0);
+  CHECK_EQ((int)s.statusLedMask, 0);
+  CHECK_EQ(s.controlStackLoaded, false);
+  CHECK_EQ((int)s.xprogMode, 0);
+  for (int i = 0; i < 32; i++) CHECK_EQ((int)s.controlStack[i], 0);
 }
 
 TEST_CASE(types_layout_invariants_used_by_progmem_and_hvsp_copy) {

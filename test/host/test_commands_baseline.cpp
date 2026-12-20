@@ -44,8 +44,8 @@ TEST_CASE(commands_baseline_get_parameter_defaults) {
       {PARAM_VADJUST, 50},          {PARAM_OSC_PSCALE, 1},
       {PARAM_OSC_CMATCH, 80},       {PARAM_SCK_DURATION, 4},
       {PARAM_RESET_POLARITY, 1},    {PARAM_CONTROLLER_INIT, 0},
-      // BASELINE quirks: unknown GET returns status OK with value 0;
-      // PARAM_TOPCARD_DETECT (0x9A) has no case in the switch.
+      // PARAM_TOPCARD_DETECT is an explicit 0 read-only stub; unknown GET
+      // parameters now return STATUS_CMD_FAILED (test_commands_general.cpp).
       {PARAM_TOPCARD_DETECT, 0},
   };
   for (const Entry& e : table) {
@@ -59,7 +59,7 @@ TEST_CASE(commands_baseline_get_parameter_defaults) {
   }
 }
 
-TEST_CASE(commands_baseline_set_parameter_roundtrip_and_unknown) {
+TEST_CASE(commands_set_parameter_roundtrip_and_unknown) {
   Session s = fresh();
   std::vector<uint8_t> out =
       testutil::send(s, 0x11, {CMD_SET_PARAMETER, PARAM_VTARGET, 45});
@@ -75,26 +75,26 @@ TEST_CASE(commands_baseline_set_parameter_roundtrip_and_unknown) {
   expectSimpleResponse(out, 0x13, CMD_SET_PARAMETER, STATUS_CMD_OK);
   CHECK_EQ((int)s.PARAM_RESET_POLARITY_VAL, 0);
 
-  // BASELINE: unknown SET parameter returns STATUS_SET_PARAM_MISSING (0x82)
-  // and latches STKError to the command byte.
+  // Unknown SET parameter returns STATUS_CMD_FAILED (0xC0) and latches
+  // STKError to the command byte (was 0x82 before the general-params branch).
   out = testutil::send(s, 0x14, {CMD_SET_PARAMETER, 0x77, 0x12});
-  expectSimpleResponse(out, 0x14, CMD_SET_PARAMETER, STATUS_SET_PARAM_MISSING);
+  expectSimpleResponse(out, 0x14, CMD_SET_PARAMETER, STATUS_CMD_FAILED);
   CHECK_EQ((int)s.STKError, CMD_SET_PARAMETER);
 }
 
-TEST_CASE(commands_baseline_load_address_and_short_frame) {
+TEST_CASE(commands_load_address_and_short_frame) {
   Session s = fresh();
   std::vector<uint8_t> out =
       testutil::send(s, 0x15, {CMD_LOAD_ADDRESS, 0x12, 0x34, 0x56, 0x78});
   expectSimpleResponse(out, 0x15, CMD_LOAD_ADDRESS, STATUS_CMD_OK);
   CHECK_EQ(s.STKP_address, (uint32_t)0x12345678);
 
-  // BASELINE: short LOAD_ADDRESS reads stale msgBuffer[2..4] bytes and then
-  // reports STATUS_CMD_FAILED with STKError set.
+  // Short LOAD_ADDRESS fails validation before reading bytes: the address
+  // stays unchanged and STKError is latched (no stale-buffer read).
   out = testutil::send(s, 0x16, {CMD_LOAD_ADDRESS, 0xAB});
   expectSimpleResponse(out, 0x16, CMD_LOAD_ADDRESS, STATUS_CMD_FAILED);
   CHECK_EQ((int)s.STKError, CMD_LOAD_ADDRESS);
-  CHECK_EQ(s.STKP_address, (uint32_t)0xAB345678);
+  CHECK_EQ(s.STKP_address, (uint32_t)0x12345678);
 }
 
 TEST_CASE(commands_fixed_unknown_and_generic_unknown_status) {
@@ -119,14 +119,16 @@ TEST_CASE(commands_fixed_unknown_and_generic_unknown_status) {
   CHECK_EQ((int)s.STKError, 0x7F);
 }
 
-TEST_CASE(commands_baseline_set_control_stack_acknowledged_but_ignored) {
+TEST_CASE(commands_set_control_stack_stored) {
   Session s = fresh();
   std::vector<uint8_t> body = {CMD_SET_CONTROL_STACK};
   for (int i = 0; i < 32; i++) body.push_back((uint8_t)(i * 7 + 3));
   std::vector<uint8_t> out = testutil::send(s, 0x1B, body);
   expectSimpleResponse(out, 0x1B, CMD_SET_CONTROL_STACK, STATUS_CMD_OK);
   CHECK(!hasHardwareActivity());
-  // The 32 stack bytes are not stored anywhere in the baseline session.
+  CHECK_EQ(s.controlStackLoaded, true);
+  for (int i = 0; i < 32; i++) CHECK_EQ((int)s.controlStack[i], (int)(uint8_t)(i * 7 + 3));
+  // No HVPP engine change in this branch: stored only, fixed-pin engine stays.
   CHECK_EQ((int)s.HVPP.PAGEL, 0);
   CHECK_EQ(s.STKP_address, (uint32_t)0);
 }

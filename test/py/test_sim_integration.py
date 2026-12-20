@@ -91,26 +91,76 @@ class GeneralCommandSimTests(unittest.TestCase):
             s.PARAM_SCK_DURATION: 4,
             s.PARAM_RESET_POLARITY: 1,
             s.PARAM_CONTROLLER_INIT: 0,
-            # Baseline: unknown GET parameter returns OK with value 0.
             s.PARAM_TOPCARD_DETECT: 0,
+            s.PARAM_STATUS: 0,
+            s.PARAM_DATA: 0,
+            s.PARAM_STATUS_TGT_CONN: 0,
+            s.PARAM_DISCHARGEDELAY: 0,
+            s.PARAM_SCRATCHMONKEY_STATUS_LEDS: 0,
         }
         with running_sim("bare") as (_t, client, _p):
             for param, value in expected.items():
                 with self.subTest(param=hex(param)):
                     self.assertEqual(client.get_parameter(param), value)
+            frame = client.transact(s.CMD_GET_PARAMETER, bytes([s.PARAM2_SCK_DURATION]))
+            self.assertEqual(frame.payload, b"\x00\x04")
+            self.assertEqual(len(frame.body), 4)
             ok = client.set_parameter(s.PARAM_VTARGET, 45)
             self.assertTrue(ok.is_ok())
             self.assertEqual(client.get_parameter(s.PARAM_VTARGET), 45)
-            # Baseline: unknown SET parameter -> STATUS_SET_PARAM_MISSING (0x82).
+            # Unknown GET/SET parameters -> STATUS_CMD_FAILED (0xC0).
+            client.transact(s.CMD_GET_PARAMETER, bytes([0x77]),
+                            expect_status=s.STATUS_CMD_FAILED)
             frame = client.transact(s.CMD_SET_PARAMETER, bytes([0x77, 0x12]),
-                                    expect_status=0x82)
+                                    expect_status=s.STATUS_CMD_FAILED)
             self.assertEqual(frame.command, s.CMD_SET_PARAMETER)
+
+    def test_sck_duration_one_and_two_byte_parameters(self) -> None:
+        with running_sim("bare") as (_t, client, _p):
+            self.assertTrue(client.set_parameter(s.PARAM_SCK_DURATION, 7).is_ok())
+            self.assertEqual(client.get_parameter(s.PARAM_SCK_DURATION), 7)
+            frame = client.transact(s.CMD_GET_PARAMETER, bytes([s.PARAM2_SCK_DURATION]))
+            self.assertEqual(frame.payload, b"\x00\x07")
+            self.assertTrue(client.set_parameter(s.PARAM2_SCK_DURATION, 0x1234).is_ok())
+            self.assertEqual(client.get_parameter(s.PARAM_SCK_DURATION), 0x34)
+            frame = client.transact(s.CMD_GET_PARAMETER, bytes([s.PARAM2_SCK_DURATION]))
+            self.assertEqual(frame.payload, b"\x12\x34")
+            self.assertEqual(len(frame.body), 4)
+            self.assertTrue(client.set_parameter(s.PARAM_SCK_DURATION, 3).is_ok())
+            frame = client.transact(s.CMD_GET_PARAMETER, bytes([s.PARAM2_SCK_DURATION]))
+            self.assertEqual(frame.payload, b"\x00\x03")
+
+    def test_malformed_parameter_and_load_address_validation(self) -> None:
+        with running_sim("bare") as (_t, client, _p):
+            self.assertEqual(client.get_parameter(s.PARAM_VTARGET), 50)
+            self.assertTrue(client.load_address(0x12345678).is_ok())
+            for payload in (b"", bytes([s.PARAM_VTARGET]),
+                            bytes([s.PARAM2_SCK_DURATION, 0x12])):
+                client.transact(s.CMD_SET_PARAMETER, payload,
+                                expect_status=s.STATUS_CMD_FAILED)
+            for payload in (b"", bytes([0x77])):
+                client.transact(s.CMD_GET_PARAMETER, payload,
+                                expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_SET_PARAMETER, bytes([0xC1, 0x12, 0x34]),
+                            expect_status=s.STATUS_CMD_FAILED)
+            self.assertEqual(client.get_parameter(s.PARAM_VTARGET), 50)
+            self.assertEqual(client.get_parameter(s.PARAM_SCK_DURATION), 4)
+            for payload in (b"", b"\x01", b"\x01\x02", b"\x01\x02\x03",
+                            b"\x01\x02\x03\x04\x05"):
+                client.transact(s.CMD_LOAD_ADDRESS, payload,
+                                expect_status=s.STATUS_CMD_FAILED)
+            self.assertTrue(client.load_address(0xDEADBEEF).is_ok())
 
     def test_load_address_control_stack_and_generic_unknown(self) -> None:
         with running_sim("bare") as (_t, client, _p):
             self.assertTrue(client.load_address(0x12345678).is_ok())
-            stack = bytes((i * 7 + 3) & 0xFF for i in range(32))
+            stack = bytes((0 if i == 0 else 0xFF if i == 1 else (i * 7 + 3) & 0xFF)
+                          for i in range(32))
             self.assertTrue(client.transact(s.CMD_SET_CONTROL_STACK, stack).is_ok())
+            client.transact(s.CMD_SET_CONTROL_STACK, stack[:31],
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_SET_CONTROL_STACK, stack + b"\x00",
+                            expect_status=s.STATUS_CMD_FAILED)
             self.assertEqual(client.transact(s.CMD_OSCCAL, b"\x00",
                                              expect_status=s.STATUS_CMD_UNKNOWN).status,
                              s.STATUS_CMD_UNKNOWN)
@@ -123,6 +173,19 @@ class GeneralCommandSimTests(unittest.TestCase):
             frame = client.transact(0x5A, b"\x11\x22", expect_status=s.STATUS_CMD_UNKNOWN)
             self.assertEqual(frame.command, 0x5A)
             self.assertEqual(frame.payload, b"")
+
+    def test_xprog_setmode_and_status_led_parameter(self) -> None:
+        with running_sim("bare") as (_t, client, _p):
+            client.transact(s.CMD_XPROG, b"", expect_status=s.STATUS_CMD_UNKNOWN)
+            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x02").is_ok())
+            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\xff\x00").is_ok())
+            client.transact(s.CMD_XPROG_SETMODE, b"",
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_XPROG, b"\x01", expect_status=s.STATUS_CMD_UNKNOWN)
+            ok = client.transact(s.CMD_SET_PARAMETER,
+                                 bytes([s.PARAM_SCRATCHMONKEY_STATUS_LEDS, 0x0F]))
+            self.assertTrue(ok.is_ok())
+            self.assertEqual(client.get_parameter(s.PARAM_SCRATCHMONKEY_STATUS_LEDS), 0x0F)
 
     def test_bare_rejects_isp_and_hvsp_enter(self) -> None:
         isp_enter = bytes([200, 100, 25, 32, 0, 0x53, 3, 0xAC, 0x53, 0, 0])

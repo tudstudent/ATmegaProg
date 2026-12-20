@@ -65,7 +65,8 @@ struct UiEvent {
     UiTraceCommand,
     UiTraceParam,
     UiTraceHex,
-    UiTraceLine
+    UiTraceLine,
+    UiStatusLeds
   };
   Kind kind;
   uint32_t a;
