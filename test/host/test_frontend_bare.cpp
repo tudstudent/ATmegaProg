@@ -50,6 +50,8 @@ TEST_CASE(frontend_bare_capabilities_and_pin_constants) {
   CHECK_EQ(g_frontendCaps.hasTpi, true);
   CHECK_EQ(g_frontendCaps.hasPdi, true);
   CHECK_EQ(g_frontendCaps.hasUpdi, true);
+  CHECK_EQ(g_frontendCaps.hasDebugWire, true);
+  CHECK_EQ((int)DEBUGWIRE_PIN_DATA, 39);
   CHECK_EQ((int)BARE_PIN_XTAL, 38);
   CHECK_EQ((int)BARE_PIN_RESET_12V, 39);
   CHECK_EQ((int)BARE_PIN_RESET_LOW, 40);
@@ -163,6 +165,7 @@ TEST_CASE(frontend_bare_extended_protocol_pins_map_to_ports) {
       {36, HAL_PORTL, 0},  // D49 HVSP_PEN1 (PL0)
       {37, HAL_PORTK, 0},  // A8  HVSP_PEN2 (PK0)
       {38, HAL_PORTK, 1},  // A9  HVSP_PEN3 (PK1)
+      {39, HAL_PORTE, 4},  // D2  DEBUGWIRE dW/RESET (PE4)
   };
   for (const Entry& e : table) {
     const uint8_t mask = (uint8_t)(1u << e.bit);
@@ -190,7 +193,7 @@ TEST_CASE(frontend_bare_extended_protocol_pins_map_to_ports) {
   }
 
   // Placeholders (VCC=19, GND=20, RESET=18) and unmapped IDs have no mapping.
-  for (uint8_t lp : {0, 18, 19, 20, 28, 29, 30, 39, 40}) {
+  for (uint8_t lp : {0, 18, 19, 20, 28, 29, 30, 40}) {
     uint8_t port = 0;
     uint8_t mask = 0;
     CHECK(!frontendLogicalPin(lp, port, mask));

@@ -48,6 +48,7 @@ CORE_FILES := \
 	targets/xmega_nvm.cpp \
 	targets/updi.cpp \
 	targets/updi_nvm.cpp \
+	targets/debugwire.cpp \
 	frontends/frontend_bare.cpp \
 	frontends/frontend_shield.cpp
 
@@ -94,7 +95,9 @@ TEST_FILES := \
 	test_hvsp_enter_leave.cpp \
 	test_hvsp_mem.cpp \
 	test_hvsp_poll.cpp \
-	test_hvsp_attiny15.cpp
+	test_hvsp_attiny15.cpp \
+	test_debugwire_enter.cpp \
+	test_debugwire_mem.cpp
 TEST_SRCS := $(addprefix $(HOST_DIR)/,$(TEST_FILES))
 
 TEST_BINS := $(BUILD)/host_tests_bare$(EXE) $(BUILD)/host_tests_shield$(EXE)

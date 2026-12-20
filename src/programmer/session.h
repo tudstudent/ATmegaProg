@@ -23,6 +23,7 @@
 #define STK_PROGMODE_UPDI   5
 #define STK_PROGMODE_TPI    6
 #define STK_PROGMODE_PDI    7
+#define STK_PROGMODE_DEBUGWIRE 8
 
 /* Session::xprogUpdiFlags bits */
 #define XPROG_UPDI_FLAG_ADDR24              0x01  // SIB NVM type != '0'
@@ -64,6 +65,12 @@ struct Session {
   uint16_t xprogUpdiNvmBase;      // default 0x1000 (UPDI XPRG_PARAM_NVMCMD_ADDRX)
   uint8_t xprogUpdiNvmVer;        // SIB NVM version char ('0','2'..'6'); 0xFF unknown
   uint8_t xprogUpdiFlags;         // XPROG_UPDI_FLAG_*
+  /* ---- XPROG/debugWIRE state ---- */
+  uint8_t dwBitUs;                // measured debugWIRE bit time (0 = unsynced)
+  uint8_t dwDwdrAddr;             // DWDR I/O address (XPRG_PARAM_DW_DWDR_ADDR)
+  uint8_t dwSpmcsrAddr;           // SPMCSR I/O address (XPRG_PARAM_DW_SPMCSR_ADDR)
+  uint8_t dwEepRegs[4];           // EEARH, EEARL, EECR, EEDR I/O addresses
+  uint16_t dwSpmPc;               // word PC in boot/NRWW section for SPM
 
   /* ---- Writeable parameter values ---- */
   uint8_t PARAM_VTARGET_VAL;          // default 50

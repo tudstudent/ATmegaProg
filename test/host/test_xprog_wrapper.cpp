@@ -26,7 +26,7 @@ TEST_CASE(xprog_setmode_validation) {
   CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
   hosthal::clearEvents();
 
-  // Accepted modes: PDI (0), TPI (2) and UPDI (3). Trailing bytes ignored.
+  // Accepted modes: PDI (0), TPI (2), UPDI (3) and DEBUGWIRE (4).
   std::vector<uint8_t> out =
       testutil::send(s, 0x40, {CMD_XPROG_SETMODE, XPRG_MODE_TPI});
   expectSimpleResponse(out, 0x40, CMD_XPROG_SETMODE, STATUS_CMD_OK);
@@ -40,9 +40,15 @@ TEST_CASE(xprog_setmode_validation) {
   out = testutil::send(s, 0x44, {CMD_XPROG_SETMODE, XPRG_MODE_UPDI});
   expectSimpleResponse(out, 0x44, CMD_XPROG_SETMODE, STATUS_CMD_OK);
   CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_UPDI);
+  out = testutil::send(s, 0x43, {CMD_XPROG_SETMODE, XPRG_MODE_DEBUGWIRE});
+  expectSimpleResponse(out, 0x43, CMD_XPROG_SETMODE, STATUS_CMD_OK);
+  CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_DEBUGWIRE);
+  out = testutil::send(s, 0x44, {CMD_XPROG_SETMODE, XPRG_MODE_UPDI});
+  expectSimpleResponse(out, 0x44, CMD_XPROG_SETMODE, STATUS_CMD_OK);
+  CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_UPDI);
 
   // JTAG, other modes, and missing mode byte are rejected; mode unchanged.
-  const uint8_t badModes[] = {XPRG_MODE_JTAG, 0x04, 0xFF};
+  const uint8_t badModes[] = {XPRG_MODE_JTAG, 0x05, 0xFF};
   uint8_t seq = 0x45;
   for (uint8_t mode : badModes) {
     out = testutil::send(s, seq, {CMD_XPROG_SETMODE, mode});

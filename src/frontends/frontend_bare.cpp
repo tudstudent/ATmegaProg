@@ -27,7 +27,8 @@ const FrontendCaps g_frontendCaps = {
   false,  // hasClockOut
   true,   // hasTpi          XPROG header D41/D42/D43, external VCC
   true,   // hasPdi          XPROG header D41/D42, external 3.3 V + level shift
-  true    // hasUpdi         XPROG header DATA D42 only, external target VCC
+  true,   // hasUpdi         XPROG header DATA D42 only, external target VCC
+  true    // hasDebugWire    dedicated D2/PE4 pin, external pull-up/VCC
 };
 
 // Release all extended protocol pins (D41-D53 and A8/A9) to inputs low,
@@ -49,6 +50,11 @@ static void releaseExtendedPins() {
                                    (1u << BARE_BIT_PB2) | (1u << BARE_BIT_PB3));
   halDdrSet(HAL_PORTB, halDdrGet(HAL_PORTB) & ~pbMask);
   halPortSet(HAL_PORTB, halPortGet(HAL_PORTB) & ~pbMask);
+
+  // Dedicated debugWIRE pin D2 = PE4: always released to input low.
+  const uint8_t peMask = (uint8_t)(1u << BARE_BIT_PE4);
+  halDdrSet(HAL_PORTE, halDdrGet(HAL_PORTE) & ~peMask);
+  halPortSet(HAL_PORTE, halPortGet(HAL_PORTE) & ~peMask);
 }
 
 // --- frontend hooks ---------------------------------------------------------

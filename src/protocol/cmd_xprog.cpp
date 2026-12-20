@@ -23,6 +23,7 @@
 #include "../targets/tpi.h"
 #include "../targets/updi_nvm.h"
 #include "../targets/xmega_nvm.h"
+#include "../targets/debugwire.h"
 #include "commands_internal.h"
 #include "respond.h"
 
@@ -91,6 +92,35 @@ uint8_t handleXprogSetParam(Session& s) {
       if (value > 1) return XPRG_ERR_ILLEGAL_PARAM;
       if (value) s.xprogUpdiFlags |= XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER;
       else s.xprogUpdiFlags &= (uint8_t)~XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_DW_DWDR_ADDR: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 0x3F) return XPRG_ERR_ILLEGAL_PARAM;
+      s.dwDwdrAddr = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_DW_SPMCSR_ADDR: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 0x3F) return XPRG_ERR_ILLEGAL_PARAM;
+      s.dwSpmcsrAddr = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_DW_EEPROM_REGS: {
+      if (s.msgLength != 7) return XPRG_ERR_FAILED;
+      for (uint8_t i = 0; i < 4; i++) {
+        if (s.msgBuffer[3 + i] > 0x3F) return XPRG_ERR_ILLEGAL_PARAM;
+      }
+      for (uint8_t i = 0; i < 4; i++) s.dwEepRegs[i] = s.msgBuffer[3 + i];
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_DW_SPM_PC: {
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      const uint16_t value = readBe16(&s.msgBuffer[3]);
+      if (value > 0x7FFF) return XPRG_ERR_ILLEGAL_PARAM;
+      s.dwSpmPc = value;
       return XPRG_ERR_OK;
     }
     default:
@@ -299,17 +329,82 @@ uint8_t handleUpdiSubcmd(Session& s, uint8_t subcmd) {
   }
 }
 
+// debugWIRE subcommands. Same validation-before-activity / active-session
+// gating convention as TPI/PDI/UPDI. READ_MEM frames its own response.
+uint8_t handleDebugWireSubcmd(Session& s, uint8_t subcmd) {
+  switch (subcmd) {
+    case XPRG_CMD_ENTER_PROGMODE:
+      return dwEnter(s);
+
+    case XPRG_CMD_LEAVE_PROGMODE:
+      return dwLeave(s);
+
+    case XPRG_CMD_CRC:
+      return XPRG_ERR_FAILED;  // debugWIRE has no CRC command
+
+    case XPRG_CMD_ERASE: {
+      if (s.msgLength < 7) return XPRG_ERR_FAILED;
+      const uint8_t eraseType = s.msgBuffer[2];
+      const uint32_t address = readBe32(&s.msgBuffer[3]);
+      return dwErase(s, eraseType, address);
+    }
+
+    case XPRG_CMD_WRITE_MEM: {
+      // [0x50, 0x04, memType, writeMode, addr4, len2, data[len]]
+      if (s.msgLength < 10) return XPRG_ERR_FAILED;
+      const uint8_t memType = s.msgBuffer[2];
+      const uint8_t writeMode = s.msgBuffer[3];
+      const uint32_t address = readBe32(&s.msgBuffer[4]);
+      const uint16_t len = readBe16(&s.msgBuffer[8]);
+      if (len == 0 || len > 256) return XPRG_ERR_FAILED;
+      if ((uint16_t)(10 + len) > s.msgLength) return XPRG_ERR_FAILED;
+      if (memType > XPRG_MEM_TYPE_DEBUGWIRE_REGS) return XPRG_ERR_FAILED;
+      if (s.progMode != STK_PROGMODE_DEBUGWIRE) return XPRG_ERR_FAILED;
+      return dwWriteMemory(s, memType, writeMode, address, &s.msgBuffer[10],
+                           len);
+    }
+
+    case XPRG_CMD_READ_MEM: {
+      // [0x50, 0x05, memType, addr4, len2]
+      if (s.msgLength < 9) return XPRG_ERR_FAILED;
+      const uint8_t memType = s.msgBuffer[2];
+      const uint32_t address = readBe32(&s.msgBuffer[3]);
+      const uint16_t len = readBe16(&s.msgBuffer[7]);
+      if (len > 256) return XPRG_ERR_FAILED;
+      if (memType != XPRG_MEM_TYPE_DATA && memType != XPRG_MEM_TYPE_APPL &&
+          memType != XPRG_MEM_TYPE_BOOT && memType != XPRG_MEM_TYPE_EEPROM &&
+          memType != XPRG_MEM_TYPE_DEBUGWIRE_ID &&
+          memType != XPRG_MEM_TYPE_DEBUGWIRE_REGS) {
+        return XPRG_ERR_FAILED;
+      }
+      if (s.progMode != STK_PROGMODE_DEBUGWIRE) return XPRG_ERR_FAILED;
+      const uint8_t err =
+          dwReadMemory(s, memType, address, &s.msgBuffer[3], len);
+      if (err != XPRG_ERR_OK) return err;
+      s.msgBuffer[0] = CMD_XPROG;
+      s.msgBuffer[1] = subcmd;
+      s.msgBuffer[2] = XPRG_ERR_OK;
+      s.msgLength = (uint16_t)(3 + len);
+      return XPRG_ERR_OK;
+    }
+
+    default:
+      return XPRG_ERR_FAILED;
+  }
+}
+
 }  // namespace
 void handleXprogSetMode(Session& s) {
-  // Body: [0x51, mode, ...]. Accepts PDI (0), TPI (2) and UPDI (3); JTAG
-  // and others are rejected with STATUS_CMD_FAILED + STKError, mode unchanged.
+  // Body: [0x51, mode, ...]. Accepts PDI (0), TPI (2), UPDI (3) and
+  // DEBUGWIRE (4); JTAG and others are rejected with STATUS_CMD_FAILED +
+  // STKError, mode unchanged.
   if (s.msgLength < 2) {
     respondFailed(s);
     return;
   }
   const uint8_t mode = s.msgBuffer[1];
   if (mode != XPRG_MODE_PDI && mode != XPRG_MODE_TPI &&
-      mode != XPRG_MODE_UPDI) {
+      mode != XPRG_MODE_UPDI && mode != XPRG_MODE_DEBUGWIRE) {
     respondFailed(s);
     return;
   }
@@ -345,6 +440,14 @@ void handleXprog(Session& s) {
   }
   if (s.xprogMode == XPRG_MODE_UPDI) {
     const uint8_t status = handleUpdiSubcmd(s, subcmd);
+    if (subcmd == XPRG_CMD_READ_MEM && status == XPRG_ERR_OK) {
+      return;  // handler already framed the response
+    }
+    respondXprog(s, subcmd, status);
+    return;
+  }
+  if (s.xprogMode == XPRG_MODE_DEBUGWIRE) {
+    const uint8_t status = handleDebugWireSubcmd(s, subcmd);
     if (subcmd == XPRG_CMD_READ_MEM && status == XPRG_ERR_OK) {
       return;  // handler already framed the response
     }

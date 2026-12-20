@@ -52,6 +52,12 @@
 #define IDC06_PIN_MISO  44  // 50; // PB3
 #define IDC06_PIN_SCK   42  // 52; // PB1
 
+// debugWIRE single-wire target dW/RESET pin: reuses the IDC06 connector
+// RESET line (pin 1, logical 41) as a dedicated open-drain debugWIRE pin;
+// external 10-20 kOhm pull-up to target VDD and external target VCC are
+// required. The engine only drives it in DEBUGWIRE mode and releases it.
+#define DEBUGWIRE_PIN_DATA IDC06_PIN_RESET
+
 /*
   ZIF logical pin index -> HAL port id.
   Original mapping (index pinIdx>>3): DDR_REGS[] = { &DDRF, &DDRK, &DDRL, &DDRC, &DDRA, &DDRB }

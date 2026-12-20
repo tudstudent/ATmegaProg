@@ -89,6 +89,7 @@
 #define XPRG_MODE_JTAG                      1
 #define XPRG_MODE_TPI                       2
 #define XPRG_MODE_UPDI                      3
+#define XPRG_MODE_DEBUGWIRE                 4
 
 // XPROG subcommands (CMD_XPROG byte 1)
 #define XPRG_CMD_ENTER_PROGMODE             0x01
@@ -109,6 +110,9 @@
 #define XPRG_MEM_TYPE_USERSIG               6
 #define XPRG_MEM_TYPE_FACTORY_CALIBRATION   7
 #define XPRG_MEM_TYPE_SIB                   8   // UPDI System Information Block
+// debugWIRE vendor extension (XPRG_MODE_DEBUGWIRE) read-only/register access.
+#define XPRG_MEM_TYPE_DEBUGWIRE_ID          0x09  // 3-byte signature (0x1E, s1, s2)
+#define XPRG_MEM_TYPE_DEBUGWIRE_REGS        0x0A  // CPU r0..r31 (addr 0..31)
 
 // XPROG erase types (ERASE byte 2)
 #define XPRG_ERASE_CHIP                     1
@@ -148,6 +152,12 @@
 #define XPRG_PARAM_NVMCMD_ADDRX             0x06  // 2 bytes big-endian UPDI NVM base
 #define XPRG_PARAM_12V_UPDI_ACTIVATION      0x07  // 1 byte UPDI HV request (rejected)
 #define XPRG_PARAM_CHIP_ERASE_TO_ENTER      0x08  // 1 byte UPDI unlock-on-enter flag
+// debugWIRE vendor configuration parameters (host supplies the classic-AVR
+// register addresses for the target part; see docs/protocol-reference.md).
+#define XPRG_PARAM_DW_DWDR_ADDR             0x09  // 1 byte I/O address of DWDR
+#define XPRG_PARAM_DW_SPMCSR_ADDR           0x0A  // 1 byte I/O address of SPMCSR
+#define XPRG_PARAM_DW_EEPROM_REGS           0x0B  // 4 bytes I/O: EEARH,EEARL,EECR,EEDR
+#define XPRG_PARAM_DW_SPM_PC                0x0C  // 2 bytes big-endian word PC for SPM
 // Legacy name for parameter 0x05 (AVR Studio sent 2 bytes; now FLPAGESIZE).
 #define XPRG_PARAM_UNKNOWN_1                XPRG_PARAM_FLPAGESIZE
 

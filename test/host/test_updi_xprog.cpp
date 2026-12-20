@@ -44,7 +44,8 @@ TEST_CASE(updi_capability_and_setmode) {
   CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_UPDI);
 
   // JTAG, unknown modes and missing mode byte stay rejected; mode unchanged.
-  const uint8_t badModes[] = {XPRG_MODE_JTAG, 0x04, 0xFF};
+  // (XPRG_MODE_DEBUGWIRE = 4 is now accepted; see test_debugwire_enter.cpp.)
+  const uint8_t badModes[] = {XPRG_MODE_JTAG, 0x05, 0xFF};
   uint8_t seq = 0x12;
   for (uint8_t mode : badModes) {
     out = testutil::send(s, seq, {CMD_XPROG_SETMODE, mode});

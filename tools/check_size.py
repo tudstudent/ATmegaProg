@@ -7,8 +7,8 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         45,940 B flash / 1,902 B RAM (see BASELINE_HISTORY)
-    bare_atmega64a 26,246 B flash /   639 B RAM (see BASELINE_HISTORY)
+    shield         50,288 B flash / 1,911 B RAM (see BASELINE_HISTORY)
+    bare_atmega64a 30,608 B flash /   648 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -105,18 +105,32 @@ TOLERANCE_DEFAULT = 0.05
 #     baseline update: new +5% limits int(45940*1.05)=48237 B flash /
 #     int(1902*1.05)=1997 B RAM (shield) and int(26246*1.05)=27558 B flash /
 #     int(639*1.05)=670 B RAM (bare).
+#   feature/debugwire:              shield flash baseline 45940 -> 50288 (+4348 B)
+#     and RAM baseline 1902 -> 1911 (+9 B); bare flash baseline 26246 -> 30608
+#     (+4362 B) and RAM baseline 639 -> 648 (+9 B). Adds the classic-AVR
+#     debugWIRE programming engine on both frontends: single-wire open-drain
+#     8N1 PHY on the dedicated dW/RESET pin (shield IDC06 RESET logical 41,
+#     bare D2/PE4 logical 39), BREAK/0x55 auto-baud, XPROG mode 4 with
+#     ENTER/LEAVE/READ_MEM/WRITE_MEM, DWDR/LPM/SPM flash page programming and
+#     EEPROM read/write via instructions, four vendor SET_PARAM registers
+#     (DWDR/SPMCSR/EEPROM-regs/SPM-PC), vendor ID/REGS memory types, plus
+#     the bit-level fake debugWIRE target and host tests. The +9 B RAM is the
+#     six Session fields (dwBitUs, dwDwdrAddr, dwSpmcsrAddr, dwEepRegs[4],
+#     dwSpmPc). Explicit baseline update: new +5% limits
+#     int(50288*1.05)=52802 B flash / int(1911*1.05)=2006 B RAM (shield) and
+#     int(30608*1.05)=32138 B flash / int(648*1.05)=680 B RAM (bare).
 ENVS = {
     "shield": {
-        "baseline_flash": 45940,  # combined integration baseline (see BASELINE_HISTORY)
-        "baseline_ram": 1902,  # updated for UPDI engine; see BASELINE_HISTORY
+        "baseline_flash": 50288,  # updated for debugWIRE engine; see BASELINE_HISTORY
+        "baseline_ram": 1911,  # updated for debugWIRE Session fields; see BASELINE_HISTORY
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 26246,  # combined integration baseline (see BASELINE_HISTORY)
-        "baseline_ram": 639,  # updated for UPDI engine; see BASELINE_HISTORY
+        "baseline_flash": 30608,  # updated for debugWIRE engine; see BASELINE_HISTORY
+        "baseline_ram": 648,  # updated for debugWIRE Session fields; see BASELINE_HISTORY
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [
