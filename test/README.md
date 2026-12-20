@@ -77,6 +77,7 @@ test/
 │   ├── test_isp_validation.cpp      ISP gating, bare rejection/compile-out, body/pollIndex validation
 │   ├── test_isp_program_read.cpp    extended address, flash/EEPROM modes/commit/polls, read bounds
 │   ├── test_isp_multi_poll.cpp      chip erase, fuse/lock/signature/OSCCAL pollIndex, SPI_MULTI, UI helpers
+│   ├── test_isp_limp_sck.cpp        SCK duration clock/bitbang mapping, software-SPI limp retries/state
 │   ├── test_hvpp_hardware_baseline.cpp  HVPP enter/leave/read-sig/program-flash traces,
 │   │                                    bare ISP/HVSP rejection, shield ISP enter/leave, fault
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
@@ -242,8 +243,8 @@ pointed at a real COM port via `SerialTransport`.
   (0xC9) and all other command families are unchanged in this branch.
 
 **Hardened ISP protocol behavior (locked by `test_isp_validation.cpp`,
-`test_isp_program_read.cpp`, `test_isp_multi_poll.cpp`, updated UI-trace
-baseline and Python sim tests):**
+`test_isp_program_read.cpp`, `test_isp_multi_poll.cpp`,
+`test_isp_limp_sck.cpp`, updated UI-trace baseline and Python sim tests):**
 
 * Frontend split: ISP handlers (`cmd_isp.cpp`), ISP helpers (`isp.cpp`) and
   the bit-banged SPI driver (`bitbang_spi.cpp`) are compiled only for the
@@ -257,9 +258,10 @@ baseline and Python sim tests):**
 * Gating: all ISP data/control commands `0x11-0x1D` (including
   `LEAVE_PROGMODE_ISP`) require `Session::progMode == STK_PROGMODE_ISP`,
   otherwise `STATUS_CMD_FAILED` + `STKError = cmd` with no pin/SPI activity.
-  `ENTER_PROGMODE_ISP` is not gated; shield behavior unchanged (20 ms delay,
-  reset sync loop, `uiTraceHex(loops, '#')`, `STATUS_CMD_TOUT` on exhausted
-  loops). `targetISP` selection by `currentMCUpackage` unchanged.
+  `ENTER_PROGMODE_ISP` is not gated; its normal 20 ms delay, reset sync loop
+  and `uiTraceHex(loops, '#')` are unchanged (polling exhaustion now enters
+  the limp-mode fallback described below and ends in `STATUS_CMD_FAILED` if
+  all retries fail). `targetISP` selection by `currentMCUpackage` unchanged.
 * Validation before any field read/pin/SPI activity (malformed → `0xC0`,
   `STKError = cmd`, no activity, address/state unchanged): ENTER_ISP >= 12;
   LEAVE_ISP >= 1; CHIP_ERASE_ISP >= 7 (`eraseDelay` body[1], `pollMethod`
@@ -317,11 +319,50 @@ baseline and Python sim tests):**
   at transfer index `rxStart` among the TX transfers, then clocks extra zero
   bytes until `numRX` is captured; response `[cmd, OK, rxCount bytes..., OK]`
   with `msgLength = 3 + rxCount` (`numRX=0` → `[cmd, OK, OK]`).
-* Shared helpers (`isp.h/cpp`): `spi_transfer` (IDC06 hardware SPI or ZIF40
-  bit-banged), `spi_transaction(sendData, responseIndex=3)` / 4-byte
-  overload, `ispLoadExtendedAddress`, bounded `ispPollReady` / `ispPollValue`.
-  SCK duration, limp-mode software SPI and clock-output hooks are **not**
-  part of this branch.
+* Shared helpers (`isp.h/cpp`): `spi_transfer` (limping software SPI when
+  `ispLimpStep != 0`, else IDC06 hardware SPI or ZIF40 bit-banged),
+  `spi_transaction(sendData, responseIndex=3)` / 4-byte overload,
+  `ispLoadExtendedAddress`, bounded `ispPollReady` / `ispPollValue`.
+* SCK duration (`PARAM_SCK_DURATION_VAL`, default 4) via `ispSckClockHz()`:
+  value `0` → 2 MHz (16 MHz / 8), `1` → 500 kHz (16 MHz / 32), anything else
+  (default 4, 2-byte `0xC0` values) → 125 kHz (16 MHz / 128). Nominal target
+  clock (AVR `SPISettings` may quantize). IDC06 hardware path configures
+  `halSpiBeginTransaction(clockHz)` / `SPISettings(clockHz, MSBFIRST,
+  SPI_MODE0)` at ENTER; ZIF40 calls `virtualSpi().beginTransaction(
+  vSPISettings(ispSckClockHz(s), ...))` so `BitBangedSPI::pulseWidth` is
+  4 µs (125 kHz) or 1 µs (500 kHz / 2 MHz) per half-cycle. Values set by
+  `CMD_SET_PARAMETER` (1-byte `0x98` or 2-byte `0xC0`) apply on the next
+  `ENTER_PROGMODE_ISP`.
+* Software-SPI limp mode (ScratchMonkey `SMoHWIF_ISP` parity, bounded):
+  `Session::ispLimpStep` (1 byte, default 0) is 0 on the normal path, 1
+  after `ispEnterSoftwareSpi()` and 2..7 during retries
+  (`ispSlowdownSoftwareSpi` pre-increments and returns false at >= 8), reset
+  to 0 on LEAVE/failure. Normal polling (`pollIndex` 3 or 4) that never
+  matches `STKP_pollValue` switches to GPIO bit-bang software SPI on the
+  active logical pins (IDC06 MOSI/SCK/MISO pins 43/42/44, ZIF40 package
+  MOSI/MISO/SCK); hardware SPI is ended (or `virtualSpi().end()` for ZIF40)
+  on the switch. Each retry (steps 2..7) does: RESET high/inactive, SCK low,
+  `DelayMs(50)`, RESET low/active, `DelayMs(50)` (ScratchMonkey `delay(50)`;
+  normal path keeps its 20 ms + 100 µs timing), then sends the four command
+  bytes in SPI mode 0 MSB-first using the ScratchMonkey software transfer
+  loop: MOSI setup, delay quarter-cycle, SCK high, delay quarter-cycle,
+  sample MISO, delay quarter-cycle, SCK low, delay quarter-cycle, where
+  quarter-cycle = `1 << step` µs = 4, 8, 16, 32, 64, 128 µs (four delays per
+  bit, 128 delays per 4-byte transfer). `pollIndex` 3 captures byte 3,
+  `pollIndex` 4 captures byte 4. Max 6 retries; on success `progMode` stays
+  ISP and all later transactions (`spi_transaction`, reads, `SPI_MULTI`,
+  polls) keep using the software path at the working step until LEAVE. On
+  exhausted retries pins are released to safe inputs, `progMode = NONE`,
+  `STKError = cmd` and the reply is `STATUS_CMD_FAILED` (ScratchMonkey
+  parity, replacing the old `STATUS_CMD_TOUT` on exhausted polling); the
+  legacy non-pollIndex path is unchanged. `LEAVE_PROGMODE_ISP` uses the
+  shared `releaseIspPins()` (reset inactive, end still-active hardware SPI,
+  `virtualSpi().end()`, pins to inputs, `setupISP(false)`, limp step 0).
+* Clock output: ScratchMonkey's Timer1 1 MHz slave-clock output is
+  intentionally **not** auto-enabled by `ENTER_PROGMODE_ISP` — the stock
+  Mega2560 shield has no safe dedicated ISP clock pin (D11 is KEY_DOWN and a
+  ZIF XTAL pin may carry a crystal). The manual shield `xtalSetup()` helper
+  remains available.
 
 **Hardened HVPP command behavior (locked by `test_hvpp_correctness.cpp`,
 `test_hvpp_program_sequences.cpp`, `test_hvpp_control_stack.cpp`,
@@ -492,17 +533,23 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 32,158 B (`b12558f`) | 1,825 B (`b12558f`) |
+| `shield` | 34,062 B (was 32,158 B at `b12558f`; +544 B over the previous 33,518 B in `feature/isp-limp-mode-and-sck`; see `BASELINE_HISTORY`) | 1,825 B (`b12558f`) |
 | `bare_atmega64a` | 11,216 B (was 10,338 B at `b12558f`; +544 B over the previous 10,672 B in `fix/hvpp-command-correctness`) | 607 B (was 570 B at `b12558f`; +37 B `Session` state added in `fix/general-params-and-compat`) |
 
-Current sizes after the ISP protocol branch (within limits; baselines
-unchanged, no new baseline update needed — bare shrinks because ISP and
-bit-banged SPI are compiled out):
+Current sizes after the ISP SCK / limp-mode branch (within limits; **explicit
+shield-flash baseline update** in `b7c3cda` — see `BASELINE_HISTORY`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 33,518 B (limit 33,765) | 1,863 B (limit 1,916) |
-| `bare_atmega64a` | 9,350 B (limit 11,776) | 599 B (limit 637) |
+| `shield` | 34,062 B (limit 35,765) | 1,864 B (limit 1,916) |
+| `bare_atmega64a` | 9,350 B (limit 11,776) | 600 B (limit 637) |
+
+The shield flash grew 33,518 → 34,062 B (+544 B) for the SCK mapping/HAL
+clock argument, software-SPI limp helper/state and bounded ENTER retries,
+exceeding the old +5% limit 33,765 B; `tools/check_size.py` updates only
+`shield.baseline_flash` 32,158 → 34,062 (new limit 35,765 B, tolerance
+unchanged). Bare flash is unchanged (ISP compiled out) and bare RAM grew
+599 → 600 B (`Session::ispLimpStep`) within the existing 607 B baseline.
 
 Symbol assertions: `bare_atmega64a` must contain none of
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize/spi_transaction/spi_transfer/ispLoadExtendedAddress/ispPollReady/BitBangedSPI/virtualSpi`
