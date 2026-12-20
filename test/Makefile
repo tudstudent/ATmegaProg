@@ -71,7 +71,8 @@ TEST_FILES := \
 	test_hvpp_data_bus.cpp \
 	test_isp_validation.cpp \
 	test_isp_program_read.cpp \
-	test_isp_multi_poll.cpp
+	test_isp_multi_poll.cpp \
+	test_isp_limp_sck.cpp
 TEST_SRCS := $(addprefix $(HOST_DIR)/,$(TEST_FILES))
 
 TEST_BINS := $(BUILD)/host_tests_bare$(EXE) $(BUILD)/host_tests_shield$(EXE)

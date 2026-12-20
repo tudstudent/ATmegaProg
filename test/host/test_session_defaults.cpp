@@ -38,6 +38,7 @@ TEST_CASE(session_defaults_state_flags) {
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
   CHECK_EQ((int)s.currentMCUpackage, 0);
   CHECK_EQ((int)s.targetISP, 0);  // ZIF40
+  CHECK_EQ((int)s.ispLimpStep, 0);
   CHECK_EQ(s.newClear, true);
   CHECK_EQ(s.STKdump, false);
   CHECK_EQ((int)s.viewMode, 0);
@@ -87,6 +88,7 @@ TEST_CASE(session_defaults_all_bytes_zero_then_defaults) {
   CHECK_EQ((int)s.PARAM_DISCHARGEDELAY_VAL, 0);
   CHECK_EQ((int)s.statusLedMask, 0);
   CHECK_EQ((int)s.xprogMode, 0);
+  CHECK_EQ((int)s.ispLimpStep, 0);
   CHECK_EQ(s.controlStackLoaded, false);
 }
 
@@ -110,6 +112,7 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   s.viewMode = 2;
   s.currentMCUpackage = 10;
   s.targetISP = true;
+  s.ispLimpStep = 7;
   s.PARAM_SCK_DURATION_VAL = 0xBEEF;
   s.PARAM_DISCHARGEDELAY_VAL = 0x44;
   s.statusLedMask = 0x0F;
@@ -135,6 +138,7 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   CHECK_EQ((int)s.viewMode, 0);
   CHECK_EQ((int)s.currentMCUpackage, 0);
   CHECK_EQ(s.targetISP, false);
+  CHECK_EQ((int)s.ispLimpStep, 0);
   CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 4);
   CHECK_EQ((int)s.PARAM_DISCHARGEDELAY_VAL, 0);
   CHECK_EQ((int)s.statusLedMask, 0);

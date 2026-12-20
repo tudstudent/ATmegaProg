@@ -80,6 +80,8 @@ struct Session {
   uint8_t ZIF40_PIN_SCK;
 
   bool targetISP;                 // false = ZIF40, true = IDC06
+  uint8_t ispLimpStep;            // default 0; 0 = normal ISP SPI path (hardware/virtualSPI),
+                                  // 1..7 = software-SPI limp mode step (quarter-cycle 1<<step us)
   uint8_t STKError;
   uint8_t progMode;
   uint8_t signature[3];

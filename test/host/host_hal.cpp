@@ -15,6 +15,12 @@ namespace detail {
 
 const size_t kPinCount = 70;
 
+struct PinReadScript {
+  uint8_t port;
+  uint8_t mask;
+  std::deque<uint8_t> levels;
+};
+
 struct State {
   bool logEnabled = true;
   bool wallClock = false;
@@ -41,12 +47,15 @@ struct State {
   int spiBeginCnt = 0;
   int spiBeginTxCnt = 0;
   int spiEndCnt = 0;
+  uint32_t spiClockHz = 0;
 
   bool clockActive = false;
   uint8_t clockPort = 0;
   uint8_t clockMask = 0;
   int clockStartCnt = 0;
   int clockStopCnt = 0;
+
+  std::vector<PinReadScript> pinReadScripts;
 
   std::vector<Event> events;
   std::vector<DelayEvent> delays;
@@ -87,6 +96,22 @@ uint8_t pinReadValue(uint8_t p) {
   uint8_t ext = (uint8_t)(s.extVal[p] & s.extMask[p] & inputMask);
   uint8_t pullup = (uint8_t)(s.port[p] & ~s.extMask[p] & inputMask);
   return (uint8_t)(out | ext | pullup);
+}
+
+// pinReadValue + optional per-sample scripted bit (queuePinReads).
+uint8_t pinReadSample(uint8_t p) {
+  State& s = st();
+  uint8_t v = pinReadValue(p);
+  for (PinReadScript& sc : s.pinReadScripts) {
+    if (sc.port == p && !sc.levels.empty()) {
+      const uint8_t level = sc.levels.front();
+      sc.levels.pop_front();
+      if (level) v |= sc.mask;
+      else       v &= (uint8_t)~sc.mask;
+      break;
+    }
+  }
+  return v;
 }
 
 }  // namespace detail
@@ -139,6 +164,14 @@ void releaseExternal(uint8_t port) {
   detail::st().extMask[port] = 0;
   detail::st().extVal[port] = 0;
 }
+void queuePinReads(uint8_t port, uint8_t mask,
+                   const std::vector<uint8_t>& levels) {
+  detail::PinReadScript sc;
+  sc.port = port;
+  sc.mask = mask;
+  for (uint8_t level : levels) sc.levels.push_back(level ? 1 : 0);
+  detail::st().pinReadScripts.push_back(sc);
+}
 
 uint8_t pinDir(uint8_t pin) { return pin < detail::kPinCount ? detail::st().pinDir[pin] : 0; }
 uint8_t pinOut(uint8_t pin) { return pin < detail::kPinCount ? detail::st().pinOut[pin] : 0; }
@@ -172,6 +205,7 @@ const std::vector<uint8_t>& spiMisoLog() { return detail::st().spiMiso; }
 int spiBeginCount() { return detail::st().spiBeginCnt; }
 int spiBeginTransactionCount() { return detail::st().spiBeginTxCnt; }
 int spiEndCount() { return detail::st().spiEndCnt; }
+uint32_t spiBeginTransactionClockHz() { return detail::st().spiClockHz; }
 
 bool clockOutActive() { return detail::st().clockActive; }
 uint8_t clockOutPort() { return detail::st().clockPort; }
@@ -236,7 +270,10 @@ void halDdrSet(uint8_t port, uint8_t value) {
   hosthal::detail::logEvent(hosthal::EventType::DdrWrite, port, value);
   hosthal::setDdrReg(port, value);
 }
-uint8_t halPinGet(uint8_t port) { return hosthal::pinReg(port); }
+uint8_t halPinGet(uint8_t port) {
+  if (port >= HAL_PORT_COUNT) return 0;
+  return hosthal::detail::pinReadSample(port);
+}
 
 void halPinMode(uint8_t pin, uint8_t mode) {
   hosthal::detail::logEvent(hosthal::EventType::PinMode, pin, mode);
@@ -271,9 +308,16 @@ void halSpiBegin(void) {
   hosthal::detail::st().spiBeginCnt++;
   hosthal::detail::logEvent(hosthal::EventType::SpiBegin);
 }
+// Old no-arg HAL signature still used by the pre-SCK firmware; the new
+// clockHz overload records the configured rate for the new tests.
 void halSpiBeginTransaction(void) {
   hosthal::detail::st().spiBeginTxCnt++;
   hosthal::detail::logEvent(hosthal::EventType::SpiBeginTransaction);
+}
+void halSpiBeginTransaction(uint32_t clockHz) {
+  hosthal::detail::st().spiClockHz = clockHz;
+  hosthal::detail::st().spiBeginTxCnt++;
+  hosthal::detail::logEvent(hosthal::EventType::SpiBeginTransaction, clockHz);
 }
 void halSpiEnd(void) {
   hosthal::detail::st().spiEndCnt++;

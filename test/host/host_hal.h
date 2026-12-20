@@ -104,6 +104,11 @@ void setDdrReg(uint8_t port, uint8_t value);
 // bit clear -> pulled up/down by PORT bit (AVR pull-up semantics).
 void driveExternal(uint8_t port, uint8_t mask, uint8_t value);
 void releaseExternal(uint8_t port);
+// Scripted per-sample levels for halPinGet(port): each halPinGet(port) call
+// pops one queued level and overrides the masked bit until the queue is
+// exhausted; normally used to emulate software-SPI MISO bit streams.
+void queuePinReads(uint8_t port, uint8_t mask,
+                   const std::vector<uint8_t>& levels);
 
 // ---- Arduino-numbered pins (halPinMode / halDigitalWrite / halDigitalRead) ----
 uint8_t pinDir(uint8_t pin);
@@ -125,6 +130,8 @@ const std::vector<uint8_t>& spiMisoLog();
 int spiBeginCount();
 int spiBeginTransactionCount();
 int spiEndCount();
+// Last clock rate (Hz) passed to halSpiBeginTransaction(clockHz).
+uint32_t spiBeginTransactionClockHz();
 
 // ---- clock output (shield Timer2 stand-in) ----
 bool clockOutActive();
