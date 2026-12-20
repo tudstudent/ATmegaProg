@@ -1,0 +1,225 @@
+# ATmegaProg fork architecture
+
+This repository is a maintained fork of
+[rocob/ATmegaProg](https://github.com/rocob/ATmegaProg) (GPL-3.0). It keeps
+the stock Mega 2560 shield firmware and adds a bare ATmega64A HVPP fixture,
+protocol hardening, a portable HAL, full host-side tests, XPROG/TPI and
+XPROG/PDI-XMEGA support. Hardware bring-up is still pending (see
+[`hardware/bringup_checklist.md`](hardware/bringup_checklist.md)); all
+verification so far is host-side.
+
+## Source layout
+
+```
+src/
+├── ATmegaProg.ino          Arduino entry shim (calls appInit/appPoll)
+├── config.h                frontend selection, bare fixture constants, baud/SPI clock
+├── V2commands.h            STK500v2/AVR068/XPROG/STK600 command & status constants
+├── app/
+│   ├── app.{h,cpp}         shared app loop and session/UI hooks
+│   ├── app_shield.{h,cpp}  shield OLED/keys/LED/heartbeat UI application
+│   └── version.h           firmware version constants
+├── hal/
+│   ├── hal.h               portable HAL boundary (time, port bank, pins, serial, SPI, clock-out)
+│   ├── hal_avr.{h,cpp}     AVR/Arduino HAL implementation
+│   ├── pgm_compat.h        PROGMEM compatibility for AVR/host
+│   ├── ui.h                UI trace / status interface (no-op on bare)
+│   └── ui_u8g2.cpp         shield U8g2 UI implementation
+├── programmer/
+│   └── session.{h,cpp}     one Session object + sessionInitDefaults()
+├── protocol/
+│   ├── frame.{h,cpp}       STK500v2 response encoder/checksum
+│   ├── parser.{h,cpp}      hardened streaming parser (275-byte limit, resync, checksum response)
+│   ├── commands.{h,cpp}    command dispatcher (compile-time frontend guards)
+│   ├── respond.h           shared [cmd,status] response helpers
+│   ├── cmd_general.cpp     general commands/parameters, LOAD_ADDRESS, control stack
+│   ├── cmd_xprog.cpp       shared XPROG 0x50/0x51 wrapper + TPI/PDI dispatch (shield only)
+│   ├── cmd_isp.cpp         ISP 0x10-0x1D handlers (shield only)
+│   ├── cmd_hvpp.cpp        HVPP 0x20-0x2D handlers
+│   └── cmd_hvsp.cpp        HVSP 0x30-0x3C + STK600 aliases 0x3D/0x3E (shield only)
+├── targets/
+│   ├── device_db.{h,cpp}   signature lookup table (shield UI/signature detection)
+│   ├── package_db.{h,cpp}  package table, DIP offset mapping, setupISP/setupHVxP
+│   ├── types.h             AVRPackage/AVRDevice/HVPP_Pins/HVSP_Pins
+│   ├── hvpp.{h,cpp}        HVPP control-stack engine, bus primitives, ppWaitReady
+│   ├── hvsp.{h,cpp}        HVSP doubleTransfer 11-clock PHY, toggleSCI, hvspWaitReady (shield only)
+│   ├── isp.{h,cpp}         ISP SPI/bit-bang/limp-mode engine (shield only)
+│   ├── bitbang_spi.{h,cpp} ZIF40 software SPI driver (shield only)
+│   ├── tpi.{h,cpp}         TPI bit-bang PHY + NVM engine (shield only)
+│   ├── pdi.{h,cpp}         PDI bit-bang PHY + physical enable/disable (shield only)
+│   └── xmega_nvm.{h,cpp}   PDI/XMEGA NVM command engine + ENTER/LEAVE (shield only)
+└── frontends/
+    ├── frontend.h          FrontendCaps + frontend API/hooks
+    ├── frontend_shield.{h,cpp}  stock ZIF40/4053/IDC06 shield mapping, HV/clock hooks, XPROG pins
+    └── frontend_bare.{h,cpp}    bare Mega 2560 ATmega64A fixture mapping + D39/D40 reset hooks
+```
+
+## HAL boundary and host build
+
+All portable code (`programmer/`, `protocol/`, `targets/`, `frontends/`)
+includes only `hal/hal.h`; it never includes Arduino headers. The HAL covers:
+
+- time/delays: `halMillis`, `halDelayMs`, `halDelayUs`;
+- raw AVR port bank: `halPortGet/Set`, `halDdrGet/Set`, `halPinGet` (ports A-L);
+- Arduino-numbered pins: `halPinMode/DigitalWrite/DigitalRead` (shield 4053/LEDs/keys/VCC-sense);
+- serial byte stream, hardware SPI, and clock-output capture;
+- UI/status trace hooks (`hal/ui.h`).
+
+On AVR these map to `hal_avr.*` / `ui_u8g2.cpp`; on the host build
+`test/host/host_hal.cpp` implements the same symbols with deterministic
+virtual time, a fake port bank, event trace, scripted pin reads and
+synchronous pin write/read observers, while `fake_ui_shield.cpp` records UI
+calls. See [`../test/README.md`](../test/README.md) for the full host harness
+and [`fake-target-spec.md`](fake-target-spec.md) for the target models.
+
+## Frontends and capabilities
+
+`src/config.h` selects one frontend at compile time
+(`-DATMEGAPROG_FRONTEND=1` shield default, `=2` bare). `g_frontendCaps`
+describes compile-time capabilities:
+
+| Capability | Shield (`shield`) | Bare (`bare_atmega64a`) |
+|---|---|---|
+| `hasIsp`, `hasHvsp`, `hasHvpp` | true, true, true | false, false, true |
+| `hasZif`, `hasIdc06` | true, true | false, false |
+| `drivesVcc`, `hasHvFaultSense` | true, true (VPP_CSENSE D2) | false, false |
+| `hasUi`, `hasClockOut` | true, true | false, false |
+| `hasTpi`, `hasPdi` | true, true | false, false |
+
+- **Shield**: ZIF40 with 4053 HV routing (logical pin -> port/bit mapping in
+  `frontend_shield.h`), IDC06 ISP connector, VCC switching, HV fault sense,
+  100 kHz clock-out, OLED/keys/status LEDs, and XPROG adapter pins
+  (VCC=1, CLK=2, DATA=3, RESET=4, GND=40; see
+  [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md)). Supported command
+  families: general, ISP, HVPP, HVSP (incl. STK600 aliases), XPROG/TPI,
+  XPROG/PDI-XMEGA.
+- **Bare**: direct-wired ATmega64A HVPP fixture (DATA0..7=PA0..7, control
+  PC0..6, RDY PC7, XTAL PD7, reset driver D39/D40; target VDD supplied by
+  GPP-4323 CH2, not by Mega). Supported: general + HVPP only. ISP, HVSP,
+  XPROG/TPI and PDI-XMEGA translation units compile to empty TUs and the
+  dispatcher rejects their commands with `STATUS_CMD_FAILED` + `STKError`
+  without pin activity. Bare flash is much smaller as a result.
+- **Reset driver**: standalone bare-fixture D39 12 V high-side + D40 low-side
+  sink schematic/BOM/netlist/checks in
+  [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md).
+
+## Session state
+
+`Session` (`src/programmer/session.h`) is the single mutable state object
+(one static instance in `app.cpp` on AVR; stack instances in host tests):
+
+- STK500v2 parser state: `seqNum`, `msgLength`, `msgCPoint`,
+  `msgBuffer[285]`, `msgState`, `msgChecksum`, `msgLastByteMs`;
+- `progMode` (`NONE`, `ISP`, `HVPP`, `HVSP`, `JTAG`, `UPDI`, `TPI`, `PDI`);
+- `STKP_*` entry/parameter fields and `STKP_address`;
+- `PARAM_*` writable parameters, `statusLedMask`, `controlStack[32]` +
+  `controlStackLoaded`;
+- shared XPROG state: `xprogMode` (PDI/TPI), `xprogNvmBase`
+  (default `0x010001C0`), `xprogEepPageSize` (default 32),
+  `xprogNvmCmdReg` (0x33), `xprogNvmCsrReg` (0x32);
+- target/package state: `currentMCU`, `currentMCUpackage`, `HVPP`, `HVSP`,
+  `ZIF40_PIN_*`, `targetISP`, `signature[3]`, `ispLimpStep`, `STKError`,
+  `newClear`, `STKdump`, `viewMode`.
+
+No heap allocation is used in firmware code paths; state stays in the single
+Session and PROGMEM tables.
+
+## Build environments and size budgets
+
+PlatformIO (`platformio.ini`):
+
+| Env | Frontend | Purpose |
+|---|---|---|
+| `shield` | `ATMEGAPROG_FRONTEND_SHIELD` | stock Mega 2560 shield + XPROG adapter, U8g2 UI |
+| `bare_atmega64a` | `ATMEGAPROG_FRONTEND_BARE_MEGA2560` | bare Mega 2560 + ATmega64A HVPP fixture, no UI |
+
+`tools/check_size.py` enforces a +5% tolerance over accepted per-branch
+baselines with hard Mega 2560 limits (253,952 B flash / 8,192 B RAM) and
+symbol isolation (bare must not contain UI/U8g2/Wire/signature-table/Timer2
+or ISP/HVSP/XPROG/HVSP helper symbols; shield must retain UI/signature/Timer2).
+Every baseline update is explicit and recorded in `BASELINE_HISTORY` in the
+script. Current accepted state (branch `fix/hvsp-completeness` baseline):
+
+| Env | Flash | Limit | RAM | Limit |
+|---|---:|---:|---:|---:|
+| shield | 40,410 B (baseline) | 42,430 B | 1,880 B | 1,916 B |
+| bare_atmega64a | 7,322 B (baseline flash 11,216 B) | 11,776 B | 608 B (baseline 607 B) | 637 B |
+
+History: baseline `b12558f` shield 32,158 B/1,825 B RAM, bare 10,338 B/570 B
+RAM; updates in parser/params/HVPP/ISP-limp/XPROG-TPI/HVSP branches (see the
+comments in `tools/check_size.py`).
+
+## Protocol and target support matrix
+
+| Target family | Interface | Frontend | Engine / status |
+|---|---|---|---|
+| Classic AVR tiny/mega (8/14/20/28/40-pin) | ISP | shield (ZIF40 bit-bang + IDC06 hardware SPI) | Implemented; SCK duration mapping, bounded polling, software-SPI limp-mode retries; bare rejects ISP. |
+| Classic AVR mega/tiny with HVPP profile | HVPP | shield + bare fixture | Implemented; 32-byte control stack (default/uploaded), D39/D40 reset sequencing, XTAL pulses, fault sense, exact-timeout RDY polling. |
+| Classic AVR tiny (HVSP parts) | HVSP + STK600 aliases | shield only | Implemented; validated handlers, page/word/byte modes, bounded SDO polling, ENTER/LEAVE safety; bare rejects all 0x30-0x3E. |
+| Reduced-core tinyAVR (ATtiny4/5/9/10/20/40/102/104) | TPI via XPROG 0x50/0x51 | shield only | Implemented: bit-bang PHY, enter/leave, chip/section erase, word write, read, NVM polling; signatures/profile 8/9/11. |
+| XMEGA | PDI via XPROG 0x50/0x51 | shield only | Implemented: bit-bang PDI PHY, enter/leave with reset-clear retries, NVM read/write page+byte, erase, CRC; 3.3 V external VCC required. |
+| AVR XMEGA / tiny | UPDI | — | **Not supported** (no engine/command dispatch beyond rejected opcodes). |
+| AVR | JTAG / debugWIRE | — | **Not supported**; `CMD_XPROG_SETMODE` rejects JTAG and debugWIRE is not implemented. |
+| XMEGA PDI | hardware USART fast path | — | **Not implemented**; PDI is software bit-bang (~500 kHz nominal, 1 µs half-bit). |
+
+## HVPP control stack
+
+`targets/hvpp.cpp` implements the ScratchMonkey/AVR068 control-stack bus:
+8 operation groups (`LOAD_ADDR`, `LOAD_DATA`, `LOAD_CMD`, `DONE`,
+`COMMIT_DATA`, `ENABLE_READ`, `PAGE_LOAD`, `INIT`) x 4 byte-select entries
+(`LOW`, `HIGH`, `EXT`, `EXT2`) = 32 bytes. Byte layout: bit0 BS2, bit1 unused,
+bit2 OE, bit3 WR, bit4 BS1, bit5 XA0, bit6 XA1, bit7 PAGEL (levels, not
+inverted); applying controls waits 1 µs. `CMD_SET_CONTROL_STACK` stores an
+uploaded 32-byte stack; if absent, a built-in standard ATmega8/64/ATmega328
+default stack is used. `kInit` is not applied on enter (default kInit would
+drive active controls). The bare fixture uses an atomic PORTA byte write fast
+path when the data pin list is exactly logical 1..8; shield/nonstandard lists
+fall back to per-pin `zifWrite`. ATmega64A fuse/lock mapping is verified in
+tests (`test_hvpp_program_sequences.cpp`): write fuse Low BS2=0/BS1=0, High
+0/1, Extended 1/0; read fuse Low 0/0, Lock 0/1, Extended 1/0, High 1/1.
+
+## Parser / frame hardening
+
+- STK500v2 request body limit is `STK_MAX_REQUEST_BODY = 275` bytes
+  (`msgBuffer[285]` capacity; requests >275 dropped while parsing header).
+- Bad checksum returns `[ANSWER_CKSUM_ERROR, ANSWER_CKSUM_ERROR]` (0xB0 0xB0)
+  with the request sequence and never dispatches.
+- Zero-length body returns `[0x00, STATUS_CMD_UNKNOWN]` immediately without
+  dispatch or stale-buffer access (`allow_zero_length` in test codec mirrors
+  this).
+- Header resync: `MESSAGE_START` in place of `TOKEN`/size-high restarts
+  parsing; size-low restarts when the combined length would exceed 275; other
+  bad tokens/oversized frames drop to idle. Byte-at-a-time parser, 100 ms
+  inter-byte timeout (wrap-safe), sequence echo, concatenated frames and
+  seeded fuzz/canary coverage are tested.
+- Unknown commands return `[cmd, STATUS_CMD_UNKNOWN]` + `STKError = cmd`.
+- General command validation before field reads: `SET_PARAMETER` length/type,
+  `GET_PARAMETER` unknown -> FAILED, `LOAD_ADDRESS` exact length 5,
+  `SET_CONTROL_STACK` exact length 33; `SCK_DURATION` 1-byte/2-byte params.
+- Command-family gating: ISP/HVSP/TPI/PDI data commands require their
+  `progMode`; HVPP data/control commands require `HVPP`; XPROG uses XPROG
+  framing `[0x50, subcmd, status, data...]` with `SET_PARAM` shared across
+  modes and per-mode validation before pin activity.
+
+## Test architecture
+
+- `make -C test all` compiles the portable core sources with host `g++`
+  against the fake HAL/UI, producing `host_tests_{bare,shield}` and
+  `sim_main_{bare,shield}`.
+- C++ suites cover frame/parser, session defaults, device/package DBs,
+  frontends (bare pin/port/reset/HV hooks; shield ZIF/4053/HV/HVSP/XPROG),
+  general commands, HVPP correctness/sequences/control-stack/timing/data-bus,
+  ISP validation/program-read/multi-poll/limp-SCK, XPROG wrapper, TPI
+  enter/erase/mem, PDI PHY/mem/erase-CRC, and HVSP validation/enter-leave/
+  mem/poll. Fake bit-level targets: `fake_tpi_target.h`,
+  `fake_xmega_target.h`, `fake_hvsp_target.h`; HVPP/ISP use event traces and
+  scripted pin/SPI responses.
+- Python (`test/py`) contains the vendored STK500v2 codec/client, simulator
+  integration tests over pipes (`sim_main`), and golden vector schema/
+  re-encode + hardened replay against the bare simulator.
+- `test/run_host_tests.ps1` builds, runs C++ + Python tests + tools smoke
+  self-test, and runs `tools/check_size.py --build` (PlatformIO both envs).
+- Hardware validation is not automated yet: see
+  [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md); safe
+  serial smoke (`tools/serial_smoke.py`) and read-only avrdude preflight
+  (`tools/avrdude_preflight.ps1`) are the first hardware steps.

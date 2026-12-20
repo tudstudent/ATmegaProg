@@ -1,7 +1,67 @@
 # ATmegaProg
 Turn your Arduino Mega 2560 board into a universal programmer
 
-The idea of ​​this project was to create the most universal and, above all, simple programmer for AVR microprocessors. To support as many processors as possible, my requirement was a ZIF40 socket and programming using a high voltage of 12V. I chose high voltage support so that it would be possible to save microprocessors that were disabled by incorrect fuse settings, or if you previously needed another pin by melting the RSTDISBL fuse and you need to reload a new program. This required programming software that supports the ISP (In-System Programming), HVPP (High Voltage Parallel Programming) and HVSP (High Voltage Serial Programming) protocols. My requirement was also PC software support (Avrdude, Atmel Studio). For this compatibility, I chose the STK500 version 2 communication protocol, which is described in the AVR068 document on the Microchip website, and is supported by all of the aforementioned programs. The STK500 protocol communicates with a PC via a serial interface, which greatly simplifies the resulting programmer. You can use an Arduino board that has a built-in USB -> Serial converter for programming and monitoring. I chose the Arduino Mega 2560 board for a sufficient number of pins. The resulting programmer board contains only 4 IOs, a few diodes, resistors and capacitors. A somewhat experienced electronics technician can solder the board himself (SMT soldering is required). The entire programmer is then simply inserted into the Arduino Mega 2560 board, and after uploading the firmware to the mega2560, it can be used immediately. The versatility of the programmer board also predetermines it for the implementation of other protocols such as TPI, PDI and UPDI. These will be added gradually.
+## Maintained fork (this repository)
+
+This repository is a fork of [rocob/ATmegaProg](https://github.com/rocob/ATmegaProg)
+(upstream v1.1.0 / Rev2, commit `83a6e708d27e2e2fac41cca78430c7c0d22ea15e`),
+distributed under the same GPL-3.0 license (`LICENSE`, unchanged). Attribution
+and third-party notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+Additions over upstream:
+
+- **Two compile-time frontends** (`src/frontends/`, selected in `src/config.h`
+  or `-DATMEGAPROG_FRONTEND=<n>`):
+  - `shield` (default): stock Mega 2560 shield with ZIF40, 4053 HV routing,
+    IDC06 ISP, OLED/keys/LEDs, XPROG adapter support.
+  - `bare_atmega64a`: bare Mega 2560 direct-wired ATmega64A HVPP fixture
+    (HVPP only; ISP/HVSP/XPROG compiled out). See
+    [`FRONTENDS.md`](FRONTENDS.md) and the standalone
+    [`bare fixture RESET driver schematic`](docs/hardware/bare_reset_driver.md).
+- **Portable HAL + host test harness**: the core compiles on the host against
+  a fake HAL, with C++ unit tests, bit-level fake TPI/PDI/HVSP targets, a
+  firmware simulator, Python STK500v2 integration tests, golden vectors and a
+  firmware size/symbol gate.
+- **Hardened STK500v2 parser/commands**: validated lengths and fields before
+  any pin activity, bounded polling/timeouts, deterministic error responses
+  and resync, compile-time command-family gating.
+- **Full protocol set on the shield frontend**: ISP, HVPP, HVSP (including
+  STK600 enter/leave aliases `0x3D`/`0x3E`), and XPROG/TPI + XPROG/PDI/XMEGA
+  through the adapter wiring in
+  [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
+  **Supported target families:** classic AVR tiny/mega via ISP/HVSP/HVPP,
+  reduced-core tinyAVR (ATtiny4/5/9/10/20/40/102/104) via TPI, and XMEGA via
+  PDI/XPROG.
+  **Not supported:** UPDI, JTAG, debugWIRE, and the XMEGA PDI hardware-USART
+  fast path (PDI is software bit-bang; XMEGA VCC must be supplied externally
+  at 3.3 V).
+- **Hardware bring-up tooling**: safe read-only serial smoke
+  (`tools/serial_smoke.py`) and read-only avrdude preflight
+  (`tools/avrdude_preflight.ps1`) for the bare fixture.
+
+**Verification status:** all automated tests are host-side only. No hardware
+bring-up or real-chip testing has been performed yet; see
+[`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md)
+and [`docs/test-plan.md`](docs/test-plan.md).
+
+### Build and test
+
+```powershell
+pio run -e shield
+pio run -e bare_atmega64a
+.\test\run_host_tests.ps1      # host C++/Python/tools tests + size/symbol gate
+```
+
+Further documentation: [`FRONTENDS.md`](FRONTENDS.md) (frontends, wiring,
+reset sequencing, avrdude usage), [`docs/architecture.md`](docs/architecture.md),
+[`docs/test-plan.md`](docs/test-plan.md),
+[`docs/fake-target-spec.md`](docs/fake-target-spec.md),
+[`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md),
+[`test/README.md`](test/README.md).
+
+## Upstream ATmegaProg README
+
+The idea of ​​this project was to create the most universal and, above all, simple programmer for AVR microprocessors. To support as many processors as possible, my requirement was a ZIF40 socket and programming using a high voltage of 12V. I chose high voltage support so that it would be possible to save microprocessors that were disabled by incorrect fuse settings, or if you previously needed another pin by melting the RSTDISBL fuse and you need to reload a new program. This required programming software that supports the ISP (In-System Programming), HVPP (High Voltage Parallel Programming) and HVSP (High Voltage Serial Programming) protocols. My requirement was also PC software support (Avrdude, Atmel Studio). For this compatibility, I chose the STK500 version 2 communication protocol, which is described in the AVR068 document on the Microchip website, and is supported by all of the aforementioned programs. The STK500 protocol communicates with a PC via a serial interface, which greatly simplifies the resulting programmer. You can use an Arduino board that has a built-in USB -> Serial converter for programming and monitoring. I chose the Arduino Mega 2560 board for a sufficient number of pins. The resulting programmer board contains only 4 IOs, a few diodes, resistors and capacitors. A somewhat experienced electronics technician can solder the board himself (SMT soldering is required). The entire programmer is then simply inserted into the Arduino Mega 2560 board, and after uploading the firmware to the mega2560, it can be used immediately. The versatility of the programmer board also predetermines it for the implementation of other protocols such as TPI, PDI and UPDI. In this fork TPI and PDI/XMEGA are implemented on the shield frontend via an XPROG adapter; UPDI is not supported.
 
 ## Main features:
 - support for Avrdude, Atmel Studio and others that support the STK500v2 protocol.

@@ -3,7 +3,14 @@
 Offline, hardware-free tests that compile the **same portable core sources**
 (`src/programmer`, `src/protocol`, `src/targets`, `src/frontends`) with the
 host `g++` against a fake HAL and fake UI, plus a host firmware simulator,
-Python protocol integration tests, and a firmware size/symbol gate.
+Python protocol integration tests, vendored golden vectors, safe serial-smoke
+tool tests, and a firmware size/symbol gate.
+
+Current host results: **117** C++ tests in `host_tests_bare` and **183** in
+`host_tests_shield` (0 failed); **30** Python tests in `test/py` (including
+the golden vector suite, 0 skipped); **8** tools tests in `tools/`; all
+PlatformIO size/symbol checks pass. Hardware bring-up is still pending (see
+[`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
 
 No source files under `src/` are modified or mocked in place: the AVR-only
 pieces (`src/hal/hal_avr.*`, `src/hal/ui_u8g2.cpp`, `src/app/app_shield.cpp`)
@@ -22,7 +29,8 @@ are excluded from the host build and replaced by `test/host/host_hal.cpp` and
 ```
 
 The wrapper builds the host binaries, runs both C++ test suites, runs the
-Python `unittest` simulator tests and runs `tools/check_size.py --build`
+Python `unittest` simulator/golden-vector tests (`test/py`) and the tools
+serial-smoke unit tests (`tools`), and runs `tools/check_size.py --build`
 (PlatformIO `pio run -e shield -e bare_atmega64a`, offline via cached deps).
 
 Prerequisites: MinGW `g++` (tested 16.2.0), GNU `make`, Python 3 (stdlib
@@ -35,6 +43,8 @@ needed.
 make -C test all            # build host_tests_{bare,shield} + sim_main_{bare,shield}
 make -C test check          # run both C++ test binaries (or filter: .\test\build\host_tests_bare.exe parser)
 python -m unittest discover -s test/py -p "test_*.py" -v
+python -m unittest discover -s tools -p "test_*.py" -v
+python tools/serial_smoke.py --self-test   # safe smoke suite over in-memory pseudo firmware
 python tools/check_size.py            # check existing .pio/build/*/firmware.elf
 python tools/check_size.py --build    # run `pio run -e shield -e bare_atmega64a` first
 ```
@@ -46,7 +56,7 @@ Build outputs go to `test/build/` (git-ignored).
 ```
 test/
 ├── Makefile                  host g++ builds: host_tests_{bare,shield}, sim_main_{bare,shield}
-├── run_host_tests.ps1        one-command wrapper (make + Python tests + size gate)
+├── run_host_tests.ps1        one-command wrapper (make + C++ + Python/tools tests + size gate)
 ├── host/
 │   ├── host_hal.h/.cpp       fake HAL: virtual/wall time + delay log, port bank
 │   │                         (PORT/DDR/PIN semantics), Arduino pins, serial ring
@@ -103,10 +113,17 @@ test/
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
 ├── py/
 │   ├── stk500v2.py           vendored STK500v2 codec/client (see "Vendored assets")
+│   ├── golden_vectors.json   vendored golden vectors (82: 67 baseline + 15 hardened)
 │   ├── test_sim_integration.py  drives sim_main over pipes (framing, timeouts, resync)
-│   └── test_golden_vectors.py   optional golden vectors (skipped if not vendored)
+│   └── test_golden_vectors.py   golden schema/re-encode + hardened replay on sim_main_bare
 └── .gitignore
 ```
+
+Hardware-facing tooling lives in `../tools/`: `serial_smoke.py` (safe
+read-only STK500v2 serial smoke + `--self-test`), `test_serial_smoke.py`
+(8 unit tests using `test/py/stk500v2.py` and an in-memory transport),
+`avrdude_preflight.ps1` (read-only `stk500pp` preflight wrapper) and
+`check_size.py`.
 
 ## How the host build selects the frontend
 
@@ -709,17 +726,26 @@ its own branch and update the affected assertions there.
 
 ## Vendored assets and golden vectors
 
-`test/py/stk500v2.py` is a verbatim copy of the shared test asset
-`analysis/test-assets/stk500v2.py` (STK500v2 frame codec, streaming decoder,
-transports, synchronous client). If the shared asset is updated, re-copy it.
+`test/py/stk500v2.py` and `test/py/golden_vectors.json` are verbatim copies
+of the shared test assets from `analysis/test-assets/` (STK500v2 frame
+codec/client and 82 golden vectors: 67 baseline, 15 hardened). If the shared
+assets are updated, re-copy them.
 
-`test/py/test_golden_vectors.py` looks for `test/py/golden_vectors.json`. The
-shared `golden_vectors.json` was not present in `analysis/test-assets/` as of
-this branch, so the module skips with a clear message. When
-the file is published, drop it next to `test/py/` and the test will validate
-its shape, decode/re-encode every valid request/response frame and report the
-baseline/hardened split; hardened-spec vectors are documented in the file and
-are not asserted against older firmware.
+`test/py/test_golden_vectors.py` no longer skips (the golden file is part of
+the repository; a missing file fails the test):
+
+- validates the vector schema and duplicate IDs;
+- decodes and re-encodes every valid request/response frame byte-for-byte
+  with the vendored codec; baseline vectors are reported here and intentionally
+  not replayed against hardened firmware;
+- replays the deterministic hardened response vectors against
+  `sim_main_bare --package=10 --ext=C:0x80:0x80` after entering HVPP so the
+  PP handler paths execute; verifies sign-on/parser recovery afterwards;
+- asserts the two hardened vectors whose original proposal predates the final
+  hardened firmware decision in a dedicated test:
+  `PARSE-ZERO-HARDENED` (final parser replies `[00 C9]` immediately instead of
+  dropping) and `GEN-XPROG-SETMODE-HARDENED` (final bare firmware returns
+  `STATUS_CMD_FAILED` 0xC0 instead of `STATUS_CMD_UNKNOWN` 0xC9).
 
 ## Firmware size / symbol gate
 
@@ -735,7 +761,9 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 | `bare_atmega64a` | 11,216 B (was 10,338 B at `b12558f`; +544 B over the previous 10,672 B in `fix/hvpp-command-correctness`) | 607 B (was 570 B at `b12558f`; +37 B `Session` state added in `fix/general-params-and-compat`) |
 
 Current sizes after the HVSP completeness branch (within limits; **explicit
-shield-flash baseline update** — see `BASELINE_HISTORY`):
+shield-flash baseline update** — see `BASELINE_HISTORY`). The final
+docs/attribution/tools/warning-cleanup changes do not change firmware code
+size:
 
 | env | flash | RAM |
 |---|---:|---:|
@@ -762,13 +790,14 @@ and must keep `packageTable`/`HVxPpinsTable`; `shield` must keep
 
 * The HVSP hardening fixed the old `synchCycles` unused warning
   (`cmd_hvsp.cpp`) and the uninitialized `o` warning in
-  `targets/hvsp.cpp::doubleTransfer`; the HVSP files build warning-free with
-  `-Wall -Wextra`. A pre-existing warning remains in untouched `targets/tpi.cpp`
-  (unused `s` parameter, `-Wunused-parameter`); it is not an error and belongs
-  to a later cleanup branch.
+  `targets/hvsp.cpp::doubleTransfer`; the final cleanup removed the unused
+  `Session& s` parameter warning in `targets/tpi.cpp::tpiReadMemory`
+  (parameter left unnamed; behavior-neutral). The host build now compiles
+  warning-free with `-Wall -Wextra`.
 * Host tests are signal/register-level (fake HAL), not a gate-level
   simulation; real 12 V switching, dead time and HVPP entry timings still
-  need scope verification on hardware.
+  need scope verification on hardware (see
+  [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
 * The AVR app layer (`src/app/app_shield.cpp`, `src/ATmegaProg.ino`), `ui_u8g2.cpp` and `hal_avr.*` are intentionally not built for
   the host, so OLED drawing, Timer2 ISR register setup and `appInit/appPoll`
   are covered only by AVR builds + the fake UI/clock-out capture.
