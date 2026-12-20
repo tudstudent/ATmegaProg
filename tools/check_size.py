@@ -8,7 +8,7 @@ executed first. Offline, standard library only.
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
     shield         32,158 B flash / 1,825 B RAM
-    bare_atmega64a 10,338 B flash /   607 B RAM
+    bare_atmega64a 11,216 B flash /   607 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -40,6 +40,13 @@ TOLERANCE_DEFAULT = 0.05
 #     explicit, documented baseline update. Flash baselines unchanged (still
 #     within +5%: shield 32556 <= 33765, bare 10672 <= 10854). Shield RAM stays
 #     at 1825 baseline (current 1863 <= 1916 limit).
+#   fix/hvpp-command-correctness:   bare flash baseline 10338 -> 11216 (+544 B over
+#     the previous branch's 10672 B for HVPP body validation, exact poll-timeout
+#     helper, flash/EEPROM sequencing, fuse/lock checks and shared response
+#     helpers). Old +5% limit was 10854 B, so 11216 B needs this explicit
+#     baseline update (new limit int(11216*1.05) = 11776 B). Shield unchanged:
+#     flash 32968 <= 33765 and RAM 1863 <= 1916 still pass on the old baselines;
+#     bare RAM 607 unchanged.
 ENVS = {
     "shield": {
         "baseline_flash": 32158,
@@ -50,7 +57,7 @@ ENVS = {
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 10338,
+        "baseline_flash": 11216,  # updated from 10338 in fix/hvpp-command-correctness (see BASELINE_HISTORY)
         "baseline_ram": 607,  # updated from 570 in fix/general-params-and-compat (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
