@@ -43,7 +43,12 @@ Related hardware docs:
       3.3 V-only input without attenuation. Verify XMEGA PDI_CLK/PDI_DATA and
       UPDI DATA never exceed 3.3 V before connecting a 3.3 V target. UPDI
       needs an external DATA pull-up to target VDD; never apply 12 V to the
-      UPDI DATA pin (no HV-UPDI activation is implemented).
+      UPDI DATA pin (HV-UPDI activation requires an external 12 V pulse adapter; never apply 12 V directly to the UPDI DATA pin). debugWIRE needs
+      an external 10–20 kΩ pull-up from target RESET/dW to target VDD, no
+      RESET capacitor/external reset source, and external target VCC; never
+      connect target VCC to a Mega pin. Use open-drain-compatible wiring for
+      3.3 V debugWIRE targets (the engine uses no internal pull-up and never
+      drives the pin high).
 - [ ] A Bus Pirate v4 / logic analyzer may be used as an optional independent
       monitor/reference; never drive two masters simultaneously on the same
       target ISP/TPI/PDI/UPDI lines.
@@ -112,6 +117,7 @@ one ISP target (ATmega644) and one XMEGA PDI target.
 | 5 | Optional ATtiny4/5/9/10/20/40/102/104 (5 V) | TPI D41/D42/D43, external 5 V before ENTER | no stock avrdude path; use Python read-only XPROG note below | read-only TPI ENTER/READ_MEM/LEAVE | optional custom TPI test |
 | 6 | Optional UPDI part (5 V or 3.3 V per part; e.g. tinyAVR 0/1/2, megaAVR 0, AVR-Dx) | UPDI DATA D42 only + external target VDD + external DATA pull-up; level-safe wiring for 3.3 V parts; no 12 V | no stock avrdude XPROG path and no dedicated UPDI helper yet; use a custom/generic STK500v2/XPROG client (host tests cover the protocol) | read-only UPDI ENTER/SIB or READ_MEM/LEAVE | optional custom UPDI test; hardware bring-up pending |
 | 7 | Optional JTAG target: classic 5 V AVR (e.g. ATmega128/16) or XMEGA (3.3 V) | JTAG D4 TCK / D5 TMS / D6 TDI / D7 TDO; external target VCC; XMEGA needs a level-safe 3.3 V adapter on TCK/TMS/TDI | no stock avrdude serial-XPROG path; use a custom STK500v2/XPROG client: SETMODE mode 1, XPROG ENTER, GET_IDCODE (0x10) read-only check | verify IDCODE manufacturer `0x01F` and LSB 1; classic send `JTAG_VARIANT=1`, XMEGA default variant 2 | optional custom JTAG read/verify; never drive target VCC or apply 12 V to JTAG pins; hardware bring-up pending |
+| 8 | Optional classic AVR with DWEN fuse programmed + lock bits clear (e.g. spare ATmega328P on adapter) | debugWIRE D2/PE4 (bare) or IDC06 RESET logical 41 (shield) + external 10–20 kΩ pull-up to target VDD + external target VCC; no RESET cap/external reset | no stock avrdude serial STK500v2 debugWIRE programmer type; use a custom/generic STK500v2/XPROG client (`SETMODE 4`, `SET_PARAM` page/register values, `ENTER`, `READ_MEM` ID etc.) | read-only debugWIRE ENTER + signature/ID READ_MEM + LEAVE (0x06 restores RESET/ISP) | optional custom flash-page/EEPROM test; leave with 0x06 then clear DWEN via ISP and power-cycle; hardware bring-up pending |
 
 ### 3.1 HVPP fixed-signal fixture (D22-D40 + reset driver; ATmega64A example)
 

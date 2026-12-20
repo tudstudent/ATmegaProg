@@ -27,6 +27,7 @@ struct FrontendCaps {
   bool hasPdi;
   bool hasUpdi;
   bool hasJtag;
+  bool hasDebugWire;
 };
 extern const FrontendCaps g_frontendCaps;
 

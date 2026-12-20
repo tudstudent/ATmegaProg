@@ -5,7 +5,7 @@ This repository is a maintained fork of
 the stock Mega 2560 shield firmware and adds a bare Mega 2560 direct-wired
 all-protocol frontend (target-independent fixed-signal HVPP fixture plus ISP/XPROG/HVSP headers),
 protocol hardening, a portable HAL, full host-side tests, XPROG/TPI,
-XPROG/PDI-XMEGA and XPROG/UPDI support on both frontends. Hardware bring-up is still pending (see
+XPROG/PDI-XMEGA, XPROG/UPDI and classic-AVR debugWIRE support on both frontends. Hardware bring-up is still pending (see
 [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md)); all
 verification so far is host-side.
 
@@ -34,7 +34,7 @@ src/
 │   ├── commands.{h,cpp}    command dispatcher (all families on both frontends)
 │   ├── respond.h           shared [cmd,status] response helpers
 │   ├── cmd_general.cpp     general commands/parameters, LOAD_ADDRESS, control stack
-│   ├── cmd_xprog.cpp       shared XPROG 0x50/0x51 wrapper + TPI/PDI/UPDI/JTAG dispatch
+│   ├── cmd_xprog.cpp       shared XPROG 0x50/0x51 wrapper + TPI/PDI/UPDI/JTAG/debugWIRE dispatch
 │   ├── cmd_isp.cpp         ISP 0x10-0x1D handlers (shield ZIF40/IDC06 or bare direct IDC06 path)
 │   ├── cmd_hvpp.cpp        HVPP 0x20-0x2D handlers
 │   └── cmd_hvsp.cpp        HVSP 0x30-0x3C + STK600 aliases 0x3D/0x3E
@@ -51,9 +51,11 @@ src/
 │   ├── xmega_nvm.{h,cpp}   PDI/XMEGA NVM command engine + ENTER/LEAVE
 │   ├── updi.{h,cpp}        UPDI single-wire open-drain 8E2 PHY + Data Link instructions
 │   ├── updi_nvm.{h,cpp}    UPDI SIB/NVMCTRL v0/v2..v6 engine + ENTER/LEAVE/lock/erase
-│   ├── jtag_tap.{h,cpp}    IEEE 1149.1 TAP bit-bang PHY (pins, reset, 4-bit IR, DR scans, stream, IDCODE)
-│   ├── classic_jtag.{h,cpp} classic AVR JTAG programming engine (15-bit PROG_COMMANDS, page load/read, erase, fuses/lock/signature/OSCCAL)
-│   └── jtag.{h,cpp}        XPROG JTAG dispatch, IDCODE/variant selection, XMEGA PDICOM 9-bit frame transport
+?   ??? jtag_tap.{h,cpp}    IEEE 1149.1 TAP bit-bang PHY (pins, reset, 4-bit IR, DR scans, stream, IDCODE)
+?   ??? classic_jtag.{h,cpp} classic AVR JTAG programming engine (15-bit PROG_COMMANDS, page load/read, erase, fuses/lock/signature/OSCCAL)
+?   ??? jtag.{h,cpp}        XPROG JTAG dispatch, IDCODE/variant selection, XMEGA PDICOM 9-bit frame transport
+?   ??? debugwire.{h,cpp}   classic-AVR debugWIRE open-drain 8N1 PHY/auto-baud + XPROG mode-4 engine
+│   │                       (signature/ID, registers, SRAM, LPM/SPM flash pages, EEPROM, LEAVE)
 └── frontends/
     ├── frontend.h          FrontendCaps + frontend API/hooks
     ├── frontend_shield.{h,cpp}  stock ZIF40/4053/IDC06 shield mapping, HV/clock hooks, XPROG + JTAG pins
@@ -94,7 +96,7 @@ describes compile-time capabilities:
 | `hasZif`, `hasIdc06` | true, true | false, true (direct D50-D53 header) |
 | `drivesVcc`, `hasHvFaultSense` | true, true (VPP_CSENSE D2) | false, false |
 | `hasUi`, `hasClockOut` | true, true | false, false |
-| `hasTpi`, `hasPdi`, `hasUpdi`, `hasJtag` | true, true, true, true | true, true, true, true |
+| `hasTpi`, `hasPdi`, `hasUpdi`, `hasJtag`, `hasDebugWire` | true, true, true, true, true | true, true, true, true, true |
 
 - **Shield**: ZIF40 with 4053 HV routing (logical pin -> port/bit mapping in
   `frontend_shield.h`), IDC06 ISP connector, VCC switching, HV fault sense,
@@ -107,6 +109,11 @@ describes compile-time capabilities:
   target VCC is external ([`hardware/jtag_adapter.md`](hardware/jtag_adapter.md)).
   Supported command families: general, ISP, HVPP, HVSP (incl. STK600
   aliases), XPROG/TPI, XPROG/PDI-XMEGA, XPROG/UPDI and XPROG/JTAG.
+  logical pin 1. debugWIRE uses IDC06 RESET logical pin 41 as a single-wire
+  open-drain dW/RESET pin with external 10–20 kΩ pull-up and external target
+  VCC (VCC logical pin 1 is forced input). Supported command families:
+  general, ISP, HVPP, HVSP (incl. STK600 aliases), XPROG/TPI, XPROG/PDI-XMEGA,
+  XPROG/UPDI and XPROG/debugWIRE (mode 4).
 - **Bare**: direct-wired Mega 2560 all-protocol fixture with the
   target-independent fixed-signal HVPP D22-D40 map (DATA0..7=PA0..7, control
   PC0..6, RDY PC7, XTAL PD7, reset driver D39/D40) plus direct extended pins:
@@ -121,6 +128,9 @@ describes compile-time capabilities:
   - JTAG direct header D4 TCK/PG5, D5 TMS/PE3, D6 TDI/PH3, D7 TDO/PH4
     (logical 41..44) with external target VCC and no VCC drive; released by
     `frontendInit()`/`frontendDisconnect()` and JTAG LEAVE;
+  - debugWIRE dedicated D2/PE4 (logical 39, `DEBUGWIRE_PIN_DATA`), released
+    input low by `frontendInit()`/`frontendDisconnect()`/`releaseExtendedPins()`;
+    external 10–20 kΩ pull-up to target VDD and external target VCC required;
   - HVSP D44-D49 + A8 (logical 31..37) with compile-time wiring preset 12
     (8-pin positions, default) or 13 (14-pin positions) selected by
     `ATMEGAPROG_BARE_HVSP_PACKAGE`; target VCC comes from an external target
@@ -134,7 +144,7 @@ describes compile-time capabilities:
   - `frontendInit()`/`frontendDisconnect()` release all extended pins to
     input/low while preserving the reset-driver bits and unrelated port bits.
   Supported command families: general, ISP, HVPP, HVSP (incl. STK600
-  aliases), XPROG/TPI, XPROG/PDI-XMEGA, XPROG/UPDI and XPROG/JTAG. There is
+  aliases), XPROG/TPI, XPROG/PDI-XMEGA, XPROG/UPDI, XPROG/JTAG and XPROG/debugWIRE (mode 4). There is
   no UI, ZIF signature detection, clock-out, VCC switching or HV fault sense
   on bare.
   Wiring/circuits: [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
@@ -153,16 +163,16 @@ describes compile-time capabilities:
 
 - STK500v2 parser state: `seqNum`, `msgLength`, `msgCPoint`,
   `msgBuffer[285]`, `msgState`, `msgChecksum`, `msgLastByteMs`;
-- `progMode` (`NONE`, `ISP`, `HVPP`, `HVSP`, `JTAG`, `UPDI`, `TPI`, `PDI`);
+- `progMode` (`NONE`, `ISP`, `HVPP`, `HVSP`, `JTAG`, `UPDI`, `TPI`, `PDI`, `DEBUGWIRE`);
 - `STKP_*` entry/parameter fields and `STKP_address`;
 - `PARAM_*` writable parameters, `statusLedMask`, `controlStack[32]` +
   `controlStackLoaded`;
-- shared XPROG state: `xprogMode` (PDI/JTAG/TPI/UPDI), `xprogNvmBase`
+- shared XPROG state: `xprogMode` (PDI/JTAG/TPI/UPDI/DEBUGWIRE), `xprogNvmBase`
   (default `0x010001C0`), `xprogEepPageSize` (default 32),
   `xprogNvmCmdReg` (0x33), `xprogNvmCsrReg` (0x32), `xprogFlashPageSize`
   (default 64), `xprogUpdiNvmBase` (default `0x1000`), `xprogUpdiNvmVer`,
   `xprogUpdiFlags`, `xprogJtagVariant` (default 2 = XMEGA, 1 = classic AVR),
-  `jtagActiveVariant`, `xprogJtagPageSize` (default 256), `jtagIdcode`;
+  `jtagActiveVariant`, `xprogJtagPageSize` (default 256), `jtagIdcode`, and compact debugWIRE state `dwBitUs`, `dwDwdrAddr`, `dwSpmcsrAddr`, `dwEepRegs[4]`, `dwSpmPc`.
 - target/package state: `currentMCU`, `currentMCUpackage`, `HVPP`, `HVSP`,
   `ZIF40_PIN_*`, `targetISP`, `signature[3]`, `ispLimpStep`, `STKError`,
   `newClear`, `STKdump`, `viewMode`.
@@ -186,12 +196,8 @@ symbols; shield must retain UI/signature/Timer2). All protocol engines
 (ISP/HVPP/HVSP/TPI/PDI/XPROG) are now linked on both frontends; only truly
 absent UI/menu symbols stay forbidden on bare. Every baseline update is
 explicit and recorded in `BASELINE_HISTORY` in the script. Current accepted
-state (`feature/jtag-xprog`, adding JTAG on top of `integration/complete`):
-
-| Env | Flash | Limit | RAM | Limit |
-|---|---:|---:|---:|---:|
-| shield | 50,744 B (baseline) | 53,281 B | 1,912 B (baseline) | 2,007 B |
-| bare_atmega64a | 31,822 B (baseline) | 33,413 B | 649 B (baseline) | 681 B |
+| shield | 54,996 B (baseline) | 57,745 B | 1,921 B (baseline) | 2,017 B |
+| bare_atmega64a | 36,090 B (baseline) | 37,894 B | 658 B (baseline) | 690 B |
 
 History: baseline `b12558f` shield 32,158 B/1,825 B RAM, bare 10,338 B/570 B
 RAM; updates in parser/params/HVPP/ISP-limp/XPROG-TPI/HVSP branches; bare
@@ -199,7 +205,7 @@ all-protocols baseline 11,216 B -> 20,748 B flash and 607 B -> 617 B RAM;
 `feature/hvsp-attiny15-bare-hvpp-adapters` baseline shield 40,410 -> 40,636 B
 and bare 20,748 -> 20,942 B; `feature/updi-xprog` added the UPDI engine on
 both frontends (+5,304 B flash, +22 B RAM); the combined integration baseline
-was shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-cleanup` removed the legacy AT89 entries and added the optional USART3 PDI fast path, and `feature/jtag-xprog` added the JTAG TAP/classic/XPROG transport; the combined integration baseline is shield 50,744 B/1,912 B RAM and bare 31,822 B/649 B RAM with explicit documented limits. See the comments in `tools/check_size.py`.
+was shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-cleanup` removed the legacy AT89 entries and added the optional USART3 PDI fast path, `feature/jtag-xprog` added JTAG, and `feature/debugwire` added debugWIRE; the combined integration baseline is shield 54,996 B/1,921 B RAM and bare 36,090 B/658 B RAM with explicit documented limits. See the comments in `tools/check_size.py`.
 
 ## Protocol and target support matrix
 
@@ -213,8 +219,9 @@ was shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-
 | Classic AVR with JTAG | JTAG via XPROG mode `1` (variant `1`) | shield ZIF JTAG pins 5/6/7/8/40; bare D4/D5/D6/D7 JTAG header | Implemented: IEEE 1149.1 TAP bit-bang, IDCODE validation, AVR_RESET/PROG_ENABLE 0xA370, 15-bit PROG_COMMANDS, chip erase, flash page load/read (virtual page registers), EEPROM/fuse/lock/signature/OSCCAL; XPROG memory-type/address extension; external target VCC, 5 V direct wiring. Host-tested only. |
 | XMEGA with JTAG | JTAG via XPROG mode `1` (default variant `2`) | same JTAG headers; external 3.3 V + level-safe adapter | Implemented: TAP IDCODE + PDICOM 9-bit frames (8E1 parity, BREAK/DELAY/EMPTY timing) carrying the PDI byte protocol into the shared `xmega_nvm` engine (enter/leave, read/write, erase, CRC) and standard XPROG commands/parameters. Host-tested only. |
 | tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related UPDI parts | UPDI via XPROG 0x50/0x51 (mode 3) | shield XPROG DATA pin 3; bare D42 DATA only | Implemented at family level: single-wire open-drain 8E2 PHY on DATA (~100 kbaud nominal), BREAK/double-BREAK, link init, SIB/NVM version detection, key/lock sequence, NVMCTRL v0/v2..v6 flash/EEPROM/user-row/fuse/lock read/write and chip/page/EEPROM/user-row erase; no NVMCTRL CRC, no APP/BOOT section erase, no 12 V HV-UPDI activation; external target VCC + external DATA pull-up, level-safe wiring for 3.3 V parts; host-tested only. |
-| AVR | JTAG / debugWIRE | ? | JTAG implemented via XPROG mode `1` (XMEGA default variant `2`, classic AVR variant `1`); debugWIRE is being merged from its dedicated engine branch. |
-| XMEGA PDI | hardware USART fast path | ? | **Implemented** (`XPRG_PARAM_PDI_USART=1`): ATmega2560 USART3 synchronous 8E2 at 2 MHz on D14/D15 + XCK3 (TQFP pin 65); default remains software bit-bang (~500 kHz on the XPROG pins). |
+| Classic AVR with debugWIRE | debugWIRE via XPROG 0x50/0x51 (mode 4) | shield IDC06 RESET logical 41; bare dedicated D2/PE4 logical 39 | Single-wire open-drain 8N1 PHY (never drives high), BREAK/0x55 auto-baud at target clock/128, signature/ID, registers, SRAM, flash page erase/program/read via LPM/SPM/DWDR, EEPROM read/write; host supplies I/O addresses/SPM PC/page size; fuses/lockbits require external ISP/HVSP/HVPP, `LEAVE` sends 0x06 to restore RESET/ISP; 16-bit Z flash range <=64 KiB; external 10-20 kOhm pull-up and external target VCC; host-tested only. |
+| AVR | JTAG | — | Implemented via XPROG mode `1` (XMEGA default variant `2` with PDICOM 9-bit frames; classic AVR variant `1` with ATmega128-style virtual page registers); host-tested only. |
+| XMEGA PDI | hardware USART fast path | — | **Implemented** (`XPRG_PARAM_PDI_USART=1`): ATmega2560 USART3 synchronous 8E2 at 2 MHz on D14/D15 + XCK3 (TQFP pin 65); default remains software bit-bang (~500 kHz on the XPROG pins). |
 
 ## HVPP control stack
 
@@ -253,9 +260,10 @@ tests (`test_hvpp_program_sequences.cpp`): write fuse Low BS2=0/BS1=0, High
 - Command-family gating: ISP/HVSP/TPI/PDI/JTAG data commands require their
   `progMode`; HVPP data/control commands require `HVPP`; XPROG uses XPROG
   framing `[0x50, subcmd, status, data...]` with `SET_PARAM` shared across
-  modes (PDI/JTAG/TPI/UPDI) and per-mode validation before pin activity; UPDI
-  LEAVE is idempotent and pin-silent when no UPDI session is active, while
-  JTAG LEAVE requires an active session.
+  modes (PDI/JTAG/TPI/UPDI/DEBUGWIRE) and per-mode validation before pin
+  activity; UPDI and debugWIRE LEAVE are idempotent and pin-silent when no
+  session is active (active debugWIRE LEAVE sends 0x06 to restore RESET/ISP),
+  while JTAG LEAVE requires an active session.
 
 ## Test architecture
 
@@ -267,9 +275,10 @@ tests (`test_hvpp_program_sequences.cpp`): write fuse Low BS2=0/BS1=0, High
   HVSP/XPROG), general commands, HVPP correctness/sequences/control-stack/
   timing/data-bus, ISP validation/program-read/multi-poll/limp-SCK, XPROG
   wrapper, TPI enter/erase/mem, PDI PHY/mem/erase-CRC, UPDI XPROG/enter/mem/
-  erase, JTAG TAP/classic/XMEGA, and HVSP validation/enter-leave/mem/poll.
+  erase, JTAG TAP/classic/XMEGA, debugWIRE auto-baud/ENTER/LEAVE/ID/registers/
+  SRAM/flash/EEPROM, and HVSP validation/enter-leave/mem/poll.
   The protocol suites run on both frontends (bare exercises the real
-  D41-D53/A8-A9 and JTAG D4-D7 pin maps and profiles 12/13 through
+  D41-D53/A8-A9, JTAG D4-D7 and debugWIRE D2 pin maps and profiles 12/13 through
   frontend-agnostic fake targets); bare-specific tests cover extended pins,
   IDC06-forced ISP, profile 12/13 setup, HVSP enter/leave/reset sequencing
   and HVSP->HVPP package switching. Fake bit-level targets:

@@ -44,8 +44,8 @@ TEST_CASE(updi_capability_and_setmode) {
   CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_UPDI);
 
   // Unknown modes and missing mode byte stay rejected; mode unchanged.
-  // JTAG (1) is accepted by the shared wrapper (covered in JTAG tests).
-  const uint8_t badModes[] = {0x04, 0xFF};
+  // JTAG (1) and DEBUGWIRE (4) are accepted by the shared wrapper.
+  const uint8_t badModes[] = {0x05, 0xFF};
   uint8_t seq = 0x12;
   for (uint8_t mode : badModes) {
     out = testutil::send(s, seq, {CMD_XPROG_SETMODE, mode});

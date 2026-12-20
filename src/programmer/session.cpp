@@ -1,6 +1,18 @@
 /*
-  session.cpp
-  part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
+  Equivalent to the original static initialisers:
+    seqNum/msgLength/msgCPoint/msgBuffer/msgState/msgChecksum/msgLastByteMs = 0
+    STKP_* = 0, STKP_address = 0
+    PARAM_VTARGET_VAL = 50, PARAM_VADJUST_VAL = 50, PARAM_OSC_PSCALE_VAL = 1,
+    PARAM_OSC_CMATCH_VAL = 80, PARAM_SCK_DURATION_VAL = 4,
+    PARAM_RESET_POLARITY_VAL = 1, PARAM_CONTROLLER_INIT_VAL = 0,
+    PARAM_DISCHARGEDELAY_VAL = 0, statusLedMask = 0,
+    controlStack = {0}, controlStackLoaded = false, xprogMode = 0,
+    xprogNvmBase = 0x010001C0, xprogEepPageSize = 32,
+    xprogNvmCmdReg = 0x33, xprogNvmCsrReg = 0x32, xprogFlashPageSize = 64,
+    ZIF40_PIN_* = 0, targetISP = false (ZIF40), ispLimpStep = 0, STKError = 0,
+    progMode = STK_PROGMODE_NONE, signature = {0,0,0}, newClear = true,
+    STKdump = false, viewMode = 0, currentMCU = {0}, currentMCUpackage = 0,
+    HVPP = {0}, HVSP = {0}
 */
 
 #include <string.h>

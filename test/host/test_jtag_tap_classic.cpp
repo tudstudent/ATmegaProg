@@ -109,7 +109,7 @@ TEST_CASE(jtag_capability_setmode_and_params) {
   CHECK_EQ((int)s.xprogJtagVariant, (int)XPRG_JTAG_VARIANT_XMEGA);
   CHECK_EQ((int)s.xprogJtagPageSize, 256);
 
-  out = testutil::send(s, 0x11, {CMD_XPROG_SETMODE, 0x04});
+  out = testutil::send(s, 0x11, {CMD_XPROG_SETMODE, 0x05});
   expectSimpleResponse(out, 0x11, CMD_XPROG_SETMODE, STATUS_CMD_FAILED);
   CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_JTAG);
   out = testutil::send(s, 0x12, {CMD_XPROG_SETMODE});

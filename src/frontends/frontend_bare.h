@@ -146,6 +146,11 @@
 #define BARE_LP_HVSP_PEN2   37
 #define BARE_LP_HVSP_PEN3   38
 
+// Dedicated single-wire debugWIRE target dW/RESET pin: D2 = PE4 (external
+// 10-20 kOhm pull-up to target VDD, common ground, external target VCC).
+#define BARE_LP_DEBUGWIRE   39
+#define DEBUGWIRE_PIN_DATA  BARE_LP_DEBUGWIRE
+
 // Digital Mega pins
 #define BARE_PIN_RESET_12V  39   // PG2 (12 V high-side enable)
 #define BARE_PIN_RESET_LOW  40   // PG1 (reset-low sink enable)
@@ -175,6 +180,7 @@
 #define BARE_BIT_PB1  1
 #define BARE_BIT_PB2  2
 #define BARE_BIT_PB3  3
+#define BARE_BIT_PE4  4
 #define BARE_BIT_PL0  0
 #define BARE_BIT_PL1  1
 #define BARE_BIT_PL2  2
@@ -222,11 +228,11 @@ inline bool barePinMap(uint8_t pinIdx, uint8_t& port, uint8_t& mask) {
     case BARE_LP_HVSP_PEN1: port = HAL_PORTL; mask = (1u << BARE_BIT_PL0); return true;
     case BARE_LP_HVSP_PEN2: port = HAL_PORTK; mask = (1u << BARE_BIT_PK0); return true;
     case BARE_LP_HVSP_PEN3: port = HAL_PORTK; mask = (1u << BARE_BIT_PK1); return true;
-
     case BARE_LP_JTAG_TCK: port = HAL_PORTG; mask = (1u << BARE_BIT_PG5); return true;
     case BARE_LP_JTAG_TMS: port = HAL_PORTE; mask = (1u << BARE_BIT_PE3); return true;
     case BARE_LP_JTAG_TDI: port = HAL_PORTH; mask = (1u << BARE_BIT_PH3); return true;
     case BARE_LP_JTAG_TDO: port = HAL_PORTH; mask = (1u << BARE_BIT_PH4); return true;
+    case BARE_LP_DEBUGWIRE: port = HAL_PORTE; mask = (1u << BARE_BIT_PE4); return true;
     default: return false;
   }
 }

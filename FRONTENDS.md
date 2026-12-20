@@ -32,22 +32,29 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | XPROG/PDI (XMEGA NVM) | yes via ZIF XPROG adapter (software bit-bang; optional USART3 fast path on D14/D15 + XCK3 TQFP pin 65) | yes via D41/D42 + external 3.3 V + level-safe adapter (software bit-bang; same optional USART3 fast path on D14/D15 + XCK3 TQFP pin 65) |
 | XPROG/UPDI (tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related) | yes via ZIF XPROG adapter DATA pin 3 only, external target VCC | yes via D42 DATA only + external target VCC (+ external DATA pull-up; level-safe adapter for 3.3 V parts) |
 | XPROG/JTAG (classic AVR variant 1, XMEGA default variant 2) | yes via passive JTAG header on ZIF pins 5/6/7/8 = TCK/TMS/TDI/TDO, GND=40; VCC pin 1 input-only, external target VCC | yes via direct D4/D5/D6/D7 = TCK/TMS/TDI/TDO header; external target VCC only |
+| XPROG/debugWIRE (classic AVR with DWEN fuse programmed) | yes via IDC06 connector RESET logical pin 41 as open-drain dW/RESET, external target VCC | yes via dedicated D2/PE4 logical pin 39, external target VCC |
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
 | Target VCC switching | yes | no (target VDD always from an external target VDD supply) |
 | HV fault sense (`VPP_CSENSE`) / clock-out | yes | no (fault sense always false; no clock-out) |
 
-UPDI and JTAG are implemented on both frontends. UPDI is host-tested only
-(hardware bring-up pending); its NVMCTRL has no CRC or APP/BOOT section erase,
-and 12 V HV-UPDI activation requires external hardware not provided by the
-default wiring (locked parts use software chip-erase-to-enter unlock; a
-fuse-disabled UPDI part needs external HV programming). JTAG is supported for
-XMEGA (default variant 2, PDICOM/9-bit frames carrying the PDI byte protocol)
-and classic AVR (variant 1, ATmega128-style virtual page registers); see
-[`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md). Hardware/electrical requirements for the direct-wire setups:
-section erase, and no 12 V HV-UPDI activation (`XPRG_PARAM_12V_UPDI_ACTIVATION=1`
-returns `XPRG_ERR_ILLEGAL_PARAM`; locked parts use software
-chip-erase-to-enter unlock, while fuse-disabled UPDI needs an external HV-UPDI
-programmer). Hardware/electrical requirements for the direct-wire setups:
+UPDI, JTAG and debugWIRE are implemented on both frontends. UPDI is
+host-tested only (hardware bring-up pending); its NVMCTRL has no CRC or
+APP/BOOT section erase, and 12 V HV-UPDI activation requires external hardware
+not provided by the default wiring (locked parts use software
+chip-erase-to-enter unlock; a fuse-disabled UPDI part needs external HV
+programming). JTAG is supported for XMEGA (default variant 2, PDICOM/9-bit
+frames carrying the PDI byte protocol) and classic AVR (variant 1,
+ATmega128-style virtual page registers); see
+[`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md). debugWIRE is
+implemented as XPROG mode 4 (host-tested only) with signature/ID, CPU
+register/SRAM access, flash page erase/program/read and EEPROM read/write; it
+requires the DWEN fuse programmed and lock bits clear, an external 10-20 kOhm
+pull-up on the target RESET/dW pin to target VDD with no capacitor or external
+reset source, and external target VCC (the firmware never drives VCC and never
+drives the dW pin high). debugWIRE cannot program fuses/lock bits directly and
+has no chip-erase command; `LEAVE` sends `0x06` to restore RESET/ISP (the
+DWEN fuse remains programmed until cleared over ISP and the target
+power-cycled). Hardware/electrical requirements for the direct-wire setups:
 
 - Classic AVR ISP/HVPP/HVSP targets require **external target VCC** on bare
   (5 V for classic AVR/HVSP parts; XMEGA is 3.3 V only). The bare `VCC`/`GND`
@@ -55,6 +62,15 @@ programmer). Hardware/electrical requirements for the direct-wire setups:
 - UPDI requires an external target VCC supply (5 V or 3.3 V per part), an
   external pull-up on the single-wire DATA line to target VDD, and level-safe
   wiring for 3.3 V-class parts because Mega I/O is 5 V.
+- debugWIRE uses a single-wire open-drain RESET/dW line with an external
+  10–20 kΩ pull-up to target VDD (no capacitor, no external reset source) and
+  external target VCC. On shield it is the IDC06 connector RESET logical pin
+  41; on bare it is the dedicated D2/PE4 logical pin 39. The engine uses
+  open-drain signalling only (drive low / release input, no internal pull-up)
+  and never drives VCC, so it is level-safe for 3.3 V targets with an external
+  pull-up to the target rail. Do not connect ISP/HVSP/XPROG adapters to the
+  same target simultaneously; LEAVE releases the debugWIRE pin before another
+  engine is used.
 - XMEGA PDI on bare requires an external 3.3 V target supply and a level-safe
   adapter on PDI_CLK/PDI_DATA because Mega outputs 5 V and XMEGA is a 3.3 V part.
   The optional hardware-USART PDI fast path uses USART3 TXD3=D14 and RXD3=D15
@@ -109,6 +125,11 @@ for the host harness and test layers.
   7 TDI (PF7), 8 TDO (PK0, input) and 40 GND; logical VCC pin 1 is forced
   input/high-Z and target VCC is external. See
   [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md).
+- debugWIRE via the IDC06 connector RESET line (logical pin 41) as a
+  single-wire open-drain dW/RESET pin: external 10–20 kΩ pull-up to target
+  VDD, external target VCC, common ground, no capacitor/external reset source;
+  the engine sets XPROG VCC logical pin 1 to input/high-Z and never drives
+  any pin high.
 
 ## Bare direct-wire fixture (`bare_atmega64a`)
 
@@ -164,6 +185,7 @@ preserve unrelated port bits and the D39/D40 reset-driver state.
 | 42 | D5 | PE3 | JTAG TMS |
 | 43 | D6 | PH3 | JTAG TDI |
 | 44 | D7 | PH4 | JTAG TDO (input) |
+| 39 | D2 | PE4 | DEBUGWIRE dW/RESET (single-wire open-drain, dedicated) |
 
 XPROG adapter macros on bare: `XPROG_PIN_VCC=19`, `XPROG_PIN_CLK=21`,
 `XPROG_PIN_DATA=22`, `XPROG_PIN_RESET=23`, `XPROG_PIN_GND=20` (UPDI uses only
@@ -175,6 +197,10 @@ pin 65) on either frontend; all XPROG header pins are inputs in that mode.
 JTAG macros on bare: `JTAG_PIN_TCK=41/D4`, `JTAG_PIN_TMS=42/D5`,
 `JTAG_PIN_TDI=43/D6`, `JTAG_PIN_TDO=44/D7`; `JTAG_PIN_VCC`/`JTAG_PIN_GND`
 reuse the no-op placeholders 19/20 (external target VCC, hardwired ground).
+Shield keeps its own 1/2/3/4/40 macros unchanged. The debugWIRE pin macro
+`DEBUGWIRE_PIN_DATA` is logical 39 (dedicated D2/PE4) on bare and logical 41
+(`IDC06_PIN_RESET`) on shield; `frontendInit()`/`frontendDisconnect()`/
+`releaseExtendedPins()` keep D2/PE4 released input low.
 
 ### ISP on bare
 
@@ -282,13 +308,23 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   uses the documented `APPL`/`EEPROM`/`FUSE`/`LOCKBITS`/`FACTORY_CALIBRATION`
   mapping. Wiring and level safety are in
   [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md).
-- **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/JTAG over the serial
-  STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to
+- **debugWIRE** uses XPROG mode `4` (`XPRG_MODE_DEBUGWIRE`) with host-supplied
+  per-part `DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/`DW_EEPROM_REGS`/`DW_SPM_PC`
+  parameters; see [`docs/protocol-reference.md`](docs/protocol-reference.md)
+  and the wiring notes in
+  [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
+  / [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
+- **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/JTAG/debugWIRE over the
+  serial STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to
   `PGMTYPE_STK500`; `stk500v2_use_xprog()` only enables XPROG for
   `PGMTYPE_STK600`/`PGMTYPE_AVRISP_MKII`/`PGMTYPE_JTAGICE_MKII`, which are USB
-  programmer types). Use the Python read-only `tools/xprog_pdi_smoke.py` path
-  for PDI; UPDI and JTAG hardware checks need a custom STK500v2/XPROG client
-  until dedicated helpers are added. Details and the source references are in
+  programmer types, and stock avrdude has no serial STK500v2 debugWIRE
+  programmer type). Use the Python read-only `tools/xprog_pdi_smoke.py` path
+  for PDI; UPDI, JTAG and debugWIRE hardware checks need a custom
+  STK500v2/XPROG client until dedicated helpers are added. Details and the
+  source references are in
+  [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md)
+  and [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
   [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md)
   and [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
 

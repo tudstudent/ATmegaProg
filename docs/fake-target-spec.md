@@ -8,7 +8,9 @@ Implementation status in this fork:
 - Implemented bit-level host fake targets: `test/host/fake_tpi_target.h` (TPI target),
   `test/host/fake_xmega_target.h` (XMEGA PDI/NVM target), `test/host/fake_updi_target.h`
   (UPDI single-wire UART/NVM target using pin, read and virtual-time observers), and
-  `test/host/fake_hvsp_target.h` (HVSP target with SDO read-observer polling). All use
+  `test/host/fake_hvsp_target.h` (HVSP target with SDO read-observer polling), and
+  `test/host/fake_debugwire_target.h` (classic-AVR debugWIRE single-wire target on
+  shield IDC06 RESET logical 41 / bare D2/PE4 logical 39). All use
   `frontendLogicalPin`/`frontendPinPort`/`frontendPinMask` and therefore run on **both**
   frontends: shield ZIF adapter/package pins and bare direct pins (TPI/PDI/UPDI D41/D42/D43,
   HVSP D44-D47 profiles 12/13). Fake XMEGA observes CLK and DATA on separate ports for bare
@@ -575,6 +577,54 @@ mapped VCC pin is never output (`vccEverOutput()`).
   Observations: break/PDICOM frame counts, parity errors, delay frames sent,
   key match/NVMEN, last NVM command/log/counts, reset reg/cleared, VCC output.
 
+## 3c. debugWIRE fake target (`test/host/fake_debugwire_target.h`)
+
+Purpose: virtual-time bit-level classic-AVR debugWIRE target on the dedicated
+single-wire open-drain pin `DEBUGWIRE_PIN_DATA` (shield logical 41 = IDC06 RESET,
+bare logical 39 = D2/PE4). Like the UPDI model it observes host port/DDR writes
+via `hosthal::setPinObserver`, supplies the line/response level through
+`hosthal::setPinReadObserver` / `driveExternal` (wired-AND: low if the host sinks
+low OR the target sinks low; otherwise pulled up high), and advances async UART
+sampling/TX via `hosthal::setTimeObserver`. It records host-drive-high attempts on
+the dW pin and any output/DDR enable on `XPROG_PIN_VCC` so tests can assert the
+open-drain and VCC-never-driven rules on both frontends.
+
+- **Line model / RX / TX:** host TX is decoded from its open-drain drive state
+  (low = 0, released = 1) as 8N1 at target `bitUs` (configurable target clock/128;
+  default 8 µs = 16 MHz target). A continuous low of ≥12 bit times is a BREAK;
+  on release the target queues the `0x55` response (or `0xAA` with
+  `setWrongSyncByte(true)`). Target responses are generated as absolute-time
+  segments (start low, 8 data bits LSB-first, stop high) with a one-bit idle gap;
+  on a `0x33` instruction response the target emits BREAK low 12 bits, high 2
+  bits, then `0x55` (`sync33Count()`). `setNeverRespond(true)` models a dead or
+  non-DWEN target; `corruptNextStop()`, `corruptNextBit()` and
+  `dropNextResponse()` inject stop/bit corruption or a missing response;
+  `setHoldLineLow(true)` forces a collision during host TX.
+- **debugWIRE command model:** `0x06` disable sets `debugWireActive=false`,
+  `resetUsable=true`, `ispUsable=true` and clears the link state, while the DWEN
+  fuse remains set (`dwenFuse()`); `powerCycle()` re-enters debugWIRE if DWEN is
+  set (stage 1) or leaves normal RESET/ISP usable once DWEN was cleared via
+  `clearDwenFuseViaIsp()` (stage 2). `0x66` memory-mode flag is ignored/idempotent.
+  `D0`/`D1`/`D2` capture 16-bit big-endian register-range/PC/breakpoint or loaded
+  instruction; `C2` captures the mode; `0x20` executes register read/write
+  (`C2 01`/`0x05`, count `D1-D0`), SRAM read/write (`C2 00`/`0x04`, count
+  `D1-D0-1`, Z pointer via r30/r31) and queues/expects data bytes; `0x23`/`0x33`
+  execute the D2 instruction; `0xF3` returns `{signature[2], signature[1]}`
+  (`setSignature`), `0xF0` returns PC.
+- **Instruction/memory model:** instruction words decode IN/OUT (host-supplied
+  I/O addresses default ATmega328P-like: DWDR `0x31`, SPMCSR `0x37`, EEARH
+  `0x22`, EEARL `0x21`, EECR `0x1F`, EEDR `0x20`), LPM Rd,Z+, ADIW and SPM.
+  `in r0,DWDR` consumes the following host byte into the register; `out DWDR,r0`
+  queues a response byte. Registers r0–r31, SRAM, EEPROM (EERE/EEMPE/EEPE
+  handshake, missing-EEMPE counter) and flash maps are kept in memory; SPM
+  implements page erase (`SPMEN|PGERS`), page-buffer word load (`r1:r0` via
+  `SPMEN`), page write (`SPMEN|PGWRT`) and `RWWSRE` no-op; LPM increments Z.
+  Memory defaults: flash 0xFF, EEPROM 0xFF, SRAM 0; helpers `setFlash/flash`,
+  `setEeprom/eeprom`, `setSram/sram`, `setIoAddrs`, `setFlashPageSize`,
+  `reg()` and counters `spmCount/flashPageEraseCount/flashPageWriteCount/
+  eepromWriteCount/eepromMissingEempe/corruptedResponses/breakCount/sync33Count`
+  are exposed for assertions.
+
 ## 4. Model checklist for implementation
 
 - [ ] Attached to HAL port bank; emits the trace format of §0.4; deterministic virtual time only.
@@ -584,7 +634,8 @@ mapped VCC pin is never output (`vccEverOutput()`).
 - [x] ATmega64A fuse/lock selector mapping resolved and verified in `test_hvpp_program_sequences.cpp` (write 00/01/10; read 00/11/10; lock read 01; index >2 rejected).
 - [ ] Read bus drive only during OE low with firmware DDRA=input; contention violation detected.
 - [ ] ISP full memory model not linked; host ISP tests use scripted HAL SPI responses / event traces per §2.
-- [x] HVSP fake target per ?3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).
-- [x] UPDI fake target per ?3a implemented in `test/host/fake_updi_target.h` (virtual-time 8E2 UART, BREAK/double-BREAK, Data Link instructions, SIB/key/lock/NVMCTRL v0/v2..v6, error injection; used by `test_updi_*.cpp` on both frontends).
-- [x] JTAG fake targets per ?3b implemented in `test/host/fake_jtag_tap.h` (TAP + classic AVR) and `test/host/fake_xmega_jtag_target.h` (XMEGA PDICOM/NVM) (used by `test_jtag_tap_classic.cpp` / `test_jtag_xmega.cpp` on both frontends; VCC never-driven and pin-map safety covered).
+- [x] HVSP fake target per §3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).
+- [x] UPDI fake target per §3a implemented in `test/host/fake_updi_target.h` (virtual-time 8E2 UART, BREAK/double-BREAK, Data Link instructions, SIB/key/lock/NVMCTRL v0/v2..v6, error injection; used by `test_updi_*.cpp` on both frontends).
+- [x] JTAG fake targets per §3b implemented in `test/host/fake_jtag_tap.h` (TAP + classic AVR) and `test/host/fake_xmega_jtag_target.h` (XMEGA PDICOM/NVM) (used by `test_jtag_tap_classic.cpp` / `test_jtag_xmega.cpp` on both frontends; VCC never-driven and pin-map safety covered).
+- [x] debugWIRE fake target per §3b implemented in `test/host/fake_debugwire_target.h` (virtual-time 8N1 open-drain line, BREAK/0x55 auto-baud, 0x06/D0-D2/C2/DWDR/LPM/SPM/EEPROM instruction model, flash/SRAM/EEPROM/registers, error/collision/DWEN power-cycle injection, VCC and drive-high checks; used by `test_debugwire_*.cpp` on both frontends).
 - [ ] C++ assertion helpers for trace ordering, edge counts, pulse widths, memory snapshots; JSON trace lines printable by simulator for Python tests.

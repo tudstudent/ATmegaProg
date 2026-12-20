@@ -19,6 +19,10 @@ validate **every protocol engine on real chips**:
   the direct **D4 TCK, D5 TMS, D6 TDI, D7 TDO** header with external target
   VCC and a level-safe adapter for XMEGA (section 3a and
   [`jtag_adapter.md`](jtag_adapter.md))
+- Optional classic AVR with debugWIRE (DWEN fuse programmed, lock bits clear):
+  debugWIRE via the dedicated **D2/PE4** direct-wire pin (logical 39) with
+  external target VCC and an external 10–20 kΩ pull-up from RESET/dW to target
+  VDD (no RESET capacitor or external reset source)
 
 All safety rules in
 [`bringup_checklist.md`](bringup_checklist.md) apply. Use **spare targets
@@ -55,6 +59,7 @@ input/low state by `frontendInit()` and `frontendDisconnect()`.
 | D41 | PG0 | 21 | XPROG_CLK | TPI / PDI | TPICLK / PDI_CLK (level shift for XMEGA); unused by UPDI |
 | D42 | PL7 | 22 | XPROG_DATA | TPI / PDI / UPDI | TPIDATA / PDI_DATA / UPDI_DATA half-duplex (UPDI single-wire open-drain) |
 | D43 | PL6 | 23 | XPROG_RESET | TPI only | TPI target RESET; unused for PDI/UPDI |
+| D2 | PE4 | 39 | DEBUGWIRE_DATA | debugWIRE | Dedicated single-wire open-drain dW/RESET; external 10–20 kΩ pull-up to target VDD, external target VCC; released input low at init/disconnect |
 | D44 | PL5 | 31 | HVSP_SCI | HVSP | Also TPI/PDI uses separate pins |
 | D45 | PL4 | 32 | HVSP_SDI | HVSP | Profile 12: PEN0/SDI; profile 13: SDI |
 | D46 | PL3 | 33 | HVSP_SII | HVSP | Profile 12: PEN1/SII; profile 13: SII |
@@ -385,7 +390,7 @@ maximum). Never connect Mega D41/D42 directly to an XMEGA.** Use an external
 The default bare PDI wiring uses the XPROG header D41 (CLK) / D42 (DATA) with
 the software bit-bang transport. For the optional 2 MHz hardware-USART3 fast
 path (`XPRG_PARAM_PDI_USART (0xE0) = 1`): connect D14 (TXD3/PJ1) through 220 ?
-and D15 (RXD3/PJ0) through a second 220 ? resistor to PDI_DATA; connect
+and D15 (RXD3/PJ0) through a second 220 Ω resistor to PDI_DATA; connect
 XCK3/PJ2 (ATmega2560 TQFP-100 pin 65, not on the Arduino headers) to
 PDI_CLK; common GND and external 3.3 V XMEGA VCC as above. Use level-safe
 wiring for the 3.3 V target (Mega 2560 outputs are 5 V). In this mode D41/D42
@@ -414,9 +419,7 @@ pending.**
   pull-ups to the target 3.3 V rail, or an equivalent open-drain-compatible
   shifter). Use an external 3.3 V target supply; never connect target VCC to
   a Mega pin or to the 5 V shield VCC pin.
-- **No 12 V HV-UPDI activation:** `XPRG_PARAM_12V_UPDI_ACTIVATION=1` is
-  rejected with `XPRG_ERR_ILLEGAL_PARAM`; never connect the +12 V reset rail
-  or a 12 V supply to D42 or the target UPDI pin. A locked UPDI device can be
+- **12 V HV-UPDI activation (external adapter):** the standard wiring has no 12 V switch on D42; `XPRG_PARAM_12V_UPDI_ACTIVATION=1` is rejected with `XPRG_ERR_ILLEGAL_PARAM` and the firmware never drives 12 V on DATA. Never connect the +12 V reset rail or a 12 V supply directly to D42; a fuse-disabled UPDI part needs an external HV-UPDI adapter/programmer. A locked UPDI device can be
   unlocked in software by setting `CHIP_ERASE_TO_ENTER=1` before `ENTER`
   (uses the `NVMErase` key and erases the chip, clearing the lock); a part
   whose UPDI fuse has been disabled needs a separate HV-UPDI programmer.
@@ -444,6 +447,34 @@ to its TCK/TMS/TDI pins** — use a 3.3 V buffer/level shifter powered from the
 external 3.3 V target supply (and ideally level-shift TDO back as well).
 Never apply 12 V to JTAG pins. Details, wiring rules and host interface are in
 [`jtag_adapter.md`](jtag_adapter.md).
+
+### debugWIRE direct wiring (D2/PE4, external pull-up + external target VCC)
+
+**Status: host-tested only; hardware bring-up pending.** Uses the dedicated
+logical pin 39 = D2/PE4 (not shared with ISP D50-D53, XPROG D41-D43 or HVSP
+D44-D49/A8), selected with XPROG `XPRG_MODE_DEBUGWIRE = 4`.
+
+| Signal | Mega pin | Target debugWIRE pin | Notes |
+|---|---|---|---|
+| DEBUGWIRE_DATA | D2 (PE4, logical 39) | RESET/dW | Single-wire open-drain 8N1; add external **10–20 kΩ pull-up to target VDD**; remove RESET capacitor; disconnect external reset sources |
+| GND | GND | Target GND | Common ground |
+| VCC | External target VDD supply | Target VCC/AVCC | **Never Mega-driven**; 5 V or 3.3 V per part; the debugWIRE engine uses no internal pull-up on D2 so it is level-safe for 3.3 V targets |
+
+- The target must have the **DWEN fuse programmed and lock bits clear**; the
+  target clock (CKSEL) runs and debugWIRE auto-bauds from the BREAK/`0x55`
+  response at target clock/128. The Mega only sinks D2 low or releases it to
+  input; it never drives D2 high, never drives VCC, and keeps other protocol
+  pins released.
+- `LEAVE` sends `0x06` to restore RESET/ISP (the DWEN fuse remains programmed
+  until cleared over ISP and the part power-cycled). debugWIRE itself cannot
+  program fuses/lock bits/user signature and has no chip erase. Flash access is
+  limited to the 16-bit Z byte space (≤64 KiB) and full page-aligned
+  `FLPAGESIZE` writes (≤256 bytes); the host supplies `FLPAGESIZE` and the
+  `DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/`DW_EEPROM_REGS`/`DW_SPM_PC` SET_PARAM
+  values. Host tests: `test/host/fake_debugwire_target.h`, `test_debugwire_*.cpp`.
+  Stock avrdude has no serial STK500v2 debugWIRE programmer type; use a
+  custom/generic STK500v2/XPROG client. Exact protocol/parameters are in
+  [`../protocol-reference.md`](../protocol-reference.md).
 
 ## 4. HVSP direct header (wiring presets 12 / 13)
 
