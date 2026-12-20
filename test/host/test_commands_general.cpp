@@ -351,11 +351,15 @@ TEST_CASE(general_xprog_setmode_and_xprog_wrapper) {
       0xB2, CMD_XPROG_SETMODE, STATUS_CMD_OK);
   CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
 
-  // JTAG (1) and other modes rejected; mode unchanged; missing mode FAILED.
+  // JTAG (1) is accepted and can be switched back to PDI.
   out = testutil::send(s, 0xB3, {CMD_XPROG_SETMODE, XPRG_MODE_JTAG});
-  expectSimpleResponse(out, 0xB3, CMD_XPROG_SETMODE, STATUS_CMD_FAILED);
-  CHECK_EQ((int)s.STKError, CMD_XPROG_SETMODE);
+  expectSimpleResponse(out, 0xB3, CMD_XPROG_SETMODE, STATUS_CMD_OK);
+  CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_JTAG);
+  out = testutil::send(s, 0xB7, {CMD_XPROG_SETMODE, XPRG_MODE_PDI});
+  expectSimpleResponse(out, 0xB7, CMD_XPROG_SETMODE, STATUS_CMD_OK);
   CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
+
+  // Unknown modes and missing mode are rejected; mode unchanged.
   out = testutil::send(s, 0xB4, {CMD_XPROG_SETMODE, 0xFF, 0xAA});
   expectSimpleResponse(out, 0xB4, CMD_XPROG_SETMODE, STATUS_CMD_FAILED);
   CHECK_EQ((int)s.STKError, CMD_XPROG_SETMODE);

@@ -98,6 +98,9 @@
 #define XPRG_CMD_READ_MEM                   0x05
 #define XPRG_CMD_CRC                        0x06
 #define XPRG_CMD_SET_PARAM                  0x07
+// Vendor extension (JTAG mode only): read the last TAP IDCODE captured at
+// ENTER. Response [0x50, 0x10, status, idcode_be32].
+#define XPRG_CMD_JTAG_GET_IDCODE            0x10
 
 // XPROG memory types (ERASE/WRITE_MEM/READ_MEM byte 2)
 #define XPRG_MEM_TYPE_DATA                  0   // UPDI direct data-space access
@@ -148,6 +151,12 @@
 #define XPRG_PARAM_NVMCMD_ADDRX             0x06  // 2 bytes big-endian UPDI NVM base
 #define XPRG_PARAM_12V_UPDI_ACTIVATION      0x07  // 1 byte UPDI HV request (rejected)
 #define XPRG_PARAM_CHIP_ERASE_TO_ENTER      0x08  // 1 byte UPDI unlock-on-enter flag
+// JTAG vendor parameters (XPRG_MODE_JTAG). VARIANT default 2 = XMEGA (the
+// standard STK600 XPROG JTAG target); classic AVR JTAG hosts send 1.
+#define XPRG_PARAM_JTAG_VARIANT             0x09  // 1 byte: 1=classic AVR, 2=XMEGA
+#define XPRG_PARAM_JTAG_PAGESIZE            0x0A  // 2 bytes big-endian classic flash page size
+#define XPRG_JTAG_VARIANT_CLASSIC           1
+#define XPRG_JTAG_VARIANT_XMEGA             2
 #define XPRG_PARAM_PDI_USART                0xE0  // vendor 1-byte: 0=bit-bang PDI, 1=USART3 fast path
 // Legacy name for parameter 0x05 (AVR Studio sent 2 bytes; now FLPAGESIZE).
 #define XPRG_PARAM_UNKNOWN_1                XPRG_PARAM_FLPAGESIZE

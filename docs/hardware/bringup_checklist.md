@@ -16,6 +16,8 @@ Related hardware docs:
   [`bare_reset_driver.md`](bare_reset_driver.md) (SVG/PNG/PDF alongside)
 - shield XPROG adapter (reference; not used for the bare-only matrix):
   [`xprog_adapter.md`](xprog_adapter.md)
+- JTAG header wiring and 3.3 V/5 V level safety:
+  [`jtag_adapter.md`](jtag_adapter.md)
 - architecture/fuse mapping: [`../architecture.md`](../architecture.md)
 
 ## 0. Bench safety and equipment
@@ -24,7 +26,7 @@ Related hardware docs:
       so it can be removed quickly. Use **spare targets only**.
 - [ ] External **target VDD supply**, set per target: **5.00 V** for
       classic AVR/HVPP/HVSP/TPI and 5 V-class UPDI parts; **3.30 V for XMEGA
-      PDI and 3.3 V-class UPDI parts**.
+      PDI/JTAG and 3.3 V-class UPDI parts**.
       Current limit start **0.10 A**, adjust only after confirming quiescent
       draw (no target short). Common ground with Mega 2560 and target. The
       bare Mega never drives target VCC.
@@ -64,7 +66,8 @@ pio run -e bare_atmega64a -t upload --upload-port COMx
       `python tools\serial_smoke.py --port COMx --baud 115200` (SIGN_ON returns
       `"STK500_2"`, safe read-only checks pass; no programming commands sent).
 - [ ] Confirm `bare_atmega64a` boot safe state: 12 V OFF, RESET-low sink ON
-      (D39=0, D40=1), D41-D53/A8/A9 all inputs low, no heat/odour.
+      (D39=0, D40=1), D4-D7 (JTAG) and D41-D53/A8/A9 all inputs low, no
+      heat/odour.
 - [ ] Run host self-tests before touching hardware:
       `python tools\serial_smoke.py --self-test`,
       `python tools\xprog_pdi_smoke.py --self-test`.
@@ -108,6 +111,7 @@ one ISP target (ATmega644) and one XMEGA PDI target.
 | 4 | ATtiny85/45/25, ATtiny15L, or ATtiny84/44/24 (5 V) | HVSP D44-D49/A8 + `HVPP_Reset`; wiring preset 12/13 | `avrdude -c stk500hvsp -p t85` / `-p t15` / `-p t84` read signature/fuse/lock | `t85`: `1e930b`; `t15`: `1e9006`; `t84`: `1e930c` (record fuses/lock) | erase/program/readback + scope HVSP (ATtiny15L exercises 16-pulse SCI mode) |
 | 5 | Optional ATtiny4/5/9/10/20/40/102/104 (5 V) | TPI D41/D42/D43, external 5 V before ENTER | no stock avrdude path; use Python read-only XPROG note below | read-only TPI ENTER/READ_MEM/LEAVE | optional custom TPI test |
 | 6 | Optional UPDI part (5 V or 3.3 V per part; e.g. tinyAVR 0/1/2, megaAVR 0, AVR-Dx) | UPDI DATA D42 only + external target VDD + external DATA pull-up; level-safe wiring for 3.3 V parts; no 12 V | no stock avrdude XPROG path and no dedicated UPDI helper yet; use a custom/generic STK500v2/XPROG client (host tests cover the protocol) | read-only UPDI ENTER/SIB or READ_MEM/LEAVE | optional custom UPDI test; hardware bring-up pending |
+| 7 | Optional JTAG target: classic 5 V AVR (e.g. ATmega128/16) or XMEGA (3.3 V) | JTAG D4 TCK / D5 TMS / D6 TDI / D7 TDO; external target VCC; XMEGA needs a level-safe 3.3 V adapter on TCK/TMS/TDI | no stock avrdude serial-XPROG path; use a custom STK500v2/XPROG client: SETMODE mode 1, XPROG ENTER, GET_IDCODE (0x10) read-only check | verify IDCODE manufacturer `0x01F` and LSB 1; classic send `JTAG_VARIANT=1`, XMEGA default variant 2 | optional custom JTAG read/verify; never drive target VCC or apply 12 V to JTAG pins; hardware bring-up pending |
 
 ### 3.1 HVPP fixed-signal fixture (D22-D40 + reset driver; ATmega64A example)
 
@@ -308,6 +312,29 @@ script on a spare only.
       levels are 5 V max and no 12 V is present.
 - [ ] If using a custom read-only script, record read bytes and leave TPI
       mode cleanly; otherwise mark TPI as not hardware-tested.
+
+### 3.6 Optional JTAG (classic AVR or XMEGA, D4-D7 + external target VCC)
+
+Wire per [`jtag_adapter.md`](jtag_adapter.md) and
+[`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md) section 3a:
+D4 TCK, D5 TMS, D6 TDI, D7 TDO, common GND; target VCC from the external
+supply at 5 V (classic AVR) or 3.3 V (XMEGA). **XMEGA requires a level-safe
+3.3 V adapter on TCK/TMS/TDI** because Mega I/O is 5 V; never connect 12 V to
+JTAG pins and never drive target VCC from the Mega.
+
+- [ ] Verify with scope/DMM that D4-D7 idle as inputs/LOW before ENTER and
+      that no D4-D7 signal exceeds the target rail (3.3 V for XMEGA).
+- [ ] Use a custom STK500v2/XPROG client: SETMODE JTAG (`1`), ENTER, then
+      GET_IDCODE (`0x50 0x10`) as the read-only identity check; verify the
+      returned 32-bit IDCODE has LSB 1 and Atmel manufacturer `0x01F` in
+      bits 11:1. For classic AVR send `JTAG_VARIANT=1` before ENTER; XMEGA
+      uses the default variant `2`.
+- [ ] On an XMEGA spare, also read a few bytes/CRC read-only and LEAVE; on a
+      classic AVR spare, read signature via `FACTORY_CALIBRATION` addresses
+      0..2 and LEAVE. Any erase/write is an explicit custom test on a spare
+      only after the read-only step passes.
+- [ ] Confirm LEAVE returns all D4-D7 pins to inputs/LOW and target VCC was
+      never driven by the Mega; then record the result.
 
 ## 4. Stop rules (S / S* / A)
 

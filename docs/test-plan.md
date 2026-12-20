@@ -70,13 +70,20 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **214 tests, 0 failed**; shield **207 tests, 0
-  failed** (`host_tests_bare`, `host_tests_shield`). Bare now runs all ISP,
-  TPI, PDI, UPDI, XPROG-wrapper and HVSP memory/poll/validation suites on its
+- **C++ host tests:** bare **224 tests, 0 failed**; shield **217 tests, 0
+  failed** (`host_tests_bare`, `host_tests_shield`). Bare runs all ISP, TPI,
+  PDI, UPDI, JTAG, XPROG-wrapper and HVSP memory/poll/validation suites on its
   real frontend pin map, plus bare-specific pin/ISP/HVSP and ATtiny15L tests.
-  The UPDI suites add 17 test cases per frontend.
-- **Python `test/py`:** **30 tests, 0 failed, 0 skipped**, including the
-  golden vector suite and UPDI SETMODE/SET_PARAM simulator checks.
+  The UPDI suites add 17 tests per frontend, JTAG adds 10 per frontend and the
+  PDI USART fast path adds 3 per frontend.
+  failed** (`host_tests_bare`, `host_tests_shield`). Bare now runs all ISP,
+  TPI, PDI, UPDI, JTAG, XPROG-wrapper and HVSP memory/poll/validation suites
+  on its real frontend pin map, plus bare-specific pin/ISP/HVSP and ATtiny15L
+  tests. The JTAG suites add 10 test cases per frontend (TAP/classic + XMEGA)
+  including shared pin-map/safety tests.
+- **Python `test/py`:** **31 tests, 0 failed, 0 skipped**, including the
+  golden vector suite, UPDI SETMODE/SET_PARAM simulator checks and the JTAG
+  SETMODE/extension/gating/no-target simulator test on both variants.
 - **Tools unit tests:** **17 tests, 0 failed** (8 `test_serial_smoke.py` +
   9 `test_xprog_pdi_smoke.py`); there is no dedicated UPDI smoke tool yet.
 - **Golden vectors:** `test/py/golden_vectors.json` (82 vectors: 67 baseline,
@@ -89,10 +96,10 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **45,922 B flash / 1,904 B RAM**
-  (limit 48,218 / 1,999; updated in `feature/pdi-usart-cleanup` after AT89
-  removal plus USART3 PDI fast-path HAL code); bare **26,928 B flash / 641 B
-  RAM** (limit 28,274 / 673; same branch). All baseline updates, including the
+- **Firmware size/symbol gate:** shield **50,744 B flash / 1,912 B RAM**
+  (limit 53,281 / 2,007; combined baseline after PDI USART fast path/AT89
+  removal plus JTAG engine); bare **31,822 B flash / 649 B RAM** (limit
+  33,413 / 681; same combined baseline). All baseline updates, including the
   combined integration baseline, are documented in `BASELINE_HISTORY` in
   `tools/check_size.py`.
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
@@ -187,10 +194,11 @@ erase/write/program commands exist in the tool).
 
 ### XPROG wrapper / TPI / PDI-XMEGA / UPDI (both frontends)
 
-- `test_xprog_wrapper.cpp`: SETMODE PDI/TPI/UPDI accept, JTAG/other reject;
-  XPROG framing `[0x50, subcmd, status, data...]`; unknown/malformed
-  behavior; shared SET_PARAM exact lengths/values (`FLPAGESIZE`, NVMCMD_ADDRX
-  and legacy id 0x05); runs on both frontends.
+- `test_xprog_wrapper.cpp`: SETMODE PDI/JTAG/TPI/UPDI accept, unknown/missing
+  mode reject; XPROG framing `[0x50, subcmd, status, data...]`; unknown/
+  malformed behavior; shared SET_PARAM exact lengths/values (`FLPAGESIZE`,
+  NVMCMD_ADDRX, JTAG_VARIANT/JTAG_PAGESIZE and legacy id 0x05); runs on both
+  frontends.
 - `test_tpi_enter/erase/mem.cpp`: enable sequence/timing/key/identity
   failures/NVMEN timeout/LEAVE; erase pointer/NVMCMD/poll/config-section;
   word write/read, limits, malformed, PHY parity/stop/timeout. Bare tests
@@ -210,8 +218,9 @@ erase/write/program commands exist in the tool).
   left inputs, RX/TX direction switch, timeout cleanup on RX drop; runs on
   both frontends.
 - **UPDI (`test_updi_xprog/enter/mem/erase.cpp`, both frontends):**
-  `test_updi_xprog.cpp` covers `hasUpdi`, SETMODE UPDI/JTAG rejection,
-  UPDI SET_PARAM storage/one-shot flag/12 V activation rejection, active
+  `test_updi_xprog.cpp` covers `hasUpdi`, SETMODE UPDI acceptance/unknown
+  rejection (JTAG is covered by the JTAG suites), UPDI SET_PARAM storage/
+  one-shot flag/12 V activation rejection, active
   gating, malformed requests and unsupported CRC with no pin activity.
   `test_updi_enter.cpp` covers open-drain 8E2 ENTER/LEAVE timing, initial
   BREAK and double-BREAK fallback (including framing-error recovery), SIB
@@ -228,6 +237,21 @@ erase/write/program commands exist in the tool).
   errors and CRC failure. All suites run on shield and bare through the
   frontend-agnostic XPROG pin helpers; `fake_updi_target.h` asserts VCC is
   never driven and checks D41/D43 stay unused.
+- **JTAG (`test_jtag_tap_classic.cpp`, `test_jtag_xmega.cpp`, both
+  frontends):** capability/SETMODE/vendor SET_PARAM validation; direct TAP
+  reset/IDCODE/default-IR/IR scan/BYPASS delay/DR scan checks; classic AVR
+  ENTER (AVR_RESET/PROG_ENABLE 0xA370)/LEAVE, bad-IDCODE failure, chip erase,
+  flash 256-byte page load/write/read/verify plus partial slice and
+  non-default 64-byte page, EEPROM page split/write/read, fuse low/high/ext
+  write/read, lock write/read, signature/OSCCAL reads and read-only rejection,
+  bounded busy-forever timeout, malformed/range/write-mode gating with no pin
+  activity, GET_IDCODE, pin/VCC safety; XMEGA JTAG ENTER/LEAVE, IDCODE,
+  PDICOM frame/parity/BREAK count, custom `NVMBASE`/`EEPPAGESIZE`, chip and
+  page erase, flash/EEPROM/usersig/fuse/lock write+read, CRC byte order,
+  malformed/gating with no frames, DELAY retries, excessive DELAY timeout,
+  dropped/EMPTY response failure, rejected-key NVMEN timeout and pin/VCC
+  safety; dedicated JTAG pin-map/safety contract test asserts shield ZIF
+  5/6/7/8/40 and bare D4-D7 pin mappings, input release and VCC never driven.
 - Package/signature profiles: TPI adapter profile index 11 for ATtiny
   4/5/9/10/20/40; ATtiny102/104 profiles 8/9; bare fixture index 10; bare
   HVSP direct-header wiring presets 12 (default 8-pin positions) / 13 (14-pin
@@ -242,7 +266,8 @@ erase/write/program commands exist in the tool).
 
 - `test_frontend_bare.cpp`, `test_frontend_shield.cpp`,
   `test_package_db.cpp`: logical pin maps (including bare extended
-  21-23/24-27/31-38 to PG0/PL7..PL0/PB0..PB3/PK0-1), D39/D40 reset/HV
+  21-23/24-27/31-38 and JTAG 41-44 to PG0/PL7..PL0/PB0..PB3/PK0-1/PG5/PE3/
+  PH3/PH4), D39/D40 reset/HV
   dead-time trace, 4053 `HV_apply` truth table, VCC/HV/fault hooks, Timer2
   clock-out, package offsets, SHIELD/BARE pin register state including SDO
   input/HVSP setup, bare profiles 12/13 rows/modes, init/disconnect extended
@@ -275,6 +300,14 @@ frontends:
   `halPdiUsartSendByte` frames and returns PDI responses through
   `halPdiUsartRecvByte` (registers/KEY/STS/LDS/ST pointer/LD indirect/
   REPEAT/ST indirect) to exercise the hardware-USART PDI fast path.
+- `test/host/fake_jtag_tap.h` / `fake_xmega_jtag_target.h`: bit-level IEEE
+  1149.1 TAP model (16-state TAP, 4-bit IR, TCK rising sampling, TDO driven
+  on falling edges) plus classic AVR target (IDCODE, PROG_ENABLE 0xA370,
+  15-bit PROG_COMMANDS instructions/polling, flash virtual page load/read,
+  EEPROM/fuse/lock/signature/OSCCAL, busy injection) and XMEGA JTAG target
+  (IDCODE=3, PDICOM=7, 9-bit even-parity frames, BREAK/DELAY/EMPTY, PDI
+  controller instructions, NVM controller/memory/page buffers, busy/delay/
+  drop/key rejection injection).
 - `test/host/fake_updi_target.h`: virtual-time bit-level UPDI target on
   XPROG DATA (shield pin 3 / bare D42) using pin/time/read observers: open-drain
   8E2 host frame decode, BREAK/double-BREAK detection, target response bit
@@ -305,18 +338,22 @@ frontends:
 
 ## Out-of-scope / intentionally not tested here
 
-- JTAG and debugWIRE are covered by their dedicated engine branches (pending
-  final merge into this combined branch). UPDI is implemented and host-tested
-  only; real-chip UPDI hardware validation and fuse-disabled UPDI recovery need
+- JTAG and UPDI are implemented and host-tested only; real-chip hardware
+  validation, level-shifter behavior and fuse-disabled UPDI recovery need
   manual bench work / external HV equipment (UPDI NVMCTRL has no CRC or section
-  erase command; 12 V HV-UPDI activation needs external hardware).
+  erase command; 12 V HV-UPDI activation needs external hardware). Classic AVR
+  JTAG tests cover the ATmega128-style virtual page register protocol; parts
+  using the newer 8-bit Flash Data Byte Register page sequence (ATmega16U4/
+  32U4-class) should use ISP.
 - XMEGA PDI hardware-USART fast path is implemented (`XPRG_PARAM_PDI_USART=1`,
   USART3 2 MHz); its real-chip timing/level-shifter behavior remains part of
   manual hardware bring-up, like the bit-bang path.
-- Real hardware electrical timing, HV current limits, XMEGA/UPDI level-shifter
-  behavior and avrdude/Python end-to-end programming are manual hardware
-  checklist items, not host tests. Stock avrdude 8.3 cannot use XPROG over
-  the serial STK500_2 identity (TPI/PDI/UPDI); the documented read-only PDI
-  path is `tools/xprog_pdi_smoke.py --allow-pdi-read`. There is no dedicated
-  UPDI smoke helper yet; UPDI hardware validation requires a custom/generic
-  STK500v2/XPROG client and is pending.
+- debugWIRE is implemented on its dedicated branch (pending final merge into
+  this combined branch).
+- Real hardware electrical timing, HV current limits, XMEGA/UPDI/JTAG
+  level-shifter behavior and avrdude/Python end-to-end programming are manual
+  hardware checklist items, not host tests. Stock avrdude 8.3 cannot use XPROG
+  over the serial STK500_2 identity (TPI/PDI/UPDI/JTAG); the documented
+  read-only PDI path is `tools/xprog_pdi_smoke.py --allow-pdi-read`. There is
+  no dedicated UPDI/JTAG smoke helper yet; UPDI/JTAG hardware validation
+  requires a custom/generic STK500v2/XPROG client and is pending.

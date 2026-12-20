@@ -31,12 +31,19 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | XPROG/TPI (reduced-core tinyAVR) | yes via ZIF XPROG adapter | yes via direct D41/D42/D43 header, external VCC |
 | XPROG/PDI (XMEGA NVM) | yes via ZIF XPROG adapter (software bit-bang; optional USART3 fast path on D14/D15 + XCK3 TQFP pin 65) | yes via D41/D42 + external 3.3 V + level-safe adapter (software bit-bang; same optional USART3 fast path on D14/D15 + XCK3 TQFP pin 65) |
 | XPROG/UPDI (tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related) | yes via ZIF XPROG adapter DATA pin 3 only, external target VCC | yes via D42 DATA only + external target VCC (+ external DATA pull-up; level-safe adapter for 3.3 V parts) |
+| XPROG/JTAG (classic AVR variant 1, XMEGA default variant 2) | yes via passive JTAG header on ZIF pins 5/6/7/8 = TCK/TMS/TDI/TDO, GND=40; VCC pin 1 input-only, external target VCC | yes via direct D4/D5/D6/D7 = TCK/TMS/TDI/TDO header; external target VCC only |
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
 | Target VCC switching | yes | no (target VDD always from an external target VDD supply) |
 | HV fault sense (`VPP_CSENSE`) / clock-out | yes | no (fault sense always false; no clock-out) |
 
-UPDI is implemented on both frontends (host-tested only; hardware bring-up
-pending) with no NVMCTRL CRC (`XPRG_CMD_CRC` returns FAILED), no APP/BOOT
+UPDI and JTAG are implemented on both frontends. UPDI is host-tested only
+(hardware bring-up pending); its NVMCTRL has no CRC or APP/BOOT section erase,
+and 12 V HV-UPDI activation requires external hardware not provided by the
+default wiring (locked parts use software chip-erase-to-enter unlock; a
+fuse-disabled UPDI part needs external HV programming). JTAG is supported for
+XMEGA (default variant 2, PDICOM/9-bit frames carrying the PDI byte protocol)
+and classic AVR (variant 1, ATmega128-style virtual page registers); see
+[`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md). Hardware/electrical requirements for the direct-wire setups:
 section erase, and no 12 V HV-UPDI activation (`XPRG_PARAM_12V_UPDI_ACTIVATION=1`
 returns `XPRG_ERR_ILLEGAL_PARAM`; locked parts use software
 chip-erase-to-enter unlock, while fuse-disabled UPDI needs an external HV-UPDI
@@ -48,13 +55,19 @@ programmer). Hardware/electrical requirements for the direct-wire setups:
 - UPDI requires an external target VCC supply (5 V or 3.3 V per part), an
   external pull-up on the single-wire DATA line to target VDD, and level-safe
   wiring for 3.3 V-class parts because Mega I/O is 5 V.
-- XMEGA PDI requires an external 3.3 V target supply and a level-safe adapter
-  on PDI_CLK/PDI_DATA because Mega outputs 5 V and XMEGA is a 3.3 V part.
+- XMEGA PDI on bare requires an external 3.3 V target supply and a level-safe
+  adapter on PDI_CLK/PDI_DATA because Mega outputs 5 V and XMEGA is a 3.3 V part.
   The optional hardware-USART PDI fast path uses USART3 TXD3=D14 and RXD3=D15
-  (each through 220 ? to PDI_DATA) plus XCK3=PJ2 (ATmega2560 TQFP-100 pin 65,
+  (each through 220 Ω to PDI_DATA) plus XCK3=PJ2 (ATmega2560 TQFP-100 pin 65,
   not on Arduino headers) to PDI_CLK; enable it with XPROG vendor parameter
-  `PDI_USART (0xE0) = 1` (default 0 = bit-bang on the XPROG header). See
-  [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
+  `PDI_USART (0xE0) = 1` (default 0 = bit-bang on the XPROG header).
+- JTAG on either frontend requires external target VCC (never driven by the
+  Mega; shield JTAG VCC pin 1 is forced input/high-Z) and common ground.
+  Classic 5 V AVR JTAG can be wired directly; 3.3 V XMEGA JTAG needs a
+  level-safe adapter on TCK/TMS/TDI (Mega I/O is 5 V) and the target's
+  JTAGEN fuse programmed/MCUCR.JTAGD clear. Never apply 12 V to any JTAG
+  pin. See [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md).
+  PDI wiring: [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
   and [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
 - The bare headers expose the same protocol functionality as the shield on
   fixed Mega pins; the user adds the passive package adapters and reset driver
@@ -92,6 +105,10 @@ for the host harness and test layers.
   VCC; XMEGA VCC is external 3.3 V and must never be driven by the shield;
   UPDI uses DATA=3 only with external target VCC and an external pull-up,
   keeping logical VCC=1 input/high-Z and CLK/RESET unused).
+- JTAG via a passive header on logical ZIF pins 5 TCK (PF5), 6 TMS (PF6),
+  7 TDI (PF7), 8 TDO (PK0, input) and 40 GND; logical VCC pin 1 is forced
+  input/high-Z and target VCC is external. See
+  [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md).
 
 ## Bare direct-wire fixture (`bare_atmega64a`)
 
@@ -143,14 +160,21 @@ preserve unrelated port bits and the D39/D40 reset-driver state.
 | 36 | D49 | PL0 | HVSP_PEN1 (profile 13) |
 | 37 | A8 / D62 | PK0 | HVSP_PEN2 (profile 13) |
 | 38 | A9 / D63 | PK1 | HVSP_PEN3 (reserved/future) |
+| 41 | D4 | PG5 | JTAG TCK (direct-wire JTAG header) |
+| 42 | D5 | PE3 | JTAG TMS |
+| 43 | D6 | PH3 | JTAG TDI |
+| 44 | D7 | PH4 | JTAG TDO (input) |
 
 XPROG adapter macros on bare: `XPROG_PIN_VCC=19`, `XPROG_PIN_CLK=21`,
 `XPROG_PIN_DATA=22`, `XPROG_PIN_RESET=23`, `XPROG_PIN_GND=20` (UPDI uses only
 DATA 22/D42; VCC/GND are no-op placeholders; external supply required).
-Shield keeps its own 1/2/3/4/40 macros unchanged. The optional PDI
-hardware-USART fast path is selected by XPROG SET_PARAM `PDI_USART (0xE0)=1`
-and uses USART3 pins D14/D15 plus XCK3 (ATmega2560 TQFP pin 65) on either
-frontend; all XPROG header pins are inputs in that mode.
+Shield keeps its own 1/2/3/4/40 macros unchanged and JTAG 5/6/7/8/40 macros.
+The optional PDI hardware-USART fast path is selected by XPROG SET_PARAM
+`PDI_USART (0xE0)=1` and uses USART3 pins D14/D15 plus XCK3 (ATmega2560 TQFP
+pin 65) on either frontend; all XPROG header pins are inputs in that mode.
+JTAG macros on bare: `JTAG_PIN_TCK=41/D4`, `JTAG_PIN_TMS=42/D5`,
+`JTAG_PIN_TDI=43/D6`, `JTAG_PIN_TDO=44/D7`; `JTAG_PIN_VCC`/`JTAG_PIN_GND`
+reuse the no-op placeholders 19/20 (external target VCC, hardwired ground).
 
 ### ISP on bare
 
@@ -251,13 +275,20 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   ATtiny84 `1e930c`.
 - Never connect the original chip; follow
   [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
-- **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI over the serial STK500_2
-  identity** (`stk500v2_getsync` maps `"STK500_2"` to `PGMTYPE_STK500`;
-  `stk500v2_use_xprog()` only enables XPROG for `PGMTYPE_STK600`/
-  `PGMTYPE_AVRISP_MKII`/`PGMTYPE_JTAGICE_MKII`, which are USB programmer
-  types). Use the Python read-only `tools/xprog_pdi_smoke.py` path for PDI;
-  UPDI hardware checks need a custom STK500v2/XPROG client until a UPDI helper
-  is added. Details and the source references are in
+- **JTAG** is driven through XPROG mode `1` with a STK500v2/XPROG client:
+  XMEGA uses the default variant `2` and standard `NVMBASE`/`EEPPAGESIZE`
+  commands (PDICOM over the JTAG header); classic AVR sets
+  `XPRG_PARAM_JTAG_VARIANT=1` and optionally `XPRG_PARAM_JTAG_PAGESIZE`, then
+  uses the documented `APPL`/`EEPROM`/`FUSE`/`LOCKBITS`/`FACTORY_CALIBRATION`
+  mapping. Wiring and level safety are in
+  [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md).
+- **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/JTAG over the serial
+  STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to
+  `PGMTYPE_STK500`; `stk500v2_use_xprog()` only enables XPROG for
+  `PGMTYPE_STK600`/`PGMTYPE_AVRISP_MKII`/`PGMTYPE_JTAGICE_MKII`, which are USB
+  programmer types). Use the Python read-only `tools/xprog_pdi_smoke.py` path
+  for PDI; UPDI and JTAG hardware checks need a custom STK500v2/XPROG client
+  until dedicated helpers are added. Details and the source references are in
   [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md)
   and [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
 
@@ -272,6 +303,8 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   `targets/`, `frontends/`; `config.h`, `V2commands.h`; `ATmegaProg.ino`
 - `docs/architecture.md`, `docs/test-plan.md`, `docs/fake-target-spec.md`
 - `docs/hardware/xprog_adapter.md` - shield XPROG adapter wiring/safety
+- `docs/hardware/jtag_adapter.md` - JTAG pin maps (shield ZIF 5-8/40, bare
+  D4-D7), classic AVR/XMEGA wiring, level safety and host variant selection
 - `docs/hardware/bare_all_protocols_wiring.md` - bare all-protocol pin map,
   ISP/XPROG/HVSP circuits, level-shifting and safety
 - `docs/hardware/bare_reset_driver.*` - standalone bare-fixture RESET driver

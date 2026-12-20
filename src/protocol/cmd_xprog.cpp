@@ -23,6 +23,7 @@
 #include "../targets/tpi.h"
 #include "../targets/updi_nvm.h"
 #include "../targets/xmega_nvm.h"
+#include "../targets/jtag.h"
 #include "commands_internal.h"
 #include "respond.h"
 
@@ -91,6 +92,25 @@ uint8_t handleXprogSetParam(Session& s) {
       if (value > 1) return XPRG_ERR_ILLEGAL_PARAM;
       if (value) s.xprogUpdiFlags |= XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER;
       else s.xprogUpdiFlags &= (uint8_t)~XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_VARIANT: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value != XPRG_JTAG_VARIANT_CLASSIC &&
+          value != XPRG_JTAG_VARIANT_XMEGA) {
+        return XPRG_ERR_ILLEGAL_PARAM;
+      }
+      s.xprogJtagVariant = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_PAGESIZE: {
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      const uint16_t value = readBe16(&s.msgBuffer[3]);
+      if (value == 0 || value > 256 || (value & (value - 1u)) != 0) {
+        return XPRG_ERR_ILLEGAL_PARAM;
+      }
+      s.xprogJtagPageSize = value;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_PDI_USART: {
@@ -306,17 +326,132 @@ uint8_t handleUpdiSubcmd(Session& s, uint8_t subcmd) {
   }
 }
 
+// JTAG subcommands (XPRG_MODE_JTAG). Validation and active-session gating
+// precede any pin activity; XMEGA uses the standard XPROG command set, while
+// classic AVR maps the same commands through the vendor variant parameter.
+uint8_t handleJtagSubcmd(Session& s, uint8_t subcmd) {
+  switch (subcmd) {
+    case XPRG_CMD_ENTER_PROGMODE:
+      return jtagEnter(s);
+
+    case XPRG_CMD_LEAVE_PROGMODE:
+      return jtagLeave(s);
+
+    case XPRG_CMD_ERASE: {
+      if (s.msgLength < 7) return XPRG_ERR_FAILED;
+      const uint8_t eraseType = s.msgBuffer[2];
+      const uint32_t address = readBe32(&s.msgBuffer[3]);
+      if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
+      if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_CLASSIC) {
+        if (eraseType != XPRG_ERASE_CHIP) return XPRG_ERR_FAILED;
+      } else if (eraseType < XPRG_ERASE_CHIP ||
+                 eraseType > XPRG_ERASE_USERSIG) {
+        return XPRG_ERR_FAILED;
+      }
+      return jtagErase(s, eraseType, address);
+    }
+
+    case XPRG_CMD_WRITE_MEM: {
+      // [0x50, 0x04, memType, writeMode, addr4, len2, data[len]]
+      if (s.msgLength < 10) return XPRG_ERR_FAILED;
+      const uint8_t memType = s.msgBuffer[2];
+      const uint8_t writeMode = s.msgBuffer[3];
+      const uint32_t address = readBe32(&s.msgBuffer[4]);
+      const uint16_t len = readBe16(&s.msgBuffer[8]);
+      if (len > 256) return XPRG_ERR_FAILED;
+      if ((uint16_t)(10 + len) > s.msgLength) return XPRG_ERR_FAILED;
+      if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
+      if (len == 0) return XPRG_ERR_FAILED;
+      if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_CLASSIC) {
+        if (memType != XPRG_MEM_TYPE_APPL &&
+            memType != XPRG_MEM_TYPE_EEPROM &&
+            memType != XPRG_MEM_TYPE_FUSE &&
+            memType != XPRG_MEM_TYPE_LOCKBITS) {
+          return XPRG_ERR_FAILED;
+        }
+      } else if (memType < XPRG_MEM_TYPE_APPL ||
+                 memType > XPRG_MEM_TYPE_USERSIG) {
+        return XPRG_ERR_FAILED;  // FACTORY_CALIBRATION read-only / unknown
+      }
+      return jtagWriteMemory(s, memType, writeMode, address,
+                             &s.msgBuffer[10], len);
+    }
+
+    case XPRG_CMD_READ_MEM: {
+      // [0x50, 0x05, memType, addr4, len2]
+      if (s.msgLength < 9) return XPRG_ERR_FAILED;
+      const uint8_t memType = s.msgBuffer[2];
+      const uint32_t address = readBe32(&s.msgBuffer[3]);
+      const uint16_t len = readBe16(&s.msgBuffer[7]);
+      if (len > 256) return XPRG_ERR_FAILED;
+      if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
+      if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_CLASSIC) {
+        if (memType != XPRG_MEM_TYPE_APPL &&
+            memType != XPRG_MEM_TYPE_EEPROM &&
+            memType != XPRG_MEM_TYPE_FUSE &&
+            memType != XPRG_MEM_TYPE_LOCKBITS &&
+            memType != XPRG_MEM_TYPE_FACTORY_CALIBRATION) {
+          return XPRG_ERR_FAILED;
+        }
+      }
+      const uint8_t err = jtagReadMemory(s, memType, address,
+                                         &s.msgBuffer[3], len);
+      if (err != XPRG_ERR_OK) return err;
+      s.msgBuffer[0] = CMD_XPROG;
+      s.msgBuffer[1] = subcmd;
+      s.msgBuffer[2] = XPRG_ERR_OK;
+      s.msgLength = (uint16_t)(3 + len);
+      return XPRG_ERR_OK;
+    }
+
+    case XPRG_CMD_CRC: {
+      // [0x50, 0x06, crcType]; response [0x50, 0x06, status, 3 CRC bytes]
+      if (s.msgLength < 3) return XPRG_ERR_FAILED;
+      const uint8_t crcType = s.msgBuffer[2];
+      if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
+      uint8_t crc[3] = {0, 0, 0};
+      const uint8_t err = jtagCrc(s, crcType, crc);
+      if (err != XPRG_ERR_OK) return err;
+      s.msgBuffer[0] = CMD_XPROG;
+      s.msgBuffer[1] = subcmd;
+      s.msgBuffer[2] = XPRG_ERR_OK;
+      s.msgBuffer[3] = crc[0];
+      s.msgBuffer[4] = crc[1];
+      s.msgBuffer[5] = crc[2];
+      s.msgLength = 6;
+      return XPRG_ERR_OK;
+    }
+
+    case XPRG_CMD_JTAG_GET_IDCODE: {
+      // Vendor extension: [0x50, 0x10] -> idcode big-endian.
+      if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
+      s.msgBuffer[0] = CMD_XPROG;
+      s.msgBuffer[1] = subcmd;
+      s.msgBuffer[2] = XPRG_ERR_OK;
+      s.msgBuffer[3] = (uint8_t)(s.jtagIdcode >> 24);
+      s.msgBuffer[4] = (uint8_t)(s.jtagIdcode >> 16);
+      s.msgBuffer[5] = (uint8_t)(s.jtagIdcode >> 8);
+      s.msgBuffer[6] = (uint8_t)(s.jtagIdcode);
+      s.msgLength = 7;
+      return XPRG_ERR_OK;
+    }
+
+    default:
+      return XPRG_ERR_FAILED;
+  }
+}
+
 }  // namespace
 void handleXprogSetMode(Session& s) {
-  // Body: [0x51, mode, ...]. Accepts PDI (0), TPI (2) and UPDI (3); JTAG
-  // and others are rejected with STATUS_CMD_FAILED + STKError, mode unchanged.
+  // Body: [0x51, mode, ...]. Accepts PDI (0), JTAG (1), TPI (2) and UPDI (3);
+  // unknown modes are rejected with STATUS_CMD_FAILED + STKError, mode unchanged.
   if (s.msgLength < 2) {
     respondFailed(s);
     return;
   }
   const uint8_t mode = s.msgBuffer[1];
-  if (mode != XPRG_MODE_PDI && mode != XPRG_MODE_TPI &&
-      mode != XPRG_MODE_UPDI) {
+  if (mode != XPRG_MODE_PDI && mode != XPRG_MODE_JTAG &&
+      mode != XPRG_MODE_TPI && mode != XPRG_MODE_UPDI) {
     respondFailed(s);
     return;
   }
@@ -358,6 +493,15 @@ void handleXprog(Session& s) {
     respondXprog(s, subcmd, status);
     return;
   }
-  // JTAG/other modes unsupported.
+  if (s.xprogMode == XPRG_MODE_JTAG) {
+    const uint8_t status = handleJtagSubcmd(s, subcmd);
+    if ((subcmd == XPRG_CMD_READ_MEM || subcmd == XPRG_CMD_CRC ||
+         subcmd == XPRG_CMD_JTAG_GET_IDCODE) &&
+        status == XPRG_ERR_OK) {
+      return;  // handler already framed the response
+    }
+    respondXprog(s, subcmd, status);
+    return;
+  }
   respondXprog(s, subcmd, XPRG_ERR_FAILED);
 }

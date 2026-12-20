@@ -7,8 +7,8 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         45,922 B flash / 1,904 B RAM (see BASELINE_HISTORY)
-    bare_atmega64a 26,928 B flash /   641 B RAM (see BASELINE_HISTORY)
+    shield         50,744 B flash / 1,912 B RAM (see BASELINE_HISTORY)
+    bare_atmega64a 31,822 B flash /   649 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -114,23 +114,38 @@ TOLERANCE_DEFAULT = 0.05
 #     baselines set to 45922 / 1904 (shield) and 26928 / 641 (bare); new +5%
 #     limits int(45922*1.05)=48218 B flash / int(1904*1.05)=1999 B RAM
 #     (shield), int(26928*1.05)=28274 B flash / int(641*1.05)=673 B RAM (bare).
+#   feature/jtag-xprog:             shield flash baseline 45940 -> 50806 (+4866 B)
+#     and RAM baseline 1902 -> 1910 (+8 B); bare flash baseline 26246 -> 31184
+#     (+4938 B) and RAM baseline 639 -> 647 (+8 B). Adds the JTAG TAP bit-bang
+#     PHY (jtag_tap.*), classic AVR JTAG engine (classic_jtag.*), XPROG JTAG
+#     dispatch and XMEGA 9-bit PDICOM frame transport (jtag.*), JTAG header
+#     pin mappings on both frontends, command/parameter dispatch and Session
+#     JTAG state. New +5% limits: shield int(50806*1.05)=53346 B flash /
+#     int(1910*1.05)=2005 B RAM; bare int(31184*1.05)=32743 B flash /
+#     int(647*1.05)=679 B RAM.
+#   integration/complete (merge of feature/pdi-usart-cleanup and
+#     feature/jtag-xprog): combined actual sizes are shield 50744 B flash /
+#     1912 B RAM and bare 31822 B flash / 649 B RAM. Explicit combined baseline
+#     update: new +5% limits int(50744*1.05)=53281 B flash /
+#     int(1912*1.05)=2007 B RAM (shield) and int(31822*1.05)=33413 B flash /
+#     int(649*1.05)=681 B RAM (bare).
 ENVS = {
     "shield": {
-        "baseline_flash": 45922,  # updated in feature/pdi-usart-cleanup (see BASELINE_HISTORY)
-        "baseline_ram": 1904,  # updated in feature/pdi-usart-cleanup (see BASELINE_HISTORY)
+        "baseline_flash": 50744,  # combined integration baseline (see BASELINE_HISTORY)
+        "baseline_ram": 1912,  # combined integration baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 26928,  # updated in feature/pdi-usart-cleanup (see BASELINE_HISTORY)
-        "baseline_ram": 641,  # updated in feature/pdi-usart-cleanup (see BASELINE_HISTORY)
+        "baseline_flash": 31822,  # combined integration baseline (see BASELINE_HISTORY)
+        "baseline_ram": 649,  # combined integration baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [
             # Bare has no OLED/keys/LED UI, ZIF signature detection or Timer2
-            # clock output; all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/XPROG)
+            # clock output; all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/JTAG/XPROG)
             # are now linked on bare and are therefore NOT forbidden.
             "u8g2", "U8G2", "u8x8", r"\bdisplay\b", r"\bWire\b", "TwoWire", r"\btwi_",
             "signatureTable", "TIMER2_COMPA_vect", "__vector_39", r"\bfindDevice\b",

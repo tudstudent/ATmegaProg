@@ -1,0 +1,200 @@
+/*
+  jtag.cpp
+  part of ATmegaProg
+
+  XPROG JTAG dispatch and XMEGA JTAG PDICOM transport. See jtag.h for the
+  supported modes and primary-source citations.
+*/
+
+#include "../config.h"
+
+#include "../V2commands.h"
+#include "../hal/hal.h"
+#include "../programmer/session.h"
+#include "jtag_tap.h"
+#include "classic_jtag.h"
+#include "xmega_nvm.h"
+#include "jtag.h"
+
+namespace {
+
+const uint8_t kXmegaIrPdicomm = 0x7;
+const uint16_t kXmegaBreakFrame = 0x1BB;  // 0xBB data, inverted parity bit
+const uint16_t kXmegaEmptyFrame = 0x1EB;  // PDI in RX mode, no response
+const uint16_t kXmegaDelayFrame = 0x1DB;  // PDI TX response not ready yet
+const uint32_t kXmegaRxTimeoutMs = 50;
+const uint16_t kXmegaRxAttempts = 256;
+
+uint16_t pdiFrame9(uint8_t data) {
+  uint8_t parity = 0;
+  for (uint8_t i = 0; i < 8; i++) {
+    parity ^= (uint8_t)((data >> i) & 1u);
+  }
+  return (uint16_t)(data | ((uint16_t)parity << 8));
+}
+
+bool evenParity(uint8_t data) {
+  uint8_t parity = 0;
+  for (uint8_t i = 0; i < 8; i++) {
+    parity ^= (uint8_t)((data >> i) & 1u);
+  }
+  return parity == 0;
+}
+
+uint16_t pdicomScan(uint16_t outFrame) {
+  uint32_t rx = 0;
+  jtagDrScan(outFrame, 9, &rx);
+  return (uint16_t)(rx & 0x1FFu);
+}
+
+// Two successive BREAK frames always resynchronize a PDI controller that was
+// left in TX, DELAY, or error state (XMEGA manual 29.5.4 / 29.5.5). Used only
+// on receive timeout/framing failure so the next command (e.g. LEAVE) works.
+void pdiSyncBreaks() {
+  (void)pdicomScan(kXmegaBreakFrame);
+  (void)pdicomScan(kXmegaBreakFrame);
+}
+
+}  // namespace
+
+void jtagXmegaSendByte(Session& s, uint8_t b) {
+  (void)s;
+  // Full-duplex PDICOM: TDI carries the command/operand frame, TDO status
+  // (EMPTY while RX) is ignored for write-only transfers.
+  (void)pdicomScan(pdiFrame9(b));
+}
+
+uint8_t jtagXmegaRecvByte(Session& s, uint8_t& out) {
+  (void)s;
+  const uint32_t start = halMillis();
+  for (uint16_t i = 0; i < kXmegaRxAttempts; i++) {
+    if ((uint32_t)(halMillis() - start) >= kXmegaRxTimeoutMs) {
+      pdiSyncBreaks();
+      return XPRG_ERR_TIMEOUT;
+    }
+    const uint16_t frame = pdicomScan(0x000);  // dummy 0x00 + even parity
+    const uint8_t data = (uint8_t)(frame & 0xFFu);
+    const bool parityGood = (((frame >> 8) & 1u) != 0) == !evenParity(data);
+    if (parityGood) {
+      out = data;
+      return XPRG_ERR_OK;
+    }
+    if (frame == kXmegaDelayFrame) continue;  // repeat scan, do not retry LD
+    if (frame == kXmegaEmptyFrame) {
+      pdiSyncBreaks();
+      return XPRG_ERR_FAILED;
+    }
+    pdiSyncBreaks();
+    return XPRG_ERR_FAILED;  // parity error / BREAK / malformed frame
+  }
+  pdiSyncBreaks();
+  return XPRG_ERR_TIMEOUT;
+}
+
+uint8_t jtagEnter(Session& s) {
+  s.jtagActiveVariant = 0;
+  jtagPinsEnter();
+
+  uint32_t idcode = jtagReadIdcode();
+  if (!jtagIdcodeIsAtmel(idcode)) {
+    jtagPinsLeave();
+    s.progMode = STK_PROGMODE_NONE;
+    return XPRG_ERR_FAILED;
+  }
+  s.jtagIdcode = idcode;
+
+  if (s.xprogJtagVariant == XPRG_JTAG_VARIANT_CLASSIC) {
+    const uint8_t err = classicJtagEnter(s);
+    if (err != XPRG_ERR_OK) {
+      jtagPinsLeave();
+      s.progMode = STK_PROGMODE_NONE;
+      return err;
+    }
+    s.jtagActiveVariant = XPRG_JTAG_VARIANT_CLASSIC;
+    s.progMode = STK_PROGMODE_JTAG;
+    return XPRG_ERR_OK;
+  }
+
+  if (s.xprogJtagVariant != XPRG_JTAG_VARIANT_XMEGA) {
+    jtagPinsLeave();
+    s.progMode = STK_PROGMODE_NONE;
+    return XPRG_ERR_FAILED;
+  }
+
+  // XMEGA JTAG: select PDICOM (IR 4-bit 0x7), send two BREAK frames to
+  // synchronize the PDI controller in RX mode, then run the normal PDI NVM
+  // programming sequence through the 9-bit PDICOM frame channel.
+  jtagIrScan(kXmegaIrPdicomm);
+  (void)pdicomScan(kXmegaBreakFrame);
+  (void)pdicomScan(kXmegaBreakFrame);
+
+  s.jtagActiveVariant = XPRG_JTAG_VARIANT_XMEGA;
+  const uint8_t err = xmegaEnter(s);
+  if (err != XPRG_ERR_OK) {
+    s.jtagActiveVariant = 0;
+    s.progMode = STK_PROGMODE_NONE;
+    jtagPinsLeave();
+    return err;
+  }
+  return XPRG_ERR_OK;
+}
+
+uint8_t jtagLeave(Session& s) {
+  if (s.progMode != STK_PROGMODE_JTAG || s.jtagActiveVariant == 0) {
+    return XPRG_ERR_FAILED;
+  }
+  if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_CLASSIC) {
+    classicJtagLeave(s);
+    jtagPinsLeave();
+    s.progMode = STK_PROGMODE_NONE;
+    s.jtagActiveVariant = 0;
+    return XPRG_ERR_OK;
+  }
+  const uint8_t err = xmegaLeave(s);
+  s.jtagActiveVariant = 0;
+  return err;
+}
+
+uint8_t jtagErase(Session& s, uint8_t eraseType, uint32_t address) {
+  if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
+  if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_CLASSIC) {
+    if (eraseType != XPRG_ERASE_CHIP) return XPRG_ERR_FAILED;
+    return classicJtagChipErase(s);
+  }
+  if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_XMEGA) {
+    return xmegaErase(s, eraseType, address);
+  }
+  return XPRG_ERR_FAILED;
+}
+
+uint8_t jtagWriteMemory(Session& s, uint8_t memType, uint8_t writeMode,
+                        uint32_t address, const uint8_t* data, uint16_t len) {
+  if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
+  if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_CLASSIC) {
+    return classicJtagWriteMemory(s, memType, writeMode, address, data, len);
+  }
+  if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_XMEGA) {
+    return xmegaWriteMemory(s, memType, writeMode, address, data, len);
+  }
+  return XPRG_ERR_FAILED;
+}
+
+uint8_t jtagReadMemory(Session& s, uint8_t memType, uint32_t address,
+                       uint8_t* out, uint16_t len) {
+  if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
+  if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_CLASSIC) {
+    return classicJtagReadMemory(s, memType, address, out, len);
+  }
+  if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_XMEGA) {
+    return xmegaReadMemory(s, address, out, len);
+  }
+  return XPRG_ERR_FAILED;
+}
+
+uint8_t jtagCrc(Session& s, uint8_t crcType, uint8_t out[3]) {
+  if (s.progMode != STK_PROGMODE_JTAG ||
+      s.jtagActiveVariant != XPRG_JTAG_VARIANT_XMEGA) {
+    return XPRG_ERR_FAILED;
+  }
+  return xmegaCrc(s, crcType, out);
+}

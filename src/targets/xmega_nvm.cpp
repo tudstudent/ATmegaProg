@@ -16,9 +16,23 @@
 #include "../hal/hal.h"
 #include "../programmer/session.h"
 #include "pdi.h"
+#include "jtag.h"
+#include "jtag_tap.h"
 #include "xmega_nvm.h"
 
 namespace {
+
+// Byte transport: PDI physical bit-bang by default, or 9-bit PDICOM frames
+// when XPRG_MODE_JTAG is selected. Protocol bytes/sequences are identical.
+void xmegaTx(Session& s, uint8_t b) {
+  if (s.xprogMode == XPRG_MODE_JTAG) jtagXmegaSendByte(s, b);
+  else pdiSendByte(s, b);
+}
+
+uint8_t xmegaRx(Session& s, uint8_t& out) {
+  if (s.xprogMode == XPRG_MODE_JTAG) return jtagXmegaRecvByte(s, out);
+  return pdiReceiveByte(s, out);
+}
 
 // ---- PDI instruction opcodes (XPROGTarget.h) ----
 const uint8_t kPdiLds41 = 0x0C;         // LDS(4-byte addr, 1-byte data)
@@ -87,10 +101,10 @@ bool timeoutElapsed(uint32_t startMs) {
 }
 
 void sendAddress(Session& s, uint32_t address) {
-  pdiSendByte(s, (uint8_t)(address & 0xFF));
-  pdiSendByte(s, (uint8_t)((address >> 8) & 0xFF));
-  pdiSendByte(s, (uint8_t)((address >> 16) & 0xFF));
-  pdiSendByte(s, (uint8_t)((address >> 24) & 0xFF));
+  xmegaTx(s, (uint8_t)(address & 0xFF));
+  xmegaTx(s, (uint8_t)((address >> 8) & 0xFF));
+  xmegaTx(s, (uint8_t)((address >> 16) & 0xFF));
+  xmegaTx(s, (uint8_t)((address >> 24) & 0xFF));
 }
 
 void sendNvmRegAddress(Session& s, uint8_t reg) {
@@ -98,19 +112,19 @@ void sendNvmRegAddress(Session& s, uint8_t reg) {
 }
 
 void stsNvmReg(Session& s, uint8_t reg, uint8_t value) {
-  pdiSendByte(s, kPdiSts41);
+  xmegaTx(s, kPdiSts41);
   sendNvmRegAddress(s, reg);
-  pdiSendByte(s, value);
+  xmegaTx(s, value);
 }
 
 void stPointerDirect(Session& s, uint32_t address) {
-  pdiSendByte(s, kPdiStPtrDirect4);
+  xmegaTx(s, kPdiStPtrDirect4);
   sendAddress(s, address);
 }
 
 void sendRepeat(Session& s, uint8_t countMinusOne) {
-  pdiSendByte(s, kPdiRepeat1);
-  pdiSendByte(s, countMinusOne);
+  xmegaTx(s, kPdiRepeat1);
+  xmegaTx(s, countMinusOne);
 }
 
 // Poll LDCS STATUS.NVMEN. Used by ENTER and as XMEGANVM_WaitWhileNVMBusBusy
@@ -119,9 +133,9 @@ uint8_t waitPdiNvmBusReady(Session& s) {
   const uint32_t start = halMillis();
   for (uint16_t i = 0; i < kPdiPollAttemptLimit; i++) {
     if (timeoutElapsed(start)) return XPRG_ERR_TIMEOUT;
-    pdiSendByte(s, (uint8_t)(kPdiLdcs | kPdiRegStatus));
+    xmegaTx(s, (uint8_t)(kPdiLdcs | kPdiRegStatus));
     uint8_t status = 0;
-    const uint8_t err = pdiReceiveByte(s, status);
+    const uint8_t err = xmegaRx(s, status);
     if (err != XPRG_ERR_OK) return err;
     if (status & kPdiStatusNvm) return XPRG_ERR_OK;
   }
@@ -135,9 +149,9 @@ uint8_t waitNvmControllerBusy(Session& s) {
   const uint32_t start = halMillis();
   for (uint16_t i = 0; i < kPdiPollAttemptLimit; i++) {
     if (timeoutElapsed(start)) return XPRG_ERR_TIMEOUT;
-    pdiSendByte(s, kPdiLdIndirect1);
+    xmegaTx(s, kPdiLdIndirect1);
     uint8_t status = 0;
-    const uint8_t err = pdiReceiveByte(s, status);
+    const uint8_t err = xmegaRx(s, status);
     if (err != XPRG_ERR_OK) return err;
     if ((status & kNvmStatusBusy) == 0) return XPRG_ERR_OK;
   }
@@ -151,16 +165,16 @@ uint8_t readMemory(Session& s, uint32_t address, uint8_t* out,
   stsNvmReg(s, kNvmCmd, kNvmCmdReadNvm);
 
   if (len == 1) {
-    pdiSendByte(s, kPdiLds41);
+    xmegaTx(s, kPdiLds41);
     sendAddress(s, address);
-    return pdiReceiveByte(s, out[0]);
+    return xmegaRx(s, out[0]);
   }
 
   stPointerDirect(s, address);
   sendRepeat(s, (uint8_t)(len - 1));
-  pdiSendByte(s, kPdiLdIndirectPi1);
+  xmegaTx(s, kPdiLdIndirectPi1);
   for (uint16_t i = 0; i < len; i++) {
-    err = pdiReceiveByte(s, out[i]);
+    err = xmegaRx(s, out[i]);
     if (err != XPRG_ERR_OK) return err;
   }
   return XPRG_ERR_OK;
@@ -171,9 +185,9 @@ uint8_t writeByteMemory(Session& s, uint8_t cmd, uint32_t address,
   uint8_t err = waitNvmControllerBusy(s);
   if (err != XPRG_ERR_OK) return err;
   stsNvmReg(s, kNvmCmd, cmd);
-  pdiSendByte(s, kPdiSts41);
+  xmegaTx(s, kPdiSts41);
   sendAddress(s, address);
-  pdiSendByte(s, value);
+  xmegaTx(s, value);
   return XPRG_ERR_OK;
 }
 
@@ -194,16 +208,16 @@ uint8_t writePageMemory(Session& s, uint8_t writeBuffCmd,
     stsNvmReg(s, kNvmCmd, writeBuffCmd);
     stPointerDirect(s, address);
     sendRepeat(s, (uint8_t)(len - 1));
-    pdiSendByte(s, kPdiStIndirectPi1);
-    for (uint16_t i = 0; i < len; i++) pdiSendByte(s, data[i]);
+    xmegaTx(s, kPdiStIndirectPi1);
+    for (uint16_t i = 0; i < len; i++) xmegaTx(s, data[i]);
   }
   if (pageMode & XPRG_WRITE_MODE_WRITE) {
     err = waitNvmControllerBusy(s);
     if (err != XPRG_ERR_OK) return err;
     stsNvmReg(s, kNvmCmd, writePageCmd);
-    pdiSendByte(s, kPdiSts41);
+    xmegaTx(s, kPdiSts41);
     sendAddress(s, address);
-    pdiSendByte(s, 0x00);
+    xmegaTx(s, 0x00);
   }
   return XPRG_ERR_OK;
 }
@@ -225,15 +239,15 @@ uint8_t eraseMemory(Session& s, uint8_t cmd, uint32_t address) {
     stsNvmReg(s, kNvmCmd, kNvmCmdLoadEepromPageBuff);
     stPointerDirect(s, address);
     sendRepeat(s, (uint8_t)(pageSize - 1));
-    pdiSendByte(s, kPdiStIndirectPi1);
-    for (uint16_t i = 0; i < pageSize; i++) pdiSendByte(s, 0x00);
+    xmegaTx(s, kPdiStIndirectPi1);
+    for (uint16_t i = 0; i < pageSize; i++) xmegaTx(s, 0x00);
     stsNvmReg(s, kNvmCmd, cmd);
     stsNvmReg(s, kNvmCtrla, kNvmCtrlaCmdex);
   } else {
     stsNvmReg(s, kNvmCmd, cmd);
-    pdiSendByte(s, kPdiSts41);
+    xmegaTx(s, kPdiSts41);
     sendAddress(s, address);
-    pdiSendByte(s, 0x00);
+    xmegaTx(s, 0x00);
   }
 
   err = waitPdiNvmBusReady(s);
@@ -253,10 +267,10 @@ uint8_t getCrc(Session& s, uint8_t cmd, uint8_t out[3]) {
 
   stPointerDirect(s, s.xprogNvmBase | kNvmDat0);
   sendRepeat(s, 2);  // 3 CRC bytes
-  pdiSendByte(s, kPdiLdIndirectPi1);
+  xmegaTx(s, kPdiLdIndirectPi1);
   uint8_t raw[3] = {0, 0, 0};
   for (uint8_t i = 0; i < 3; i++) {
-    err = pdiReceiveByte(s, raw[i]);
+    err = xmegaRx(s, raw[i]);
     if (err != XPRG_ERR_OK) return err;
   }
   // LUFA XPROGProtocol CRC response: crc>>16 (DAT2), then low16 LE (DAT0, DAT1).
@@ -269,24 +283,30 @@ uint8_t getCrc(Session& s, uint8_t cmd, uint8_t out[3]) {
 }  // namespace
 
 uint8_t xmegaEnter(Session& s) {
-  pdiEnablePhysical(s);
-  pdiSendByte(s, (uint8_t)(kPdiStcs | kPdiRegReset));
-  pdiSendByte(s, kPdiResetKey);
-  pdiSendByte(s, (uint8_t)(kPdiStcs | kPdiRegCtrl));
-  pdiSendByte(s, kPdiCtrlGuard32);
-  pdiSendByte(s, kPdiKey);
-  for (uint8_t i = 0; i < 8; i++) pdiSendByte(s, kNvmKey[i]);
+  const bool jtag = (s.xprogMode == XPRG_MODE_JTAG);
+  if (!jtag) pdiEnablePhysical(s);
+  xmegaTx(s, (uint8_t)(kPdiStcs | kPdiRegReset));
+  xmegaTx(s, kPdiResetKey);
+  xmegaTx(s, (uint8_t)(kPdiStcs | kPdiRegCtrl));
+  xmegaTx(s, kPdiCtrlGuard32);
+  xmegaTx(s, kPdiKey);
+  for (uint8_t i = 0; i < 8; i++) xmegaTx(s, kNvmKey[i]);
 
   const uint8_t err = waitPdiNvmBusReady(s);
   if (err != XPRG_ERR_OK) {
     // Release the target reset key (best effort) and tristate the adapter.
-    pdiSendByte(s, (uint8_t)(kPdiStcs | kPdiRegReset));
-    pdiSendByte(s, 0x00);
-    pdiDisablePins(s);
+    xmegaTx(s, (uint8_t)(kPdiStcs | kPdiRegReset));
+    xmegaTx(s, 0x00);
+    if (jtag) {
+      jtagTapReset();
+      jtagPinsLeave();
+    } else {
+      pdiDisablePins(s);
+    }
     s.progMode = STK_PROGMODE_NONE;
     return err;
   }
-  s.progMode = STK_PROGMODE_PDI;
+  s.progMode = jtag ? STK_PROGMODE_JTAG : STK_PROGMODE_PDI;
   return XPRG_ERR_OK;
 }
 
@@ -298,16 +318,21 @@ uint8_t xmegaLeave(Session& s) {
   // Clear RESET key; some silicon needs multiple writes before LDCS RESET
   // reads 0x00 (LUFA XMEGANVM_DisablePDI). Bounded loop.
   for (uint8_t i = 0; i < kPdiResetClearLimit; i++) {
-    pdiSendByte(s, (uint8_t)(kPdiStcs | kPdiRegReset));
-    pdiSendByte(s, 0x00);
-    pdiSendByte(s, (uint8_t)(kPdiLdcs | kPdiRegReset));
+    xmegaTx(s, (uint8_t)(kPdiStcs | kPdiRegReset));
+    xmegaTx(s, 0x00);
+    xmegaTx(s, (uint8_t)(kPdiLdcs | kPdiRegReset));
     uint8_t value = 0;
-    const uint8_t err = pdiReceiveByte(s, value);
+    const uint8_t err = xmegaRx(s, value);
     if (err != XPRG_ERR_OK) break;
     if (value == 0x00) break;
   }
 
-  pdiDisablePins(s);
+  if (s.xprogMode == XPRG_MODE_JTAG) {
+    jtagTapReset();
+    jtagPinsLeave();
+  } else {
+    pdiDisablePins(s);
+  }
   s.progMode = STK_PROGMODE_NONE;
   return XPRG_ERR_OK;
 }

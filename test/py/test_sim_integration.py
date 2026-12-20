@@ -176,13 +176,12 @@ class GeneralCommandSimTests(unittest.TestCase):
 
     def test_xprog_setmode_and_status_led_parameter(self) -> None:
         with running_sim("bare") as (_t, client, _p):
-            # Bare now enables XPROG: SETMODE accepts PDI (0), TPI (2) and
-            # UPDI (3), rejects JTAG/unknown/missing mode with FAILED.
+            # Bare enables XPROG: SETMODE accepts PDI (0), JTAG (1), TPI (2)
+            # and UPDI (3), rejects unknown/missing mode with FAILED.
             self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x02").is_ok())
             self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x00").is_ok())
             self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x03").is_ok())
-            client.transact(s.CMD_XPROG_SETMODE, b"\x01",
-                            expect_status=s.STATUS_CMD_FAILED)
+            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x01").is_ok())
             client.transact(s.CMD_XPROG_SETMODE, b"\x04\x00",
                             expect_status=s.STATUS_CMD_FAILED)
             client.transact(s.CMD_XPROG_SETMODE, b"\xff\x00",
@@ -209,6 +208,33 @@ class GeneralCommandSimTests(unittest.TestCase):
                                  bytes([s.PARAM_SCRATCHMONKEY_STATUS_LEDS, 0x0F]))
             self.assertTrue(ok.is_ok())
             self.assertEqual(client.get_parameter(s.PARAM_SCRATCHMONKEY_STATUS_LEDS), 0x0F)
+
+    def test_xprog_jtag_extension_gating_and_no_target_enter(self) -> None:
+        for variant in ("bare", "shield"):
+            with self.subTest(variant=variant), running_sim(variant) as (_t, client, _p):
+                self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x01").is_ok())
+                # Vendor SET_PARAM: variant 1=classic, 2=XMEGA(default);
+                # classic page size must be a power of two <= 256.
+                frame = client.transact(0x50, b"\x07\x09\x01", expect_status=None)
+                self.assertEqual(frame.body, bytes([0x50, 0x07, 0x00]))
+                frame = client.transact(0x50, b"\x07\x09\x03", expect_status=None)
+                self.assertEqual(frame.body, bytes([0x50, 0x07, 0x04]))
+                frame = client.transact(0x50, b"\x07\x09\x02", expect_status=None)
+                self.assertEqual(frame.body, bytes([0x50, 0x07, 0x00]))
+                frame = client.transact(0x50, b"\x07\x0a\x00\x40", expect_status=None)
+                self.assertEqual(frame.body, bytes([0x50, 0x07, 0x00]))
+                frame = client.transact(0x50, b"\x07\x0a\x00\x03", expect_status=None)
+                self.assertEqual(frame.body, bytes([0x50, 0x07, 0x04]))
+                # Data commands and GET_IDCODE are gated before ENTER.
+                for subcmd in (b"\x02", b"\x03\x01\x00\x00\x00\x00\x00\x00",
+                               b"\x05\x01\x00\x00\x00\x00\x00\x01", b"\x06\x01",
+                               b"\x10"):
+                    frame = client.transact(0x50, subcmd, expect_status=None)
+                    self.assertEqual(frame.body[0:3], bytes([0x50, subcmd[0], 0x01]))
+                # No target attached: default IDCODE reads 0 -> ENTER fails cleanly.
+                frame = client.transact(0x50, b"\x01", expect_status=None)
+                self.assertEqual(frame.body, bytes([0x50, 0x01, 0x01]))
+                self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x00").is_ok())
 
     def test_bare_isp_and_hvsp_enter_leave(self) -> None:
         isp_enter = bytes([200, 0, 0, 1, 0, 0x53, 3, 0xAC, 0x53, 0, 0])
@@ -390,13 +416,12 @@ class HvppSimTests(unittest.TestCase):
 class ShieldSimTests(unittest.TestCase):
     def test_shield_xprog_setmode_and_framing(self) -> None:
         with running_sim("shield", "--package=0") as (_t, client, _p):
-            # SETMODE accepts PDI (0), TPI (2) and UPDI (3); JTAG (1) and
+            # SETMODE accepts PDI (0), JTAG (1), TPI (2) and UPDI (3);
             # unknown modes rejected.
             self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x02").is_ok())
             self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x00").is_ok())
             self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x03").is_ok())
-            client.transact(s.CMD_XPROG_SETMODE, b"\x01",
-                            expect_status=s.STATUS_CMD_FAILED)
+            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x01").is_ok())
             client.transact(s.CMD_XPROG_SETMODE, b"\x04",
                             expect_status=s.STATUS_CMD_FAILED)
             client.transact(s.CMD_XPROG_SETMODE, b"",
