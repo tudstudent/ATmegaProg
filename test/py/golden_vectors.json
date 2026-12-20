@@ -1,0 +1,2529 @@
+{
+  "format": "atmegaprog-stk500v2-golden-vectors",
+  "version": 1,
+  "description": "Golden STK500v2 frame vectors for ATmegaProg fork baseline (fbabdbb) and proposed hardened behaviors (analysis/01, analysis/02).",
+  "target_defaults": {
+    "frontend": "bare_atmega64a (package profile 10) unless target_frontend elsewhere",
+    "fake_target_memory": {
+      "signature": "1e9602",
+      "lfuse": "0x62",
+      "hfuse": "0x99",
+      "efuse": "0xff",
+      "lock": "0xff",
+      "osccal": "0x7f",
+      "flash_sample": "11223344",
+      "eeprom_sample": "aabbcc",
+      "note": "Fixture constants for fake target, not datasheet defaults."
+    },
+    "timing": "Assume fake target RDY ready immediately for success vectors."
+  },
+  "conventions": {
+    "frame": "1B | seq | size_hi | size_lo | 0E | body[size] | checksum",
+    "checksum": "XOR of MESSAGE_START, seq, size_hi, size_lo, TOKEN and all body bytes (every byte before checksum).",
+    "response_body": "ATmegaProg and ScratchMonkey response body = [command_echo, status, data...]; XPROG = [0x50, subcmd, status, data...].",
+    "spec_values": {
+      "baseline": "Current ATmegaProg fork HEAD fbabdbb behavior (may contain known bugs; see notes).",
+      "hardened": "Desired/proposed behavior from analysis/01 backlog/analysis/02; implement on named branch."
+    },
+    "expect_values": {
+      "response": "Response frame in response.hex expected.",
+      "drop_no_response": "No response; parser discards/rejects and stays synchronized.",
+      "timeout_drop_then_resync": "No response; after timeout/idle parser accepts valid follow-up frame.",
+      "resync_then_response": "Discard garbage/bad prefix and respond to embedded valid frame.",
+      "unsafe_baseline_no_assert": "Baseline behavior memory-unsafe/undefined; assert canaries/state instead of response."
+    }
+  },
+  "vectors": [
+    {
+      "id": "GEN-SIGNON-001",
+      "category": "general",
+      "title": "CMD_SIGN_ON baseline identity",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 1,
+        "command_name": "CMD_SIGN_ON",
+        "body_hex": "01",
+        "hex": "1b0000010e0115",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "01000853544b3530305f32",
+        "hex": "1b00000b0e01000853544b3530305f3203",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "ATmegaProg returns [0x01,0x00,0x08,'STK500_2']; ScratchMonkey returns 13-char SCRATCHMONKEY. Keep STK500_2 for stock avrdude.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-SIGNON-002",
+      "category": "general",
+      "title": "CMD_SIGN_ON echoes sequence 0x2A",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a74.2"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 42,
+        "command": 1,
+        "command_name": "CMD_SIGN_ON",
+        "body_hex": "01",
+        "hex": "1b2a00010e013f",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 42,
+        "body_hex": "01000853544b3530305f32",
+        "hex": "1b2a000b0e01000853544b3530305f3229",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Response seq must echo request seq.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-001",
+      "category": "general",
+      "title": "GET_PARAMETER PARAM_BUILD_NUMBER_LOW default",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "0380",
+        "hex": "1b0000020e038094",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "030010",
+        "hex": "1b0000030e03001005",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline default value 0x10 (build 0x0110, HW 2, SW 2.10).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-002",
+      "category": "general",
+      "title": "GET_PARAMETER PARAM_BUILD_NUMBER_HIGH default",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "0381",
+        "hex": "1b0000020e038195",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "030001",
+        "hex": "1b0000030e03000114",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline default value 0x01 (build 0x0110, HW 2, SW 2.10).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-003",
+      "category": "general",
+      "title": "GET_PARAMETER PARAM_HW_VER default",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "0390",
+        "hex": "1b0000020e039084",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "030002",
+        "hex": "1b0000030e03000217",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline default value 0x02 (build 0x0110, HW 2, SW 2.10).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-004",
+      "category": "general",
+      "title": "GET_PARAMETER PARAM_SW_MAJOR default",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "0391",
+        "hex": "1b0000020e039185",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "030002",
+        "hex": "1b0000030e03000217",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline default value 0x02 (build 0x0110, HW 2, SW 2.10).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-005",
+      "category": "general",
+      "title": "GET_PARAMETER PARAM_SW_MINOR default",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "0392",
+        "hex": "1b0000020e039286",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "03000a",
+        "hex": "1b0000030e03000a1f",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline default value 0x0A (build 0x0110, HW 2, SW 2.10).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-006",
+      "category": "general",
+      "title": "GET_PARAMETER PARAM_VTARGET default",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "0394",
+        "hex": "1b0000020e039480",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "030032",
+        "hex": "1b0000030e03003227",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline default value 0x32 (build 0x0110, HW 2, SW 2.10).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-007",
+      "category": "general",
+      "title": "GET_PARAMETER PARAM_VADJUST default",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "0395",
+        "hex": "1b0000020e039581",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "030032",
+        "hex": "1b0000030e03003227",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline default value 0x32 (build 0x0110, HW 2, SW 2.10).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-008",
+      "category": "general",
+      "title": "GET_PARAMETER PARAM_OSC_PSCALE default",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "0396",
+        "hex": "1b0000020e039682",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "030001",
+        "hex": "1b0000030e03000114",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline default value 0x01 (build 0x0110, HW 2, SW 2.10).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-009",
+      "category": "general",
+      "title": "GET_PARAMETER PARAM_OSC_CMATCH default",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "0397",
+        "hex": "1b0000020e039783",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "030050",
+        "hex": "1b0000030e03005045",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline default value 0x50 (build 0x0110, HW 2, SW 2.10).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-010",
+      "category": "general",
+      "title": "GET_PARAMETER PARAM_SCK_DURATION default",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "0398",
+        "hex": "1b0000020e03988c",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "030004",
+        "hex": "1b0000030e03000411",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline default value 0x04 (build 0x0110, HW 2, SW 2.10).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-011",
+      "category": "general",
+      "title": "GET_PARAMETER PARAM_RESET_POLARITY default",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "039e",
+        "hex": "1b0000020e039e8a",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "030001",
+        "hex": "1b0000030e03000114",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline default value 0x01 (build 0x0110, HW 2, SW 2.10).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-012",
+      "category": "general",
+      "title": "GET_PARAMETER PARAM_CONTROLLER_INIT default",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "039f",
+        "hex": "1b0000020e039f8b",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "030000",
+        "hex": "1b0000030e03000015",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline default value 0x00 (build 0x0110, HW 2, SW 2.10).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-013",
+      "category": "general",
+      "title": "GET_PARAMETER PARAM_TOPCARD_DETECT default",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "039a",
+        "hex": "1b0000020e039a8e",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "030000",
+        "hex": "1b0000030e03000015",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline default value 0x00 (build 0x0110, HW 2, SW 2.10).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-UNKNOWN-BASE",
+      "category": "general",
+      "title": "GET_PARAMETER unknown param baseline OK/0",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1",
+        "01 P1-10",
+        "02 \u00a71.7.8"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "03aa",
+        "hex": "1b0000020e03aabe",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "030000",
+        "hex": "1b0000030e03000015",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline switch default returns STATUS_CMD_OK value 0.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-GETPARAM-UNKNOWN-HARDENED",
+      "category": "general",
+      "title": "GET_PARAMETER unknown param hardened FAILED",
+      "spec": "hardened",
+      "priority": "P1",
+      "ref": [
+        "01 P1-10",
+        "02 \u00a71.7.8"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 3,
+        "command_name": "CMD_GET_PARAMETER",
+        "body_hex": "03aa",
+        "hex": "1b0000020e03aabe",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "03c0",
+        "hex": "1b0000020e03c0d4",
+        "valid_frame": true,
+        "status": 192,
+        "status_name": "STATUS_CMD_FAILED"
+      },
+      "expect": "response",
+      "notes": "Proposed: STATUS_CMD_FAILED like ScratchMonkey SMoGeneral.cpp:129-131.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-SETPARAM-VTARGET50-BASE",
+      "category": "general",
+      "title": "SET_PARAMETER VTARGET50 baseline",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 2,
+        "command_name": "CMD_SET_PARAMETER",
+        "body_hex": "029432",
+        "hex": "1b0000030e029432b2",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "0200",
+        "hex": "1b0000020e020015",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "VTARGET=50 baseline OK; keep permissive.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-SETPARAM-VTARGET51-BASE",
+      "category": "general",
+      "title": "SET_PARAMETER VTARGET51 baseline",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 2,
+        "command_name": "CMD_SET_PARAMETER",
+        "body_hex": "029433",
+        "hex": "1b0000030e029433b3",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "0200",
+        "hex": "1b0000020e020015",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline permissive; ScratchMonkey rejects !=50; report 01 says keep permissive on bare.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-SETPARAM-SCK-BASE",
+      "category": "general",
+      "title": "SET_PARAMETER SCK baseline",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 2,
+        "command_name": "CMD_SET_PARAMETER",
+        "body_hex": "029802",
+        "hex": "1b0000030e0298028e",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "0200",
+        "hex": "1b0000020e020015",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "1-byte SCK_DURATION stored but unused by fixed bit-bang clock.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-SETPARAM-UNKNOWN-BASE",
+      "category": "general",
+      "title": "SET_PARAMETER UNKNOWN baseline",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 2,
+        "command_name": "CMD_SET_PARAMETER",
+        "body_hex": "022200",
+        "hex": "1b0000030e02220036",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "0282",
+        "hex": "1b0000020e028297",
+        "valid_frame": true,
+        "status": 130,
+        "status_name": "STATUS_SET_PARAM_MISSING"
+      },
+      "expect": "response",
+      "notes": "Unknown set -> STATUS_SET_PARAM_MISSING 0x82 baseline (ScratchMonkey uses FAILED).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-SETPARAM-PARAM2-BASE",
+      "category": "general",
+      "title": "SET_PARAMETER PARAM2 baseline",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 2,
+        "command_name": "CMD_SET_PARAMETER",
+        "body_hex": "02c00002",
+        "hex": "1b0000040e02c00002d1",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "0282",
+        "hex": "1b0000020e028297",
+        "valid_frame": true,
+        "status": 130,
+        "status_name": "STATUS_SET_PARAM_MISSING"
+      },
+      "expect": "response",
+      "notes": "2-byte PARAM2_SCK_DURATION 0xC0: baseline rejected 0x82; hardened accept+ignore OK.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-SETPARAM-PARAM2-HARDENED",
+      "category": "general",
+      "title": "SET_PARAMETER PARAM2 hardened",
+      "spec": "hardened",
+      "priority": "P1",
+      "ref": [
+        "01 P1-10",
+        "02 \u00a71.7.8"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 2,
+        "command_name": "CMD_SET_PARAMETER",
+        "body_hex": "02c00002",
+        "hex": "1b0000040e02c00002d1",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "0200",
+        "hex": "1b0000020e020015",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Proposed compat behavior: accept/ignore extended params with OK.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-SETPARAM-DISCHARGE-BASE",
+      "category": "general",
+      "title": "SET_PARAMETER DISCHARGE baseline",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 2,
+        "command_name": "CMD_SET_PARAMETER",
+        "body_hex": "02a400",
+        "hex": "1b0000030e02a400b0",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "0282",
+        "hex": "1b0000020e028297",
+        "valid_frame": true,
+        "status": 130,
+        "status_name": "STATUS_SET_PARAM_MISSING"
+      },
+      "expect": "response",
+      "notes": "PARAM_DISCHARGEDELAY 0xA4: baseline 0x82; hardened accept+ignore OK.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-SETPARAM-DISCHARGE-HARDENED",
+      "category": "general",
+      "title": "SET_PARAMETER DISCHARGE hardened",
+      "spec": "hardened",
+      "priority": "P1",
+      "ref": [
+        "01 P1-10",
+        "02 \u00a71.7.8"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 2,
+        "command_name": "CMD_SET_PARAMETER",
+        "body_hex": "02a400",
+        "hex": "1b0000030e02a400b0",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "0200",
+        "hex": "1b0000020e020015",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Proposed compat behavior: accept/ignore extended params with OK.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-SETPARAM-RESPOL-BASE",
+      "category": "general",
+      "title": "SET_PARAMETER RESPOL baseline",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 2,
+        "command_name": "CMD_SET_PARAMETER",
+        "body_hex": "029e01",
+        "hex": "1b0000030e029e018b",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "0200",
+        "hex": "1b0000020e020015",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "RESET_POLARITY=1 baseline OK.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-SETDEVICE",
+      "category": "general",
+      "title": "SET_DEVICE_PARAMETERS unknown",
+      "spec": "baseline",
+      "priority": "P2",
+      "ref": [
+        "01 \u00a75.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 4,
+        "command_name": "CMD_SET_DEVICE_PARAMETERS",
+        "body_hex": "044100010101010103000000000000000000000000",
+        "hex": "1b0000150e04410001010101010300000000000000000000000047",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "04c9",
+        "hex": "1b0000020e04c9da",
+        "valid_frame": true,
+        "status": 201,
+        "status_name": "STATUS_CMD_UNKNOWN"
+      },
+      "expect": "response",
+      "notes": "Explicit STATUS_CMD_UNKNOWN baseline.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-OSCCAL",
+      "category": "general",
+      "title": "OSCCAL unsupported",
+      "spec": "baseline",
+      "priority": "P2",
+      "ref": [
+        "01 \u00a75.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 5,
+        "command_name": "CMD_OSCCAL",
+        "body_hex": "05",
+        "hex": "1b0000010e0511",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "05c9",
+        "hex": "1b0000020e05c9db",
+        "valid_frame": true,
+        "status": 201,
+        "status_name": "STATUS_CMD_UNKNOWN"
+      },
+      "expect": "response",
+      "notes": "Explicit STATUS_CMD_UNKNOWN baseline.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-FIRMWARE_UPGRADE",
+      "category": "general",
+      "title": "FIRMWARE_UPGRADE unsupported",
+      "spec": "baseline",
+      "priority": "P2",
+      "ref": [
+        "01 \u00a75.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 7,
+        "command_name": "CMD_FIRMWARE_UPGRADE",
+        "body_hex": "07",
+        "hex": "1b0000010e0713",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "07c9",
+        "hex": "1b0000020e07c9d9",
+        "valid_frame": true,
+        "status": 201,
+        "status_name": "STATUS_CMD_UNKNOWN"
+      },
+      "expect": "response",
+      "notes": "Explicit STATUS_CMD_UNKNOWN baseline.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-LOADADDR-00000000",
+      "category": "general",
+      "title": "LOAD_ADDRESS 0x00000000",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 6,
+        "command_name": "CMD_LOAD_ADDRESS",
+        "body_hex": "0600000000",
+        "hex": "1b0000050e060000000016",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "0600",
+        "hex": "1b0000020e060011",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "32-bit big-endian address; response [06 00].",
+      "open_question": false
+    },
+    {
+      "id": "GEN-LOADADDR-00001234",
+      "category": "general",
+      "title": "LOAD_ADDRESS 0x00001234",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 6,
+        "command_name": "CMD_LOAD_ADDRESS",
+        "body_hex": "0600001234",
+        "hex": "1b0000050e060000123430",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "0600",
+        "hex": "1b0000020e060011",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "32-bit big-endian address; response [06 00].",
+      "open_question": false
+    },
+    {
+      "id": "GEN-LOADADDR-SHORT-BASE",
+      "category": "malformed",
+      "title": "LOAD_ADDRESS truncated body baseline",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 P0-2",
+        "02 \u00a71.7.7"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 6,
+        "command_name": "CMD_LOAD_ADDRESS",
+        "body_hex": "06000012",
+        "hex": "1b0000040e0600001205",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "06c0",
+        "hex": "1b0000020e06c0d1",
+        "valid_frame": true,
+        "status": 192,
+        "status_name": "STATUS_CMD_FAILED"
+      },
+      "expect": "response",
+      "notes": "Baseline reads msgBuffer[1..4] before checking msgLength!=5; then STATUS_CMD_FAILED.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-LOADADDR-SHORT-HARDENED",
+      "category": "malformed",
+      "title": "LOAD_ADDRESS truncated body hardened",
+      "spec": "hardened",
+      "priority": "P1",
+      "ref": [
+        "01 P0-2",
+        "02 \u00a71.7.7"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 6,
+        "command_name": "CMD_LOAD_ADDRESS",
+        "body_hex": "06000012",
+        "hex": "1b0000040e0600001205",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "06c0",
+        "hex": "1b0000020e06c0d1",
+        "valid_frame": true,
+        "status": 192,
+        "status_name": "STATUS_CMD_FAILED"
+      },
+      "expect": "response",
+      "notes": "Same wire response; hardened validates length before reading (canary/no address change).",
+      "open_question": false
+    },
+    {
+      "id": "GEN-CTRLSTACK-VALID",
+      "category": "general",
+      "title": "SET_CONTROL_STACK 32-byte avrdude-style stack",
+      "spec": "baseline",
+      "priority": "P2",
+      "ref": [
+        "01 \u00a76.4",
+        "02 \u00a71.7.6"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 45,
+        "command_name": "CMD_SET_CONTROL_STACK",
+        "body_hex": "2d0e1e0f1f2e3e2f3f4e5e4f5f6e7e6f7f667667776a7a6b7bbefd000100000000",
+        "hex": "1b0000210e2d0e1e0f1f2e3e2f3f4e5e4f5f6e7e6f7f667667776a7a6b7bbefd0001000000005b",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "2d00",
+        "hex": "1b0000020e2d003a",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline accepts/ignores payload; optional control-stack branch stores and validates len=33.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-CTRLSTACK-SHORT-BASE",
+      "category": "malformed",
+      "title": "SET_CONTROL_STACK truncated baseline OK",
+      "spec": "baseline",
+      "priority": "P2",
+      "ref": [
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 45,
+        "command_name": "CMD_SET_CONTROL_STACK",
+        "body_hex": "2d00010203",
+        "hex": "1b0000050e2d000102033d",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "2d00",
+        "hex": "1b0000020e2d003a",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline ignores payload -> OK.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-CTRLSTACK-SHORT-HARDENED",
+      "category": "malformed",
+      "title": "SET_CONTROL_STACK truncated hardened rejected",
+      "spec": "hardened",
+      "priority": "P2",
+      "ref": [
+        "02 \u00a73.4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 45,
+        "command_name": "CMD_SET_CONTROL_STACK",
+        "body_hex": "2d00010203",
+        "hex": "1b0000050e2d000102033d",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "2dc0",
+        "hex": "1b0000020e2dc0fa",
+        "valid_frame": true,
+        "status": 192,
+        "status_name": "STATUS_CMD_FAILED"
+      },
+      "expect": "response",
+      "notes": "Require len 33 (cmd+32) -> FAILED.",
+      "open_question": false
+    },
+    {
+      "id": "PP-ENTER-001",
+      "category": "hvpp",
+      "title": "ENTER_PROGMODE_PP success with ready fake target",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a76.2",
+        "01 P0-4",
+        "02 \u00a73.4F"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 1,
+        "command": 32,
+        "command_name": "CMD_ENTER_PROGMODE_PP",
+        "body_hex": "20640006000a0100",
+        "hex": "1b0100080e20640006000a010055",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 1,
+        "body_hex": "2000",
+        "hex": "1b0100020e200036",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Fields: stabDelay=100, progModeDelay=0, latchCycles=6, toggleVtg=0, powerOffDelay=10, resetDelayMs=1, resetDelayUs=0. Expect >=6 XTAL pulses, D40 off->2us->D39 on, WR/OE high, RDY within 50ms.",
+      "open_question": false
+    },
+    {
+      "id": "PP-ENTER-LATCH0",
+      "category": "hvpp",
+      "title": "ENTER_PROGMODE_PP latchCycles=0 clamped to 6 pulses",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a76.2",
+        "01 P0-4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 1,
+        "command": 32,
+        "command_name": "CMD_ENTER_PROGMODE_PP",
+        "body_hex": "20640000000a0100",
+        "hex": "1b0100080e20640000000a010053",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 1,
+        "body_hex": "2000",
+        "hex": "1b0100020e200036",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "xtalCycles=max(latchCycles,6) (stk500v2.h:926-929); assert exactly 6 XTAL pulses.",
+      "open_question": false
+    },
+    {
+      "id": "PP-ENTER-TRUNC-BASE",
+      "category": "malformed",
+      "title": "ENTER_PROGMODE_PP truncated baseline unsafe",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 P0-2"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 1,
+        "command": 32,
+        "command_name": "CMD_ENTER_PROGMODE_PP",
+        "body_hex": "20640006",
+        "hex": "1b0100040e2064000652",
+        "valid_frame": true
+      },
+      "response": null,
+      "expect": "unsafe_baseline_no_assert",
+      "notes": "Baseline reads stale STKP_* fields without msgLength>=8 check.",
+      "open_question": false
+    },
+    {
+      "id": "PP-ENTER-TRUNC-HARDENED",
+      "category": "malformed",
+      "title": "ENTER_PROGMODE_PP truncated hardened FAILED",
+      "spec": "hardened",
+      "priority": "P0",
+      "ref": [
+        "01 P0-2"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 1,
+        "command": 32,
+        "command_name": "CMD_ENTER_PROGMODE_PP",
+        "body_hex": "20640006",
+        "hex": "1b0100040e2064000652",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 1,
+        "body_hex": "20c0",
+        "hex": "1b0100020e20c0f6",
+        "valid_frame": true,
+        "status": 192,
+        "status_name": "STATUS_CMD_FAILED"
+      },
+      "expect": "response",
+      "notes": "Require msgLength>=8; [20 C0], no pin/HV activity.",
+      "open_question": false
+    },
+    {
+      "id": "PP-LEAVE-001",
+      "category": "hvpp",
+      "title": "LEAVE_PROGMODE_PP safe shutdown",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a76.3"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 2,
+        "command": 33,
+        "command_name": "CMD_LEAVE_PROGMODE_PP",
+        "body_hex": "210000",
+        "hex": "1b0200030e21000035",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 2,
+        "body_hex": "2100",
+        "hex": "1b0200020e210034",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "D39=0 -> 2us -> D40=1, pins inputs, progMode NONE, OK; postDelay currently ignored (optional P1).",
+      "open_question": false
+    },
+    {
+      "id": "PP-LEAVE-DELAYS",
+      "category": "hvpp",
+      "title": "LEAVE_PROGMODE_PP pre/post delay ignored",
+      "spec": "baseline",
+      "priority": "P2",
+      "ref": [
+        "01 \u00a76.3",
+        "01 P1-16"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 2,
+        "command": 33,
+        "command_name": "CMD_LEAVE_PROGMODE_PP",
+        "body_hex": "21050a",
+        "hex": "1b0200030e21050a3a",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 2,
+        "body_hex": "2100",
+        "hex": "1b0200020e210034",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Wire unchanged; optional P1 honor postDelay before response.",
+      "open_question": false
+    },
+    {
+      "id": "PP-ERASE-001-BASE",
+      "category": "hvpp",
+      "title": "CHIP_ERASE_PP pw=0 poll=10 baseline",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a76.5",
+        "01 P1-7",
+        "02 \u00a71.7.5"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 2,
+        "command": 34,
+        "command_name": "CMD_CHIP_ERASE_PP",
+        "body_hex": "22000a",
+        "hex": "1b0200030e22000a3c",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 2,
+        "body_hex": "2200",
+        "hex": "1b0200020e220037",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "pulseWidth=0 -> 1us WR pulse; pollTimeout=10ms; OK when ready.",
+      "open_question": false
+    },
+    {
+      "id": "PP-ERASE-POLL0-BASE",
+      "category": "hvpp",
+      "title": "CHIP_ERASE_PP pw=0 poll=0 baseline",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a76.5",
+        "01 P1-7",
+        "02 \u00a71.7.5"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 2,
+        "command": 34,
+        "command_name": "CMD_CHIP_ERASE_PP",
+        "body_hex": "220000",
+        "hex": "1b0200030e22000036",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 2,
+        "body_hex": "2281",
+        "hex": "1b0200020e2281b6",
+        "valid_frame": true,
+        "status": 129,
+        "status_name": "STATUS_RDY_BSY_TOUT"
+      },
+      "expect": "response",
+      "notes": "Baseline timeout=0 -> false STATUS_RDY_BSY_TOUT even if ready.",
+      "open_question": false
+    },
+    {
+      "id": "PP-ERASE-POLL0-HARDENED",
+      "category": "hvpp",
+      "title": "CHIP_ERASE_PP pw=0 poll=0 hardened",
+      "spec": "hardened",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a76.5",
+        "01 P1-7",
+        "02 \u00a71.7.5"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 2,
+        "command": 34,
+        "command_name": "CMD_CHIP_ERASE_PP",
+        "body_hex": "220000",
+        "hex": "1b0200030e22000036",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 2,
+        "body_hex": "2200",
+        "hex": "1b0200020e220037",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Hardened: pollTimeout==0 skip poll/check ready -> OK; fix off-by-one.",
+      "open_question": false
+    },
+    {
+      "id": "PP-PGMFLASH-C1",
+      "category": "hvpp",
+      "title": "PROGRAM_FLASH_PP 4-byte page mode 0xC1 (not last)",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a76.5",
+        "01 P0-4"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 3,
+        "command": 35,
+        "command_name": "CMD_PROGRAM_FLASH_PP",
+        "body_hex": "230004810a11223344",
+        "hex": "1b0300090e230004810a11223344f7",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 3,
+        "body_hex": "2300",
+        "hex": "1b0300020e230037",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Data low,high per word: 0x2211,0x4433. No trailing loadCommand(0x00) because last-page bit6=0.",
+      "open_question": false
+    },
+    {
+      "id": "PP-PGMFLASH-CF",
+      "category": "hvpp",
+      "title": "PROGRAM_FLASH_PP final page mode 0xCF (last+commit)",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a76.5"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 3,
+        "command": 35,
+        "command_name": "CMD_PROGRAM_FLASH_PP",
+        "body_hex": "230004c10a55667788",
+        "hex": "1b0300090e230004c10a556677883f",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 3,
+        "body_hex": "2300",
+        "hex": "1b0300020e230037",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "mode bit6=1 -> loadCommand(0x00) sent after commit (stk500v2.h:1059-1061).",
+      "open_question": false
+    },
+    {
+      "id": "PP-PGMFLASH-TRUNC-HARDENED",
+      "category": "malformed",
+      "title": "PROGRAM_FLASH_PP size=8 with 2 data bytes hardened rejected",
+      "spec": "hardened",
+      "priority": "P0",
+      "ref": [
+        "01 P0-2",
+        "02 \u00a71.7.11"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 3,
+        "command": 35,
+        "command_name": "CMD_PROGRAM_FLASH_PP",
+        "body_hex": "230008cf0a1122",
+        "hex": "1b0300070e230008cf0a1122cc",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 3,
+        "body_hex": "23c0",
+        "hex": "1b0300020e23c0f7",
+        "valid_frame": true,
+        "status": 192,
+        "status_name": "STATUS_CMD_FAILED"
+      },
+      "expect": "response",
+      "notes": "Baseline reads stale bytes past frame (unsafe). Hardened require msgLength>=5+size and even size -> [23 C0].",
+      "open_question": false
+    },
+    {
+      "id": "PP-RDFLASH-001",
+      "category": "hvpp",
+      "title": "READ_FLASH_PP 4 bytes from address 0",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a76.5"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 4,
+        "command": 36,
+        "command_name": "CMD_READ_FLASH_PP",
+        "body_hex": "240004",
+        "hex": "1b0400030e24000432",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 4,
+        "body_hex": "240011223344",
+        "hex": "1b0400060e24001122334477",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Precondition LOAD_ADDRESS=0, fake flash=11 22 33 44. Body [24 00 11 22 33 44 00] trailing OK (msgLength=size+3).",
+      "open_question": false
+    },
+    {
+      "id": "PP-RDFLASH-BIG-HARDENED",
+      "category": "malformed",
+      "title": "READ_FLASH_PP size=300 > max response capacity hardened rejected",
+      "spec": "hardened",
+      "priority": "P0",
+      "ref": [
+        "01 P0-2",
+        "02 \u00a71.7.11"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 4,
+        "command": 36,
+        "command_name": "CMD_READ_FLASH_PP",
+        "body_hex": "24012c",
+        "hex": "1b0400030e24012c1b",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 4,
+        "body_hex": "24c0",
+        "hex": "1b0400020e24c0f7",
+        "valid_frame": true,
+        "status": 192,
+        "status_name": "STATUS_CMD_FAILED"
+      },
+      "expect": "response",
+      "notes": "Baseline msgLength=303 and writes msgBuffer[2..301] in 285-byte buffer (overflow). Hardened max read 282 -> [24 C0].",
+      "open_question": false
+    },
+    {
+      "id": "PP-PGMEEP-001",
+      "category": "hvpp",
+      "title": "PROGRAM_EEPROM_PP 3 bytes mode 0xC5",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a76.5",
+        "01 P1-11"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 4,
+        "command": 37,
+        "command_name": "CMD_PROGRAM_EEPROM_PP",
+        "body_hex": "250003c50aaabbcc",
+        "hex": "1b0400080e250003c50aaabbcc2d",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 4,
+        "body_hex": "2500",
+        "hex": "1b0400020e250036",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline lacks final loadCommand(0x00) after EEPROM; hardened P1 adds it.",
+      "open_question": false
+    },
+    {
+      "id": "PP-RDEEP-001",
+      "category": "hvpp",
+      "title": "READ_EEPROM_PP 3 bytes from address 0",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a76.5"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 4,
+        "command": 38,
+        "command_name": "CMD_READ_EEPROM_PP",
+        "body_hex": "260003",
+        "hex": "1b0400030e26000337",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 4,
+        "body_hex": "2600aabbcc",
+        "hex": "1b0400050e2600aabbccef",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Body [26 00 AA BB CC 00]; EEPROM address increments per byte.",
+      "open_question": false
+    },
+    {
+      "id": "PP-PGMFUSE-LOW",
+      "category": "hvpp",
+      "title": "PROGRAM_FUSE_PP index 0 value 0x62",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a71.4",
+        "01 \u00a76.5",
+        "01 P0-1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 5,
+        "command": 39,
+        "command_name": "CMD_PROGRAM_FUSE_PP",
+        "body_hex": "2700620005",
+        "hex": "1b0500050e270062000555",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 5,
+        "body_hex": "2700",
+        "hex": "1b0500020e270035",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline BS1=(fuse&1), BS2=(fuse&2). Index 0 -> (BS2,BS1)=(0,0). Read map maps index1->(1,1); confirm ATmega64A datasheet/avrdude selection for write; open_question=False.",
+      "open_question": false
+    },
+    {
+      "id": "PP-PGMFUSE-HIGH",
+      "category": "hvpp",
+      "title": "PROGRAM_FUSE_PP index 1 value 0x99",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a71.4",
+        "01 \u00a76.5",
+        "01 P0-1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 5,
+        "command": 39,
+        "command_name": "CMD_PROGRAM_FUSE_PP",
+        "body_hex": "2701990005",
+        "hex": "1b0500050e2701990005af",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 5,
+        "body_hex": "2700",
+        "hex": "1b0500020e270035",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline BS1=(fuse&1), BS2=(fuse&2). Index 1 -> (BS2,BS1)=(0,1). Read map maps index1->(1,1); confirm ATmega64A datasheet/avrdude selection for write; open_question=True.",
+      "open_question": true
+    },
+    {
+      "id": "PP-PGMFUSE-EXT",
+      "category": "hvpp",
+      "title": "PROGRAM_FUSE_PP index 2 value 0xFF",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a71.4",
+        "01 \u00a76.5",
+        "01 P0-1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 5,
+        "command": 39,
+        "command_name": "CMD_PROGRAM_FUSE_PP",
+        "body_hex": "2702ff0005",
+        "hex": "1b0500050e2702ff0005ca",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 5,
+        "body_hex": "2700",
+        "hex": "1b0500020e270035",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Baseline BS1=(fuse&1), BS2=(fuse&2). Index 2 -> (BS2,BS1)=(1,0). Read map maps index1->(1,1); confirm ATmega64A datasheet/avrdude selection for write; open_question=True.",
+      "open_question": true
+    },
+    {
+      "id": "PP-RDFUSE-LOW",
+      "category": "hvpp",
+      "title": "READ_FUSE_PP index 0 -> 0x62",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a76.5",
+        "01 P0-1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 5,
+        "command": 40,
+        "command_name": "CMD_READ_FUSE_PP",
+        "body_hex": "2800",
+        "hex": "1b0500020e28003a",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 5,
+        "body_hex": "280062",
+        "hex": "1b0500030e28006259",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Mapping index 0 -> (BS2,BS1)=(0,0); response [28 00 62].",
+      "open_question": false
+    },
+    {
+      "id": "PP-RDFUSE-HIGH",
+      "category": "hvpp",
+      "title": "READ_FUSE_PP index 1 -> 0x99",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a76.5",
+        "01 P0-1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 5,
+        "command": 40,
+        "command_name": "CMD_READ_FUSE_PP",
+        "body_hex": "2801",
+        "hex": "1b0500020e28013b",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 5,
+        "body_hex": "280099",
+        "hex": "1b0500030e280099a2",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Mapping index 1 -> (BS2,BS1)=(1,1); response [28 00 99].",
+      "open_question": true
+    },
+    {
+      "id": "PP-RDFUSE-EXT",
+      "category": "hvpp",
+      "title": "READ_FUSE_PP index 2 -> 0xFF",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a76.5",
+        "01 P0-1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 5,
+        "command": 40,
+        "command_name": "CMD_READ_FUSE_PP",
+        "body_hex": "2802",
+        "hex": "1b0500020e280238",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 5,
+        "body_hex": "2800ff",
+        "hex": "1b0500030e2800ffc4",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Mapping index 2 -> (BS2,BS1)=(1,0); response [28 00 FF].",
+      "open_question": true
+    },
+    {
+      "id": "PP-RDFUSE-OOR-BASELINE",
+      "category": "malformed",
+      "title": "READ_FUSE_PP index 5 baseline aliases high fuse",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a78",
+        "01 P0-2"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 5,
+        "command": 40,
+        "command_name": "CMD_READ_FUSE_PP",
+        "body_hex": "2805",
+        "hex": "1b0500020e28053f",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 5,
+        "body_hex": "280099",
+        "hex": "1b0500030e280099a2",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "BS2=fuse>=1 (1), BS1=(fuse&1)==1 (1) -> high fuse 0x99.",
+      "open_question": false
+    },
+    {
+      "id": "PP-RDFUSE-OOR-HARDENED",
+      "category": "malformed",
+      "title": "READ_FUSE_PP index 5 hardened rejected",
+      "spec": "hardened",
+      "priority": "P1",
+      "ref": [
+        "01 P0-2",
+        "01 \u00a78"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 5,
+        "command": 40,
+        "command_name": "CMD_READ_FUSE_PP",
+        "body_hex": "2805",
+        "hex": "1b0500020e28053f",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 5,
+        "body_hex": "28c0",
+        "hex": "1b0500020e28c0fa",
+        "valid_frame": true,
+        "status": 192,
+        "status_name": "STATUS_CMD_FAILED"
+      },
+      "expect": "response",
+      "notes": "Valid fuse indices 0..2 for ATmega64A; else STATUS_CMD_FAILED.",
+      "open_question": false
+    },
+    {
+      "id": "PP-PGMLOCK-001",
+      "category": "hvpp",
+      "title": "PROGRAM_LOCK_PP data 0xFC",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a76.5",
+        "01 P0-1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 5,
+        "command": 41,
+        "command_name": "CMD_PROGRAM_LOCK_PP",
+        "body_hex": "2900fc0005",
+        "hex": "1b0500050e2900fc0005c5",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 5,
+        "body_hex": "2900",
+        "hex": "1b0500020e29003b",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Body [29 00 FC 00 05]; byte1 ignored; open_question on lock byte-select confirm.",
+      "open_question": true
+    },
+    {
+      "id": "PP-RDLOCK-001",
+      "category": "hvpp",
+      "title": "READ_LOCK_PP -> 0xFF",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a76.5",
+        "01 P0-1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 5,
+        "command": 42,
+        "command_name": "CMD_READ_LOCK_PP",
+        "body_hex": "2a00",
+        "hex": "1b0500020e2a0038",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 5,
+        "body_hex": "2a00ff",
+        "hex": "1b0500030e2a00ffc6",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "loadCommand(0x04), BS2=LOW, readByte(BS1=HIGH) -> (0,1)=lock; open_question on hardware confirm.",
+      "open_question": true
+    },
+    {
+      "id": "PP-RDSIG-0",
+      "category": "hvpp",
+      "title": "READ_SIGNATURE_PP index 0 -> 0x1E",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a76.5"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 6,
+        "command": 43,
+        "command_name": "CMD_READ_SIGNATURE_PP",
+        "body_hex": "2b00",
+        "hex": "1b0600020e2b003a",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 6,
+        "body_hex": "2b001e",
+        "hex": "1b0600030e2b001e25",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "ATmega64A signature 1E 96 02; baseline stores signature[0].",
+      "open_question": false
+    },
+    {
+      "id": "PP-RDSIG-1",
+      "category": "hvpp",
+      "title": "READ_SIGNATURE_PP index 1 -> 0x96",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a76.5"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 6,
+        "command": 43,
+        "command_name": "CMD_READ_SIGNATURE_PP",
+        "body_hex": "2b01",
+        "hex": "1b0600020e2b013b",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 6,
+        "body_hex": "2b0096",
+        "hex": "1b0600030e2b0096ad",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "ATmega64A signature 1E 96 02; baseline stores signature[1].",
+      "open_question": false
+    },
+    {
+      "id": "PP-RDSIG-2",
+      "category": "hvpp",
+      "title": "READ_SIGNATURE_PP index 2 -> 0x02",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a76.5"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 6,
+        "command": 43,
+        "command_name": "CMD_READ_SIGNATURE_PP",
+        "body_hex": "2b02",
+        "hex": "1b0600020e2b0238",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 6,
+        "body_hex": "2b0002",
+        "hex": "1b0600030e2b000239",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "ATmega64A signature 1E 96 02; baseline stores signature[2].",
+      "open_question": false
+    },
+    {
+      "id": "PP-RDOSCCAL-001",
+      "category": "hvpp",
+      "title": "READ_OSCCAL_PP -> 0x7F fake calibration",
+      "spec": "baseline",
+      "priority": "P2",
+      "ref": [
+        "01 \u00a76.5"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 6,
+        "command": 44,
+        "command_name": "CMD_READ_OSCCAL_PP",
+        "body_hex": "2c00",
+        "hex": "1b0600020e2c003d",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 6,
+        "body_hex": "2c007f",
+        "hex": "1b0600030e2c007f43",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "command 0x08, addr byte, readByte(HIGH); 0x7F is fake-target fixture value.",
+      "open_question": false
+    },
+    {
+      "id": "PARSE-ZERO-BASE",
+      "category": "parser",
+      "title": "Zero-length body frame baseline wedges/overflow risk",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 P0-2",
+        "01 P1-8",
+        "02 \u00a71.7.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "hex": "1b0000000e15",
+        "seq": 0,
+        "valid_frame": true,
+        "body_hex": ""
+      },
+      "response": null,
+      "expect": "timeout_drop_then_resync",
+      "notes": "SIZE=0 enters GET_DATA with msgLength=0; every later byte is appended without bound until 100ms timeout. No response. Follow-up SIGN_ON after >100ms must recover.",
+      "open_question": false,
+      "followup": {
+        "request_hex": "1b0100010e0114",
+        "response_hex": "1b01000b0e01000853544b3530305f3202",
+        "note": "valid SIGN_ON after >100ms idle."
+      }
+    },
+    {
+      "id": "PARSE-ZERO-HARDENED",
+      "category": "parser",
+      "title": "Zero-length body hardened reject safely",
+      "spec": "hardened",
+      "priority": "P0",
+      "ref": [
+        "01 P1-8",
+        "02 \u00a71.7.1"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "hex": "1b0000000e15",
+        "seq": 0,
+        "valid_frame": true,
+        "body_hex": ""
+      },
+      "response": null,
+      "expect": "drop_no_response",
+      "notes": "Reject instantly (no timer), stay START, never write msgBuffer; immediate follow-up frame works.",
+      "open_question": false,
+      "followup": {
+        "request_hex": "1b0100010e0114",
+        "response_hex": "1b01000b0e01000853544b3530305f3202",
+        "note": "immediate valid SIGN_ON."
+      }
+    },
+    {
+      "id": "PARSE-OVERSIZE-FFFF",
+      "category": "parser",
+      "title": "Oversized header SIZE=0xFFFF dropped/resync",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a74.2"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "hex": "1b00ffff0e00",
+        "valid_frame": false,
+        "note": "declared SIZE=65535, token 0E, trailing 00 junk"
+      },
+      "response": null,
+      "expect": "resync_then_response",
+      "notes": "Rejected at STK_MSG_SIZE_2 (>285), resets START; no response; next valid frame works.",
+      "open_question": false,
+      "followup": {
+        "request_hex": "1b0200010e0117",
+        "response_hex": "1b02000b0e01000853544b3530305f3201",
+        "note": "valid SIGN_ON."
+      }
+    },
+    {
+      "id": "PARSE-OVERSIZE-286",
+      "category": "parser",
+      "title": "Oversized body SIZE=286 (>285) dropped",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a74.2"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "hex": "1b00011e0e060000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c",
+        "seq": 0,
+        "command": 6,
+        "valid_frame": false,
+        "note": "SIZE=286 full body"
+      },
+      "response": null,
+      "expect": "resync_then_response",
+      "notes": "Dropped at size check; no response; follow-up valid frame works.",
+      "open_question": false,
+      "followup": {
+        "request_hex": "1b0300010e0116",
+        "response_hex": "1b03000b0e01000853544b3530305f3200",
+        "note": "valid SIGN_ON."
+      }
+    },
+    {
+      "id": "PARSE-BADCKSUM-BASE",
+      "category": "parser",
+      "title": "Bad checksum baseline silent drop",
+      "spec": "baseline",
+      "priority": "P2",
+      "ref": [
+        "01 \u00a74.2",
+        "02 \u00a71.7.2"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "hex": "1b0700010e0113",
+        "seq": 7,
+        "command": 1,
+        "body_hex": "01",
+        "valid_frame": false
+      },
+      "response": null,
+      "expect": "drop_no_response",
+      "notes": "SIGN_ON seq7 checksum sent 0x13 instead of 0x12; baseline resets to START silently; follow-up seq8 works.",
+      "open_question": false,
+      "followup": {
+        "request_hex": "1b0800010e011d",
+        "response_hex": "1b08000b0e01000853544b3530305f320b",
+        "note": "valid SIGN_ON seq 8."
+      }
+    },
+    {
+      "id": "PARSE-BADCKSUM-HARDENED",
+      "category": "parser",
+      "title": "Bad checksum hardened optional ANSWER_CKSUM_ERROR",
+      "spec": "hardened",
+      "priority": "P2",
+      "ref": [
+        "01 P2",
+        "02 \u00a71.7.2"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "hex": "1b0700010e0113",
+        "seq": 7,
+        "command": 1,
+        "body_hex": "01",
+        "valid_frame": false
+      },
+      "response": {
+        "seq": 7,
+        "body_hex": "b0b0",
+        "hex": "1b0700020eb0b010",
+        "valid_frame": true,
+        "status": 176,
+        "status_name": "STATUS_0xB0"
+      },
+      "expect": "response",
+      "notes": "ScratchMonkey SMoCommand.cpp:118-122 sends body [B0 B0] echoing bad seq; optional, verify avrdude first.",
+      "open_question": false
+    },
+    {
+      "id": "PARSE-TRUNC-TIMEOUT",
+      "category": "parser",
+      "title": "Truncated frame + 100ms timeout + valid frame",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a74.2",
+        "01 P0-4",
+        "02 \u00a73.4B"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "hex": "1b0900010e01",
+        "seq": 9,
+        "command": 1,
+        "body_hex": "01",
+        "valid_frame": false
+      },
+      "response": null,
+      "expect": "timeout_drop_then_resync",
+      "notes": "SIGN_ON seq9 missing checksum (0x17). No response; after >100ms idle parser must accept seq 0x0A.",
+      "open_question": false,
+      "followup": {
+        "request_hex": "1b0a00010e011f",
+        "response_hex": "1b0a000b0e01000853544b3530305f3209",
+        "note": "valid SIGN_ON seq 0A sent >100ms later."
+      }
+    },
+    {
+      "id": "PARSE-GARBAGE-RESYNC",
+      "category": "parser",
+      "title": "Garbage prefix skipped, embedded frame answered",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a74.2",
+        "02 \u00a73.4B"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "hex": "00ff1b0200010e0117",
+        "seq": 2,
+        "command": 1,
+        "body_hex": "01",
+        "valid_frame": false
+      },
+      "response": {
+        "seq": 2,
+        "body_hex": "01000853544b3530305f32",
+        "hex": "1b02000b0e01000853544b3530305f3201",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "resync_then_response",
+      "notes": "Raw hex includes 2 leading garbage bytes 00 FF then valid SIGN_ON seq2.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-UNKNOWN-BASE",
+      "category": "general",
+      "title": "Unknown command 0x99 baseline FAILED",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 P1-9"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 16,
+        "command": 153,
+        "command_name": "CMD_0x99",
+        "body_hex": "99",
+        "hex": "1b1000010e999d",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 16,
+        "body_hex": "99c0",
+        "hex": "1b1000020e99c05e",
+        "valid_frame": true,
+        "status": 192,
+        "status_name": "STATUS_CMD_FAILED"
+      },
+      "expect": "response",
+      "notes": "Baseline final else STATUS_CMD_FAILED.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-UNKNOWN-HARDENED",
+      "category": "general",
+      "title": "Unknown command 0x99 hardened UNKNOWN",
+      "spec": "hardened",
+      "priority": "P1",
+      "ref": [
+        "01 P1-9"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 16,
+        "command": 153,
+        "command_name": "CMD_0x99",
+        "body_hex": "99",
+        "hex": "1b1000010e999d",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 16,
+        "body_hex": "99c9",
+        "hex": "1b1000020e99c957",
+        "valid_frame": true,
+        "status": 201,
+        "status_name": "STATUS_CMD_UNKNOWN"
+      },
+      "expect": "response",
+      "notes": "Proposed STATUS_CMD_UNKNOWN.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-XPROG-SETMODE-BASE",
+      "category": "general",
+      "title": "XPROG_SETMODE baseline FAILED",
+      "spec": "baseline",
+      "priority": "P2",
+      "ref": [
+        "01 \u00a75.5"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 81,
+        "command_name": "CMD_XPROG_SETMODE",
+        "body_hex": "5102",
+        "hex": "1b0000020e510244",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "51c0",
+        "hex": "1b0000020e51c086",
+        "valid_frame": true,
+        "status": 192,
+        "status_name": "STATUS_CMD_FAILED"
+      },
+      "expect": "response",
+      "notes": "No TPI/XPROG in ATmegaProg.",
+      "open_question": false
+    },
+    {
+      "id": "GEN-XPROG-SETMODE-HARDENED",
+      "category": "general",
+      "title": "XPROG_SETMODE hardened UNKNOWN",
+      "spec": "hardened",
+      "priority": "P2",
+      "ref": [
+        "01 P1-9"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 0,
+        "command": 81,
+        "command_name": "CMD_XPROG_SETMODE",
+        "body_hex": "5102",
+        "hex": "1b0000020e510244",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 0,
+        "body_hex": "51c9",
+        "hex": "1b0000020e51c98f",
+        "valid_frame": true,
+        "status": 201,
+        "status_name": "STATUS_CMD_UNKNOWN"
+      },
+      "expect": "response",
+      "notes": "Unhandled command class -> STATUS_CMD_UNKNOWN.",
+      "open_question": false
+    },
+    {
+      "id": "GUARD-BARE-ENTER-ISP",
+      "category": "guard",
+      "title": "ENTER_PROGMODE_ISP on bare -> FAILED (fork guard)",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a75.2",
+        "01 P1-18"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 17,
+        "command": 16,
+        "command_name": "CMD_ENTER_PROGMODE_ISP",
+        "body_hex": "10c8641920005303ac530000",
+        "hex": "1b11000c0e10c8641920005303ac53000022",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 17,
+        "body_hex": "10c0",
+        "hex": "1b1100020e10c0d6",
+        "valid_frame": true,
+        "status": 192,
+        "status_name": "STATUS_CMD_FAILED"
+      },
+      "expect": "response",
+      "notes": "Bare guard returns [10 C0], no pin activity.",
+      "open_question": false
+    },
+    {
+      "id": "GUARD-BARE-ENTER-HVSP",
+      "category": "guard",
+      "title": "ENTER_PROGMODE_HVSP on bare -> FAILED (fork guard)",
+      "spec": "baseline",
+      "priority": "P0",
+      "ref": [
+        "01 \u00a75.4",
+        "01 P1-18"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 17,
+        "command": 48,
+        "command_name": "CMD_ENTER_PROGMODE_HVSP",
+        "body_hex": "306400060101190046",
+        "hex": "1b1100090e30640006010119004600",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 17,
+        "body_hex": "30c0",
+        "hex": "1b1100020e30c0f6",
+        "valid_frame": true,
+        "status": 192,
+        "status_name": "STATUS_CMD_FAILED"
+      },
+      "expect": "response",
+      "notes": "Bare guard returns [30 C0], no pin activity.",
+      "open_question": false
+    },
+    {
+      "id": "GUARD-BARE-READFLASH-ISP-BASE",
+      "category": "guard",
+      "title": "READ_FLASH_ISP on bare baseline not blocked (returns zeros)",
+      "spec": "baseline",
+      "priority": "P1",
+      "ref": [
+        "01 \u00a75.2",
+        "01 P1-18",
+        "02 \u00a71.7.13"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 17,
+        "command": 20,
+        "command_name": "CMD_READ_FLASH_ISP",
+        "body_hex": "14000220",
+        "hex": "1b1100040e1400022036",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 17,
+        "body_hex": "14000000",
+        "hex": "1b1100040e1400000014",
+        "valid_frame": true,
+        "status": 0,
+        "status_name": "STATUS_CMD_OK"
+      },
+      "expect": "response",
+      "notes": "Only enter is guarded; VirtualSPI pins 0 are no-ops/zifRead false -> two zero bytes + trailing OK.",
+      "open_question": false
+    },
+    {
+      "id": "GUARD-BARE-READFLASH-ISP-HARDENED",
+      "category": "guard",
+      "title": "READ_FLASH_ISP on bare hardened rejected",
+      "spec": "hardened",
+      "priority": "P1",
+      "ref": [
+        "01 P1-18",
+        "02 \u00a71.7.13"
+      ],
+      "target_frontend": "bare",
+      "request": {
+        "seq": 17,
+        "command": 20,
+        "command_name": "CMD_READ_FLASH_ISP",
+        "body_hex": "14000220",
+        "hex": "1b1100040e1400022036",
+        "valid_frame": true
+      },
+      "response": {
+        "seq": 17,
+        "body_hex": "14c0",
+        "hex": "1b1100020e14c0d2",
+        "valid_frame": true,
+        "status": 192,
+        "status_name": "STATUS_CMD_FAILED"
+      },
+      "expect": "response",
+      "notes": "Proposed: reject/gate all ISP/HVSP on bare -> [14 C0].",
+      "open_question": false
+    }
+  ]
+}
