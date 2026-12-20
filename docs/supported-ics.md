@@ -197,11 +197,11 @@ Electrical/physical constraints:
 
 ## 4. Bare Mega 2560 fixture specifics (`bare_atmega64a`)
 
-The bare frontend has no ZIF40, no 4053, no OLED and **never generates target VCC**; every interface requires an external target supply (GPP/external bench supply) and a common ground. See [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md), [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md) and [`../FRONTENDS.md`](../FRONTENDS.md).
+The bare frontend has no ZIF40, no 4053, no OLED and **never generates target VCC**; every interface requires an external target VDD supply (5.00 V for classic AVR/HVSP/TPI; 3.30 V for XMEGA) and a common ground. See [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md), [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md) and [`../FRONTENDS.md`](../FRONTENDS.md).
 
 | Interface | Mega pins | Targets | Profile / selection | Power / notes |
 |---|---|---|---|---|
-| HVPP (ATmega64A fixture) | DATA0–7 D22–D29, PAGEL D36, XA1 D35, XA0 D34, BS1 D33, BS2 D37, OE D31, WR D32, RDY D30, XTAL1 D38, D39 12 V enable, D40 reset-low sink | **ATmega64A** only | Fixed fixture profile **10** (`config.h`) | External target VDD + 12 V reset rail via reset driver; target RESET 12 V via D39/D40 non-overlap; no current-sense feedback |
+| HVPP (ATmega64A fixture) | DATA0–7 D22–D29, PAGEL D36, XA1 D35, XA0 D34, BS1 D33, BS2 D37, OE D31, WR D32, RDY D30, XTAL1 D38, D39 12 V enable, D40 reset-low sink | **ATmega64A** only | Fixed fixture profile **10** (`config.h`) | External target VDD + external +12 V reset-driver supply via all-MOSFET reset driver (Q1 IRF9540N/IRF4905 high-side, Q2/Q3 IRLZ44N driver/sink); target RESET 12 V via D39/D40 non-overlap; no current-sense feedback |
 | ISP direct header | **D50–D53** (hardware SPI MISO, MOSI, SCK, RESET) | Classic 5 V AVRs with ISP wired externally (e.g. ATmega328P, ATmega644/1284, ATtiny2313/4313, etc.) | Generic ISP engine; no ZIF profile | External target VCC; 5 V logic |
 | HVSP direct headers | **D44–D49/A8** + `HVPP_Reset` driver | **ATtiny25/45/85** (profile **12**, default) or **ATtiny24/44/84** (profile **13**, build with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13`) | Profile 12 default; profile 13 compile flag | External target VCC; shared `HVPP_Reset` 12 V driver path |
 | XPROG header | **D41 = CLK, D42 = DATA, D43 = TPI RESET** | TPI: ATtiny4/5/9/10/20/40/102/104. PDI: XMEGA with PDI | Fixed XPROG pins; no adapter profile needed | TPI: external VCC (1.8–5.5 V); PDI/XMEGA: **external 3.3 V** + level-safe adapter (Mega is 5 V) |

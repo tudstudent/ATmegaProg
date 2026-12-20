@@ -16,7 +16,7 @@ validate **every protocol engine on real chips**:
 All safety rules in
 [`bringup_checklist.md`](bringup_checklist.md) apply. Use **spare targets
 only**; never connect the original/production chip. Target VCC is **always
-external from GPP-4323 CH2** (the Mega never drives target VCC on this
+from an external target VDD supply** (the Mega never drives target VCC on this
 frontend; logical VCC pin 19 is a no-op). The D39/D40 reset driver is
 documented separately in
 [`bare_reset_driver.md`](bare_reset_driver.md) (SVG/PNG/PDF alongside).
@@ -39,8 +39,8 @@ input/low state by `frontendInit()` and `frontendDisconnect()`.
 | D36 | PC1 | 9 | PAGEL | HVPP | Existing fixture |
 | D37 | PC0 | 13 | BS2 | HVPP | Existing fixture |
 | D38 | PD7 | 17 | XTAL1 (clock out) | HVPP | Existing fixture |
-| D39 | PG2 | — | RESET 12 V switch enable | Reset driver | Active HIGH high-side Q3/Q4 |
-| D40 | PG1 | — | RESET-low sink enable | Reset driver | Active HIGH low-side sink |
+| D39 | PG2 | — | RESET 12 V switch enable | Reset driver | Active HIGH: Q2 IRLZ44N drives Q1 IRF9540N/IRF4905 high-side P-MOSFET |
+| D40 | PG1 | — | RESET-low sink enable | Reset driver | Active HIGH: Q3 IRLZ44N low-side N-MOSFET sink |
 | D41 | PG0 | 21 | XPROG_CLK | TPI / PDI | TPICLK / PDI_CLK (level shift for XMEGA) |
 | D42 | PL7 | 22 | XPROG_DATA | TPI / PDI | TPIDATA / PDI_DATA half-duplex |
 | D43 | PL6 | 23 | XPROG_RESET | TPI only | TPI target RESET; unused for PDI |
@@ -57,20 +57,21 @@ input/low state by `frontendInit()` and `frontendDisconnect()`.
 | D52 | PB1 | 27 | ISP_SCK | ISP | Mega hardware SPI SCK |
 | D53 | PB0 | 24 | ISP_RESET | ISP | Target RESET (active low) |
 | GND | — | 20 | Common ground | all | Hardwired; logical GND 20 no-op |
-| — | — | 19 | External target VCC | all | GPP CH2; logical VCC 19 no-op |
+| — | — | 19 | External target VCC | all | External target VDD supply; logical VCC 19 no-op |
 
 `IDC06_PIN_RESET/MOSI/MISO/SCK` are logical IDs **24/25/26/27** on bare; the
 shield's existing IDC06 constants are unchanged.
 
 ### Bench power and grounding
 
-- **GPP-4323 CH2**: target VDD, set per target (5.00 V for classic AVR / TPI
-  tiny; **3.30 V for XMEGA**), current limit start **0.10 A**. Common GND
-  with Mega 2560 and target.
-- **GPP-4323 CH1**: +12.00 V reset-driver rail, current limit start
-  **0.10 A**; connect only to the reset driver described in
-  [`bare_reset_driver.md`](bare_reset_driver.md) (Q1/Q2 high side). Never
-  connect CH1 to a Mega GPIO or directly to a target pin.
+- **External target VDD supply**: set per target (5.00 V for classic AVR /
+  TPI tiny / HVSP; **3.30 V for XMEGA**), current limit start **0.10 A**.
+  Common ground with Mega 2560 and target.
+- **External +12 V reset-driver supply**: +12.00 V, current limit start
+  **0.10 A**; connect only to the all-MOSFET reset driver described in
+  [`bare_reset_driver.md`](bare_reset_driver.md) (Q1 IRF9540N/IRF4905
+  high-side P-MOSFET driven by Q2 IRLZ44N; Q3 IRLZ44N low-side sink). Never
+  connect the +12 V supply to a Mega GPIO or directly to a target pin.
 - Connect **only the target/fixture under test**; disconnect or leave
   unpowered the other fixture headers. The ATmega64A HVPP fixture and the
   HVSP header share the reset driver output (`HVPP_Reset`); select one with
@@ -90,7 +91,7 @@ shield's existing IDC06 constants are unchanged.
 | D50 | 26 | ISP_MISO | Input | Target MISO |
 | D52 | 27 | ISP_SCK | Output | Target SCK |
 | GND | — | GND | Reference | Target GND(s) |
-| external | — | target VCC | Not Mega-driven | Target VCC/AVCC (5.00 V from CH2) |
+| external | — | target VCC | Not Mega-driven | Target VCC/AVCC (5.00 V from external target VDD supply) |
 
 The bare firmware always forces `targetISP = IDC06`, never calls the ZIF
 package/setupISP table for ISP, and uses the Mega hardware SPI pins D50-D53
@@ -111,8 +112,8 @@ device data; double-check the exact part/package marking before wiring):
 | 6 | PB5 / MOSI | D51 via optional 100-330 ohm series resistor |
 | 7 | PB6 / MISO | D50 via optional 100-330 ohm series resistor |
 | 8 | PB7 / SCK | D52 via optional 100-330 ohm series resistor |
-| 10 | VCC | External 5.00 V (GPP CH2) |
-| 30 | AVCC | External 5.00 V (GPP CH2); tie to VCC |
+| 10 | VCC | External 5.00 V (target VDD supply) |
+| 30 | AVCC | External 5.00 V (target VDD supply); tie to VCC |
 | 11 | GND | Common GND |
 | 31 | GND | Common GND |
 | 32 | AREF | Optional 100 nF to GND (do not drive AREF from 5 V) |
@@ -133,7 +134,7 @@ header without checking its absolute maximum ratings.
 | D42 | 22 | XPROG_DATA | TPIDATA (half-duplex) | PDI_DATA through bidirectional level shifter |
 | D43 | 23 | XPROG_RESET | Target RESET | Not used |
 | GND | — | Common ground | Target GND | Target GND |
-| external | — | VCC | External 5 V (CH2) | **External 3.3 V (CH2) only** |
+| external | — | VCC | External 5 V target VDD supply | **External 3.3 V target VDD supply only** |
 
 Logical `XPROG_PIN_VCC` (19) and `XPROG_PIN_GND` (20) are placeholders and
 no-ops in `frontend_bare.h`: firmware never drives target VCC or GND on this
@@ -155,7 +156,7 @@ pin numbers for its package.
 | DATA | D42 | TPIDATA (bidirectional/half-duplex) |
 | RESET | D43 | Target RESET/active-low reset pin |
 | GND | GND | Target GND |
-| VCC | External CH2 5 V | Target VCC (on before ENTER) |
+| VCC | External 5 V target VDD supply | Target VCC (on before ENTER) |
 
 Optional 100-330 ohm series resistors on D41/D42/D43 and a 100 nF VCC
 decoupling capacitor are recommended. TPI is bit-banged at ~333 kbps nominal
@@ -165,7 +166,7 @@ decoupling capacitor are recommended. TPI is bit-banged at ~333 kbps nominal
 
 **XMEGA outputs are 5 V and XMEGA is a 3.3 V class part (~3.6 V absolute
 maximum). Never connect Mega D41/D42 directly to an XMEGA.** Use an external
-3.3 V target supply from GPP CH2 and a level-safe adapter:
+3.3 V target supply from an external target VDD supply and a level-safe adapter:
 
 - **PDI_DATA (D42, bidirectional half-duplex)**: recommended circuit is a
   2x BSS138 (or equivalent small-signal N-MOSFET) bidirectional MOSFET level
@@ -183,8 +184,8 @@ maximum). Never connect Mega D41/D42 directly to an XMEGA.** Use an external
   series from D41, 2 kohm to GND, giving ~3.3 V from 5 V) plus a Schottky
   clamp diode to the 3.3 V rail. Do not rely on a 5 V-tolerant pin unless
   the exact XMEGA part datasheet explicitly specifies it.
-- **Power/ground**: target VCC/AVCC from external 3.3 V (CH2), target GNDs
-  common with Mega GND; 100 nF decoupling close to the target. Do not connect
+- **Power/ground**: target VCC/AVCC from the external 3.3 V target VDD
+  supply, target GNDs common with Mega GND; 100 nF decoupling close to the target. Do not connect
   D43/RESET (unused for PDI).
 - **Target pins**: connect the level-shifted PDI_CLK to the XMEGA
   RESET/PDI_CLK pin and the bidirectional PDI_DATA to the XMEGA PDI_DATA pin.
@@ -218,11 +219,12 @@ selects the compile-time profile:
 
 All HVSP pins use the same shared serial pins: D44 = SCI (logical 31),
 D45 = SDI (32), D46 = SII (33), D47 = SDO (34). Target VCC is external
-5.00 V from GPP CH2; target GND is common; **target RESET must be connected
-to the existing D39/D40 reset-driver output `HVPP_Reset`**, never to a Mega
-GPIO. The firmware drives D40 sink low during entry and D39/D40 12 V
-high-side for HVSP reset, using the same non-overlapping 2 us dead-time
-sequence as HVPP.
+5.00 V from the external target VDD supply; target GND is common; **target
+RESET must be connected to the existing D39/D40 reset-driver output
+`HVPP_Reset`**, never to a Mega GPIO. The same all-MOSFET all-protocol
+reset driver (Q1 IRF9540N/IRF4905 high-side driven by Q2 IRLZ44N, Q3
+IRLZ44N low-side sink) provides HVSP 12 V/sink reset with the non-overlapping
+2 µs dead-time sequence used by HVPP.
 
 ### Profile 12: ATtiny25/45/85 in 8-pin DIP/SOIC (verify package marking)
 
@@ -235,7 +237,7 @@ sequence as HVPP.
 | 5 | PB0 / MOSI / PEN0 / SDI | D45 (logical 32) |
 | 6 | PB1 / MISO / PEN1 / SII | D46 (logical 33) |
 | 7 | PB2 / SCK / PEN2 / SDO | D47 (logical 34) |
-| 8 | VCC | External 5.00 V (GPP CH2) |
+| 8 | VCC | External 5.00 V (target VDD supply) |
 
 Profile 12 HVSP row (`PEN3,PEN2,PEN1,PEN0,SCI,SDI,SII,SDO`) is
 `{ 0, 34, 33, 32, 31, 32, 33, 34 }`; D48/D49/A8/A9 remain inputs and are not
@@ -246,7 +248,7 @@ ENTER and releases PEN2/SDO to inputs after HV is applied.
 
 | Target DIP pin | Target signal | Connect to |
 |---:|---|---|
-| 1 | VCC | External 5.00 V (GPP CH2) |
+| 1 | VCC | External 5.00 V (target VDD supply) |
 | 2 | PB0 / XTAL1 / CLKI = SCI | D44 (logical 31) |
 | 3 | PB1 / XTAL2 | Leave unconnected |
 | 4 | PB3 / RESET | `HVPP_Reset` reset-driver output (D39/D40 node) |
@@ -281,8 +283,8 @@ driver document and bring-up checklist.
   unpowered/disconnected; never leave multiple targets driven on shared
   pins (especially D44-D47 for HVSP/TPI/PDI/XPROG and the shared reset
   driver output).
-- Target VCC is always external from GPP CH2 and must be set to the right
-  voltage: **5.00 V** for ATmega64A/ATmega644/classic AVR/HVSP/tiny TPI;
+- Target VCC is always from an external target VDD supply and must be set to
+  the right voltage: **5.00 V** for ATmega64A/ATmega644/classic AVR/HVSP/tiny TPI;
   **3.30 V + level-safe adapter** for XMEGA PDI. Never apply 5 V to an
   XMEGA.
 - Never connect `HVPP_Reset` (12 V/sink node) to a Mega GPIO; only D39/D40

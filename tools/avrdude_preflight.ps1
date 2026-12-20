@@ -16,8 +16,9 @@ param(
 #
 # SAFETY:
 #   * Use a SPARE target ONLY. NEVER connect the original chip.
-#   * Supply target VDD from GPP-4323 CH2 at 5.00 V and +12 V from CH1 before
-#     starting avrdude; the bare frontend does not switch target VCC.
+#   * Supply target VDD from the external target VDD supply at 5.00 V and
+#     +12 V from the external reset-driver supply before starting avrdude; the
+#     bare frontend does not switch target VCC.
 #   * This command does not erase, write flash/EEPROM or change fuses/locks.
 #   * Expected output values: signature 1e9602, hfuse 97, lock FC.
 
@@ -38,7 +39,7 @@ $avrdudeArgs = @(
 
 Write-Host "READ-ONLY AVRDUDE PREFLIGHT - SPARE TARGET ONLY - NEVER THE ORIGINAL CHIP" -ForegroundColor Yellow
 Write-Host "Expected on the spare ATmega64A: signature 1e9602, hfuse 97, lock FC"
-Write-Host "Ensure GPP-4323 CH2 target VDD is 5.00 V and CH1 +12 V is present."
+Write-Host "Ensure external target VDD is 5.00 V and external +12 V reset-driver supply is present."
 Write-Host ("Command: avrdude " + ($avrdudeArgs -join " "))
 
 if (-not $Execute) {

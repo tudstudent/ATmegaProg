@@ -110,20 +110,23 @@ describes compile-time capabilities:
     ground);
   - HVSP D44-D49 + A8 (logical 31..37) with compile-time profile 12
     (8-pin ATtiny25/45/85, default) or 13 (14-pin ATtiny24/44/84) selected
-    by `ATMEGAPROG_BARE_HVSP_PACKAGE`; target VCC is external from GPP CH2
-    (`drivesVcc=false`), reset comes from the D39/D40 `HVPP_Reset` driver
-    output, and HVPP ENTER always resets `currentMCUpackage` to profile 10.
+    by `ATMEGAPROG_BARE_HVSP_PACKAGE`; target VCC comes from an external target
+    VDD supply (`drivesVcc=false`), reset comes from the all-MOSFET D39/D40
+    `HVPP_Reset` driver output (Q1 IRF9540N/IRF4905, Q2/Q3 IRLZ44N), and HVPP
+    ENTER always resets `currentMCUpackage` to profile 10.
   - `frontendInit()`/`frontendDisconnect()` release all extended pins to
     input/low while preserving the reset-driver bits and unrelated port bits.
   Supported command families: general, ISP, HVPP, HVSP (incl. STK600
   aliases), XPROG/TPI, XPROG/PDI-XMEGA. There is no UI, ZIF signature
   detection, clock-out, VCC switching or HV fault sense on bare.
   Wiring/circuits: [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
-- **Reset driver**: standalone bare-fixture D39 12 V high-side + D40 low-side
-  sink schematic/BOM/netlist/checks in
-  [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md) (shared
-  by the HVPP ATmega64A fixture and HVSP header through a one-target-at-a-time
-  jumper/selector).
+- **Reset driver**: standalone all-MOSFET bare-fixture schematic/BOM/netlist/
+  equations/checks in
+  [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md): D39
+  drives Q2 IRLZ44N which switches Q1 IRF9540N (or IRF4905) P-MOSFET 12 V
+  high-side; D40 drives Q3 IRLZ44N low-side sink through R7 1 kΩ / R8 10 kΩ
+  with R6 330 Ω 0.5 W overlap limiter (shared by the HVPP ATmega64A fixture
+  and HVSP header through a one-target-at-a-time jumper/selector).
 
 ## Session state
 

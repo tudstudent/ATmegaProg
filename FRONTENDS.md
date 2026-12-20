@@ -31,7 +31,7 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | XPROG/TPI (reduced-core tinyAVR) | yes via ZIF XPROG adapter | yes via direct D41/D42/D43 header, external VCC |
 | XPROG/PDI (XMEGA NVM) | yes via ZIF XPROG adapter | yes via D41/D42 + external 3.3 V + level-safe adapter |
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
-| Target VCC switching | yes | no (target VDD always external from GPP CH2) |
+| Target VCC switching | yes | no (target VDD always from an external target VDD supply) |
 | HV fault sense (`VPP_CSENSE`) / clock-out | yes | no (fault sense always false; no clock-out) |
 
 Not supported on either frontend: UPDI, JTAG, debugWIRE, and the XMEGA PDI
@@ -93,14 +93,14 @@ for the host harness and test layers.
 | RDY/BSY | D30 | PC7 (input) | 16 |
 | XTAL1 (clock out) | D38 | PD7 | 17 |
 | RESET placeholder (external reset driver) | — | — | 18 |
-| VCC placeholder (external GPP CH2) | — | — | 19 |
+| VCC placeholder (external target VDD supply) | — | — | 19 |
 | GND placeholder (hardwired) | — | — | 20 |
-| RESET 12 V switch enable | D39 | PG2, active HIGH (Q3/Q4 2SA1943 high-side) | — |
-| RESET-low sink enable | D40 | PG1, active HIGH (low-side NPN/NFET) | — |
+| RESET 12 V switch enable | D39 | PG2, active HIGH (Q2 gate → Q1 IRF9540N P-MOSFET high-side, R2 10 kΩ pull-up) | — |
+| RESET-low sink enable | D40 | PG1, active HIGH (Q3 IRLZ44N N-MOSFET low-side sink via R7 1 kΩ / R8 10 kΩ pulldown) | — |
 
-Target VDD is **not** driven by the Mega in this frontend: the GPP-4323 CH2
-rail supplies it (controlled from the host script), and `VCC` writes are
-no-ops. GND is common.
+Target VDD is **not** driven by the Mega in this frontend: an **external
+target VDD supply** (5.00 V for classic AVR/HVSP/TPI; 3.30 V for XMEGA)
+supplies it, and `VCC` writes are no-ops. GND is common.
 
 ### Extended bare pins (all protocols)
 
@@ -163,10 +163,10 @@ Override with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` (add to PlatformIO
 `handleEnterProgmodeHvsp` sets `currentMCUpackage = ATMEGAPROG_BARE_HVSP_PACKAGE`
 on bare before setup; `handleEnterProgmodePp` always sets
 `currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE` (10) so switching
-HVSP→HVPP in one session works. Target VCC is external from GPP CH2 (the
-`drivesVcc=false` path skips VCC toggling); target RESET must be jumpered to
-the existing `HVPP_Reset` reset-driver output. Only one reset-driver target
-at a time.
+HVSP→HVPP in one session works. Target VCC is from an external target VDD
+supply (the `drivesVcc=false` path skips VCC toggling); target RESET must be
+jumpered to the existing `HVPP_Reset` reset-driver output. Only one
+reset-driver target at a time.
 
 ### Reset sequencing
 
@@ -177,8 +177,9 @@ active-high 12 V switch:
 - apply 12 V: D40 = 0, 2 µs dead time, D39 = 1
 - remove 12 V/hold reset low: D39 = 0, 2 µs, D40 = 1
 
-The standalone fixture schematic (D39 high-side switch + D40 low-side sink,
-BOM, netlist and bring-up checks) is in
+The standalone all-MOSFET fixture schematic (Q1 IRF9540N/IRF4905 high-side
+P-MOSFET driven by Q2 IRLZ44N from D39, Q3 IRLZ44N low-side sink from D40;
+BOM, netlist, equations and bring-up checks) is in
 [`docs/hardware/bare_reset_driver.md`](docs/hardware/bare_reset_driver.md)
 ([SVG](docs/hardware/bare_reset_driver.svg) /
 [PNG](docs/hardware/bare_reset_driver.png) /
@@ -213,9 +214,10 @@ python tools\serial_smoke.py --self-test
 python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
 ```
 
-- Supply target VDD from GPP CH2 (5.00 V classic/TPI/HVSP; **3.30 V XMEGA**)
-  before starting; the bare frontend does not switch target VCC.
-- GPP CH1 provides the 12 V rail for the external reset driver only.
+- Supply target VDD from the external target VDD supply (5.00 V
+  classic/TPI/HVSP; **3.30 V XMEGA**) before starting; the bare frontend does
+  not switch target VCC.
+- Use a separate external +12 V reset-driver supply for the reset driver only.
 - Expected values on the spare ATmega64A: signature `1e9602`, hfuse `97`,
   lock `FC`; ATmega644 expected signature `1e9609`; ATtiny85 `1e930b`,
   ATtiny84 `1e930c`.
