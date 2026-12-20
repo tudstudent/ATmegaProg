@@ -6,7 +6,7 @@ param(
 # One-command wrapper for all host-side checks:
 #   1. make -C test all            (host_tests_{bare,shield}, sim_main_{bare,shield})
 #   2. make -C test check          (C++ tests)
-#   3. python -m unittest ...      (simulator integration tests)
+#   3. python -m unittest ...      (simulator integration + golden vector + tools tests)
 #   4. python tools/check_size.py  (firmware size + symbol assertions)
 #
 # Offline; needs MinGW g++/make, Python 3 and (for the size gate) PlatformIO.
@@ -55,9 +55,13 @@ try {
   & $makeCmd.Source -C test check 2>&1 | ConvertTo-LogLine
   if ($LASTEXITCODE -ne 0) { throw "C++ host tests failed (exit $LASTEXITCODE)" }
 
-  Write-Output "== [3/4] Running Python simulator integration tests =="
+  Write-Output "== [3/4] Running Python simulator / golden vector tests =="
   & $pyCmd.Source -m unittest discover -s test/py -p "test_*.py" -v 2>&1 | ConvertTo-LogLine
   if ($LASTEXITCODE -ne 0) { throw "Python simulator tests failed (exit $LASTEXITCODE)" }
+
+  Write-Output "== [3b/4] Running tools serial-smoke unit tests =="
+  & $pyCmd.Source -m unittest discover -s tools -p "test_*.py" -v 2>&1 | ConvertTo-LogLine
+  if ($LASTEXITCODE -ne 0) { throw "Tools unit tests failed (exit $LASTEXITCODE)" }
 
   if (-not $SkipSize) {
     Write-Output "== [4/4] Firmware size / symbol gate =="
