@@ -5,8 +5,10 @@
   HVSP commands 0x30-0x3C plus STK600 aliases 0x3D/0x3E (enter/leave).
   Available on both frontends: shield uses ZIF HVSP packages (e.g. package 4),
   bare uses its direct HVSP header profiles (ATMEGAPROG_BARE_HVSP_PACKAGE:
-  12 = 8-pin ATtiny25/45/85 default, 13 = 14-pin ATtiny24/44/84) with external
-  target VCC from external supply and RESET via the D39/D40 reset-driver output.
+  12 = 8-pin ATtiny family wiring default, 13 = 14-pin ATtiny family wiring)
+  with external target VCC and RESET via the D39/D40 reset-driver output.
+  Any HVSP-capable part can be wired to the direct header through a passive
+  adapter matching the chosen profile's fixture pin positions.
 
   Hardened rules:
   - ENTER (0x30/0x3D) is not session-gated; it validates length >= 9 before
@@ -24,8 +26,14 @@
     10 us each), HV on via frontendHvOn, 10 us fault check (fault -> HvOff,
     setupHVxP(false), frontendDisconnect, FAILED), resetDelayMs +
     resetDelayUs*10 after HV, 300 us (>= 50 us) wait, then release PEN2/SDO
-    to inputs and set progMode HVSP. stabDelay, cmdexeDelay, latchCycles and
-    toggleVtg are parsed/stored only (ignored, like ScratchMonkey/HVPP).
+    to inputs and set progMode HVSP. stabDelay, cmdexeDelay and toggleVtg are
+    parsed/stored only. latchCycles selects the ATtiny15L 16-pulse SCI clock
+    mode when >= 16 (avrdude t15 latchcycles=16; ATtiny15L datasheet 1187H
+    HVSP section); standard HVSP parts use latchCycles=1.
+
+  Authoritative references: Microchip AVR068 (STK500v2 protocol), avrdude
+  git src/avrdude.conf.in + src/stk500v2.c, and Microchip ATtiny datasheets
+  (ATtiny15L DS1187H, ATtiny24/44/84 DS8006, ATtiny25/45/85 DS2586, etc.).
   - LEAVE has no delay fields in AVR068/ScratchMonkey HVSP; body is ignored
     (min length 1), safe HvOff/setupHVxP(false)/frontendDisconnect is applied.
   - PROGRAM_FLASH/READ_FLASH: size even; PROGRAM_FLASH supports page mode
@@ -95,8 +103,9 @@ void handleEnterProgmodeHvsp(Session& s) {
   if (!requireLength(s, kHvspEnterMinLength)) return;
 
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
-  // Bare frontend has no ZIF package selection: automatically use the
-  // compile-time bare HVSP profile (12 = 8-pin, 13 = 14-pin).
+  // Bare frontend uses its compile-time direct-header HVSP wiring preset
+  // (12 = 8-pin positions, 13 = 14-pin positions); any HVSP part can be
+  // wired to that header through a passive adapter.
   s.currentMCUpackage = ATMEGAPROG_BARE_HVSP_PACKAGE;
 #endif
 
@@ -109,7 +118,7 @@ void handleEnterProgmodeHvsp(Session& s) {
   s.STKP_stabDelay = s.msgBuffer[1];      // parsed/stored only (ignored)
   s.STKP_cmdexeDelay = s.msgBuffer[2];    // parsed/stored only (ignored)
   s.STKP_synchLoops = s.msgBuffer[3];     // syncCycles: SCI sync pulses
-  s.STKP_latchCycles = s.msgBuffer[4];    // parsed/stored only (no XTAL pin)
+  s.STKP_latchCycles = s.msgBuffer[4];    // >=16 selects ATtiny15 16-pulse SCI mode
   s.STKP_toggleVtg = s.msgBuffer[5];      // parsed/stored only (ignored)
   s.STKP_powerOffDelay = s.msgBuffer[6];  // ms VCC off delay (shield)
   s.STKP_resetDelayMs = s.msgBuffer[7];   // ms after HV applied
