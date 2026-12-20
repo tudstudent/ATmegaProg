@@ -15,6 +15,10 @@ validate **every protocol engine on real chips**:
 - Optional UPDI parts (tinyAVR 0/1/2, megaAVR 0, AVR-Dx, etc.): UPDI via the
   same XPROG header **D42 DATA only** with external target VCC (5 V or 3.3 V
   per part; level-safe adapter for 3.3 V parts) and an external DATA pull-up
+- Optional JTAG targets: classic AVR JTAG (5 V) or XMEGA JTAG (3.3 V) via
+  the direct **D4 TCK, D5 TMS, D6 TDI, D7 TDO** header with external target
+  VCC and a level-safe adapter for XMEGA (section 3a and
+  [`jtag_adapter.md`](jtag_adapter.md))
 
 All safety rules in
 [`bringup_checklist.md`](bringup_checklist.md) apply. Use **spare targets
@@ -44,6 +48,10 @@ input/low state by `frontendInit()` and `frontendDisconnect()`.
 | D38 | PD7 | 17 | XTAL1 (clock out) | HVPP | Fixed-signal HVPP fixture |
 | D39 | PG2 | — | RESET 12 V switch enable | Reset driver | Active HIGH: Q2 IRLZ44N drives Q1 IRF9540N/IRF4905 high-side P-MOSFET |
 | D40 | PG1 | — | RESET-low sink enable | Reset driver | Active HIGH: Q3 IRLZ44N low-side N-MOSFET sink |
+| D4 | PG5 | 41 | JTAG_TCK | JTAG | TCK output (classic AVR 5 V direct; XMEGA 3.3 V via level-safe adapter) |
+| D5 | PE3 | 42 | JTAG_TMS | JTAG | TMS output |
+| D6 | PH3 | 43 | JTAG_TDI | JTAG | TDI output |
+| D7 | PH4 | 44 | JTAG_TDO | JTAG | TDO input; target drives via external wiring (high-Z on Mega) |
 | D41 | PG0 | 21 | XPROG_CLK | TPI / PDI | TPICLK / PDI_CLK (level shift for XMEGA); unused by UPDI |
 | D42 | PL7 | 22 | XPROG_DATA | TPI / PDI / UPDI | TPIDATA / PDI_DATA / UPDI_DATA half-duplex (UPDI single-wire open-drain) |
 | D43 | PL6 | 23 | XPROG_RESET | TPI only | TPI target RESET; unused for PDI/UPDI |
@@ -406,6 +414,24 @@ pending.**
   smoke helper yet; hardware checks require a custom/generic STK500v2/XPROG
   client (or the host simulator/tests). Exact UPDI commands/parameters are in
   [`../protocol-reference.md`](../protocol-reference.md).
+
+### JTAG direct header (D4-D7; external target VCC only)
+
+| Mega pin | Logical ID | Signal | Direction | Notes |
+|---|---:|---|---|---|
+| D4 | 41 | JTAG_TCK | Mega output | Test clock (idle low, ~250 kHz bit-bang) |
+| D5 | 42 | JTAG_TMS | Mega output | Test mode select (idle high; 5+ clocks HIGH = TAP reset) |
+| D6 | 43 | JTAG_TDI | Mega output | Test data in, LSB first |
+| D7 | 44 | JTAG_TDO | Mega input | Test data out sampled at rising TCK |
+| GND | — | common ground | reference | Hardwired; logical GND placeholder 20 no-op |
+
+External target VCC is never driven by the Mega (logical VCC placeholder 19
+no-op). Classic 5 V AVR JTAG can be wired directly with optional 33–100 Ω
+series resistors. **XMEGA is 3.3 V: do not connect 5 V Mega outputs directly
+to its TCK/TMS/TDI pins** — use a 3.3 V buffer/level shifter powered from the
+external 3.3 V target supply (and ideally level-shift TDO back as well).
+Never apply 12 V to JTAG pins. Details, wiring rules and host interface are in
+[`jtag_adapter.md`](jtag_adapter.md).
 
 ## 4. HVSP direct header (wiring presets 12 / 13)
 

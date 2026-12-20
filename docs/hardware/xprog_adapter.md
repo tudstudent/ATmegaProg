@@ -15,10 +15,21 @@ AVR-Dx and related parts) are implemented and compiled for shield and bare.
   requires a level-safe adapter (Mega outputs 5 V, XMEGA is 3.3 V)** — see
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
 
-Capabilities in `FrontendCaps` are `hasTpi = true`, `hasPdi = true` and
-`hasUpdi = true` on both frontends. Engine sources: `src/targets/tpi.*`,
-`src/targets/pdi.*`, `src/targets/xmega_nvm.*`, `src/targets/updi.*`,
-`src/targets/updi_nvm.*`.
+Capabilities in `FrontendCaps` are `hasTpi = true`, `hasPdi = true`,
+`hasUpdi = true` and `hasJtag = true` on both frontends. Engine sources:
+`src/targets/tpi.*`, `src/targets/pdi.*`, `src/targets/xmega_nvm.*`,
+`src/targets/updi.*`, `src/targets/updi_nvm.*`, `src/targets/jtag_tap.*`,
+`src/targets/jtag.*`, `src/targets/classic_jtag.*`.
+
+**JTAG uses separate direct-wire pins, not the XPROG CLK/DATA/RESET adapter:**
+shield logical ZIF pins 5 TCK / 6 TMS / 7 TDI / 8 TDO / 40 GND (VCC pin 1 kept
+input/high-Z), bare D4 TCK / D5 TMS / D6 TDI / D7 TDO (GND hardwired, VCC
+placeholder no-op). XMEGA JTAG (XPROG mode `1`, default variant `2`) runs the
+same PDI controller byte protocol through 9-bit PDICOM frames; classic AVR
+JTAG (variant `1`) uses the AVR JTAG TAP instructions. Failure/timeout paths
+send double-BREAK resynchronization for XMEGA and release all pins on LEAVE.
+See [`jtag_adapter.md`](jtag_adapter.md) for the JTAG pin maps, level safety
+and host interface; the XPROG adapter below remains for TPI/PDI/UPDI.
 
 ## Pin mapping
 

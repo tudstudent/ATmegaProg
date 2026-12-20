@@ -84,6 +84,10 @@ Primary protocol references: Microchip AVR068, avrdude git (`src/avrdude.conf.in
 | HVSP_SCI/SDI/SII/SDO | PORTL PL5..PL2 | D44..D47 | out/in (SDO input) |
 | HVSP_PEN0/PEN1 | PORTL PL1..PL0 | D48..D49 | out (profile 13) |
 | HVSP_PEN2/PEN3 | PORTK PK0..PK1 | A8/A9 | out/reserved (profile 13) |
+| JTAG TCK | PORTG PG5 | D4 | out (logical 41) |
+| JTAG TMS | PORTE PE3 | D5 | out (logical 42) |
+| JTAG TDI | PORTH PH3 | D6 | out (logical 43) |
+| JTAG TDO | PORTH PH4 | D7 | **input** (logical 44; target drives via `driveExternal`) |
 
 Control byte from PORTC: `bit0=BS2, bit1=PAGEL, bit2=XA1, bit3=XA0, bit4=BS1, bit5=WR, bit6=OE, bit7=RDY`.
 `zifWrite(logical)` updates only the mapped bit; `dataWrite()` writes bits individually via PORTA bit sets
@@ -93,6 +97,8 @@ Control byte from PORTC: `bit0=BS2, bit1=PAGEL, bit2=XA1, bit3=XA0, bit4=BS1, bi
 
 - Logical ZIF pin `p` (1..48) → port index `p>>3` (0=PF,1=PK,2=PL,3=PC,4=PA,5=PB), bit `p&7`
   (`frontend_shield.h:34-57`). Package offset (`getOffsetPin`) is applied to table pins before pin events.
+  JTAG uses logical ZIF pins 5 TCK (PF5), 6 TMS (PF6), 7 TDI (PF7), 8 TDO (PK0 input) and 40 GND (PB0);
+  logical VCC pin 1 (PF1) is asserted never driven during JTAG sessions.
 - `HVxP_ON_12V` = Arduino D9 (active **low** = 12 V on), `SELA/SELB/SELC` = D6/D7/D8, `VPP_CSENSE` = D2 input,
   `HV_apply(p)` truth table (`frontend_shield.h:103-135`): always D9=HIGH (HV off) first, then (SELA,SELB,SELC):
   9→000, 31→100, 10→010, 1→110, 41→001, 4→101, other→111. `frontendHvOn(p)` calls `HV_apply(p)` then D9=LOW.
@@ -512,6 +518,63 @@ and schedule its own 8E2 response bit stream). It works unchanged on both fronte
   shield or bare; VCC/GND/CLK/RESET are set to input/no-op placeholders as
   appropriate for UPDI.
 
+## 3b. JTAG fake targets (`test/host/fake_jtag_tap.h`, `fake_xmega_jtag_target.h`)
+
+Purpose: bit-level IEEE 1149.1 TAP + classic AVR/XMEGA JTAG targets on the
+frontend `JTAG_PIN_TCK/TMS/TDI/TDO` logical pins (shield ZIF 5/6/7/8; bare
+D4-D7/PG5/PE3/PH3/PH4). The fake observes port/DDR writes through
+`hosthal::setPinObserver`, derives TCK/TMS/TDI levels from the fake port
+registers (output enabled AND port bit set), advances a 16-state TAP on TCK
+rising edges, samples TMS/TDI at rising edges, and drives TDO through
+`hosthal::driveExternal` on TCK falling edges (so TDO is stable at the next
+rising edge as on AVR/XMEGA hardware). Every port write also checks that the
+mapped VCC pin is never output (`vccEverOutput()`).
+
+- **Common TAP base (`FakeJtagTap`):** 16 TAP states, default IR selection
+  after Test-Logic-Reset (classic `IDCODE=1`; XMEGA `IDCODE=3`), 4-bit IR
+  capture pattern `0x1` and LSB-first shift, generic DR shift register with
+  input accumulation, 32-bit IDCODE capture, `onTckRise` captures in
+  Capture-DR/Capture-IR and updates in Update-DR/Update-IR, `onTckFall`
+  drives TDO in Shift-IR/Shift-DR. Exposes TAP state, IR, rising-edge count,
+  VCC-drive observation.
+- **Classic AVR target (`FakeClassicJtagTarget`):** IDCODE default
+  `0x0970203F` (ATmega128 part `0x9702`, Atmel `0x01F`, LSB 1), configurable;
+  `PROG_ENABLE` 16-bit magic `0xA370` (clears on `0x0000`, records writes);
+  `AVR_RESET` 1-bit; `PROG_COMMANDS` 15-bit register with previous-result
+  capture and instruction decoding per ATmega128 Table 130: command select
+  `0x2300|cmd`, address loads `0x0B00/0x0700/0x0300`, data load
+  `0x1300/0x1700`, chip erase `0x2380/0x3180/0x3380/0x3380`, flash page
+  write sequence `0x3700/0x3500/0x3700/0x3700`, EEPROM latch
+  `0x3700/0x7700/0x3700` + page write `0x3300/0x3100/0x3300/0x3300`, fuse
+  low/high/ext and lock sequences, read requests (`0x2302` flash via page
+  read, `0x2303` EEPROM, `0x2304` fuse/lock, `0x2308` signature/calibration),
+  result bit 9 = ready (`0x0200`) with `setBusyPolls()`/`setBusyForever()`.
+  `PROG_PAGELOAD` (IR 6) accumulates bytes LSB-first into a page buffer in
+  Shift-DR; `PROG_PAGEREAD` (IR 7) outputs 8 latency bits (ignored) then
+  page bytes LSB-first. Flash is `512 B`, EEPROM `256 B`, fuses/lock/signature/
+  OSCCAL; page programming is AND-only (NOR flash) after chip erase.
+  Observations: memory, erase/page/fuse/lock write counts, poll scans,
+  page-load bytes/bits, page-read bits, IR/DR update counts, prog enable/reset
+  writes, VCC output.
+- **XMEGA JTAG target (`FakeXmegaJtagTarget`):** IDCODE default
+  `0x04C9703F` (Atmel `0x01F`, LSB 1) on IR `0x3`; IR `0x7` selects the
+  9-bit PDICOM data register; IR `0xF` BYPASS. PDICOM full-duplex frames:
+  host frame 9 bits (LSB-first), even parity validated (inverted-parity
+  frames are special: `0x1BB` BREAK resets PDI to RX and counts breaks,
+  `0x1DB` DELAY repeated while a response is delayed, `0x1EB` EMPTY returned
+  when PDI is in RX/no response). Response queue bytes are framed as data +
+  even parity; `setDelayFrames()` injects DELAY frames before the first
+  response byte, `setDropReads(true)` models a missing/EMPTY response. On
+  Update-DR valid RX frames feed the PDI controller byte engine: LDCS/STCS
+  STATUS/RESET/CTRL, KEY + 8-byte key check (`keyAllowed`), LDS/STS 4-byte,
+  ST pointer direct, LD indirect/indirect PI, REPEAT, ST indirect PI, plus
+  the NVM controller at configurable `setNvmBase()` (default `0x010001C0`)
+  with the same register/page-buffer/memory model as the PDI fake (app/boot/
+  usersig/fuse/lock/EEPROM regions, chip/section/page erase, flash/EEPROM
+  page writes, fuse/lock byte writes, CRC DAT0..2 configurable, busy/forever).
+  Observations: break/PDICOM frame counts, parity errors, delay frames sent,
+  key match/NVMEN, last NVM command/log/counts, reset reg/cleared, VCC output.
+
 ## 4. Model checklist for implementation
 
 - [ ] Attached to HAL port bank; emits the trace format of §0.4; deterministic virtual time only.
@@ -523,4 +586,5 @@ and schedule its own 8E2 response bit stream). It works unchanged on both fronte
 - [ ] ISP full memory model not linked; host ISP tests use scripted HAL SPI responses / event traces per §2.
 - [x] HVSP fake target per ?3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).
 - [x] UPDI fake target per ?3a implemented in `test/host/fake_updi_target.h` (virtual-time 8E2 UART, BREAK/double-BREAK, Data Link instructions, SIB/key/lock/NVMCTRL v0/v2..v6, error injection; used by `test_updi_*.cpp` on both frontends).
+- [x] JTAG fake targets per ?3b implemented in `test/host/fake_jtag_tap.h` (TAP + classic AVR) and `test/host/fake_xmega_jtag_target.h` (XMEGA PDICOM/NVM) (used by `test_jtag_tap_classic.cpp` / `test_jtag_xmega.cpp` on both frontends; VCC never-driven and pin-map safety covered).
 - [ ] C++ assertion helpers for trace ordering, edge counts, pulse widths, memory snapshots; JSON trace lines printable by simulator for Python tests.

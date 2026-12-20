@@ -7,13 +7,13 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **211** C++ tests in `host_tests_bare` and **204** in
-`host_tests_shield` (0 failed); **30** Python tests in `test/py` (including
-the golden vector suite and UPDI SETMODE/SET_PARAM simulator checks, 0
+Current host results: **221** C++ tests in `host_tests_bare` and **214** in
+`host_tests_shield` (0 failed); **31** Python tests in `test/py` (including
+the golden vector suite and UPDI/JTAG SETMODE/SET_PARAM simulator checks, 0
 skipped); **17** tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke;
-no dedicated UPDI smoke helper yet); all PlatformIO size/symbol checks pass.
-The bare frontend now enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
-XPROG), so the protocol suites run on both frontends. Hardware bring-up is still pending
+no dedicated UPDI/JTAG smoke helper yet); all PlatformIO size/symbol checks
+pass. The bare frontend enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/
+UPDI/JTAG/XPROG), so the protocol suites run on both frontends. Hardware bring-up is still pending
 (see [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
 
 No source files under `src/` are modified or mocked in place: the AVR-only
@@ -116,6 +116,15 @@ test/
 │   ├── test_updi_enter.cpp          UPDI pins/VCC safety/BREAK/double-BREAK/SIB/key/enter/leave, locked/unlock, timeouts/errors
 │   ├── test_updi_mem.cpp            UPDI DATA/SIB reads, flash/EEPROM/userrow/fuse/lock writes, page-size/bounds, PHY errors, >256-byte pages
 │   ├── test_updi_erase.cpp          UPDI NVMCTRL v0/v2/v3/v4/v5/v6 command matrix + all erase types/page-size validation/CRC
+│   ├── jtag_test_utils.h            JTAG/XPROG request builders, variant/page-size/ENTER helpers, READ_MEM payload helper
+│   ├── fake_jtag_tap.h              bit-level IEEE 1149.1 TAP + classic AVR JTAG target (IDCODE, PROG_ENABLE 0xA370,
+│   │                                PROG_COMMANDS Table 130, virtual page load/read, memory/fuses/lock, busy injection)
+│   ├── fake_xmega_jtag_target.h     bit-level XMEGA JTAG target (IDCODE, PDICOM 9-bit parity frames, BREAK/DELAY/EMPTY,
+│   │                                PDI byte engine + NVM controller/memory/page buffers, delay/drop/key rejection)
+│   ├── test_jtag_tap_classic.cpp    TAP primitives, classic JTAG ENTER/LEAVE/ERASE/flash/EEPROM/fuse/lock/signature/OSCCAL,
+│   │                                params/gating/malformed/timeout, JTAG pin-map and VCC-safety contract (both frontends)
+│   ├── test_jtag_xmega.cpp          XMEGA JTAG IDCODE/PDICOM/ENTER/LEAVE, NVMBASE/EEPPAGESIZE, erase/read/write/CRC,
+│   │                                DELAY/EMPTY/timeout/key-rejection paths, gating/malformed/no-frame-activity
 │   ├── hvsp_test_utils.h            shield package-4 / bare wiring preset 12/13 HVSP pin/event helpers, ENTER helper
 │   ├── fake_hvsp_target.h           bit-level fake HVSP target (11-clock + ATtiny15 16-pulse frames, SDO response/poll timing, memory/page buffers)
 │   ├── test_hvsp_validation.cpp     HVSP gating, ENTER/malformed validation; bare auto-preset + shield no-package TOUT
@@ -149,12 +158,12 @@ test binary / simulator twice:
 
 | Variant | Compile flag | Frontend under test |
 |---|---|---|
-| `bare` | `-DATMEGAPROG_FRONTEND=2` | `frontend_bare` (all protocols: target-independent fixed-signal HVPP fixture D22-D40 + reset driver, ISP D50-D53, XPROG D41-D43, HVSP D44-D49/A8 wiring presets 12/13) |
+| `bare` | `-DATMEGAPROG_FRONTEND=2` | `frontend_bare` (all protocols: target-independent fixed-signal HVPP fixture D22-D40 + reset driver, ISP D50-D53, XPROG D41-D43, JTAG D4-D7, HVSP D44-D49/A8 wiring presets 12/13) |
 | `shield` | `-DATMEGAPROG_FRONTEND=1` | `frontend_shield` (ZIF40/4053, IDC06, Timer2 clock-out, fake UI sink) |
 
 Common sources compiled into every host binary: `programmer/session.cpp`,
 `protocol/{frame,parser,commands,cmd_general,cmd_xprog,cmd_isp,cmd_hvpp,cmd_hvsp}.cpp`,
-`targets/{device_db,package_db,hvpp,hvsp,isp,bitbang_spi,tpi,pdi,xmega_nvm}.cpp`,
+`targets/{device_db,package_db,hvpp,hvsp,isp,bitbang_spi,tpi,pdi,xmega_nvm,updi,updi_nvm,jtag_tap,jtag,classic_jtag}.cpp`,
 `frontends/frontend_{bare,shield}.cpp` (the non-selected one compiles to an
 empty TU; all protocol handlers/engines are compiled on both frontends, with
 bare-only package profiles 12/13 conditionally included) plus
@@ -286,10 +295,10 @@ pointed at a real COM port via `SerialTransport`.
   touching stored bytes. The HVPP bus engine now uses the uploaded stack when
   loaded and falls back to the built-in standard default stack otherwise (see
   the control-stack HVPP engine section below).
-* `CMD_XPROG_SETMODE` (0x51) on both frontends requires length >= 2 and only
-  accepts PDI (`0`) or TPI (`2`), storing `Session::xprogMode`; response
-  `[51, 00]`. JTAG (`1`), other modes and missing mode byte → `[51, C0]` +
-  `STKError`, mode unchanged. Both frontends also handle `CMD_XPROG` (0x50)
+* `CMD_XPROG_SETMODE` (0x51) on both frontends requires length >= 2 and
+  accepts PDI (`0`), JTAG (`1`), TPI (`2`) and UPDI (`3`), storing
+  `Session::xprogMode`; response `[51, 00]`. Other modes and missing mode
+  byte → `[51, C0]` + `STKError`, mode unchanged. Both frontends also handle `CMD_XPROG` (0x50)
   with XPROG framing; the former bare HVPP-only rejection is removed.
 * Vendor status LED parameter (`PARAM_SCRATCHMONKEY_STATUS_LEDS` 0x2A,
   masks RDY=0x01, PGM=0x02, VFY=0x04, ERR=0x08): SET stores `statusLedMask`
@@ -304,17 +313,18 @@ pointed at a real COM port via `SerialTransport`.
 * `SIGN_ON` (`"STK500_2"`), `SET_DEVICE_PARAMETERS`/`OSCCAL`/`FIRMWARE_UPGRADE`
   (0xC9) and all other command families are unchanged in this branch.
 
-**XPROG wrapper, TPI and PDI/XMEGA engines (locked by `test_xprog_wrapper.cpp`,
-`test_tpi_enter.cpp`, `test_tpi_erase.cpp`, `test_tpi_mem.cpp`,
-`test_pdi_phy.cpp`, `test_pdi_mem.cpp`, `test_pdi_erase_crc.cpp`, updated
-general/device/package/session tests and Python sim tests):**
+**XPROG wrapper, TPI/PDI/UPDI/JTAG engines (locked by `test_xprog_wrapper.cpp`,
+`test_tpi_*.cpp`, `test_pdi_*.cpp`, `test_updi_*.cpp`, `test_jtag_*.cpp`,
+updated general/device/package/session tests and Python sim tests):**
 
 * Shared XPROG state (`Session`): `xprogNvmBase` default `0x010001C0`,
   `xprogEepPageSize` default `32`, `xprogNvmCmdReg` default `0x33`,
   `xprogNvmCsrReg` default `0x32`, `xprogFlashPageSize` default `64`,
   `xprogUpdiNvmBase` default `0x1000`, `xprogUpdiNvmVer` default `0xFF`,
-  `xprogUpdiFlags` default `0` (all restored by `sessionInitDefaults`).
-  Capabilities: `hasTpi`/`hasPdi`/`hasUpdi` true on both frontends. Shield adapter
+  `xprogUpdiFlags` default `0`, `xprogJtagVariant` default `2` (XMEGA),
+  `jtagActiveVariant` default `0`, `xprogJtagPageSize` default `256`,
+  `jtagIdcode` default `0` (all restored by `sessionInitDefaults`).
+  Capabilities: `hasTpi`/`hasPdi`/`hasUpdi`/`hasJtag` true on both frontends. Shield adapter
   logical pins `XPROG_PIN_VCC=1`, `CLK=2`, `DATA=3`, `RESET=4`, `GND=40`;
   bare uses `VCC=19`/`GND=20` no-op placeholders, `CLK=21` (D41/PG0),
   `DATA=22` (D42/PL7), `RESET=23` (D43/PL6) with external VCC (UPDI uses
@@ -323,9 +333,9 @@ general/device/package/session tests and Python sim tests):**
   response `[0x50, subcmd, xprog_status, data...]` with `msgLength =
   3 + dataLen` and `XPRG_ERR_OK=0/FAILED=1/TIMEOUT=3/ILLEGAL_PARAM=4/
   LOCKED=5/CRC=6`. Length < 2 echoes subcmd `0` with `XPRG_ERR_FAILED`.
-  Unknown subcommands and JTAG/unsupported modes return `[0x50, subcmd,
-  XPRG_ERR_FAILED]` without pin activity; TPI, PDI and UPDI dispatch by
-  `xprogMode` (`XPRG_MODE_TPI`/`XPRG_MODE_PDI`/`XPRG_MODE_UPDI`).
+  Unknown subcommands return `[0x50, subcmd, XPRG_ERR_FAILED]` without pin
+  activity; TPI, PDI, UPDI and JTAG dispatch by `xprogMode`
+  (`XPRG_MODE_TPI`/`XPRG_MODE_PDI`/`XPRG_MODE_UPDI`/`XPRG_MODE_JTAG`).
   `XPRG_CMD_CRC` returns `XPRG_ERR_FAILED` on TPI and UPDI and is implemented
   on PDI. XPROG error responses do not change `STKError`.
 * `XPRG_CMD_SET_PARAM` (0x07) is shared across modes and validates exact
@@ -334,8 +344,11 @@ general/device/package/session tests and Python sim tests):**
   `FLPAGESIZE` 2 bytes BE (5; legacy `UNKNOWN_1` id 0x05),
   `NVMCMD_ADDRX` 2 bytes BE UPDI NVM base (5), `12V_UPDI_ACTIVATION` 1 byte
   (4; 0 OK, 1 -> `XPRG_ERR_ILLEGAL_PARAM`), `CHIP_ERASE_TO_ENTER` 1 byte
-  (4; 0/1 one-shot unlock flag). Truncated, oversized or unknown params ->
-  `XPRG_ERR_FAILED` with no partial writes.
+  (4; 0/1 one-shot unlock flag), `JTAG_VARIANT` 1 byte (4; 1 classic AVR,
+  2 XMEGA default, other -> `ILLEGAL_PARAM`), `JTAG_PAGESIZE` 2 bytes BE
+  (5; power of two 1..256, default 256, other -> `ILLEGAL_PARAM`).
+  Truncated, oversized or unknown params -> `XPRG_ERR_FAILED` with no partial
+  writes.
 * TPI only when `xprogMode == XPRG_MODE_TPI`: `ENTER`/`LEAVE` dispatch
   without an active-session gate; `ERASE`/`WRITE_MEM`/`READ_MEM` validate the
   request length/fields first and then require `progMode ==
@@ -441,6 +454,25 @@ general/device/package/session tests and Python sim tests):**
   EEPROM page/userrow; `CRC` returns FAILED. 12 V UPDI activation returns
   `XPRG_ERR_ILLEGAL_PARAM`; no pin is ever driven 12 V. NVM polling is
   bounded (500 reads/200 ms) and ASI status polls bounded (1200 read cap).
+* JTAG (`targets/jtag_tap.cpp`/`jtag.cpp`/`classic_jtag.cpp`, selected by
+  `XPRG_MODE_JTAG=1`): shield logical pins 5 TCK/PF5, 6 TMS/PF6, 7 TDI/PF7,
+  8 TDO/PK0, 40 GND/PB0; bare D4 TCK/PG5, D5 TMS/PE3, D6 TDI/PH3, D7
+  TDO/PH4; VCC pin 1/placeholder 19 is input/no-op and never driven. TAP
+  bit-bang 2 us half-period (~250 kHz), 5+1 TMS clocks reset, default IDCODE
+  read (LSB=1, Atmel 0x01F) validated and stored; vendor GET_IDCODE subcmd
+  0x10 returns big-endian IDCODE while active. Variant 2 (default XMEGA):
+  IR PDICOM=7, 9-bit even-parity frames, two BREAK frames at ENTER and on
+  receive resync, DELAY retried (256 attempts/50 ms), EMPTY/parity ->
+  FAILED, shared `xmega_nvm` engine over JTAG transport (NVMBASE/
+  EEPAGESIZE, read/write/erase/CRC); variant 1 classic AVR: AVR_RESET=1,
+  PROG_ENABLE=0xA370, 15-bit PROG_COMMANDS (Table 130), chip erase only,
+  flash page PROG_PAGELOAD/PAGEREAD virtual page registers with 8-bit read
+  latency and `JTAG_PAGESIZE` page size, EEPROM page chunks with
+  `EEPPAGESIZE`, fuse 0/1/2, lock, FACTORY_CALIBRATION addresses 0..2
+  signature and 0x100 OSCCAL, poll result bit9 bounded 50 ms/1000 scans,
+  CRC -> FAILED. Gating/malformed/range errors rejected before pin activity;
+  LEAVE requires active JTAG session, clears programming state/reset and
+  releases pins (VCC never driven).
 * Profiles/signatures: package index 11 is the XPROG adapter profile
   (`size=40,GND1=40,VCC1=1,HVPP/RESET=4,MOSI=0,MISO/DATA=3,SCK/CLK=2,XTAL=0`),
   bare fixture stays index 10, existing TPI profiles 8/9 stay. New signature
@@ -818,26 +850,25 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 45,940 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B, in `feature/xprog-tpi` to 37,470 B, in `fix/hvsp-completeness` to 40,410 B, in `feature/hvsp-attiny15-bare-hvpp-adapters` to 40,636 B and in `integration/complete` to 45,940 B; see `BASELINE_HISTORY`) | 1,902 B (1,825 B at `b12558f`; updated for UPDI in `feature/updi-xprog`; see `BASELINE_HISTORY`) |
-| `bare_atmega64a` | 26,246 B (was 11,216 B after `fix/hvpp-command-correctness`; updated in `feature/bare-all-protocols` to 20,748 B, in `feature/hvsp-attiny15-bare-hvpp-adapters` to 20,942 B, in `feature/updi-xprog` to 26,052 B and in `integration/complete` to 26,246 B; see `BASELINE_HISTORY`) | 639 B (607 B after `fix/general-params-and-compat`, 617 B in `feature/bare-all-protocols`, 639 B in `feature/updi-xprog`; see `BASELINE_HISTORY`) |
+| `shield` | 50,806 B (was 32,158 B at `b12558f`; updated through TPI/HVSP/UPDI to 45,940 B in `integration/complete`, then to 50,806 B in `feature/jtag-xprog`; see `BASELINE_HISTORY`) | 1,910 B (1,825 B at `b12558f`; 1,902 B for UPDI, 1,910 B for JTAG; see `BASELINE_HISTORY`) |
+| `bare_atmega64a` | 31,184 B (was 11,216 B after `fix/hvpp-command-correctness`; updated through bare-all-protocols/HVSP/UPDI to 26,246 B in `integration/complete`, then to 31,184 B in `feature/jtag-xprog`; see `BASELINE_HISTORY`) | 647 B (607 B after `fix/general-params-and-compat`, 617 B bare-all-protocols, 639 B UPDI, 647 B JTAG; see `BASELINE_HISTORY`) |
 
-Current sizes after `integration/complete` (within limits; **explicit
-shield+bare flash/RAM baseline update** for the combined ATtiny15/bare-HVPP/
-UPDI state — see `BASELINE_HISTORY`):
+Current sizes after `feature/jtag-xprog` (within limits; **explicit
+shield+bare flash/RAM baseline update** for the JTAG engine — see
+`BASELINE_HISTORY`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 45,940 B (limit 48,237) | 1,902 B (limit 1,997) |
-| `bare_atmega64a` | 26,246 B (limit 27,558) | 639 B (limit 670) |
+| `shield` | 50,806 B (limit 53,346) | 1,910 B (limit 2,005) |
+| `bare_atmega64a` | 31,184 B (limit 32,743) | 647 B (limit 679) |
 
 Both frontends compile/link ISP, HVPP (shield/bare fixture), HVSP (*including*
-ATtiny15L 16-pulse SCI mode), XPROG wrapper, TPI, PDI/XMEGA and UPDI engines
-plus the bare pin map, generic bare HVPP selector and HVSP wiring presets
-12/13. The UPDI addition grew flash by 5,304 B and RAM by 22 B on both
-frontends over the previous actual sizes before the HVSP/bare-HVPP branch was
-merged; the combined baseline adds the +226 B shield / +194 B bare flash from
-the ATtiny15L/HVPP branch, giving new +5% limits of 48,237 B flash / 1,997 B
-RAM (shield) and 27,558 B flash / 670 B RAM (bare).
+ATtiny15L 16-pulse SCI mode), XPROG wrapper, TPI, PDI/XMEGA, UPDI and JTAG
+engines plus the bare pin map, generic bare HVPP selector and HVSP wiring
+presets 12/13. The JTAG addition grew flash by 4,866 B (shield) / 4,938 B
+(bare) and RAM by 8 B on both frontends over `integration/complete`, giving
+new +5% limits of 53,346 B flash / 2,005 B RAM (shield) and 32,743 B flash /
+679 B RAM (bare).
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
