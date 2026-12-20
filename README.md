@@ -5,7 +5,7 @@ The idea of ​​this project was to create the most universal and, above all, 
 
 ## Main features:
 - support for Avrdude, Atmel Studio and others that support the STK500v2 protocol.
-- support for ISP, HVPP and HVSP protocols.
+- support for ISP, HVPP and HVSP protocols (shield HVSP hardening includes STK600 enter/leave aliases 0x3D/0x3E; bare ATmega64A fixture is HVPP-only).
 - shield frontend: XPROG/TPI programming for reduced-core tinyAVRs (ATtiny4/5/9/10/20/40/102/104) and XPROG/PDI programming for XMEGA devices via the XPROG adapter wiring in [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md). The bare ATmega64A fixture is HVPP-only.
 - ZIF40 socket for various package sizes from 8 pin to 40 pin.
 - using the built-in 6 pin ISP connector, it is possible to program MCUs in larger packages.
