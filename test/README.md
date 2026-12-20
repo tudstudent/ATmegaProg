@@ -92,6 +92,12 @@ test/
 │   ├── test_pdi_phy.cpp             PDI enable timing/VCC safety/key/NVMEN, PHY errors, LEAVE reset retries/tristate, gating
 │   ├── test_pdi_mem.cpp             PDI LDS/repeat reads, page/EEPROM/usersig/fuse/lock writes, 256 limits, malformed
 │   ├── test_pdi_erase_crc.cpp       PDI erase commands/EEPROM page-size sequence, CRC mapping/byte order/errors, NVMBASE
+│   ├── hvsp_test_utils.h            package-4 HVSP pin/event helpers, ENTER helper, transfer assertions
+│   ├── fake_hvsp_target.h           bit-level fake HVSP target (11-clock frames, SDO response/poll timing, memory/page buffers)
+│   ├── test_hvsp_validation.cpp     bare 0x30-0x3E rejection, HVSP gating, malformed/truncated input validation
+│   ├── test_hvsp_enter_leave.cpp    ENTER timing/VCC/sync/reset/VCC safety/SDO input, fault cleanup, LEAVE, STK600 aliases
+│   ├── test_hvsp_mem.cpp            chip erase, flash/EEPROM page+word/byte sequences, fuse/lock/signature/OSCCAL, 272 limit
+│   ├── test_hvsp_poll.cpp           SDO ready/busy/timeout/skip polling, per-word/byte polls, transfer bit order/framing
 │   ├── test_hvpp_hardware_baseline.cpp  HVPP enter/leave/read-sig/program-flash traces,
 │   │                                    bare ISP/HVSP rejection, shield ISP enter/leave, fault
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
@@ -634,6 +640,60 @@ tests and Python sim tests):**
 * Chip-erase pulse width, lock/fuse `DelayMs(pulseWidth)` timing, signature
   and OSCCAL reads are covered by the new tests.
 
+**Hardened HVSP completeness (locked by `test_hvsp_validation.cpp`,
+`test_hvsp_enter_leave.cpp`, `test_hvsp_mem.cpp`, `test_hvsp_poll.cpp`,
+updated package/baseline/Python tests):**
+
+* Compile-out/gating: `cmd_hvsp.cpp` and `targets/hvsp.cpp` are shield-only.
+  Bare rejects every HVSP command `0x30-0x3E` (including STK600 aliases
+  `0x3D`/`0x3E`) with `STATUS_CMD_FAILED` + `STKError = cmd` and no pin
+  activity; bare forbidden symbols include the HVSP helper/handler names.
+  On shield all HVSP data/control commands `0x32-0x3C` and LEAVE
+  (`0x31`/`0x3E`) require `progMode == STK_PROGMODE_HVSP`; ENTER
+  (`0x30`/`0x3D`) is ungated and keeps no-package `STATUS_CMD_TOUT`.
+  STK600 aliases map to the same handlers and echo the request command byte.
+* Validation before field reads/pin activity (malformed → `STATUS_CMD_FAILED` +
+  `STKError = cmd`, no pin activity, `STKP_address` unchanged): ENTER ≥ 9;
+  LEAVE ≥ 1 (body ignored; HVSP LEAVE has no delay fields); CHIP_ERASE ≥ 3;
+  PROGRAM_FLASH ≥ 5 + even size + `5 + size <= msgLength` (data at 5;
+  page mode bit0=1 with bit7 page commit, word mode bit0=0 with high address
+  once and per-word write/poll); READ_FLASH ≥ 3 + even size ≤ 272;
+  PROGRAM_EEPROM ≥ 5 + `5 + size <= msgLength` (page mode bit0=1/commit bit7,
+  byte mode bit0=0); READ_EEPROM ≥ 3 + size ≤ 272; PROGRAM_FUSE ≥ 4 and fuse
+  addr 0..2 only (ext2/index 3 rejected); READ_FUSE ≥ 2 and addr 0..2 only;
+  PROGRAM_LOCK ≥ 4; READ_LOCK ≥ 1; READ_SIGNATURE ≥ 2 (store
+  `Session::signature[addr]` only for addr ≤ 2); READ_OSCCAL ≥ 1.
+* Polling (`hvspWaitReady(s, pollTimeoutMs)`): ready = SDO high; poll every
+  10 µs up to exactly `pollTimeoutMs * 1000` µs (virtual-time friendly).
+  `pollTimeoutMs == 0` skips polling and returns OK with no false timeout.
+  CHIP_ERASE: pollTimeout nonzero polls and ignores eraseTime; pollTimeout 0
+  delays `eraseTime` ms when nonzero. PROGRAM_FLASH page commit/word each
+  word, PROGRAM_EEPROM page commit/byte each byte, PROGRAM_FUSE and
+  PROGRAM_LOCK all poll/commit through the same helper; failure returns
+  `STATUS_RDY_BSY_TOUT` + `STKError = cmd`; flash/EEPROM leave-mode
+  (`0x4C`/`0x00`) is sent even after a timeout.
+* ENTER/LEAVE timing and safety: pins/PEN=0 → RESET low → VCC low,
+  `powerOffDelay` ms if nonzero, VCC high → 100 µs stabilization →
+  `synchCycles` SCI sync pulses (high/low 10 µs via `toggleSCI`) → HV on
+  via `frontendHvOn` → 10 µs → `frontendHvFault` check (fault: HvOff,
+  `setupHVxP(false)`, `frontendDisconnect`, `FAILED`, `progMode = NONE`) →
+  `resetDelayMs` + `resetDelayUs * 10` µs → 300 µs (≥ 50 µs) wait → release
+  PEN2/SDO to inputs → `progMode = STK_PROGMODE_HVSP`. `stabDelay`,
+  `cmdexeDelay`, `latchCycles` and `toggleVtg` are parsed/stored only
+  (ignored, like ScratchMonkey/HVPP). LEAVE traces `EndSP`, HV off,
+  `setupHVxP(false)` (all ZIF pins inputs), `frontendDisconnect`,
+  `progMode = NONE`, `newClear = true`, OK.
+* `doubleTransfer` / SDO: 11-clock HVSP transfer (leading 0, 8 instruction
+  bits SII + 8 data bits SDI MSB-first with 4 µs pulse width, 2 stop zero
+  bits) matching ScratchMonkey HVSPBit; returned byte is initialized (`o = 0`)
+  and samples SDO MSB-first on the first 8 clocks. `setupHVxP` HVSP branch
+  configures SDO as input (target data output); ENTER explicitly drives
+  PEN pins (including PEN2/SDO-shared parts) low until the post-HV release.
+  READ_FLASH caches high address per 256-word page (first page 0xFF loaded),
+  READ_EEPROM reloads low+high address per byte, READ_LOCK uses sequence
+  `0x4C/0x04, 0x78, 0x6C`, READ_SIGNATURE/OSCCAL use `0x4C/0x08` +
+  `0x0C/0x68/0x6C` and `0x0C/0x78/0x7C`.
+
 **Remaining baseline behavior (intentional; later branches):**
 
 * `test_commands_baseline.cpp` / `test_hvpp_hardware_baseline.cpp`:
@@ -671,25 +731,28 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 37,470 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B and in `feature/xprog-tpi` to 37,470 B; see `BASELINE_HISTORY`) | 1,825 B (`b12558f`) |
+| `shield` | 40,410 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B, in `feature/xprog-tpi` to 37,470 B and in `fix/hvsp-completeness` to 40,410 B; see `BASELINE_HISTORY`) | 1,825 B (`b12558f`) |
 | `bare_atmega64a` | 11,216 B (was 10,338 B at `b12558f`; +544 B over the previous 10,672 B in `fix/hvpp-command-correctness`) | 607 B (was 570 B at `b12558f`; +37 B `Session` state added in `fix/general-params-and-compat`) |
 
-Current sizes after the XPROG PDI/XMEGA branch (within limits; **no baseline
-update needed** — the previous shield-flash baseline update is `8c6195f`):
+Current sizes after the HVSP completeness branch (within limits; **explicit
+shield-flash baseline update** — see `BASELINE_HISTORY`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 38,040 B (limit 39,343) | 1,880 B (limit 1,916) |
-| `bare_atmega64a` | 9,356 B (limit 11,776) | 608 B (limit 637) |
+| `shield` | 40,410 B (limit 42,430) | 1,880 B (limit 1,916) |
+| `bare_atmega64a` | 7,322 B (limit 11,776) | 608 B (limit 637) |
 
-The shield flash grew 37,470 → 38,040 B (+570 B) for the PDI physical layer
-and XMEGA NVM engine, remaining within the existing 39,343 B +5% limit; RAM
-is unchanged at 1,880 B (PDI state lives in existing `Session`/`progMode`
-fields, no new state bytes). Bare flash and RAM are unchanged (PDI/XMEGA
-code compiled out; `STK_PROGMODE_PDI` is a preprocessor constant only).
+The shield flash grew 38,040 → 40,410 B (+2,370 B; baseline 37,470 → 40,410)
+for HVSP completeness: validation/gating for every handler, bounded SDO
+polling, ENTER/LEAVE timing/VCC/fault cleanup, flash page+word and EEPROM
+page+byte sequences, STK600 aliases and SDO input setup. This exceeded the
+old +5% limit 39,343 B, so `tools/check_size.py` updates only
+`shield.baseline_flash` (new limit 42,430 B, tolerance unchanged). Shield RAM
+is unchanged at 1,880 B. Bare flash drops 9,356 → 7,322 B (-2,034 B) because
+HVSP is compiled out; bare RAM is unchanged at 608 B.
 
 Symbol assertions: `bare_atmega64a` must contain none of
-`u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize/spi_transaction/spi_transfer/ispLoadExtendedAddress/ispPollReady/BitBangedSPI/virtualSpi/handleXprog/cmd_xprog/tpiEnter/tpiLeave/tpiErase/tpiWriteMemory/tpiReadMemory/tpiSendBit/tpiReadBit/tpiSendByte/tpiReadByte/tpiPollNvmReady/tpiSetPointer/tpiSetNvmCommand/kTpiNvmKey/pdiEnablePhysical/pdiDisablePins/pdiSendByte/pdiReceiveByte/pdiTxBit/pdiRxBit/waitPdiNvmBusReady/xmegaEnter/xmegaLeave/xmegaErase/xmegaWriteMemory/xmegaReadMemory/xmegaCrc`
+`u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize/spi_transaction/spi_transfer/ispLoadExtendedAddress/ispPollReady/BitBangedSPI/virtualSpi/handleXprog/cmd_xprog/tpiEnter/tpiLeave/tpiErase/tpiWriteMemory/tpiReadMemory/tpiSendBit/tpiReadBit/tpiSendByte/tpiReadByte/tpiPollNvmReady/tpiSetPointer/tpiSetNvmCommand/kTpiNvmKey/pdiEnablePhysical/pdiDisablePins/pdiSendByte/pdiReceiveByte/pdiTxBit/pdiRxBit/waitPdiNvmBusReady/xmegaEnter/xmegaLeave/xmegaErase/xmegaWriteMemory/xmegaReadMemory/xmegaCrc/doubleTransfer/toggleSCI/hvspWaitReady/validateHvsp/handleEnterProgmodeHvsp/handleLeaveProgmodeHvsp/handleChipEraseHvsp/handleProgramFlashHvsp/handleReadFlashHvsp/handleProgramEepromHvsp/handleReadEepromHvsp/handleProgramFuseHvsp/handleReadFuseHvsp/handleProgramLockHvsp/handleReadLockHvsp/handleReadSignatureHvsp/handleReadOsccalHvsp`
 and must keep `packageTable`/`HVxPpinsTable`; `shield` must keep
 `signatureTable`, `display`, `u8g2_font_lubB14_tr` and the Timer2 ISR
 (`__vector_39`). Uses PlatformIO's `toolchain-atmelavr` `avr-size`/`avr-nm`
@@ -697,11 +760,12 @@ and must keep `packageTable`/`HVxPpinsTable`; `shield` must keep
 
 ## Known warnings / limitations
 
-* Pre-existing compiler warnings from untouched `src/` files appear when the
-  core is compiled with `-Wall -Wextra`: `synchCycles` (`cmd_hvsp.cpp`) and
-  `o` used uninitialized in `targets/hvsp.cpp::doubleTransfer`. They are not
-  errors
-  (no `-Werror`) and belong to later firmware-cleanup branches.
+* The HVSP hardening fixed the old `synchCycles` unused warning
+  (`cmd_hvsp.cpp`) and the uninitialized `o` warning in
+  `targets/hvsp.cpp::doubleTransfer`; the HVSP files build warning-free with
+  `-Wall -Wextra`. A pre-existing warning remains in untouched `targets/tpi.cpp`
+  (unused `s` parameter, `-Wunused-parameter`); it is not an error and belongs
+  to a later cleanup branch.
 * Host tests are signal/register-level (fake HAL), not a gate-level
   simulation; real 12 V switching, dead time and HVPP entry timings still
   need scope verification on hardware.

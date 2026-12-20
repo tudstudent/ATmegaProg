@@ -7,7 +7,7 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         37,470 B flash / 1,825 B RAM (see BASELINE_HISTORY)
+    shield         40,410 B flash / 1,825 B RAM (see BASELINE_HISTORY)
     bare_atmega64a 11,216 B flash /   607 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
@@ -61,9 +61,18 @@ TOLERANCE_DEFAULT = 0.05
 #     explicit baseline update (new limit int(37470*1.05) = 39343 B). Shield
 #     RAM 1880 <= 1916, bare flash 9356 <= 11776 and bare RAM 608 <= 637 still
 #     pass on the old baselines.
+#   fix/hvsp-completeness:          shield flash baseline 37470 -> 40410 (+2940 B
+#     vs baseline; +2370 B over the previous branch's actual 38040 B for HVSP
+#     completeness: validation/gating for every handler, bounded SDO polling,
+#     ENTER/LEAVE timing/VCC/fault cleanup, flash page+word and EEPROM
+#     page+byte sequences, STK600 aliases 0x3D/0x3E and SDO input setup).
+#     Old +5% limit was 39343 B, so 40410 B needs this explicit baseline update
+#     (new limit int(40410*1.05) = 42430 B). Shield RAM 1880 <= 1916 unchanged.
+#     Bare flash drops 9356 -> 7322 (-2034 B, HVSP compiled out) and bare RAM
+#     608 <= 637, both still within old baselines.
 ENVS = {
     "shield": {
-        "baseline_flash": 37470,  # updated from 34062 in feature/xprog-tpi (see BASELINE_HISTORY)
+        "baseline_flash": 40410,  # updated from 37470 in fix/hvsp-completeness (see BASELINE_HISTORY)
         "baseline_ram": 1825,
         "max_flash": 253952,
         "max_ram": 8192,
@@ -100,6 +109,17 @@ ENVS = {
             "pdiReceiveByte", "pdiTxBit", "pdiRxBit", "waitPdiNvmBusReady",
             "xmegaEnter", "xmegaLeave", "xmegaErase", "xmegaWriteMemory",
             "xmegaReadMemory", "xmegaCrc",
+            # HVSP helpers/handlers are compiled for the shield frontend
+            # only; the bare HVPP-only build must not link them (names
+            # verified with avr-nm -C on the shield ELF, absent from bare).
+            "doubleTransfer", "toggleSCI", "hvspWaitReady", "validateHvsp",
+            "handleEnterProgmodeHvsp", "handleLeaveProgmodeHvsp",
+            "handleChipEraseHvsp", "handleProgramFlashHvsp",
+            "handleReadFlashHvsp", "handleProgramEepromHvsp",
+            "handleReadEepromHvsp", "handleProgramFuseHvsp",
+            "handleReadFuseHvsp", "handleProgramLockHvsp",
+            "handleReadLockHvsp", "handleReadSignatureHvsp",
+            "handleReadOsccalHvsp",
         ],
         "required_symbols": ["packageTable", "HVxPpinsTable"],
     },
