@@ -181,3 +181,44 @@ inline bool zifRead(uint8_t pinIdx) {
 
   return false;
 }
+
+/*
+  Atomic data-bus fast path. The bare fixture wires DATA0..DATA7 (logical
+  pins 1..8) directly to PA0..PA7 = PORTA, so the whole bus can be switched,
+  written or sampled in one port operation instead of 8 per-pin zif calls
+  that expose intermediate states between bits. Only the exact fixed 1..8
+  data-pin list and HAL_OUTPUT/HAL_INPUT modes qualify; anything else returns
+  false so the caller falls back to the per-pin loops.
+*/
+inline bool bareDataBusIsFixed(const uint8_t dataPins[8]) {
+  for (uint8_t i = 0; i < 8; i++) {
+    if (dataPins[i] != (uint8_t)(BARE_LP_DATA0 + i)) return false;
+  }
+  return true;
+}
+
+inline bool frontendFastDataMode(const uint8_t dataPins[8], uint8_t mode) {
+  if (!bareDataBusIsFixed(dataPins)) return false;
+  if (mode == HAL_OUTPUT) {
+    halDdrSet(HAL_PORTA, 0xFF);
+    return true;
+  }
+  if (mode == HAL_INPUT) {
+    halDdrSet(HAL_PORTA, 0x00);
+    halPortSet(HAL_PORTA, 0x00);
+    return true;
+  }
+  return false;
+}
+
+inline bool frontendFastDataWrite(const uint8_t dataPins[8], uint8_t value) {
+  if (!bareDataBusIsFixed(dataPins)) return false;
+  halPortSet(HAL_PORTA, value);
+  return true;
+}
+
+inline bool frontendFastDataRead(const uint8_t dataPins[8], uint8_t& value) {
+  if (!bareDataBusIsFixed(dataPins)) return false;
+  value = halPinGet(HAL_PORTA);
+  return true;
+}

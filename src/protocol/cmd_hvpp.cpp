@@ -15,8 +15,17 @@
     and succeeds; otherwise exact millisecond timeout -> STATUS_RDY_BSY_TOUT).
   - Bus cycles are driven by the ScratchMonkey/AVR068 control stack through
     the stack primitives in targets/hvpp.cpp (Session::controlStack when the
-    host uploaded one, else the built-in default stack). ENTER_PP/LEAVE_PP
-    pin sequencing is unchanged; kInit is not applied on entry.
+    host uploaded one, else the built-in default stack). kInit is not applied
+    on entry.
+  - ENTER_PP timing: powerOffDelay ms is honored only on frontends that
+    switch target VCC (g_frontendCaps.drivesVcc: VCC explicitly low, delay,
+    VCC high; skipped on bare where GPP supplies VCC permanently); stabDelay
+    ms is added after the always-kept 100 us stabilization. progModeDelay and
+    toggleVtg are parsed/stored only (unused, as in ScratchMonkey).
+  - LEAVE_PP honors resetDelayMs (body byte 2) when msgLength >= 3; short
+    frames (min length 1) treat resetDelayMs as 0. Byte 1 (stabDelay) unused.
+  - READ_FLASH_PP/READ_EEPROM_PP load their command once and reload the
+    address high byte only when the 256-address page changes.
 */
 
 #include "../V2commands.h"
@@ -57,6 +66,18 @@ bool validatePp(Session& s, uint16_t minLength) {
   return requireLength(s, minLength);
 }
 
+// READ_FLASH/READ_EEPROM optimization: the command is loaded once; the
+// address high byte only needs reloading when the 256-address page changes.
+// prevPage starts at 0x100 (outside the 0..255 page range) so a first page
+// 0xFF is loaded too.
+void loadReadPageIfChanged(Session& s, uint16_t& prevPage) {
+  const uint16_t page = (uint16_t)((s.STKP_address >> 8) & 0xFF);
+  if (page != prevPage) {
+    loadAddress(s, (uint8_t)page, HVPP_BS_HIGH);
+    prevPage = page;
+  }
+}
+
 }  // namespace
 
 void handleEnterProgmodePp(Session& s) {
@@ -68,15 +89,13 @@ void handleEnterProgmodePp(Session& s) {
     return;
   }
 
-  s.STKP_stabDelay =    s.msgBuffer[1];   // 100 ms used for pin stabilization
-  s.STKP_progModeDelay= s.msgBuffer[2];   // 0 ms Delay in connection with the EnterProgMode
+  s.STKP_stabDelay =    s.msgBuffer[1];   // ms used for pin stabilization (after 100 us)
+  s.STKP_progModeDelay= s.msgBuffer[2];   // parsed/stored only (unused; ScratchMonkey ignores it)
   s.STKP_latchCycles =  s.msgBuffer[3];   // 5 Number of xtal cycles used to latch OSCCAL
-  s.STKP_toggleVtg =    s.msgBuffer[4];   // 1 Toggle Vtg when entering prog.mode (0=no, 1=yes).
-                                      // For parts with RSTDSBL functionality
-  s.STKP_powerOffDelay= s.msgBuffer[5];   // 15 ms Power-off delay. Additional delay after Vtg is turned off
-  s.STKP_resetDelayMs = s.msgBuffer[6];   // 1 ms Additional delay between Vtg is turned on and reset goes high.
-  s.STKP_resetDelayUs = s.msgBuffer[7];   // 0 x10us Additional delay between Vtg is turned on and
-                        // reset goes high. Total delay is RSTDELAY #1 (ms) + RSTDELAY #2 (us x 10)
+  s.STKP_toggleVtg =    s.msgBuffer[4];   // parsed/stored only (ToggleVtg not implemented)
+  s.STKP_powerOffDelay= s.msgBuffer[5];   // ms off-delay on VCC-switching frontends (skipped on bare)
+  s.STKP_resetDelayMs = s.msgBuffer[6];   // ms delay between +12V applied and reset going high
+  s.STKP_resetDelayUs = s.msgBuffer[7];   // x10us delay after resetDelayMs (total ms + us*10)
 
   // 1. Pin preparation / load fixture or ZIF package profile
   setupHVxP(s, s.currentMCUpackage);
@@ -84,15 +103,24 @@ void handleEnterProgmodePp(Session& s) {
   dataMode(s, HAL_OUTPUT);
   dataWrite(s, 0x00);
 
-  // 2. Target power present, RESET held low.
-  //    Stock shield: zifWrite drives the VCC ZIF pin high.
-  //    Bare fixture: VCC logical pin write is a no-op (GPP CH2 supplies 5 V);
+  // 2. Target power sequencing with RESET held low first.
+  //    Shield (drivesVcc): explicitly drive VCC pins low, wait powerOffDelay
+  //    (ms) if nonzero, then turn VCC on.
+  //    Bare fixture: VCC is supplied permanently by GPP CH2 and cannot be
+  //    switched off, so both the VCC writes and the powerOffDelay are skipped;
   //    frontendResetLow() drives D40 high to sink RESET.
   frontendResetLow(s.currentMCU.RESET, true);
-  zifWrite(s.currentMCU.VCC1, true);          // Zapni VCC (5V)
-  if (s.currentMCU.VCC2)
-    zifWrite(s.currentMCU.VCC2, true);
+  if (g_frontendCaps.drivesVcc) {
+    zifWrite(s.currentMCU.VCC1, false);
+    if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, false);
+    if (s.STKP_powerOffDelay) halDelayMs(s.STKP_powerOffDelay);
+    zifWrite(s.currentMCU.VCC1, true);          // Zapni VCC (5V)
+    if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, true);
+  }
+  // Stabilization: keep the original 100 us power-up delay, then honor the
+  // protocol stabDelay (ms) when nonzero (valid wait on both frontends).
   halDelayUs(100);                   // Stabilizácia
+  if (s.STKP_stabDelay) halDelayMs(s.STKP_stabDelay);
 
   // 2b. ATmega64A HVPP entry requires XTAL1 toggled at least 6 times
   //     while RESET is low and Prog_enable pins are 0000, before +12 V.
@@ -146,6 +174,10 @@ void handleEnterProgmodePp(Session& s) {
 
 void handleLeaveProgmodePp(Session& s) {
   if (!validatePp(s, 1)) return;
+  // AVR068 LEAVE_PP body: [cmd, stabDelay, resetDelayMs]. stabDelay (byte 1)
+  // is unused; resetDelayMs (byte 2) is honored when present (msgLength >= 3)
+  // and defaults to 0 for short frames (branch-5 min length 1 kept).
+  const uint8_t resetDelayMs = s.msgLength >= 3 ? s.msgBuffer[2] : 0;
   uiTraceLine(s, "EndPP");
   frontendHvOff();
   setupHVxP(s, s.currentMCUpackage, false);
@@ -154,6 +186,7 @@ void handleLeaveProgmodePp(Session& s) {
   s.progMode = STK_PROGMODE_NONE;
 
   s.newClear = true;
+  if (resetDelayMs) halDelayMs(resetDelayMs);
   respondOk(s);
 }
 
@@ -240,9 +273,10 @@ void handleReadFlashPp(Session& s) {
   }
 
   uint16_t p = 2;
+  uint16_t prevPage = 0x100;
+  if (size) loadCommand(s, 0x02);  // zero-size read stays a bus no-op
   for (uint16_t i = 0; i < (size >> 1); i++) {
-    loadCommand(s, 0x02);
-    loadAddress(s, (uint8_t)((s.STKP_address >> 8) & 0xFF), HVPP_BS_HIGH);
+    loadReadPageIfChanged(s, prevPage);
     loadAddress(s, (uint8_t)(s.STKP_address & 0xFF), HVPP_BS_LOW);
     s.msgBuffer[p++] = readByte(s, HVPP_BS_LOW);
     s.msgBuffer[p++] = readByte(s, HVPP_BS_HIGH);
@@ -308,9 +342,10 @@ void handleReadEepromPp(Session& s) {
   }
 
   uint16_t p = 2;
+  uint16_t prevPage = 0x100;
+  if (size) loadCommand(s, 0x03);  // zero-size read stays a bus no-op
   for (uint16_t i = 0; i < size; i++) {
-    loadCommand(s, 0x03);
-    loadAddress(s, (uint8_t)((s.STKP_address >> 8) & 0xFF), HVPP_BS_HIGH);
+    loadReadPageIfChanged(s, prevPage);
     loadAddress(s, (uint8_t)(s.STKP_address & 0xFF), HVPP_BS_LOW);
     s.msgBuffer[p++] = readByte(s, HVPP_BS_LOW);
     s.STKP_address++;

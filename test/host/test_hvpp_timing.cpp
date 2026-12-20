@@ -29,7 +29,7 @@ using cmdtest::fresh;
 
 namespace {
 
-int findDelayMs(uint32_t ms, size_t from = 0) {
+inline int findDelayMs(uint32_t ms, size_t from = 0) {
   const std::vector<hosthal::Event>& ev = hosthal::events();
   for (size_t i = from; i < ev.size(); i++) {
     if (ev[i].type == hosthal::EventType::DelayMs && ev[i].a == ms) {
@@ -39,7 +39,7 @@ int findDelayMs(uint32_t ms, size_t from = 0) {
   return -1;
 }
 
-int findDelayUs(uint32_t us, size_t from = 0) {
+inline int findDelayUs(uint32_t us, size_t from = 0) {
   const std::vector<hosthal::Event>& ev = hosthal::events();
   for (size_t i = from; i < ev.size(); i++) {
     if (ev[i].type == hosthal::EventType::DelayUs && ev[i].a == us) {
@@ -49,7 +49,7 @@ int findDelayUs(uint32_t us, size_t from = 0) {
   return -1;
 }
 
-int countDelayMs() {
+inline int countDelayMs() {
   int n = 0;
   for (const hosthal::Event& e : hosthal::events()) {
     if (e.type == hosthal::EventType::DelayMs) n++;
@@ -57,7 +57,7 @@ int countDelayMs() {
   return n;
 }
 
-int countDelayUs(uint32_t us, size_t from = 0) {
+inline int countDelayUs(uint32_t us, size_t from = 0) {
   const std::vector<hosthal::Event>& ev = hosthal::events();
   int n = 0;
   for (size_t i = from; i < ev.size(); i++) {
@@ -332,8 +332,8 @@ TEST_CASE(hvpp_read_flash_loads_command_once_and_caches_page) {
     CHECK(isAddress(decodeXtalOp(ops[5]), 0x00, false));
     CHECK(isAddress(decodeXtalOp(ops[6]), 0x01, false));
   }
-  // Each word performs two readByte sequences (OE low per byte).
-  CHECK_EQ(countPinEdges(kLpOe, false), 4);
+  // Each byte is one readByte sequence: 8 bytes -> 8 OE-low read pulses.
+  CHECK_EQ(countPinEdges(kLpOe, false), 8);
 
   // First page with high address 0xFF must still be loaded (sentinel must not
   // skip page 0xFF); all words in the same page load it only once.

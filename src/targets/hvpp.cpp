@@ -4,8 +4,10 @@
 
   HVPP bus helpers driven by the 32-byte ScratchMonkey/AVR068 control stack
   (Session::controlStack when uploaded via CMD_SET_CONTROL_STACK, otherwise
-  the built-in standard ATmega8/64/ATmega328 default stack). ppWaitReady()
-  keeps the exact-timeout RDY/BSY poll semantics.
+  the built-in standard ATmega8/64/ATmega328 default stack). The 8-bit data
+  bus uses the frontend's atomic port fast path when available (bare fixture)
+  and falls back to per-pin zif calls otherwise (shield / nonstandard pins).
+  ppWaitReady() keeps the exact-timeout RDY/BSY poll semantics.
 */
 
 #include "../hal/hal.h"
@@ -91,13 +93,16 @@ uint8_t readByte(Session& s, uint8_t byteSel) {
   return val;
 }
 
-// Fast setup of the whole 8-bit data bus
+// Fast setup of the whole 8-bit data bus: atomic frontend fast path when the
+// session's data pins match the frontend's fixed bus, else per-pin fallback.
 void dataMode(Session& s, uint8_t mode) {
   if (s.HVPP.DATA[0] == 0) return;
+  if (frontendFastDataMode(s.HVPP.DATA, mode)) return;
   for (int i = 0; i < 8; i++) zifMode(s.HVPP.DATA[i], mode);
 }
 
 void dataWrite(Session& s, uint8_t value) {
+  if (frontendFastDataWrite(s.HVPP.DATA, value)) return;
   for (int i = 0; i < 8; i++) {
     zifWrite(s.HVPP.DATA[i], (value >> i) & 0x01);
   }
@@ -105,6 +110,7 @@ void dataWrite(Session& s, uint8_t value) {
 
 uint8_t dataRead(const Session& s) {
   uint8_t value = 0;
+  if (frontendFastDataRead(s.HVPP.DATA, value)) return value;
   for (int i = 0; i < 8; i++) {
     if (zifRead(s.HVPP.DATA[i])) value |= (1 << i);
   }

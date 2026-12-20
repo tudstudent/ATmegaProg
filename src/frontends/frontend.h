@@ -31,6 +31,16 @@ void zifMode(uint8_t pinIdx, uint8_t mode);
 void zifWrite(uint8_t pinIdx, bool state);
 bool zifRead(uint8_t pinIdx);
 
+/*
+  Optional atomic 8-bit data-bus fast path (frontend-specific). dataPins is
+  Session::HVPP.DATA[0..7]. Hooks return true when the frontend handled the
+  whole bus in one port operation; false -> caller falls back to per-pin
+  zifMode/zifWrite/zifRead loops.
+*/
+bool frontendFastDataMode(const uint8_t dataPins[8], uint8_t mode);
+bool frontendFastDataWrite(const uint8_t dataPins[8], uint8_t value);
+bool frontendFastDataRead(const uint8_t dataPins[8], uint8_t& value);
+
 /* Frontend hooks (reset / high-voltage sequencing). */
 void frontendInit();
 void frontendResetLow(uint8_t resetPin, bool active);

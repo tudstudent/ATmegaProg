@@ -85,6 +85,15 @@ inline bool zifRead(uint8_t pinIdx) {
   return (halPinGet(port) & mask) != 0;
 }
 
+/*
+  Atomic data-bus fast path: the shield routes its data pins across ZIF ports
+  and package-dependent positions, so there is no single-port fast path; the
+  caller keeps the per-pin zif loop.
+*/
+inline bool frontendFastDataMode(const uint8_t[8], uint8_t) { return false; }
+inline bool frontendFastDataWrite(const uint8_t[8], uint8_t) { return false; }
+inline bool frontendFastDataRead(const uint8_t[8], uint8_t&) { return false; }
+
 /* Clock output on a ZIF logical pin (Timer2 ISR, implemented in hal_avr.cpp). */
 void xtalSetup(uint8_t p);
 extern volatile uint8_t xtalPin;
