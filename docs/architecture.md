@@ -4,8 +4,8 @@ This repository is a maintained fork of
 [rocob/ATmegaProg](https://github.com/rocob/ATmegaProg) (GPL-3.0). It keeps
 the stock Mega 2560 shield firmware and adds a bare Mega 2560 direct-wired
 all-protocol frontend (target-independent fixed-signal HVPP fixture plus ISP/XPROG/HVSP headers),
-protocol hardening, a portable HAL, full host-side tests, XPROG/TPI and
-XPROG/PDI-XMEGA support on both frontends. Hardware bring-up is still pending (see
+protocol hardening, a portable HAL, full host-side tests, XPROG/TPI,
+XPROG/PDI-XMEGA and XPROG/UPDI support on both frontends. Hardware bring-up is still pending (see
 [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md)); all
 verification so far is host-side.
 
@@ -34,7 +34,7 @@ src/
 │   ├── commands.{h,cpp}    command dispatcher (all families on both frontends)
 │   ├── respond.h           shared [cmd,status] response helpers
 │   ├── cmd_general.cpp     general commands/parameters, LOAD_ADDRESS, control stack
-│   ├── cmd_xprog.cpp       shared XPROG 0x50/0x51 wrapper + TPI/PDI dispatch
+│   ├── cmd_xprog.cpp       shared XPROG 0x50/0x51 wrapper + TPI/PDI/UPDI dispatch
 │   ├── cmd_isp.cpp         ISP 0x10-0x1D handlers (shield ZIF40/IDC06 or bare direct IDC06 path)
 │   ├── cmd_hvpp.cpp        HVPP 0x20-0x2D handlers
 │   └── cmd_hvsp.cpp        HVSP 0x30-0x3C + STK600 aliases 0x3D/0x3E
@@ -48,7 +48,9 @@ src/
 │   ├── bitbang_spi.{h,cpp} ZIF40 software SPI driver (shield; shared helper)
 │   ├── tpi.{h,cpp}         TPI bit-bang PHY + NVM engine
 │   ├── pdi.{h,cpp}         PDI bit-bang PHY + physical enable/disable
-│   └── xmega_nvm.{h,cpp}   PDI/XMEGA NVM command engine + ENTER/LEAVE
+│   ├── xmega_nvm.{h,cpp}   PDI/XMEGA NVM command engine + ENTER/LEAVE
+│   ├── updi.{h,cpp}        UPDI single-wire open-drain 8E2 PHY + Data Link instructions
+│   └── updi_nvm.{h,cpp}    UPDI SIB/NVMCTRL v0/v2..v6 engine + ENTER/LEAVE/lock/erase
 └── frontends/
     ├── frontend.h          FrontendCaps + frontend API/hooks
     ├── frontend_shield.{h,cpp}  stock ZIF40/4053/IDC06 shield mapping, HV/clock hooks, XPROG pins
@@ -89,15 +91,16 @@ describes compile-time capabilities:
 | `hasZif`, `hasIdc06` | true, true | false, true (direct D50-D53 header) |
 | `drivesVcc`, `hasHvFaultSense` | true, true (VPP_CSENSE D2) | false, false |
 | `hasUi`, `hasClockOut` | true, true | false, false |
-| `hasTpi`, `hasPdi` | true, true | true, true |
+| `hasTpi`, `hasPdi`, `hasUpdi` | true, true, true | true, true, true |
 
 - **Shield**: ZIF40 with 4053 HV routing (logical pin -> port/bit mapping in
   `frontend_shield.h`), IDC06 ISP connector, VCC switching, HV fault sense,
   100 kHz clock-out, OLED/keys/status LEDs, and XPROG adapter pins
   (VCC=1, CLK=2, DATA=3, RESET=4, GND=40; see
-  [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md)). Supported command
-  families: general, ISP, HVPP, HVSP (incl. STK600 aliases), XPROG/TPI,
-  XPROG/PDI-XMEGA.
+  [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md)). UPDI uses DATA
+  pin 3 only with external target VCC/level-safe wiring and never drives
+  logical pin 1. Supported command families: general, ISP, HVPP, HVSP
+  (incl. STK600 aliases), XPROG/TPI, XPROG/PDI-XMEGA and XPROG/UPDI.
 - **Bare**: direct-wired Mega 2560 all-protocol fixture with the
   target-independent fixed-signal HVPP D22-D40 map (DATA0..7=PA0..7, control
   PC0..6, RDY PC7, XTAL PD7, reset driver D39/D40) plus direct extended pins:
@@ -106,8 +109,9 @@ describes compile-time capabilities:
     `targetISP = IDC06`, skips package/setupISP, and leave does not call
     `setupISP(false)`; software-SPI limp mode runs on the same pins;
   - XPROG D41/D42/D43 (logical 21 CLK/PG0, 22 DATA/PL7, 23 RESET/PL6);
-    logical VCC=19 and GND=20 are no-op placeholders (external supply/common
-    ground);
+    UPDI uses DATA/PL7 (D42) only with external target VCC and level-safe
+    wiring for 3.3 V parts; logical VCC=19 and GND=20 are no-op placeholders
+    (external supply/common ground);
   - HVSP D44-D49 + A8 (logical 31..37) with compile-time wiring preset 12
     (8-pin positions, default) or 13 (14-pin positions) selected by
     `ATMEGAPROG_BARE_HVSP_PACKAGE`; target VCC comes from an external target
@@ -121,8 +125,8 @@ describes compile-time capabilities:
   - `frontendInit()`/`frontendDisconnect()` release all extended pins to
     input/low while preserving the reset-driver bits and unrelated port bits.
   Supported command families: general, ISP, HVPP, HVSP (incl. STK600
-  aliases), XPROG/TPI, XPROG/PDI-XMEGA. There is no UI, ZIF signature
-  detection, clock-out, VCC switching or HV fault sense on bare.
+  aliases), XPROG/TPI, XPROG/PDI-XMEGA and XPROG/UPDI. There is no UI, ZIF
+  signature detection, clock-out, VCC switching or HV fault sense on bare.
   Wiring/circuits: [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
 - **Reset driver**: standalone all-MOSFET bare-fixture schematic/BOM/netlist/
   equations/checks in
@@ -143,9 +147,11 @@ describes compile-time capabilities:
 - `STKP_*` entry/parameter fields and `STKP_address`;
 - `PARAM_*` writable parameters, `statusLedMask`, `controlStack[32]` +
   `controlStackLoaded`;
-- shared XPROG state: `xprogMode` (PDI/TPI), `xprogNvmBase`
+- shared XPROG state: `xprogMode` (PDI/TPI/UPDI), `xprogNvmBase`
   (default `0x010001C0`), `xprogEepPageSize` (default 32),
-  `xprogNvmCmdReg` (0x33), `xprogNvmCsrReg` (0x32);
+  `xprogNvmCmdReg` (0x33), `xprogNvmCsrReg` (0x32), `xprogFlashPageSize`
+  (default 64), `xprogUpdiNvmBase` (default `0x1000`), `xprogUpdiNvmVer`,
+  `xprogUpdiFlags`;
 - target/package state: `currentMCU`, `currentMCUpackage`, `HVPP`, `HVSP`,
   `ZIF40_PIN_*`, `targetISP`, `signature[3]`, `ispLimpStep`, `STKError`,
   `newClear`, `STKdump`, `viewMode`.
@@ -169,20 +175,21 @@ symbols; shield must retain UI/signature/Timer2). All protocol engines
 (ISP/HVPP/HVSP/TPI/PDI/XPROG) are now linked on both frontends; only truly
 absent UI/menu symbols stay forbidden on bare. Every baseline update is
 explicit and recorded in `BASELINE_HISTORY` in the script. Current accepted
-state (`feature/hvsp-attiny15-bare-hvpp-adapters`):
+state (`integration/complete`, merging the ATtiny15/bare-HVPP and UPDI branches):
 
 | Env | Flash | Limit | RAM | Limit |
 |---|---:|---:|---:|---:|
-| shield | 40,636 B (baseline) | 42,667 B | 1,880 B | 1,916 B |
-| bare_atmega64a | 20,942 B (baseline) | 21,989 B | 617 B (baseline) | 647 B |
+| shield | 45,940 B (baseline) | 48,237 B | 1,902 B (baseline) | 1,997 B |
+| bare_atmega64a | 26,246 B (baseline) | 27,558 B | 639 B (baseline) | 670 B |
 
 History: baseline `b12558f` shield 32,158 B/1,825 B RAM, bare 10,338 B/570 B
 RAM; updates in parser/params/HVPP/ISP-limp/XPROG-TPI/HVSP branches; bare
 all-protocols baseline 11,216 B -> 20,748 B flash and 607 B -> 617 B RAM;
 `feature/hvsp-attiny15-bare-hvpp-adapters` baseline shield 40,410 -> 40,636 B
-and bare 20,748 -> 20,942 B for the ATtiny15L 16-pulse SCI mode and generic
-bare HVPP fixture selector (RAM unchanged). See the comments in
-`tools/check_size.py`.
+and bare 20,748 -> 20,942 B; `feature/updi-xprog` added the UPDI engine on
+both frontends (+5,304 B flash, +22 B RAM); the combined integration baseline
+is shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM with explicit
+documented limits. See the comments in `tools/check_size.py`.
 
 ## Protocol and target support matrix
 
@@ -193,7 +200,7 @@ bare HVPP fixture selector (RAM unchanged). See the comments in
 | Classic AVR tiny (HVSP parts) | HVSP + STK600 aliases | shield ZIF; bare direct header wiring presets 12/13 | Implemented; validated handlers, page/word/byte modes, bounded SDO polling, ENTER/LEAVE safety; ATtiny15L 16-pulse SCI mode selected by ENTER `latchCycles >= 16`; bare uses external target VCC and the D39/D40 reset-driver output; any HVSP part via passive adapter. |
 | Reduced-core tinyAVR (ATtiny4/5/9/10/20/40/102/104) | TPI via XPROG 0x50/0x51 | shield XPROG adapter; bare D41/D42/D43 | Implemented: bit-bang PHY, enter/leave, chip/section erase, word write, read, NVM polling; signatures/profile 8/9/11; bare VCC/GND placeholders require external VCC before ENTER. |
 | XMEGA | PDI via XPROG 0x50/0x51 | shield XPROG adapter; bare D41/D42 level-safe adapter | Implemented: bit-bang PDI PHY, enter/leave with reset-clear retries, NVM read/write page+byte, erase, CRC; external 3.3 V VCC required, plus level shifting on bare. |
-| AVR XMEGA / tiny | UPDI | — | **Not supported** (no engine/command dispatch beyond rejected opcodes). |
+| tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related UPDI parts | UPDI via XPROG 0x50/0x51 (mode 3) | shield XPROG DATA pin 3; bare D42 DATA only | Implemented at family level: single-wire open-drain 8E2 PHY on DATA (~100 kbaud nominal), BREAK/double-BREAK, link init, SIB/NVM version detection, key/lock sequence, NVMCTRL v0/v2..v6 flash/EEPROM/user-row/fuse/lock read/write and chip/page/EEPROM/user-row erase; no NVMCTRL CRC, no APP/BOOT section erase, no 12 V HV-UPDI activation; external target VCC + external DATA pull-up, level-safe wiring for 3.3 V parts; host-tested only. |
 | AVR | JTAG / debugWIRE | — | **Not supported**; `CMD_XPROG_SETMODE` rejects JTAG and debugWIRE is not implemented. |
 | XMEGA PDI | hardware USART fast path | — | **Not implemented**; PDI is software bit-bang (~500 kHz nominal, 1 µs half-bit). |
 
@@ -234,7 +241,8 @@ tests (`test_hvpp_program_sequences.cpp`): write fuse Low BS2=0/BS1=0, High
 - Command-family gating: ISP/HVSP/TPI/PDI data commands require their
   `progMode`; HVPP data/control commands require `HVPP`; XPROG uses XPROG
   framing `[0x50, subcmd, status, data...]` with `SET_PARAM` shared across
-  modes and per-mode validation before pin activity.
+  modes (PDI/TPI/UPDI) and per-mode validation before pin activity; UPDI
+  LEAVE is idempotent and pin-silent when no UPDI session is active.
 
 ## Test architecture
 

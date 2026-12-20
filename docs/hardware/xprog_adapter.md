@@ -1,9 +1,9 @@
-# XPROG adapter wiring (TPI and PDI/XMEGA)
+# XPROG adapter wiring (TPI, PDI/XMEGA and UPDI)
 
 The firmware exposes the STK500v2 XPROG family (`CMD_XPROG_SETMODE` 0x51,
 `CMD_XPROG` 0x50) on **both** frontends; both the TPI engine (reduced-core
-tinyAVRs) and the PDI/XMEGA engine are implemented and compiled for shield
-and bare.
+tinyAVRs), the PDI/XMEGA engine and the UPDI engine (tinyAVR 0/1/2, megaAVR 0,
+AVR-Dx and related parts) are implemented and compiled for shield and bare.
 
 - **Shield** (`shield` env, this document): XPROG adapter wired to fixed
   logical ZIF40 positions (`src/frontends/frontend_shield.h` `XPROG_PIN_*`:
@@ -15,21 +15,24 @@ and bare.
   requires a level-safe adapter (Mega outputs 5 V, XMEGA is 3.3 V)** — see
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
 
-Capabilities in `FrontendCaps` are `hasTpi = true`, `hasPdi = true` on both
-frontends. Engine sources: `src/targets/tpi.*`, `src/targets/pdi.*`,
-`src/targets/xmega_nvm.*`.
+Capabilities in `FrontendCaps` are `hasTpi = true`, `hasPdi = true` and
+`hasUpdi = true` on both frontends. Engine sources: `src/targets/tpi.*`,
+`src/targets/pdi.*`, `src/targets/xmega_nvm.*`, `src/targets/updi.*`,
+`src/targets/updi_nvm.*`.
 
 ## Pin mapping
 
-| Logical ZIF pin | Mega port/bit | Signal | TPI | PDI/XMEGA |
-|---:|---|---|---|---|
-| 1 | PF1 | target VCC | driven HIGH (shield 5 V) | **never driven** by shield (kept input/high-Z); external 3.3 V supply required |
-| 2 | PF2 | XPROG_CLK | TPICLK (output) | PDI_CLK (output; wired to XMEGA RESET/PDI_CLK) |
-| 3 | PF3 | XPROG_DATA | TPIDATA, half-duplex with pull-up for reads | PDI_DATA (half-duplex with pull-up for reads; wired to XMEGA RESET/PDI_DATA/TEST) |
-| 4 | PF4 | target RESET | driven by TPI entry/leave | unused by PDI (reset is controlled through STCS RESET/PDI registers) |
-| 40 | PB0 | GND | driven LOW | driven LOW (shared reference) |
+| Logical ZIF pin | Mega port/bit | Signal | TPI | PDI/XMEGA | UPDI |
+|---:|---|---|---|---|---|
+| 1 | PF1 | target VCC | driven HIGH (shield 5 V) | **never driven** by shield (kept input/high-Z); external 3.3 V supply required | **never driven** (input/high-Z); external target VDD supply required (5 V or 3.3 V per part) |
+| 2 | PF2 | XPROG_CLK | TPICLK (output) | PDI_CLK (output; wired to XMEGA RESET/PDI_CLK) | unused (input) |
+| 3 | PF3 | XPROG_DATA | TPIDATA, half-duplex with pull-up for reads | PDI_DATA (half-duplex with pull-up for reads; wired to XMEGA RESET/PDI_DATA/TEST) | **UPDI_DATA**, single-wire open-drain half-duplex; external pull-up to target VDD recommended |
+| 4 | PF4 | target RESET | driven by TPI entry/leave | unused by PDI (reset is controlled through STCS RESET/PDI registers) | unused (input; UPDI is on the target UPDI/RESET pin via DATA) |
+| 40 | PB0 | GND | driven LOW | driven LOW (shared reference) | driven LOW (shared reference) |
 
-The mapping above is the **shield** adapter (TPI and PDI share it). The
+The mapping above is the **shield** adapter (TPI, PDI and UPDI share it). For
+UPDI only DATA pin 3, GND pin 40 and the external target supply are wired;
+CLK (pin 2) and RESET (pin 4) are left unconnected. The
 engines use the frontend `XPROG_PIN_*` logical pins regardless of
 `currentMCUpackage`; package table entries are for UI/signature
 identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
@@ -50,11 +53,27 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
   its VCC there, not to pin 1. Mega 2560 GPIO outputs are 5 V logic: use
   series resistors and/or level shifting on PDI_CLK/PDI_DATA as required for
   the XMEGA inputs.
+* **UPDI:** target VCC must always be supplied externally at the voltage the
+  part requires (many tinyAVR 0/1/2 and megaAVR 0 parts are 5 V-capable; AVR-Dx
+  and other 3.3 V-class parts require a 3.3 V supply). The UPDI engine forces
+  logical VCC to input/high-Z at every ENTER and never drives it; never
+  connect target VCC to shield pin 1 in the hope of powering the target. Wire
+  the target UPDI pin to XPROG DATA only (shield pin 3 / bare D42), add an
+  external pull-up (for example 4.7 kΩ to target VDD; the Mega uses open-drain
+  signalling: drive low for 0 and release for 1), and use a level-safe adapter
+  for 3.3 V targets because Mega 2560 I/O is 5 V. **No 12 V HV-UPDI pulse is
+  generated**: `XPRG_PARAM_12V_UPDI_ACTIVATION=1` is rejected with
+  `XPRG_ERR_ILLEGAL_PARAM`; never apply 12 V to the DATA pin. Locked UPDI
+  parts are unlocked by the software chip-erase key (`CHIP_ERASE_TO_ENTER`),
+  which erases the device; fuse-disabled UPDI needs a separate HV-UPDI
+  programmer.
 * **Bare frontend:** logical VCC (19) and GND (20) are no-op placeholders, so
-  external target VCC must be present before TPI/PDI `ENTER` and GND is
+  external target VCC must be present before TPI/PDI/UPDI `ENTER` and GND is
   hardwired. TPI direct wiring accepts external 5 V; PDI **requires** a
   level-safe adapter (recommended BSS138 bidirectional shifter for
-  PDI_DATA, 3.3 V buffer/divider for PDI_CLK) as detailed in
+  PDI_DATA, 3.3 V buffer/divider for PDI_CLK); UPDI requires external target
+  VCC (5 V or 3.3 V per part) plus an external DATA pull-up and a level-safe
+  adapter for 3.3 V targets, as detailed in
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
 * Do not insert or remove a target while the adapter VCC pin is driven HIGH.
 * TPI `LEAVE_PROGMODE` sets RESET high and releases DATA/CLK to inputs, but
@@ -145,21 +164,67 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
     session (`progMode == STK_PROGMODE_PDI`, set by ENTER and cleared by
     LEAVE/failed ENTER). XPROG errors do not modify `STKError`.
 
+## UPDI physical layer and engine
+
+* **Single-wire PHY on DATA:** the UPDI engine (`src/targets/updi.*`) drives
+  only XPROG DATA (shield logical pin 3, bare D42). It uses open-drain
+  signalling (output low for 0, input pull-up/release for 1) with 8E2 frames
+  (start 0, 8 data bits LSB-first, even parity, two stop bits high; 12 bits
+  per byte) at a nominal 10 µs bit time (~100 kbaud). UPDI auto-bauds from the
+  `0x55` SYNCH byte; every new instruction is preceded by SYNCH. BREAK is at
+  least 12 low bit times (initial entry uses 16); double-BREAK recovery uses
+  40 ms low/4 ms high pulses separated by 100 ms. ACK is `0x40`; target
+  responses are sampled at bit centres with parity/stop checks, a 5 ms
+  bounded start timeout, and a half-bit guard after stop 2. CLK/RESET/VCC are
+  inputs for UPDI; VCC is never driven.
+* **ENTER/LEAVE:** ENTER drives GND low, keeps VCC/CLK/RESET input, releases
+  DATA high, sends BREAK, runs link init (`STCS CTRLB <- 0x08`,
+  `STCS CTRLA <- 0x80`, `LDCS STATUSA != 0`, with double-BREAK fallback),
+  reads the 32-byte SIB to select NVMCTRL v0/v2/v3/v4/v5/v6 (and 16/24-bit
+  datalink), checks `ASI_SYS_STATUS.LOCKSTATUS`, optionally unlocks a locked
+  part with the `NVMErase` chip-erase key when `CHIP_ERASE_TO_ENTER=1`, and
+  enters NVM programming with the `NVMProg ` key and reset pulse. LEAVE
+  pulses reset (`ASI_RESET_REQ 0x59` then 0), writes `CTRLB <- 0x0C`
+  (UPDIDIS|CCDETDIS), releases all pins and clears the session. Failure
+  cleanup returns pins to safe inputs.
+* **XPROG mapping:** `SETMODE` accepts `XPRG_MODE_UPDI = 3`; `SET_PARAM`
+  supports `FLPAGESIZE` (0x05), `NVMCMD_ADDRX` (0x06), `EEPPAGESIZE` (0x02),
+  `CHIP_ERASE_TO_ENTER` (0x08) and rejects `12V_UPDI_ACTIVATION=1` with
+  `XPRG_ERR_ILLEGAL_PARAM`; `READ_MEM` handles `DATA` and `SIB`; `WRITE_MEM`
+  handles `DATA`, flash `APPL`/`BOOT`, `EEPROM`, `FUSE`, `LOCKBITS` and
+  `USERSIG`; `ERASE` handles chip, flash pages, EEPROM, EEPROM pages and user
+  row; `CRC` returns `XPRG_ERR_FAILED`. Locked parts return
+  `XPRG_ERR_LOCKED`. See [`../protocol-reference.md`](../protocol-reference.md)
+  for the exact opcode/command tables and SIB NVM version matrix.
+* **Hardware validation status:** UPDI is covered by host-side bit-level tests
+  (`test/host/fake_updi_target.h`, `test_updi_*.cpp`) on both frontends; real
+  chip bring-up is still pending. Stock avrdude 8.3 cannot select XPROG over
+  the firmware's serial `STK500_2` identity (the same limitation as TPI/PDI),
+  and `tools/xprog_pdi_smoke.py` is PDI-only; no dedicated UPDI read-only
+  smoke helper is included yet, so hardware checks require a custom/generic
+  STK500v2/XPROG client. Use the host simulator/tests and
+  [`../protocol-reference.md`](../protocol-reference.md) for the exact frame
+  sequence.
+
 ## Frontend scope
 
-* **Shield** (`shield` env): `hasTpi = true`, `hasPdi = true`; XPROG/TPI and
-  PDI/XMEGA commands are handled through the ZIF adapter pins 1/2/3/4/40
-  described above.
-* **Bare Mega 2560** (`bare_atmega64a` env): `hasTpi = true`, `hasPdi = true`;
-  XPROG/TPI and PDI/XMEGA commands are handled through direct D41 (CLK/PG0),
-  D42 (DATA/PL7), D43 (TPI RESET/PL6); VCC/GND logical pins 19/20 are no-op
+* **Shield** (`shield` env): `hasTpi = true`, `hasPdi = true`, `hasUpdi = true`;
+  XPROG/TPI, PDI/XMEGA and UPDI commands are handled through the ZIF adapter
+  pins described above (UPDI uses pin 3 DATA only, external VCC, never drives
+  pin 1).
+* **Bare Mega 2560** (`bare_atmega64a` env): `hasTpi = true`, `hasPdi = true`,
+  `hasUpdi = true`; XPROG/TPI, PDI/XMEGA and UPDI commands are handled through
+  direct D41 (CLK/PG0), D42 (DATA/PL7), D43 (TPI RESET/PL6); UPDI uses D42
+  only, D41/D43 stay inputs. VCC/GND logical pins 19/20 are no-op
   placeholders (external target supply, hardwired GND). TPI tinyAVRs accept
   external 5 V; XMEGA PDI requires external 3.3 V plus level shifting on
-  PDI_CLK/PDI_DATA (see
+  PDI_CLK/PDI_DATA; UPDI requires external target VCC (5 V or 3.3 V per part)
+  plus an external DATA pull-up and level shifting for 3.3 V parts (see
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)). Stock
-  avrdude 8.3 cannot use XPROG over the serial STK500_2 identity; use
-  `tools/xprog_pdi_smoke.py --allow-pdi-read` for read-only PDI validation
-  (see [`bringup_checklist.md`](bringup_checklist.md)).
+  avrdude 8.3 cannot use XPROG over the serial STK500_2 identity (TPI/PDI/UPDI);
+  use `tools/xprog_pdi_smoke.py --allow-pdi-read` for read-only PDI validation
+  (see [`bringup_checklist.md`](bringup_checklist.md)); no UPDI smoke helper
+  is included yet.
 
 ## References
 
@@ -167,6 +232,13 @@ Protocol facts are verified against Microchip/Atmel primary documentation:
 AVR068 (STK500 communication protocol), AVR079/STK600 XPROG protocol
 documentation, and the Microchip/Atmel XMEGA PDI/NVM datasheets and PDI
 application documentation, cross-checked with avrdude git
-(`src/avrdude.conf.in`, `src/stk500v2.c`) where relevant. The
+(`src/avrdude.conf.in`, `src/stk500v2.c`) where relevant. UPDI facts are
+verified against primary sources only: avrdude git
+`cd9a696bde5cefac6a64f1e8f47edfd5ec6506ea` (`src/stk500v2.c`,
+`src/serialupdi.c`, `src/updi_constants.h`, `src/updi_link.c`,
+`src/updi_readwrite.c`, `src/updi_nvm_v0.c`..`updi_nvm_v6.c`,
+`src/jtag3_private.h`) and Microchip UPDI documentation (tinyAVR 2 family
+data sheet section 31 and *AVR Programming Adapter User Guide* section 2.4,
+plus AVR-DA/DB/DD, tinyAVR 0/1/2 and megaAVR 0 datasheets). The
 implementations are independent HAL bit-bang/command engines; third-party
 attribution and notices are in [`../../THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md).

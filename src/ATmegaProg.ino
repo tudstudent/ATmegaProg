@@ -18,7 +18,7 @@
     src/protocol/    STK500v2 frame/parser/commands
     src/programmer/  Session state + defaults
     src/targets/     device/package databases + ISP/HVPP/HVSP engines
-    src/frontends/   shield (ZIF40/4053/OLED) and bare ATmega64A HVPP pin maps
+    src/frontends/   shield (ZIF40/4053/OLED) and bare all-protocol pin maps
     src/hal/         portable HAL boundary, AVR implementation, UI sink
   This sketch file is only the Arduino entry shim.
 */

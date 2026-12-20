@@ -2,7 +2,7 @@
 
 This is the condensed, current test plan for the fork. All code-level
 branches are implemented (parser/general hardening, HVPP, ISP, HVSP,
-XPROG/TPI, PDI-XMEGA, frontends, bare all-protocols enablement, size gate).
+XPROG/TPI, PDI-XMEGA, UPDI, frontends, bare all-protocols enablement, size gate).
 Hardware bring-up is still pending; see
 [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md) and
 [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
@@ -57,8 +57,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/avrdude_preflight.ps1 
 GET_PARAMETER identity/params, SET_PARAMETER (writes back the current
 `SCK_DURATION` value), LOAD_ADDRESS 0, and malformed frames (bad checksum,
 zero-length body, bad header timeout, unknown command) with parser recovery.
-It never sends ISP/HVPP/HVSP/TPI/PDI/XPROG entry, erase, fuse/lock or program
-commands. `tools/avrdude_preflight.ps1` prints (or with `-Execute` runs) the
+It never sends ISP/HVPP/HVSP/TPI/PDI/UPDI/XPROG entry, erase, fuse/lock or
+program commands. There is no dedicated read-only UPDI smoke helper yet; stock
+avrdude 8.3 cannot select XPROG over the serial STK500_2 identity, so UPDI
+hardware validation currently requires a custom/generic STK500v2/XPROG client
+(and is pending). `tools/avrdude_preflight.ps1` prints (or with `-Execute` runs) the
 read-only `stk500pp` signature/fuse/lock preflight and warns that it is for a
 **spare target only**. `tools/xprog_pdi_smoke.py` requires explicit
 `--allow-pdi-read` for hardware and only sends SIGN_ON, XPROG_SETMODE(PDI),
@@ -67,14 +70,15 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **194 tests, 0 failed**; shield **187 tests, 0
+- **C++ host tests:** bare **211 tests, 0 failed**; shield **204 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`). Bare now runs all ISP,
-  TPI, PDI, XPROG-wrapper and HVSP memory/poll/validation suites on its real
-  frontend pin map, plus bare-specific pin/ISP/HVSP tests.
+  TPI, PDI, UPDI, XPROG-wrapper and HVSP memory/poll/validation suites on its
+  real frontend pin map, plus bare-specific pin/ISP/HVSP and ATtiny15L tests.
+  The UPDI suites add 17 test cases per frontend.
 - **Python `test/py`:** **30 tests, 0 failed, 0 skipped**, including the
-  golden vector suite.
+  golden vector suite and UPDI SETMODE/SET_PARAM simulator checks.
 - **Tools unit tests:** **17 tests, 0 failed** (8 `test_serial_smoke.py` +
-  9 `test_xprog_pdi_smoke.py`).
+  9 `test_xprog_pdi_smoke.py`); there is no dedicated UPDI smoke tool yet.
 - **Golden vectors:** `test/py/golden_vectors.json` (82 vectors: 67 baseline,
   15 hardened; all valid frames decode/re-encode exactly). Hardened
   deterministic response vectors replay against the bare simulator in an
@@ -85,11 +89,11 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **40,636 B flash / 1,880 B RAM**
-  (limit 42,667 / 1,916; baseline updated from 40,410 for ATtiny15L 16-pulse
-  SCI mode); bare **20,942 B flash / 617 B RAM** (limit 21,989 / 647;
-  baseline updated from 20,748 for the same HVSP engine plus the generic bare
-  HVPP fixture selector). All baseline updates are documented in
+- **Firmware size/symbol gate:** shield **45,940 B flash / 1,902 B RAM**
+  (limit 48,237 / 1,997; baseline updated from 40,410 / 1,825 via the
+  ATtiny15/HVPP and UPDI branches); bare **26,246 B flash / 639 B RAM**
+  (limit 27,558 / 670; baseline updated from 20,748 / 617). All baseline
+  updates, including the combined integration baseline, are documented in
   `BASELINE_HISTORY` in `tools/check_size.py`.
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
 
@@ -108,7 +112,7 @@ erase/write/program commands exist in the tool).
   writes), LOAD_ADDRESS exact length, SET_CONTROL_STACK exact 33 bytes,
   LoadAddress, status LED vendor param 0x2A, signature lookups, package
   offsets, capability flags and pin mappings. XPROG wrapper/general tests run
-  on both frontends; bare SETMODE TPI/PDI accepted, invalid modes FAILED.
+  on both frontends; bare SETMODE TPI/PDI/UPDI accepted, invalid modes FAILED.
 
 ### HVPP (`test_hvpp_*`)
 
@@ -181,11 +185,12 @@ erase/write/program commands exist in the tool).
   injection; shield pins 2/7/34/35 or bare pins 31/32/33/34 via
   `frontendLogicalPin`).
 
-### XPROG wrapper / TPI / PDI-XMEGA (both frontends)
+### XPROG wrapper / TPI / PDI-XMEGA / UPDI (both frontends)
 
-- `test_xprog_wrapper.cpp`: SETMODE PDI/TPI accept, JTAG/other reject; XPROG
-  framing `[0x50, subcmd, status, data...]`; unknown/malformed behavior;
-  shared SET_PARAM exact lengths/values; runs on both frontends.
+- `test_xprog_wrapper.cpp`: SETMODE PDI/TPI/UPDI accept, JTAG/other reject;
+  XPROG framing `[0x50, subcmd, status, data...]`; unknown/malformed
+  behavior; shared SET_PARAM exact lengths/values (`FLPAGESIZE`, NVMCMD_ADDRX
+  and legacy id 0x05); runs on both frontends.
 - `test_tpi_enter/erase/mem.cpp`: enable sequence/timing/key/identity
   failures/NVMEN timeout/LEAVE; erase pointer/NVMCMD/poll/config-section;
   word write/read, limits, malformed, PHY parity/stop/timeout. Bare tests
@@ -198,6 +203,25 @@ erase/write/program commands exist in the tool).
   timeout; NVMBASE parameter. Bare tests run the same end-to-end flows on
   D41/D42 with the fake XMEGA target (updated to observe separate CLK/DATA
   ports) and verify VCC is never driven; shield tests remain unchanged.
+- **UPDI (`test_updi_xprog/enter/mem/erase.cpp`, both frontends):**
+  `test_updi_xprog.cpp` covers `hasUpdi`, SETMODE UPDI/JTAG rejection,
+  UPDI SET_PARAM storage/one-shot flag/12 V activation rejection, active
+  gating, malformed requests and unsupported CRC with no pin activity.
+  `test_updi_enter.cpp` covers open-drain 8E2 ENTER/LEAVE timing, initial
+  BREAK and double-BREAK fallback (including framing-error recovery), SIB
+  read/version detection, NVMProg key/reset flow, no VCC drive/pin safety,
+  TIMEOUT/key failure paths, locked -> `XPRG_ERR_LOCKED`, chip-erase-key
+  unlock and blocked/invalid key failures. `test_updi_mem.cpp` covers DATA
+  reads/writes (16/24-bit bounds), SIB slices, flash/EEPROM/userrow/fuse/lock
+  writes, page-size/mem-type validation, ACK/data parity/stop/drop errors,
+  busy polling/status error/timeout, and >256-byte flash pages chunked in
+  256-byte `WRITE_MEM` transfers (clear only on first chunk, commit only on
+  last). `test_updi_erase.cpp` covers the NVMCTRL v0/v2/v3/v4/v5/v6 command
+  matrix for flash/EEPROM/userrow/fuse, all supported erase types and
+  unsupported section/config/unknown types, invalid page sizes, busy/status
+  errors and CRC failure. All suites run on shield and bare through the
+  frontend-agnostic XPROG pin helpers; `fake_updi_target.h` asserts VCC is
+  never driven and checks D41/D43 stay unused.
 - Package/signature profiles: TPI adapter profile index 11 for ATtiny
   4/5/9/10/20/40; ATtiny102/104 profiles 8/9; bare fixture index 10; bare
   HVSP direct-header wiring presets 12 (default 8-pin positions) / 13 (14-pin
@@ -219,9 +243,10 @@ erase/write/program commands exist in the tool).
   pin safe states.
 - Size/symbol gate (`tools/check_size.py`): both PlatformIO envs build
   offline; bare ELF forbidden symbols exclude only truly absent UI/U8g2/
-  Wire/signature-table/Timer2 symbols (all protocol engines are now linked
-  on bare) while retaining `packageTable`/`HVxPpinsTable`; shield retains
-  UI/signature/Timer2 symbols and its flash/RAM size is unchanged.
+  Wire/signature-table/Timer2 symbols (all protocol engines including UPDI
+  are linked on bare) while retaining `packageTable`/`HVxPpinsTable`; shield
+  retains UI/signature/Timer2 symbols; both flash/RAM baselines were updated
+  explicitly for UPDI.
 
 ## Fake target models
 
@@ -240,6 +265,13 @@ frontends:
 - `test/host/fake_hvsp_target.h`: bit-level HVSP target for shield package 4
   or bare wiring presets 12/13 (11-clock + ATtiny15 16-pulse transfer decode,
   SDO response timing, memory/page buffers, busy read-observer polling).
+- `test/host/fake_updi_target.h`: virtual-time bit-level UPDI target on
+  XPROG DATA (shield pin 3 / bare D42) using pin/time/read observers: open-drain
+  8E2 host frame decode, BREAK/double-BREAK detection, target response bit
+  stream, SYNCH/ACK, SIB/version, key/reset/ASI state, UPDI instructions and
+  repeat/RSD streams, NVMCTRL v0/v2/v3/v4/v5/v6 registers/page buffers/memory,
+  locked/unlock keys, busy/error/parity/stop/drop/ACK-error injection and VCC
+  never-driven observation.
 - HVPP and ISP tests use `host_hal` virtual ports/pin events with scripted
   external drives (`driveExternal`, `queuePinReads`) and fake SPI responses;
   full signal-level HVPP/ISP model details and event trace conventions are in
@@ -263,10 +295,15 @@ frontends:
 
 ## Out-of-scope / intentionally not tested here
 
-- UPDI, JTAG and debugWIRE (not implemented).
+- JTAG and debugWIRE (not implemented). UPDI is implemented and host-tested
+  only; real-chip UPDI hardware validation, 12 V HV-UPDI activation (not
+  available) and fuse-disabled UPDI recovery need manual bench work / external
+  HV equipment.
 - XMEGA PDI hardware-USART fast path (not implemented; software bit-bang only).
-- Real hardware electrical timing, HV current limits, XMEGA level-shifter
+- Real hardware electrical timing, HV current limits, XMEGA/UPDI level-shifter
   behavior and avrdude/Python end-to-end programming are manual hardware
   checklist items, not host tests. Stock avrdude 8.3 cannot use XPROG over
-  the serial STK500_2 identity; the documented read-only PDI path is
-  `tools/xprog_pdi_smoke.py --allow-pdi-read`.
+  the serial STK500_2 identity (TPI/PDI/UPDI); the documented read-only PDI
+  path is `tools/xprog_pdi_smoke.py --allow-pdi-read`. There is no dedicated
+  UPDI smoke helper yet; UPDI hardware validation requires a custom/generic
+  STK500v2/XPROG client and is pending.

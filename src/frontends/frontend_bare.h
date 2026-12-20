@@ -25,9 +25,9 @@
     18     RESET (HVPP/HVSP placeholder; actual reset goes through D39/D40)
     19     VCC placeholder (no-op; external target VDD supply; XPROG VCC)
     20     GND placeholder (no-op; common ground hardwired; XPROG GND)
-    21     XPROG_CLK       -> D41      = PG0               TPI/PDI (TPICLK/PDI_CLK)
-    22     XPROG_DATA      -> D42      = PL7               TPI/PDI (TPIDATA/PDI_DATA, half-duplex)
-    23     XPROG_RESET     -> D43      = PL6               TPI target RESET (unused for PDI)
+    21     XPROG_CLK       -> D41      = PG0               TPI/PDI CLK (unused by UPDI)
+    22     XPROG_DATA      -> D42      = PL7               TPI/PDI/UPDI DATA (half-duplex)
+    23     XPROG_RESET     -> D43      = PL6               TPI target RESET (unused for PDI/UPDI)
     24     ISP_RESET       -> D53      = PB0               ISP direct header
     25     ISP_MOSI        -> D51      = PB2               ISP direct header (hardware SPI)
     26     ISP_MISO        -> D50      = PB3               ISP direct header (hardware SPI)
@@ -43,11 +43,11 @@
 
   XPROG adapter macros (same names as frontend_shield.h):
     XPROG_PIN_VCC=19, XPROG_PIN_GND=20 are no-op placeholders: the bare board
-    never switches XMEGA/TPI VCC or grounds the target; both are hardwired to
-    the external bench supply/common ground. XPROG_PIN_CLK=21, DATA=22,
-    RESET=23 map to D41/D42/D43. TPI targets accept external 5 V; XMEGA PDI
-    targets require external 3.3 V and a level-safe adapter (see
-    docs/hardware/bare_all_protocols_wiring.md).
+    never switches XMEGA/TPI/UPDI VCC or grounds the target; both are hardwired
+    to the external supply/common ground. XPROG_PIN_CLK=21, DATA=22, RESET=23
+    map to D41/D42/D43. UPDI uses only DATA D42 with external target VCC; TPI
+    targets accept external 5 V; XMEGA PDI targets require external 3.3 V and
+    a level-safe adapter (see docs/hardware/bare_all_protocols_wiring.md).
 
   Reset frontend (external circuit, shared by HVPP and HVSP targets):
     D39 = PG2 : 12 V high-side switch enable, active HIGH (Q2 IRLZ44N drives

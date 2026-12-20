@@ -23,7 +23,8 @@ Related hardware docs:
 - [ ] Work on a current-limited bench supply; keep the spare target socketed
       so it can be removed quickly. Use **spare targets only**.
 - [ ] External **target VDD supply**, set per target: **5.00 V** for
-      classic AVR/HVPP/HVSP/TPI; **3.30 V for XMEGA PDI only**.
+      classic AVR/HVPP/HVSP/TPI and 5 V-class UPDI parts; **3.30 V for XMEGA
+      PDI and 3.3 V-class UPDI parts**.
       Current limit start **0.10 A**, adjust only after confirming quiescent
       draw (no target short). Common ground with Mega 2560 and target. The
       bare Mega never drives target VCC.
@@ -37,11 +38,13 @@ Related hardware docs:
       selector jumper or physically swap the target. See
       [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
 - [ ] Use a DMM/scope with adequate probe ratings; never probe 12 V with a
-      3.3 V-only input without attenuation. Verify XMEGA PDI_CLK/PDI_DATA
-      never exceed 3.3 V before connecting the XMEGA.
+      3.3 V-only input without attenuation. Verify XMEGA PDI_CLK/PDI_DATA and
+      UPDI DATA never exceed 3.3 V before connecting a 3.3 V target. UPDI
+      needs an external DATA pull-up to target VDD; never apply 12 V to the
+      UPDI DATA pin (no HV-UPDI activation is implemented).
 - [ ] A Bus Pirate v4 / logic analyzer may be used as an optional independent
       monitor/reference; never drive two masters simultaneously on the same
-      target ISP/TPI/PDI lines.
+      target ISP/TPI/PDI/UPDI lines.
 
 ## 1. Build and flash the bare Mega image
 
@@ -104,6 +107,7 @@ one ISP target (ATmega644) and one XMEGA PDI target.
 | 3 | XMEGA128 (3.3 V) | PDI D41/D42 + level-safe adapter, external 3.3 V | `python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read` (read-only PDI) | SIGN_ON `STK500_2`, PDI enter, 16 bytes at `0x00800000`, leave | any write/erase is explicit custom test only |
 | 4 | ATtiny85/45/25, ATtiny15L, or ATtiny84/44/24 (5 V) | HVSP D44-D49/A8 + `HVPP_Reset`; wiring preset 12/13 | `avrdude -c stk500hvsp -p t85` / `-p t15` / `-p t84` read signature/fuse/lock | `t85`: `1e930b`; `t15`: `1e9006`; `t84`: `1e930c` (record fuses/lock) | erase/program/readback + scope HVSP (ATtiny15L exercises 16-pulse SCI mode) |
 | 5 | Optional ATtiny4/5/9/10/20/40/102/104 (5 V) | TPI D41/D42/D43, external 5 V before ENTER | no stock avrdude path; use Python read-only XPROG note below | read-only TPI ENTER/READ_MEM/LEAVE | optional custom TPI test |
+| 6 | Optional UPDI part (5 V or 3.3 V per part; e.g. tinyAVR 0/1/2, megaAVR 0, AVR-Dx) | UPDI DATA D42 only + external target VDD + external DATA pull-up; level-safe wiring for 3.3 V parts; no 12 V | no stock avrdude XPROG path and no dedicated UPDI helper yet; use a custom/generic STK500v2/XPROG client (host tests cover the protocol) | read-only UPDI ENTER/SIB or READ_MEM/LEAVE | optional custom UPDI test; hardware bring-up pending |
 
 ### 3.1 HVPP fixed-signal fixture (D22-D40 + reset driver; ATmega64A example)
 

@@ -6,11 +6,14 @@ only input pins (data bus during reads, RDY/BSY, ISP MISO, SDO), and record a de
 
 Implementation status in this fork:
 - Implemented bit-level host fake targets: `test/host/fake_tpi_target.h` (TPI target),
-  `test/host/fake_xmega_target.h` (XMEGA PDI/NVM target), and `test/host/fake_hvsp_target.h`
-  (HVSP target with SDO read-observer polling). All use `frontendLogicalPin`/`frontendPinPort`/
-  `frontendPinMask` and therefore run on **both** frontends: shield ZIF adapter/package pins and
-  bare direct pins (TPI/PDI D41/D42/D43, HVSP D44-D47 profiles 12/13). Fake XMEGA observes CLK and
-  DATA on separate ports for bare (PG0/PL7) as well as the shared shield port.
+  `test/host/fake_xmega_target.h` (XMEGA PDI/NVM target), `test/host/fake_updi_target.h`
+  (UPDI single-wire UART/NVM target using pin, read and virtual-time observers), and
+  `test/host/fake_hvsp_target.h` (HVSP target with SDO read-observer polling). All use
+  `frontendLogicalPin`/`frontendPinPort`/`frontendPinMask` and therefore run on **both**
+  frontends: shield ZIF adapter/package pins and bare direct pins (TPI/PDI/UPDI D41/D42/D43,
+  HVSP D44-D47 profiles 12/13). Fake XMEGA observes CLK and DATA on separate ports for bare
+  (PG0/PL7) as well as the shared shield port; fake UPDI observes only XPROG DATA
+  (shield pin 3 / bare D42) and verifies VCC is never driven.
 - HVPP and ISP suites use the fake HAL port bank, event trace, scripted `driveExternal`/`queuePinReads`
   inputs and fake SPI responses (no separate full HVPP/ISP memory model is linked into `test/host`).
 - The ATmega64A fuse/lock byte-select mapping is resolved (see §1.6); the HVSP instruction sequences and
@@ -449,6 +452,66 @@ Trace events: `hvsp_transfer` (instr, data, sdo_out), `hvsp_cmd`, `hvsp_latch`, 
 
 ---
 
+## 3a. UPDI fake target (`test/host/fake_updi_target.h`)
+
+Purpose: bit-level host model of a UPDI target on XPROG DATA (shield logical pin 3 / bare
+D42/PORTL PL7). It observes frontend pin/DDR writes via `hosthal::setPinObserver`, reads
+via `hosthal::setPinReadObserver` (target drives DATA through `driveExternal`),
+and asynchronous UART time via `hosthal::setTimeObserver` (added to the fake HAL:
+invoked whenever virtual time advances, so the target can sample host bits at centres
+and schedule its own 8E2 response bit stream). It works unchanged on both frontends via
+`frontendLogicalPin(XPROG_PIN_DATA)` and records that `XPROG_PIN_VCC` is never driven
+(output/DDR).
+
+- **Frame decode / target TX:** host open-drain TX (drive low for 0, release to
+  input pull-up for 1) is decoded as UPDI 8E2 frames: start 0, 8 data LSB-first, even
+  parity, stop1/stop2 high; framing errors increment `txFramingErrors()`. Target
+  responses are queued as 12-bit 8E2 frames streamed at `kUpdiBitUs = 10 us`
+  (~100 kbaud) after a one-bit turnaround; the host RX samples at bit centres and
+  validates parity/stop bits. Knobs: `corruptNextParity()`, `corruptNextStop()`,
+  `dropNextResponse()`, `corruptNextAck()` (sends an alternate ACK byte).
+- **Line control:** BREAK is a low interval >= 12 bit times (16-bit initial BREAK and
+  the 40 ms/100 ms-gap double-BREAK are detected by time stamp); BREAK resets parser,
+  key/session state, CTRLA/CTRLB and staged page buffer, increments `breakCount()`.
+  `setRequireDoubleBreak(true)` keeps the link unresponsive until the initial BREAK
+  plus two recovery BREAK pulses have been seen (threshold 3; configurable via
+  `setBreakThreshold()`); `setNeverRespond(true)` models a dead/unresponsive target.
+- **Data Link:** SYNCH `0x55`, opcodes LDCS/STCS/KEY/LDS/STS/LD/ST/REPEAT with
+  LSB-first 16/24-bit address widths selected by SIB NVM version; ACK `0x40` after
+  STS header/data and ST pointer; RSD mode (`CTRLA` bit 3 / `0x08`) suppresses ACKs
+  during word streaming; REPEAT/PTR_INC byte and word streams implement pointer
+  increment, ST data-phase ACK-per-byte and LD response streams. KEY writes are
+  collected LSB-first (reversed ASCII) and compared against `NVMProg `, `NVMErase`
+  and `NVMUs&te`; SIB request `0xE6` returns a 32-byte SIB (`setSibVersion('0'|'2'|
+  '3'|'4'|'5'|'6')`, family `tinyAVR `, NVM field `2:<ver>`, 16-bit datalink for
+  `'0'` and 24-bit otherwise).
+- **CS/ASI and lock model:** STATUSA `0x40`; CTRLA/CTRLB store; `ASI_KEY_STATUS`
+  bits 3/4/5 (chip-erase/NVMProg/UROW); `ASI_RESET_REQ` apply `0x59`/release `0x00`
+  pulses trigger key actions: chip-erase key clears flash/EEPROM/userrow, clears
+  `locked()` and records `unlockedViaKey()`; NVMProg key sets `NVMPROG` if unlocked
+  and not blocked. `ASI_SYS_STATUS` reports LOCKSTATUS/INSLEEP/NVMPROG/UROWPROG/
+  RSTSYS. Knobs: `setLocked()`, `setChipEraseKeyAllowed()`, `setNvmKeyAllowed()`,
+  `setUnlockBlocked()`, `setNvmProgBlocked()`; observations include
+  `nvmKeyAcceptedCount()`, `chipEraseViaKeyCount()`, `sysStatusReads()`.
+- **NVMCTRL v0/v2/v3/v4/v5/v6 model:** registers at configurable `setNvmBase()`
+  (default `0x1000`) with version-specific status offset/error mask; CTRLA command
+  log (`nvmCmdLog()`), page buffer staging (`clear` / data load / commit), page
+  erase ordering (dummy-first v0/v3/v5, command-first v2/v4/v6), EEPROM erase/page
+  erase, chip erase + v3/v5 `0x1F` buffer clear, v0 fuse ADDR/DATA registers /
+  `WRITE_FUSE`, and direct word/byte writes for binary versions. Memory regions:
+  flash (`0x8000..0xFFFF` for 16-bit v0; `0x800000..` for 24-bit versions), EEPROM
+  `0x1400`, userrow `0x1300`, fuses `0x1280`, lock `0x128A`; default read 0xFF.
+  Page sizes configurable (`setFlashPageSize`, `setEepromPageSize`,
+  `setUserRowPageSize`); a 512-byte flash page test verifies two 256-byte chunks
+  clear once and commit once. Knobs: `setBusyPolls()`, `setBusyForever()`,
+  `setStatusError()`, `setMem/setMemBytes()`; observations: `pageWriteCount()`,
+  `chipEraseCount()`, `eepromEraseCount()`, `flashPageEraseCount()`,
+  `eepromPageEraseCount()`, `fuseWriteCount()`, `mem()`, `statusReads()`.
+- **VCC safety:** `vccEverDriven()` and the host tests' `everPinOutput(VCC)` /
+  `pinDdrBit(VCC)` assertions verify the UPDI engine never drives target VCC on
+  shield or bare; VCC/GND/CLK/RESET are set to input/no-op placeholders as
+  appropriate for UPDI.
+
 ## 4. Model checklist for implementation
 
 - [ ] Attached to HAL port bank; emits the trace format of §0.4; deterministic virtual time only.
@@ -458,5 +521,6 @@ Trace events: `hvsp_transfer` (instr, data, sdo_out), `hvsp_cmd`, `hvsp_latch`, 
 - [x] ATmega64A fuse/lock selector mapping resolved and verified in `test_hvpp_program_sequences.cpp` (write 00/01/10; read 00/11/10; lock read 01; index >2 rejected).
 - [ ] Read bus drive only during OE low with firmware DDRA=input; contention violation detected.
 - [ ] ISP full memory model not linked; host ISP tests use scripted HAL SPI responses / event traces per §2.
-- [x] HVSP fake target per §3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).
+- [x] HVSP fake target per ?3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).
+- [x] UPDI fake target per ?3a implemented in `test/host/fake_updi_target.h` (virtual-time 8E2 UART, BREAK/double-BREAK, Data Link instructions, SIB/key/lock/NVMCTRL v0/v2..v6, error injection; used by `test_updi_*.cpp` on both frontends).
 - [ ] C++ assertion helpers for trace ordering, edge counts, pulse widths, memory snapshots; JSON trace lines printable by simulator for Python tests.

@@ -61,6 +61,8 @@ struct State {
   void* pinObserverCtx = nullptr;
   PinReadObserver pinReadObserver = nullptr;
   void* pinReadObserverCtx = nullptr;
+  TimeObserver timeObserver = nullptr;
+  void* timeObserverCtx = nullptr;
 
   std::vector<Event> events;
   std::vector<DelayEvent> delays;
@@ -138,8 +140,12 @@ void useWallClock(bool enable) {
   s.wallStart = std::chrono::steady_clock::now();
 }
 
-void advanceUs(uint64_t us) { detail::st().virtualUs += us; }
-void advanceMs(uint32_t ms) { detail::st().virtualUs += (uint64_t)ms * 1000ULL; }
+void notifyTimeAdvanced() {
+  detail::State& s = detail::st();
+  if (s.timeObserver) s.timeObserver(s.timeObserverCtx, detail::clockUs());
+}
+void advanceUs(uint64_t us) { detail::st().virtualUs += us; notifyTimeAdvanced(); }
+void advanceMs(uint32_t ms) { detail::st().virtualUs += (uint64_t)ms * 1000ULL; notifyTimeAdvanced(); }
 uint64_t nowUs() { return detail::clockUs(); }
 uint32_t nowMs() { return (uint32_t)(detail::clockUs() / 1000ULL); }
 
@@ -184,6 +190,10 @@ void setPinObserver(PinObserver observer, void* ctx) {
 void setPinReadObserver(PinReadObserver observer, void* ctx) {
   detail::st().pinReadObserver = observer;
   detail::st().pinReadObserverCtx = ctx;
+}
+void setTimeObserver(TimeObserver observer, void* ctx) {
+  detail::st().timeObserver = observer;
+  detail::st().timeObserverCtx = ctx;
 }
 
 uint8_t pinDir(uint8_t pin) { return pin < detail::kPinCount ? detail::st().pinDir[pin] : 0; }
@@ -263,6 +273,7 @@ void halDelayMs(uint32_t ms) {
   }
   hosthal::detail::logEvent(hosthal::EventType::DelayMs, ms);
   hosthal::detail::st().virtualUs += (uint64_t)ms * 1000ULL;
+  hosthal::notifyTimeAdvanced();
 }
 void halDelayUs(uint16_t us) {
   if (hosthal::detail::st().logEnabled) {
@@ -271,6 +282,7 @@ void halDelayUs(uint16_t us) {
   }
   hosthal::detail::logEvent(hosthal::EventType::DelayUs, us);
   hosthal::detail::st().virtualUs += us;
+  hosthal::notifyTimeAdvanced();
 }
 
 uint8_t halPortGet(uint8_t port) { return hosthal::portReg(port); }

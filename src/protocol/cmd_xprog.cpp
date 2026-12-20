@@ -3,8 +3,9 @@
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
   Shared XPROG wrapper: CMD_XPROG_SETMODE (0x51), CMD_XPROG (0x50) framing,
-  protocol-level SET_PARAM, and dispatch to the TPI engine (targets/tpi.cpp)
-  and PDI/XMEGA engine (targets/xmega_nvm.cpp + targets/pdi.cpp).
+  protocol-level SET_PARAM, and dispatch to the TPI engine (targets/tpi.cpp),
+  PDI/XMEGA engine (targets/xmega_nvm.cpp + targets/pdi.cpp) and UPDI engine
+  (targets/updi_nvm.cpp + targets/updi.cpp).
   Available on both frontends; both use the frontend XPROG_PIN_* logical
   mapping (shield ZIF adapter pins or bare D41/D42/D43 with external VCC).
 
@@ -20,6 +21,7 @@
 #include "../frontends/frontend.h"
 #include "../programmer/session.h"
 #include "../targets/tpi.h"
+#include "../targets/updi_nvm.h"
 #include "../targets/xmega_nvm.h"
 #include "commands_internal.h"
 #include "respond.h"
@@ -66,9 +68,31 @@ uint8_t handleXprogSetParam(Session& s) {
       if (s.msgLength != 4) return XPRG_ERR_FAILED;
       s.xprogNvmCsrReg = s.msgBuffer[3];
       return XPRG_ERR_OK;
-    case XPRG_PARAM_UNKNOWN_1:
-      // AVR Studio sends 2 bytes; accepted and ignored.
-      return s.msgLength == 5 ? XPRG_ERR_OK : XPRG_ERR_FAILED;
+    case XPRG_PARAM_FLPAGESIZE:
+      // Legacy AVR Studio id 0x05 also sent 2 bytes; now stored for UPDI.
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      s.xprogFlashPageSize = readBe16(&s.msgBuffer[3]);
+      return XPRG_ERR_OK;
+    case XPRG_PARAM_NVMCMD_ADDRX:
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      s.xprogUpdiNvmBase = readBe16(&s.msgBuffer[3]);
+      return XPRG_ERR_OK;
+    case XPRG_PARAM_12V_UPDI_ACTIVATION: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value == 0) return XPRG_ERR_OK;
+      // The XPROG DATA pin is a logic-level single-wire UPDI line; no safe
+      // 12 V HV-UPDI switch exists on the shield/bare XPROG header.
+      return XPRG_ERR_ILLEGAL_PARAM;
+    }
+    case XPRG_PARAM_CHIP_ERASE_TO_ENTER: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 1) return XPRG_ERR_ILLEGAL_PARAM;
+      if (value) s.xprogUpdiFlags |= XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER;
+      else s.xprogUpdiFlags &= (uint8_t)~XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER;
+      return XPRG_ERR_OK;
+    }
     default:
       return XPRG_ERR_FAILED;
   }
@@ -212,16 +236,80 @@ uint8_t handlePdiSubcmd(Session& s, uint8_t subcmd) {
   }
 }
 
+// UPDI subcommands. Same validation-before-activity / active-session gating
+// convention as TPI/PDI. READ_MEM frames its own response on success.
+uint8_t handleUpdiSubcmd(Session& s, uint8_t subcmd) {
+  switch (subcmd) {
+    case XPRG_CMD_ENTER_PROGMODE:
+      return updiEnter(s);
+
+    case XPRG_CMD_LEAVE_PROGMODE:
+      updiLeave(s);  // idempotent; pin-silent when no session is active
+      return XPRG_ERR_OK;
+
+    case XPRG_CMD_CRC:
+      return XPRG_ERR_FAILED;  // UPDI NVMCTRL has no CRC command
+
+    case XPRG_CMD_ERASE: {
+      if (s.msgLength < 7) return XPRG_ERR_FAILED;
+      const uint8_t eraseType = s.msgBuffer[2];
+      const uint32_t address = readBe32(&s.msgBuffer[3]);
+      if (s.progMode != STK_PROGMODE_UPDI) return XPRG_ERR_FAILED;
+      return updiErase(s, eraseType, address);
+    }
+
+    case XPRG_CMD_WRITE_MEM: {
+      // [0x50, 0x04, memType, writeMode, addr4, len2, data[len]]
+      if (s.msgLength < 10) return XPRG_ERR_FAILED;
+      const uint8_t memType = s.msgBuffer[2];
+      const uint8_t writeMode = s.msgBuffer[3];
+      const uint32_t address = readBe32(&s.msgBuffer[4]);
+      const uint16_t len = readBe16(&s.msgBuffer[8]);
+      if (len == 0 || len > 256) return XPRG_ERR_FAILED;
+      if ((uint16_t)(10 + len) > s.msgLength) return XPRG_ERR_FAILED;
+      if (memType > XPRG_MEM_TYPE_USERSIG) return XPRG_ERR_FAILED;
+      if (s.progMode != STK_PROGMODE_UPDI) return XPRG_ERR_FAILED;
+      return updiWriteMemory(s, memType, writeMode, address,
+                             &s.msgBuffer[10], len);
+    }
+
+    case XPRG_CMD_READ_MEM: {
+      // [0x50, 0x05, memType, addr4, len2]
+      if (s.msgLength < 9) return XPRG_ERR_FAILED;
+      const uint8_t memType = s.msgBuffer[2];
+      const uint32_t address = readBe32(&s.msgBuffer[3]);
+      const uint16_t len = readBe16(&s.msgBuffer[7]);
+      if (len > 256) return XPRG_ERR_FAILED;
+      if (memType > XPRG_MEM_TYPE_SIB) return XPRG_ERR_FAILED;
+      if (s.progMode != STK_PROGMODE_UPDI) return XPRG_ERR_FAILED;
+      // Response data overwrites the request in place after all fields were
+      // read; updiReadMemory no longer touches the request fields.
+      const uint8_t err =
+          updiReadMemory(s, memType, address, &s.msgBuffer[3], len);
+      if (err != XPRG_ERR_OK) return err;
+      s.msgBuffer[0] = CMD_XPROG;
+      s.msgBuffer[1] = subcmd;
+      s.msgBuffer[2] = XPRG_ERR_OK;
+      s.msgLength = (uint16_t)(3 + len);
+      return XPRG_ERR_OK;
+    }
+
+    default:
+      return XPRG_ERR_FAILED;
+  }
+}
+
 }  // namespace
 void handleXprogSetMode(Session& s) {
-  // Body: [0x51, mode, ...]. Accepts PDI (0) and TPI (2); JTAG and others
-  // are rejected with STATUS_CMD_FAILED + STKError, mode unchanged.
+  // Body: [0x51, mode, ...]. Accepts PDI (0), TPI (2) and UPDI (3); JTAG
+  // and others are rejected with STATUS_CMD_FAILED + STKError, mode unchanged.
   if (s.msgLength < 2) {
     respondFailed(s);
     return;
   }
   const uint8_t mode = s.msgBuffer[1];
-  if (mode != XPRG_MODE_PDI && mode != XPRG_MODE_TPI) {
+  if (mode != XPRG_MODE_PDI && mode != XPRG_MODE_TPI &&
+      mode != XPRG_MODE_UPDI) {
     respondFailed(s);
     return;
   }
@@ -250,6 +338,14 @@ void handleXprog(Session& s) {
     const uint8_t status = handlePdiSubcmd(s, subcmd);
     if ((subcmd == XPRG_CMD_READ_MEM || subcmd == XPRG_CMD_CRC) &&
         status == XPRG_ERR_OK) {
+      return;  // handler already framed the response
+    }
+    respondXprog(s, subcmd, status);
+    return;
+  }
+  if (s.xprogMode == XPRG_MODE_UPDI) {
+    const uint8_t status = handleUpdiSubcmd(s, subcmd);
+    if (subcmd == XPRG_CMD_READ_MEM && status == XPRG_ERR_OK) {
       return;  // handler already framed the response
     }
     respondXprog(s, subcmd, status);

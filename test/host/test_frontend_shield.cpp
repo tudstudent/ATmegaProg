@@ -42,6 +42,7 @@ TEST_CASE(frontend_shield_capabilities) {
   CHECK_EQ(g_frontendCaps.hasClockOut, true);
   CHECK_EQ(g_frontendCaps.hasTpi, true);
   CHECK_EQ(g_frontendCaps.hasPdi, true);
+  CHECK_EQ(g_frontendCaps.hasUpdi, true);
   CHECK_EQ((int)XPROG_PIN_VCC, 1);
   CHECK_EQ((int)XPROG_PIN_CLK, 2);
   CHECK_EQ((int)XPROG_PIN_DATA, 3);

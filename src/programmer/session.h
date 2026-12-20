@@ -24,6 +24,10 @@
 #define STK_PROGMODE_TPI    6
 #define STK_PROGMODE_PDI    7
 
+/* Session::xprogUpdiFlags bits */
+#define XPROG_UPDI_FLAG_ADDR24              0x01  // SIB NVM type != '0'
+#define XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER 0x02  // one-shot unlock in ENTER
+
 struct Session {
   /* ---- STK500v2 parser state ---- */
   uint8_t  seqNum;
@@ -51,11 +55,15 @@ struct Session {
 
   uint32_t STKP_address;          // Flashing address
 
-  /* ---- XPROG shared state (TPI and PDI/XMEGA) ---- */
+  /* ---- XPROG shared state (TPI, PDI/XMEGA and UPDI) ---- */
   uint32_t xprogNvmBase;          // default 0x010001C0 (LUFA default; PDI)
-  uint16_t xprogEepPageSize;      // default 32 (PDI EEPROM page size)
+  uint16_t xprogEepPageSize;      // default 32 (PDI/UPDI EEPROM page size)
   uint8_t xprogNvmCmdReg;         // default 0x33 (TPI NVMCMD I/O register)
   uint8_t xprogNvmCsrReg;         // default 0x32 (TPI NVMCSR I/O register)
+  uint16_t xprogFlashPageSize;    // default 64 (UPDI XPRG_PARAM_FLPAGESIZE)
+  uint16_t xprogUpdiNvmBase;      // default 0x1000 (UPDI XPRG_PARAM_NVMCMD_ADDRX)
+  uint8_t xprogUpdiNvmVer;        // SIB NVM version char ('0','2'..'6'); 0xFF unknown
+  uint8_t xprogUpdiFlags;         // XPROG_UPDI_FLAG_*
 
   /* ---- Writeable parameter values ---- */
   uint8_t PARAM_VTARGET_VAL;          // default 50

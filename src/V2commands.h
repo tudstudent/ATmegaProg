@@ -88,6 +88,7 @@
 #define XPRG_MODE_PDI                       0
 #define XPRG_MODE_JTAG                      1
 #define XPRG_MODE_TPI                       2
+#define XPRG_MODE_UPDI                      3
 
 // XPROG subcommands (CMD_XPROG byte 1)
 #define XPRG_CMD_ENTER_PROGMODE             0x01
@@ -99,6 +100,7 @@
 #define XPRG_CMD_SET_PARAM                  0x07
 
 // XPROG memory types (ERASE/WRITE_MEM/READ_MEM byte 2)
+#define XPRG_MEM_TYPE_DATA                  0   // UPDI direct data-space access
 #define XPRG_MEM_TYPE_APPL                  1
 #define XPRG_MEM_TYPE_BOOT                  2
 #define XPRG_MEM_TYPE_EEPROM                3
@@ -106,6 +108,7 @@
 #define XPRG_MEM_TYPE_LOCKBITS              5
 #define XPRG_MEM_TYPE_USERSIG               6
 #define XPRG_MEM_TYPE_FACTORY_CALIBRATION   7
+#define XPRG_MEM_TYPE_SIB                   8   // UPDI System Information Block
 
 // XPROG erase types (ERASE byte 2)
 #define XPRG_ERASE_CHIP                     1
@@ -132,13 +135,21 @@
 #define XPRG_ERR_FAILED                     1
 #define XPRG_ERR_COLLISION                  2
 #define XPRG_ERR_TIMEOUT                    3
+#define XPRG_ERR_ILLEGAL_PARAM              4
+#define XPRG_ERR_LOCKED                     5
+#define XPRG_ERR_CRC                        6
 
 // XPROG SET_PARAM parameter ids (byte 2)
-#define XPRG_PARAM_NVMBASE                  0x01  // 4 bytes big-endian
+#define XPRG_PARAM_NVMBASE                  0x01  // 4 bytes big-endian (PDI)
 #define XPRG_PARAM_EEPPAGESIZE              0x02  // 2 bytes big-endian
 #define XPRG_PARAM_NVMCMD_ADDR              0x03  // 1 byte (TPI I/O register)
 #define XPRG_PARAM_NVMCSR_ADDR              0x04  // 1 byte (TPI I/O register)
-#define XPRG_PARAM_UNKNOWN_1                0x05  // 2 bytes, ignored (AVR Studio)
+#define XPRG_PARAM_FLPAGESIZE               0x05  // 2 bytes big-endian (UPDI)
+#define XPRG_PARAM_NVMCMD_ADDRX             0x06  // 2 bytes big-endian UPDI NVM base
+#define XPRG_PARAM_12V_UPDI_ACTIVATION      0x07  // 1 byte UPDI HV request (rejected)
+#define XPRG_PARAM_CHIP_ERASE_TO_ENTER      0x08  // 1 byte UPDI unlock-on-enter flag
+// Legacy name for parameter 0x05 (AVR Studio sent 2 bytes; now FLPAGESIZE).
+#define XPRG_PARAM_UNKNOWN_1                XPRG_PARAM_FLPAGESIZE
 
 // *****************[ STK status constants ]***************************
 

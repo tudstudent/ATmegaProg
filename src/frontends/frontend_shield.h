@@ -32,12 +32,12 @@
 #define VTG_REF     INTERNAL2V56 // DEFAULT
 
 /*
-  XPROG adapter wiring on logical ZIF40 socket pins (shared by TPI and
-  PDI/XMEGA; see docs/hardware/xprog_adapter.md):
-    1  target VCC  (TPI: driven 5 V; PDI: MUST NOT be driven, external 3.3 V)
-    2  XPROG_CLK   (TPICLK / PDI_CLK)
-    3  XPROG_DATA  (TPIDATA / PDI_DATA, half-duplex)
-    4  target RESET
+  XPROG adapter wiring on logical ZIF40 socket pins (shared by TPI, PDI/XMEGA
+  and UPDI; see docs/hardware/xprog_adapter.md):
+    1  target VCC  (TPI: driven 5 V; PDI/UPDI: MUST NOT be driven, external)
+    2  XPROG_CLK   (TPICLK / PDI_CLK; unused by UPDI)
+    3  XPROG_DATA  (TPIDATA / PDI_DATA / UPDI DATA, half-duplex)
+    4  target RESET (TPI RESET; unused by PDI/UPDI)
     40 GND
 */
 #define XPROG_PIN_VCC   1

@@ -26,7 +26,7 @@ TEST_CASE(xprog_setmode_validation) {
   CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
   hosthal::clearEvents();
 
-  // Accepted modes: PDI (0) and TPI (2). Extra trailing bytes are ignored.
+  // Accepted modes: PDI (0), TPI (2) and UPDI (3). Trailing bytes ignored.
   std::vector<uint8_t> out =
       testutil::send(s, 0x40, {CMD_XPROG_SETMODE, XPRG_MODE_TPI});
   expectSimpleResponse(out, 0x40, CMD_XPROG_SETMODE, STATUS_CMD_OK);
@@ -37,21 +37,24 @@ TEST_CASE(xprog_setmode_validation) {
   out = testutil::send(s, 0x42, {CMD_XPROG_SETMODE, XPRG_MODE_TPI, 0xAA});
   expectSimpleResponse(out, 0x42, CMD_XPROG_SETMODE, STATUS_CMD_OK);
   CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_TPI);
+  out = testutil::send(s, 0x44, {CMD_XPROG_SETMODE, XPRG_MODE_UPDI});
+  expectSimpleResponse(out, 0x44, CMD_XPROG_SETMODE, STATUS_CMD_OK);
+  CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_UPDI);
 
   // JTAG, other modes, and missing mode byte are rejected; mode unchanged.
-  const uint8_t badModes[] = {XPRG_MODE_JTAG, 0x03, 0xFF};
-  uint8_t seq = 0x43;
+  const uint8_t badModes[] = {XPRG_MODE_JTAG, 0x04, 0xFF};
+  uint8_t seq = 0x45;
   for (uint8_t mode : badModes) {
     out = testutil::send(s, seq, {CMD_XPROG_SETMODE, mode});
     expectSimpleResponse(out, seq, CMD_XPROG_SETMODE, STATUS_CMD_FAILED);
     CHECK_EQ((int)s.STKError, CMD_XPROG_SETMODE);
-    CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_TPI);
+    CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_UPDI);
     seq++;
   }
   out = testutil::send(s, seq, {CMD_XPROG_SETMODE});
   expectSimpleResponse(out, seq, CMD_XPROG_SETMODE, STATUS_CMD_FAILED);
   CHECK_EQ((int)s.STKError, CMD_XPROG_SETMODE);
-  CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_TPI);
+  CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_UPDI);
   CHECK(!hasHardwareActivity());
 }
 
@@ -125,6 +128,10 @@ TEST_CASE(xprog_set_param_shared) {
   CHECK_EQ((int)s.xprogEepPageSize, 32);
   CHECK_EQ((int)s.xprogNvmCmdReg, 0x33);
   CHECK_EQ((int)s.xprogNvmCsrReg, 0x32);
+  CHECK_EQ((int)s.xprogFlashPageSize, 64);
+  CHECK_EQ((int)s.xprogUpdiNvmBase, 0x1000);
+  CHECK_EQ((int)s.xprogUpdiNvmVer, 0xFF);
+  CHECK_EQ((int)s.xprogUpdiFlags, 0);
 
   hosthal::clearEvents();
   std::vector<uint8_t> out = testutil::send(
@@ -152,20 +159,28 @@ TEST_CASE(xprog_set_param_shared) {
   expectXprog(out, 0x83, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
   CHECK_EQ((int)s.xprogNvmCsrReg, 0x30);
 
-  // UNKNOWN_1: 2 bytes accepted and discarded; stores nothing.
+  // Legacy UNKNOWN_1 id 0x05 is XPRG_PARAM_FLPAGESIZE: 2 bytes stored.
   out = testutil::send(s, 0x84,
                        {CMD_XPROG, XPRG_CMD_SET_PARAM,
                         XPRG_PARAM_UNKNOWN_1, 0x12, 0x34});
   expectXprog(out, 0x84, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogFlashPageSize, 0x1234);
   CHECK_EQ(s.xprogNvmBase, (uint32_t)0xABCDEF01);
   CHECK_EQ((int)s.xprogEepPageSize, 256);
   CHECK_EQ((int)s.xprogNvmCmdReg, 0x31);
   CHECK_EQ((int)s.xprogNvmCsrReg, 0x30);
 
-  // Unknown parameter -> FAILED.
+  // NVMCMD_ADDRX (0x06) is a 2-byte UPDI NVM base parameter.
   out = testutil::send(s, 0x85,
-                       {CMD_XPROG, XPRG_CMD_SET_PARAM, 0x06, 0x00, 0x00});
-  expectXprog(out, 0x85, XPRG_CMD_SET_PARAM, XPRG_ERR_FAILED);
+                       {CMD_XPROG, XPRG_CMD_SET_PARAM,
+                        XPRG_PARAM_NVMCMD_ADDRX, 0x20, 0x00});
+  expectXprog(out, 0x85, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogUpdiNvmBase, 0x2000);
+
+  // Unknown parameter -> FAILED.
+  out = testutil::send(s, 0x86,
+                       {CMD_XPROG, XPRG_CMD_SET_PARAM, 0x09, 0x00, 0x00});
+  expectXprog(out, 0x86, XPRG_CMD_SET_PARAM, XPRG_ERR_FAILED);
 
   // Missing param byte and truncated values -> FAILED, no partial writes.
   const std::vector<std::vector<uint8_t> > truncated = {
@@ -179,7 +194,7 @@ TEST_CASE(xprog_set_param_shared) {
       {CMD_XPROG, XPRG_CMD_SET_PARAM, XPRG_PARAM_NVMCSR_ADDR},
       {CMD_XPROG, XPRG_CMD_SET_PARAM, XPRG_PARAM_UNKNOWN_1, 0x12},
   };
-  uint8_t seq = 0x86;
+  uint8_t seq = 0x87;
   for (const std::vector<uint8_t>& body : truncated) {
     out = testutil::send(s, seq, body);
     expectXprog(out, seq, XPRG_CMD_SET_PARAM, XPRG_ERR_FAILED);
@@ -189,5 +204,7 @@ TEST_CASE(xprog_set_param_shared) {
   CHECK_EQ((int)s.xprogEepPageSize, 256);
   CHECK_EQ((int)s.xprogNvmCmdReg, 0x31);
   CHECK_EQ((int)s.xprogNvmCsrReg, 0x30);
+  CHECK_EQ((int)s.xprogFlashPageSize, 0x1234);
+  CHECK_EQ((int)s.xprogUpdiNvmBase, 0x2000);
   CHECK(!hasHardwareActivity());
 }

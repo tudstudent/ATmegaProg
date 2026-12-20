@@ -147,7 +147,7 @@ void handleEnterProgmodePp(Session& s) {
   for (uint8_t i = 0; i < xtalCycles; ++i)
     toggleXTAL(s);
 
-  // 3. Apply 12 V to the RESET frontend (4053 on shield, D39/Q3/Q4 on bare)
+  // 3. Apply 12 V to the RESET frontend (4053 on shield, D39/D40 reset driver on bare)
   frontendHvOn(s.currentMCU.HVPP);
   halDelayUs(10);                    // Short delay on apply 12V
   if (frontendHvFault()) {                  // Shield: VPP_CSENSE; bare: always false
