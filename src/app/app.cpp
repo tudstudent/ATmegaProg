@@ -29,7 +29,9 @@ void appInit() {
   appShieldInit(g_session);
 #else
   frontendInit();
-  g_session.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  // No target package is assumed: HVPP uses the target-independent fixed
+  // signal fixture, HVSP selects its profile on ENTER, and ISP/XPROG use
+  // their dedicated direct headers.
   g_session.progMode = STK_PROGMODE_NONE;
   g_session.STKError = 0;
 #endif

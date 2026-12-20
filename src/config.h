@@ -25,9 +25,16 @@
 #error "Unknown ATMEGAPROG_FRONTEND selection"
 #endif
 
-/* Bare fixture profiles: packageTable[]/HVxPpinsTable[] indices in package_db.cpp */
-#define ATMEGAPROG_BARE_FIXTURE_PACKAGE 10  /* ATmega64A HVPP fixture */
-#define ATMEGAPROG_BARE_TARGET_NAME     "ATmega64A"
+/*
+  Bare fixed-signal HVPP fixture profile (packageTable[]/HVxPpinsTable[]
+  index in package_db.cpp): generic logical placeholders for the fixed
+  D22-D40 HVPP signal map (DATA0-7, PAGEL/XA1/XA0/BS1/BS2/OE/WR/RDY, XTAL1,
+  reset via D39/D40). It is target-independent: any HVPP-capable AVR can be
+  connected through a user-supplied passive adapter mapping its package pins
+  to these fixture signals. The profile is internal pin routing, not a target
+  restriction.
+*/
+#define ATMEGAPROG_BARE_HVPP_PROFILE 10
 
 /*
   Bare HVSP profile (packageTable/HVxPpinsTable index):

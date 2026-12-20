@@ -43,7 +43,7 @@ static const AVRPackage packageTable[] PROGMEM = {
 // GND1=20, VCC1=19 are logical placeholders ignored by frontend_bare.h
 // (VDD is supplied externally; GND is hardwired).
 // HVPP=18/RESET=18 logical placeholder, XTAL=17.
-  { 40,   20,   0 ,   19,   0 ,   18,   18,   0 ,   0 ,   0 ,   17,   0 },  // 10 ATmega64A bare fixture (Phase B/C)
+  { 40,   20,   0 ,   19,   0 ,   18,   18,   0 ,   0 ,   0 ,   17,   0 },  // 10 bare fixed-signal HVPP fixture (generic placeholders)
 
 // XPROG adapter profile (shared by TPI and PDI): logical ZIF40 pins
 // VCC=1, CLK=2 (SCK), DATA=3 (MISO), RESET=4, GND=40; size=40 keeps the pin
@@ -87,8 +87,10 @@ static const HVPP_Pins HVxPpinsTable[] PROGMEM = {
   {  0,   0,   0,   0,   0,   0,   0,   0, { 0, 0, 0, 0, 0, 0, 0, 0} }, //  9 none
 //PAGEL,XA1, XA0, BS1, BS2,  OE,  WR, RDY,          DATA D0-D7
   // Bare fixture logical pins: PAGEL=9, XA1=10, XA0=11, BS1=12, BS2=13,
-  // OE=14, WR=15, RDY=16, DATA0..7=1..8 (see frontend_bare.h)
-  {  9,  10,  11,  12,  13,  14,  15,  16, { 1, 2, 3, 4, 5, 6, 7, 8} }, // 10 ATmega64A bare fixture
+  // OE=14, WR=15, RDY=16, DATA0..7=1..8 (see frontend_bare.h). This map is
+  // target-independent: a user-supplied passive adapter maps any HVPP target
+  // package's pins to these fixture signals.
+  {  9,  10,  11,  12,  13,  14,  15,  16, { 1, 2, 3, 4, 5, 6, 7, 8} }, // 10 bare fixed-signal HVPP fixture (generic)
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
 // 11 XPROG adapter profile (ISP/UI identity only; not an HVxP profile;
 // setupHVxP(11) remains a no-op so array slots stay aligned with packageTable).

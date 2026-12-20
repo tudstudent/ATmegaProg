@@ -169,8 +169,7 @@ TEST_CASE(isp_malformed_and_truncated_bodies_rejected) {
 
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
 TEST_CASE(isp_bare_enter_uses_direct_idc06_without_package_setup) {
-  Session s = fresh();
-  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  Session s = fresh();  // currentMCUpackage=0: bare ISP needs no package
   frontendInit();
   hosthal::setSpiFixedResponse(0x53);
   hosthal::clearEvents();
@@ -182,8 +181,7 @@ TEST_CASE(isp_bare_enter_uses_direct_idc06_without_package_setup) {
   cmdtest::expectSimpleResponse(out, 0x30, CMD_ENTER_PROGMODE_ISP, STATUS_CMD_OK);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_ISP);
   CHECK_EQ(s.targetISP, true);  // always IDC06-style hardware SPI on bare
-  CHECK_EQ((int)s.currentMCUpackage,
-           (int)ATMEGAPROG_BARE_FIXTURE_PACKAGE);  // no package table setup
+  CHECK_EQ((int)s.currentMCUpackage, 0);  // no package table setup
   CHECK_EQ(hosthal::spiBeginCount(), 1);
   CHECK_EQ(hosthal::spiBeginTransactionCount(), 1);
   CHECK_EQ(hosthal::spiBeginTransactionClockHz(), 125000);
@@ -216,7 +214,7 @@ TEST_CASE(isp_bare_enter_uses_direct_idc06_without_package_setup) {
 TEST_CASE(isp_bare_accepts_enter_regardless_of_session_package) {
   // After HVPP/HVSP sessions currentMCUpackage may be 10/12/13; bare ISP must
   // still force the direct IDC06 path and never feed that index to setupISP.
-  for (uint8_t pkg : {(uint8_t)ATMEGAPROG_BARE_FIXTURE_PACKAGE,
+  for (uint8_t pkg : {(uint8_t)ATMEGAPROG_BARE_HVPP_PROFILE,
                       (uint8_t)ATMEGAPROG_BARE_HVSP_PACKAGE}) {
     Session s = fresh();
     s.currentMCUpackage = pkg;

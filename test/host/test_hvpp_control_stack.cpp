@@ -555,3 +555,51 @@ TEST_CASE(hvpp_uploaded_stack_overrides_default_and_zero_stack) {
   CHECK(findPinWrite(kLpWr, false) >= 0);
   expectLevels(-1, 0x00);
 }
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+TEST_CASE(hvpp_bare_generic_fixture_any_hvpp_part_and_uploaded_stack) {
+  // Bare HVPP is target-independent: a host-selected package (here profile 2,
+  // ATtiny2313/AT90S1200 DIP20) must not switch the pin routing away from the
+  // fixed D22-D40 signal fixture, and the host must be able to supply the
+  // target-specific control stack (avrdude pp_controlstack) via
+  // CMD_SET_CONTROL_STACK. This mirrors programming an ATtiny2313/ATmega328P
+  // through the passive adapter without any ATmega64A assumption.
+  const uint8_t packages[3] = {0, 1, 2};  // none, ATmega328P DIP28, ATtiny2313 DIP20
+  for (int pi = 0; pi < 3; pi++) {
+    Session s = cmdtest::fresh();
+    s.currentMCUpackage = packages[pi];
+    frontendInit();
+    hosthal::clearEvents();
+    driveRdy(true);
+
+    // Target-specific control stack: commit-data low with BS1 high (0x76).
+    uint8_t custom[32];
+    for (int i = 0; i < 32; i++) custom[i] = kDefaultStack[i];
+    custom[HVPP_OP_COMMIT_DATA + HVPP_BS_LOW] = 0x76;
+    uploadStack(s, (uint8_t)(0x70 + pi), custom);
+
+    std::vector<uint8_t> out =
+        testutil::send(s, 0x78, {CMD_ENTER_PROGMODE_PP, 10, 0, 6, 0, 0, 0, 0});
+    expectSimpleResponse(out, 0x78, CMD_ENTER_PROGMODE_PP, STATUS_CMD_OK);
+    CHECK_EQ((int)s.currentMCUpackage, (int)packages[pi]);  // never rewritten
+    CHECK_EQ((int)s.currentMCU.size, 40);   // generic fixture loaded
+    CHECK_EQ((int)s.HVPP.PAGEL, 9);         // fixed fixture mapping, not pkg 1/2
+    CHECK_EQ((int)s.HVPP.XA1, 10);
+    CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_HVPP);
+
+    hosthal::clearEvents();
+    out = testutil::send(s, 0x79, {CMD_PROGRAM_FLASH_PP, 0x00, 0x02, 0x81, 5,
+                                   0xAA, 0x55});
+    expectSimpleResponse(out, 0x79, CMD_PROGRAM_FLASH_PP, STATUS_CMD_OK);
+    int wrLow = findPinWrite(kLpWr, false);
+    CHECK(wrLow >= 0);
+    int wrSettle = applySettle(wrLow);
+    CHECK(wrSettle >= 0);
+    expectLevels(wrSettle, 0x76);  // uploaded per-part stack used
+
+    out = testutil::send(s, 0x7A, {CMD_LEAVE_PROGMODE_PP, 0, 0});
+    expectSimpleResponse(out, 0x7A, CMD_LEAVE_PROGMODE_PP, STATUS_CMD_OK);
+    CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
+  }
+}
+#endif

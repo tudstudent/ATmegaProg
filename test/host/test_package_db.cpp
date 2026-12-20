@@ -126,7 +126,7 @@ TEST_CASE(package_db_setupISP_pkg11_tpi_adapter_profile) {
 
 TEST_CASE(package_db_setupHVxP_fixture_pkg10_session_and_pins) {
   Session s = fresh();
-  uint8_t kind = setupHVxP(s, ATMEGAPROG_BARE_FIXTURE_PACKAGE, true);
+  uint8_t kind = setupHVxP(s, ATMEGAPROG_BARE_HVPP_PROFILE, true);
   CHECK_EQ((int)kind, 1);  // HVPP
   CHECK_EQ((int)s.currentMCU.size, 40);
   CHECK_EQ((int)s.currentMCU.GND1, 20);
@@ -176,8 +176,8 @@ TEST_CASE(package_db_setupHVxP_fixture_pkg10_session_and_pins) {
 
 TEST_CASE(package_db_setupHVxP_disconnect_releases_pins) {
   Session s = fresh();
-  setupHVxP(s, ATMEGAPROG_BARE_FIXTURE_PACKAGE, true);
-  uint8_t kind = setupHVxP(s, ATMEGAPROG_BARE_FIXTURE_PACKAGE, false);
+  setupHVxP(s, ATMEGAPROG_BARE_HVPP_PROFILE, true);
+  uint8_t kind = setupHVxP(s, ATMEGAPROG_BARE_HVPP_PROFILE, false);
   CHECK_EQ((int)kind, 0);
   for (uint8_t p : {HAL_PORTA, HAL_PORTC, HAL_PORTD, HAL_PORTF, HAL_PORTK, HAL_PORTL}) {
     CHECK_EQ((int)hosthal::ddrReg(p), 0);

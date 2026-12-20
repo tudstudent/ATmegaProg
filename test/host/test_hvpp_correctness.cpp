@@ -25,7 +25,7 @@ using cmdtest::hasHardwareActivity;
 
 TEST_CASE(hvpp_enter_validation_and_package_check) {
   Session s = fresh();
-  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  s.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;
   frontendInit();
   hosthal::clearEvents();
 
@@ -38,7 +38,7 @@ TEST_CASE(hvpp_enter_validation_and_package_check) {
   }
 
   // Valid 8-byte body with no package: shield keeps STATUS_CMD_TOUT; bare
-  // auto-selects the fixed ATmega64A fixture package (10) and enters HVPP
+  // uses the target-independent fixed-signal HVPP fixture and enters HVPP
   // (RDY low here -> RDY_BSY_TOUT after pin activity, progMode still set).
   hosthal::clearEvents();
   Session s0 = fresh();
@@ -51,7 +51,9 @@ TEST_CASE(hvpp_enter_validation_and_package_check) {
 #else
   expectSimpleResponse(out, 0x30, CMD_ENTER_PROGMODE_PP, STATUS_RDY_BSY_TOUT);
   CHECK_EQ((int)s0.STKError, CMD_ENTER_PROGMODE_PP);
-  CHECK_EQ((int)s0.currentMCUpackage, (int)ATMEGAPROG_BARE_FIXTURE_PACKAGE);
+  CHECK_EQ((int)s0.currentMCUpackage, 0);  // no package assumed on bare
+  CHECK_EQ((int)s0.currentMCU.size, 40);    // generic fixture profile loaded
+  CHECK_EQ((int)s0.HVPP.PAGEL, 9);
   CHECK_EQ((int)s0.progMode, (int)STK_PROGMODE_HVPP);
   CHECK(hasHardwareActivity());
 #endif

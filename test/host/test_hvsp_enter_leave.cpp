@@ -276,7 +276,7 @@ TEST_CASE(hvsp_bare_enter_leave_profile_and_reset_driver) {
   CHECK(findDelayMs(3) >= 0);
 
   // Reset driver: D40 sink released -> 2 us dead time -> D39 12 V on, and
-  // D39/D40 are never driven high together (ATmega64A/HVSP reset sequence).
+  // D39/D40 are never driven high together (HVPP/HVSP reset sequence).
   const std::vector<hosthal::Event>& ev = hosthal::events();
   const int hvOn = cmdtest::findPortWrite(HAL_PORTG, 0x06, 0x04);
   CHECK(hvOn >= 2);
@@ -348,12 +348,12 @@ TEST_CASE(hvsp_bare_enter_leave_profile_and_reset_driver) {
   CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0);
 }
 
-TEST_CASE(hvsp_bare_then_hvpp_switches_package_to_fixture) {
+TEST_CASE(hvsp_bare_then_hvpp_uses_generic_fixture_without_package_change) {
   Session s = fresh();
   frontendInit();
-  // Enter HVSP first (bare profile 12/13), leave, then enter HVPP. The HVPP
-  // ENTER must reset currentMCUpackage to ATMEGAPROG_BARE_FIXTURE_PACKAGE (10)
-  // (otherwise setupHVxP would use the wrong HVSP profile and pins).
+  // Enter HVSP first (bare profile 12/13), leave, then enter HVPP. HVPP
+  // uses the target-independent fixed-signal fixture (profile 10) regardless
+  // of the session package value, without overwriting it.
   std::vector<uint8_t> out = testutil::send(s, 0x10, enterBodyDefault());
   expectSimpleResponse(out, 0x10, CMD_ENTER_PROGMODE_HVSP, STATUS_CMD_OK);
   CHECK_EQ((int)s.currentMCUpackage, (int)ATMEGAPROG_BARE_HVSP_PACKAGE);
@@ -366,7 +366,8 @@ TEST_CASE(hvsp_bare_then_hvpp_switches_package_to_fixture) {
                        {CMD_ENTER_PROGMODE_PP, 0, 0, 6, 0, 0, 0, 0});
   expectSimpleResponse(out, 0x12, CMD_ENTER_PROGMODE_PP, STATUS_CMD_OK);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_HVPP);
-  CHECK_EQ((int)s.currentMCUpackage, (int)ATMEGAPROG_BARE_FIXTURE_PACKAGE);
+  CHECK_EQ((int)s.currentMCUpackage, (int)ATMEGAPROG_BARE_HVSP_PACKAGE);
+  CHECK_EQ((int)s.currentMCU.size, 40);
   CHECK_EQ((int)s.HVPP.PAGEL, 9);
   CHECK_EQ((int)s.HVPP.DATA[0], 1);
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTA), 0xFF);

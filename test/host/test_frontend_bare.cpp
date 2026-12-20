@@ -1,6 +1,7 @@
 /*
   test_frontend_bare.cpp
-  Bare ATmega64A HVPP fixture frontend tests (frontend_bare.h/.cpp), compiled
+  Bare direct-wire frontend tests (frontend_bare.h/.cpp): generic fixed-signal
+  HVPP fixture D22-D40, ISP, XPROG, HVSP, reset hooks; compiled
   only for the bare_atmega64a frontend build (-DATMEGAPROG_FRONTEND=2).
 
   Exercises the real zif* and hook code through the fake HAL port bank and checks

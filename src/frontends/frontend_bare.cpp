@@ -18,7 +18,7 @@
 const FrontendCaps g_frontendCaps = {
   true,   // hasIsp          direct D50-D53 header via IDC06 hardware SPI path
   true,   // hasHvsp         bare profile 12 (8-pin) or 13 (14-pin), external VCC
-  true,   // hasHvpp         ATmega64A fixture D22-D40
+  true,   // hasHvpp         target-independent fixed-signal HVPP fixture D22-D40
   false,  // hasZif          no ZIF socket / no package power switching
   true,   // hasIdc06        direct D50-D53 ISP header uses IDC06 path
   false,  // drivesVcc       external supply provides target VDD; VCC logical 19 is no-op

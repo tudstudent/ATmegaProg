@@ -3,7 +3,7 @@
   Host firmware simulator: reads raw STK500v2 bytes from stdin, feeds them to
   the portable core (stk500v2Process with a static Session) and writes raw
   response bytes to stdout. Built once per frontend variant
-  (-DATMEGAPROG_FRONTEND=1 shield, =2 bare_atmega64a).
+  (-DATMEGAPROG_FRONTEND=1 shield, =2 bare direct-wire).
 
   The serial stream is raw binary on stdin/stdout (Windows stdin/stdout are
   switched to binary mode). halMillis() follows the wall clock in the
@@ -12,7 +12,7 @@
 
   Options:
     --package=N           Initial Session::currentMCUpackage
-                          (default: 10 bare fixture / 0 shield)
+                          (default: 0 = no package assumed)
     --ext=PORT:MASK:VALUE Strong external drive on input pins (repeatable),
                           PORT is A..H,J,K,L and numbers accept 0x.. hex.
     --pin=PIN:LEVEL       Fake Arduino-numbered input pin level (repeatable)
@@ -88,9 +88,7 @@ int portFromChar(char c) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  int package = (ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD)
-                    ? 0
-                    : ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  int package = 0;  // no target package assumed; HVPP uses its fixed fixture on bare
   std::vector<ExtDrive> extDrives;
   std::vector<PinInput> pinInputs;
   uint8_t spiRx = 0xFF;
