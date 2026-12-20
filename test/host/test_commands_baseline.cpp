@@ -163,6 +163,13 @@ TEST_CASE(commands_baseline_ui_trace_hooks) {
   CHECK_EQ(s.newClear, false);  // lcdClear() side effect emulated by fake UI
   CHECK_EQ((int)s.viewMode, (int)VIEW_MODE_NONE);
 
+  // LEAVE_PROGMODE_ISP is gated on ISP progMode: enter ISP first.
+  hosthal::clearUiEvents();
+  hosthal::setSpiFixedResponse(0x53);
+  out = testutil::send(
+      s, 0x4F,
+      {CMD_ENTER_PROGMODE_ISP, 200, 100, 25, 2, 0, 0x53, 3, 0xAC, 0x53, 0, 0});
+  CHECK(testutil::frameIsValid(out));
   hosthal::clearUiEvents();
   out = testutil::send(s, 0x51, {CMD_LEAVE_PROGMODE_ISP, 0, 0});
   bool sawEndIsp = false;
