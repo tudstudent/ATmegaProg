@@ -78,11 +78,12 @@ bool stk500v2Commands(Session& s) {
       break;
   }
 
-  // Unknown command (original else branch)
+  // Unknown command (original else branch): AVR068 STATUS_CMD_UNKNOWN (0xC9).
+  // STKError and the existing "FAILED" UI trace line are kept unchanged.
   uiTraceLine(s, "FAILED");
   s.STKError = s.msgBuffer[0];
 
   s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_FAILED;
+  s.msgBuffer[1] = STATUS_CMD_UNKNOWN;
   return true;
 }
