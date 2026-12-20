@@ -2,53 +2,92 @@
   hvpp.cpp
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
-  HVPP low-level bus helpers, moved from stk500v2.h / avr_setup.h.
-  Hardened: readByte waits 1 us after OE low before sampling the data bus,
-  and ppWaitReady() implements the exact-timeout RDY/BSY poll helper.
+  HVPP bus helpers driven by the 32-byte ScratchMonkey/AVR068 control stack
+  (Session::controlStack when uploaded via CMD_SET_CONTROL_STACK, otherwise
+  the built-in standard ATmega8/64/ATmega328 default stack). ppWaitReady()
+  keeps the exact-timeout RDY/BSY poll semantics.
 */
 
 #include "../hal/hal.h"
+#include "../hal/pgm_compat.h"
 #include "../programmer/session.h"
 #include "../frontends/frontend.h"
 #include "hvpp.h"
 
+// Standard avrdude/ScratchMonkey pp_controlstack for ATmega8/64/ATmega328:
+// 8 operation groups x 4 byte-select entries (low, high, ext, ext2).
+// PROGMEM keeps it out of RAM. kInit is not applied on ENTER_PP (default
+// kInit bytes are 0x00, which would drive WR/OE/PAGEL active).
+static const uint8_t kDefaultControlStack[32] PROGMEM = {
+    0x0e, 0x1e, 0x0f, 0x1f,  // kLoadAddr    low, high, ext, ext2
+    0x2e, 0x3e, 0x2f, 0x3f,  // kLoadData
+    0x4e, 0x5e, 0x4f, 0x5f,  // kLoadCommand
+    0x6e, 0x7e, 0x6f, 0x7f,  // kDone
+    0x66, 0x76, 0x67, 0x77,  // kCommitData
+    0x6a, 0x7a, 0x6b, 0x7b,  // kEnableRead
+    0xbe, 0xfd, 0x00, 0x01,  // kPageLoad
+    0x00, 0x00, 0x00, 0x00   // kInit
+};
+
+uint8_t hvppControlStackByte(const Session& s, uint8_t index) {
+  if (s.controlStackLoaded) return s.controlStack[index];
+  return pgm_read_byte(&kDefaultControlStack[index]);
+}
+
+void applyHvppControls(Session& s, uint8_t opIndex, uint8_t byteSel) {
+  // Control byte bits (signal levels, not inverted; bit1 unused):
+  //   bit0 BS2, bit2 OE, bit3 WR, bit4 BS1, bit5 XA0, bit6 XA1, bit7 PAGEL.
+  const uint8_t p = hvppControlStackByte(s, (uint8_t)(opIndex + byteSel));
+  // Byte selects first, then strobes (PAGEL, OE, WR last) so address/BS are
+  // stable before any active edge.
+  zifWrite(s.HVPP.BS2,   (p & 0x01) != 0);
+  zifWrite(s.HVPP.BS1,   (p & 0x10) != 0);
+  zifWrite(s.HVPP.XA0,   (p & 0x20) != 0);
+  zifWrite(s.HVPP.XA1,   (p & 0x40) != 0);
+  zifWrite(s.HVPP.PAGEL, (p & 0x80) != 0);
+  zifWrite(s.HVPP.OE,    (p & 0x04) != 0);
+  zifWrite(s.HVPP.WR,    (p & 0x08) != 0);
+  halDelayUs(1);  // ScratchMonkey HVPPSetControls 1 us settle
+}
+
 // A. PP Load Command
 void loadCommand(Session& s, uint8_t command) {
-  zifWrite(s.HVPP.BS1, false);
-  zifWrite(s.HVPP.BS2, false);
-  zifWrite(s.HVPP.XA1, true);
-  zifWrite(s.HVPP.XA0, false);
   dataMode(s, HAL_OUTPUT);
+  applyHvppControls(s, HVPP_OP_LOAD_CMD, HVPP_BS_LOW);
   dataWrite(s, command);
   toggleXTAL(s);
 }
 
 // B/G. PP Load Address byte
-void loadAddress(Session& s, uint8_t address, bool high) {
-  zifWrite(s.HVPP.XA1, false);
-  zifWrite(s.HVPP.XA0, false);
-  zifWrite(s.HVPP.BS1, high);
+void loadAddress(Session& s, uint8_t address, uint8_t byteSel) {
+  dataMode(s, HAL_OUTPUT);
+  applyHvppControls(s, HVPP_OP_LOAD_ADDR, byteSel);
   dataWrite(s, address);
   toggleXTAL(s);
 }
 
 // C/D. Load data
-void loadData(Session& s, uint8_t data, bool high) {
-  zifWrite(s.HVPP.XA1, false);
-  zifWrite(s.HVPP.XA0, true);
-  zifWrite(s.HVPP.BS1, high);
+void loadData(Session& s, uint8_t data, uint8_t byteSel) {
+  dataMode(s, HAL_OUTPUT);
+  applyHvppControls(s, HVPP_OP_LOAD_DATA, byteSel);
   dataWrite(s, data);
   toggleXTAL(s);
 }
 
+// Page latch pulse using the stack kPageLoad / kDone patterns.
+void pageLoad(Session& s, uint8_t byteSel) {
+  applyHvppControls(s, HVPP_OP_PAGE_LOAD, byteSel);
+  applyHvppControls(s, HVPP_OP_DONE, byteSel);
+}
+
 // E. Read byte
-uint8_t readByte(Session& s, bool BS1) {
+uint8_t readByte(Session& s, uint8_t byteSel) {
   dataMode(s, HAL_INPUT);
-  zifWrite(s.HVPP.BS1, BS1);
-  zifWrite(s.HVPP.OE,  false);
+  applyHvppControls(s, HVPP_OP_LOAD_DATA, byteSel);
+  applyHvppControls(s, HVPP_OP_ENABLE_READ, byteSel);
   halDelayUs(1);          // OE access time: let the target drive the data bus
   uint8_t val = dataRead(s);
-  zifWrite(s.HVPP.OE,  true);
+  applyHvppControls(s, HVPP_OP_DONE, HVPP_BS_LOW);
   return val;
 }
 
@@ -79,11 +118,12 @@ void toggleXTAL(Session& s) {
   halDelayUs(1);
 }
 
-void commitWrite(Session& s, uint8_t pulseWidth) {
-  zifWrite(s.HVPP.WR, false);
+void commitWrite(Session& s, uint8_t pulseWidth, uint8_t byteSel) {
+  applyHvppControls(s, HVPP_OP_DONE, byteSel);
+  applyHvppControls(s, HVPP_OP_COMMIT_DATA, byteSel);
   if (pulseWidth) halDelayMs(pulseWidth);
   else halDelayUs(1);
-  zifWrite(s.HVPP.WR, true);
+  applyHvppControls(s, HVPP_OP_DONE, byteSel);
 }
 
 bool ppWaitReady(Session& s, uint8_t pollTimeoutMs) {

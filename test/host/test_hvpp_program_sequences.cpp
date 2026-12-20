@@ -74,7 +74,7 @@ TEST_CASE(hvpp_program_flash_uses_start_address_and_always_leaves_mode) {
     CHECK_EQ((int)decodeXtalOp(ops[7]).data, 0x01);
   }
   // Explicit BS2 low after the page-load phase, before commit.
-  int lastPagelHigh = findLastPinWrite(kLpPagel, true);
+  int lastPagelHigh = findLastPinEdge(kLpPagel, true);
   int bs2Low = findPinWrite(kLpBs2, false, (size_t)(lastPagelHigh + 1),
                             (size_t)wrLow);
   CHECK(bs2Low > lastPagelHigh);
@@ -149,9 +149,9 @@ TEST_CASE(hvpp_program_eeprom_traces_and_mode_tolerance) {
     CHECK(isAddress(decodeXtalOp(ops[4]), 0x21, false));
     CHECK(isData(decodeXtalOp(ops[5]), 0xA5, false));
   }
-  CHECK_EQ(countPinWrites(kLpPagel, true), 2);
+  CHECK_EQ(countPinEdges(kLpPagel, true), 2);
   // Explicit BS2 low and BS1 low after page load, before commit WR pulse.
-  int lastPagelHigh = findLastPinWrite(kLpPagel, true);
+  int lastPagelHigh = findLastPinEdge(kLpPagel, true);
   int bs2Low = findPinWrite(kLpBs2, false, (size_t)(lastPagelHigh + 1),
                             (size_t)wrLow);
   int bs1Low = findPinWrite(kLpBs1, false, (size_t)(lastPagelHigh + 1),
@@ -173,7 +173,7 @@ TEST_CASE(hvpp_program_eeprom_traces_and_mode_tolerance) {
   out = testutil::send(s, 0xC3, {CMD_PROGRAM_EEPROM_PP, 0x00, 0x02, 0xC0, 5, 0x11, 0x22});
   expectSimpleResponse(out, 0xC3, CMD_PROGRAM_EEPROM_PP, STATUS_CMD_OK);
   CHECK_EQ(s.STKP_address, (uint32_t)0x42);
-  CHECK_EQ(countPinWrites(kLpPagel, true), 2);
+  CHECK_EQ(countPinEdges(kLpPagel, true), 2);
   CHECK(findPinWrite(kLpWr, false) >= 0);
   std::vector<int> opsC0 = xtalRises();
   CHECK(!opsC0.empty());

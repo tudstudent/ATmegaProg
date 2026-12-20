@@ -295,22 +295,18 @@ TEST_CASE(hvpp_program_flash_stack_trace) {
   CHECK_EQ(s.STKP_address, (uint32_t)0x1F2);
 
   // PAGEL pulses come from pageLoad(high) = kPageLoad high (0xfd) then
-  // kDone high (0x7f), one per word.
-  std::vector<int> pagelHighs;
-  size_t from = 0;
-  for (;;) {
-    int idx = findPinWrite(kLpPagel, true, from);
-    if (idx < 0) break;
-    pagelHighs.push_back(idx);
-    from = (size_t)idx + 1;
-  }
-  CHECK_EQ((size_t)pagelHighs.size(), (size_t)2);
-  for (int pidx : pagelHighs) {
+  // kDone high (0x7e), one per word.
+  int pidx = findPinEdge(kLpPagel, true);
+  for (int word = 0; word < 2; word++) {
+    CHECK(pidx >= 0);
+    if (pidx < 0) break;
     expectApplyPattern(pidx, 0xfd);  // PAGEL=1, BS2=1, BS1=1, OE=1, WR=1
-    int doneHigh = findPinWrite(kLpPagel, false, (size_t)pidx + 1);
+    int doneHigh = findPinEdge(kLpPagel, false, (size_t)pidx + 1);
     CHECK(doneHigh > pidx);
-    expectApplyPattern(doneHigh, 0x7f);  // PAGEL=0, BS2=1, BS1=1
+    if (doneHigh > pidx) expectApplyPattern(doneHigh, 0x7e);  // PAGEL=0, BS1=1
+    pidx = findPinEdge(kLpPagel, true, (size_t)doneHigh + 1);
   }
+  CHECK_EQ(pidx, -1);  // exactly two PAGEL pulses
 
   // Commit: loadAddress(high, start>>8) then commitWrite(low) =
   // kDone low (0x6e) -> kCommitData low (0x66, WR=0) -> kDone low (0x6e).
@@ -371,21 +367,17 @@ TEST_CASE(hvpp_program_eeprom_stack_patterns) {
   CHECK_EQ(s.STKP_address, (uint32_t)2);
 
   // pageLoad(low) = kPageLoad low (0xbe, PAGEL=1) then kDone low (0x6e).
-  std::vector<int> pagelHighs;
-  size_t from = 0;
-  for (;;) {
-    int idx = findPinWrite(kLpPagel, true, from);
-    if (idx < 0) break;
-    pagelHighs.push_back(idx);
-    from = (size_t)idx + 1;
-  }
-  CHECK_EQ((size_t)pagelHighs.size(), (size_t)2);
-  for (int pidx : pagelHighs) {
+  int pidx = findPinEdge(kLpPagel, true);
+  for (int byte = 0; byte < 2; byte++) {
+    CHECK(pidx >= 0);
+    if (pidx < 0) break;
     expectApplyPattern(pidx, 0xbe);
-    int doneLow = findPinWrite(kLpPagel, false, (size_t)pidx + 1);
+    int doneLow = findPinEdge(kLpPagel, false, (size_t)pidx + 1);
     CHECK(doneLow > pidx);
-    expectApplyPattern(doneLow, 0x6e);
+    if (doneLow > pidx) expectApplyPattern(doneLow, 0x6e);
+    pidx = findPinEdge(kLpPagel, true, (size_t)doneLow + 1);
   }
+  CHECK_EQ(pidx, -1);
 
   // commitWrite(low): WR low with BS1=BS2=0, then loadCommand(0x00).
   int wrLow = findPinWrite(kLpWr, false);

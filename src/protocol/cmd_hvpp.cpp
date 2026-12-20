@@ -13,6 +13,10 @@
     requests fail with STATUS_CMD_FAILED, STKError = cmd and no pin activity.
   - RDY/BSY polling goes through ppWaitReady() (pollTimeout 0 disables polling
     and succeeds; otherwise exact millisecond timeout -> STATUS_RDY_BSY_TOUT).
+  - Bus cycles are driven by the ScratchMonkey/AVR068 control stack through
+    the stack primitives in targets/hvpp.cpp (Session::controlStack when the
+    host uploaded one, else the built-in default stack). ENTER_PP/LEAVE_PP
+    pin sequencing is unchanged; kInit is not applied on entry.
 */
 
 #include "../V2commands.h"
@@ -159,10 +163,7 @@ void handleChipErasePp(Session& s) {
   const uint8_t pollTimeout = s.msgBuffer[2];  // ms
 
   loadCommand(s, 0x80);
-  zifWrite(s.HVPP.WR, false);
-  if (pulseWidth) halDelayMs(pulseWidth);
-  else halDelayUs(1);
-  zifWrite(s.HVPP.WR, true);
+  commitWrite(s, pulseWidth, HVPP_BS_LOW);
 
   if (!ppWaitReady(s, pollTimeout)) {
     respondError(s, STATUS_RDY_BSY_TOUT);
@@ -201,21 +202,18 @@ void handleProgramFlashPp(Session& s) {
 
   loadCommand(s, 0x10);
   for (uint16_t i = 0; i < (size >> 1); i++) {
-    loadAddress(s, (uint8_t)((startAddress + i) & 0xFF), false);
-    loadData(s, s.msgBuffer[p++], false);
-    loadData(s, s.msgBuffer[p++], true);
-    zifWrite(s.HVPP.PAGEL, true); // LATCH Data
-    halDelayUs(1);
-    zifWrite(s.HVPP.PAGEL, false);
+    loadAddress(s, (uint8_t)((startAddress + i) & 0xFF), HVPP_BS_LOW);
+    loadData(s, s.msgBuffer[p++], HVPP_BS_LOW);
+    loadData(s, s.msgBuffer[p++], HVPP_BS_HIGH);
+    pageLoad(s, HVPP_BS_HIGH);     // PAGEL latch pulse (kPageLoad/kDone high)
   }
 
   if (mode & 0x80) {               // WRITE PAGE
-    // Explicit byte-select low before the high-address load / commit.
-    zifWrite(s.HVPP.BS2, false);
     // Commit high address comes from the page's START address, not from the
-    // post-incremented STKP_address.
-    loadAddress(s, (uint8_t)((startAddress >> 8) & 0xFF), true);
-    commitWrite(s);                // negative WR pulse starts programming
+    // post-incremented STKP_address (kLoadAddr high sets BS1=1, BS2=0).
+    loadAddress(s, (uint8_t)((startAddress >> 8) & 0xFF), HVPP_BS_HIGH);
+    // kCommitData low pattern drives WR low with XA idle, BS1=BS2=0.
+    commitWrite(s, 0, HVPP_BS_LOW);
     ready = ppWaitReady(s, pollTimeout);
   }
 
@@ -244,10 +242,10 @@ void handleReadFlashPp(Session& s) {
   uint16_t p = 2;
   for (uint16_t i = 0; i < (size >> 1); i++) {
     loadCommand(s, 0x02);
-    loadAddress(s, (uint8_t)((s.STKP_address >> 8) & 0xFF), true);
-    loadAddress(s, (uint8_t)(s.STKP_address & 0xFF), false);
-    s.msgBuffer[p++] = readByte(s, false);
-    s.msgBuffer[p++] = readByte(s, true);
+    loadAddress(s, (uint8_t)((s.STKP_address >> 8) & 0xFF), HVPP_BS_HIGH);
+    loadAddress(s, (uint8_t)(s.STKP_address & 0xFF), HVPP_BS_LOW);
+    s.msgBuffer[p++] = readByte(s, HVPP_BS_LOW);
+    s.msgBuffer[p++] = readByte(s, HVPP_BS_HIGH);
     s.STKP_address++;
   }
 
@@ -277,21 +275,17 @@ void handleProgramEepromPp(Session& s) {
   uint16_t p = 5;
 
   loadCommand(s, 0x11);
-  loadAddress(s, (uint8_t)((s.STKP_address >> 8) & 0xFF), true);
+  loadAddress(s, (uint8_t)((s.STKP_address >> 8) & 0xFF), HVPP_BS_HIGH);
   for (uint16_t i = 0; i < size; i++) {
-    loadAddress(s, (uint8_t)(s.STKP_address & 0xFF), false);
-    loadData(s, s.msgBuffer[p++]);
-    zifWrite(s.HVPP.PAGEL, true); // LATCH Data
-    halDelayUs(1);
-    zifWrite(s.HVPP.PAGEL, false);
+    loadAddress(s, (uint8_t)(s.STKP_address & 0xFF), HVPP_BS_LOW);
+    loadData(s, s.msgBuffer[p++], HVPP_BS_LOW);
+    pageLoad(s, HVPP_BS_LOW);      // PAGEL latch pulse (kPageLoad/kDone low)
     s.STKP_address++;
   }
 
   if (mode & 0x80) {               // WRITE PAGE
-    // Explicit byte-select low before the WR commit pulse.
-    zifWrite(s.HVPP.BS1, false);
-    zifWrite(s.HVPP.BS2, false);
-    commitWrite(s);                // negative WR pulse starts programming
+    // kCommitData low pattern drives WR low with BS1=BS2=0, XA idle.
+    commitWrite(s, 0, HVPP_BS_LOW);
     ready = ppWaitReady(s, pollTimeout);
   }
 
@@ -316,9 +310,9 @@ void handleReadEepromPp(Session& s) {
   uint16_t p = 2;
   for (uint16_t i = 0; i < size; i++) {
     loadCommand(s, 0x03);
-    loadAddress(s, (uint8_t)((s.STKP_address >> 8) & 0xFF), true);
-    loadAddress(s, (uint8_t)(s.STKP_address & 0xFF), false);
-    s.msgBuffer[p++] = readByte(s, false);
+    loadAddress(s, (uint8_t)((s.STKP_address >> 8) & 0xFF), HVPP_BS_HIGH);
+    loadAddress(s, (uint8_t)(s.STKP_address & 0xFF), HVPP_BS_LOW);
+    s.msgBuffer[p++] = readByte(s, HVPP_BS_LOW);
     s.STKP_address++;
   }
 
@@ -339,22 +333,22 @@ void handleProgramFusePp(Session& s) {
   const uint8_t pollTimeout = s.msgBuffer[4];  // ms
 
   /*
-    Write Fuse byte-select (ATmega64A datasheet, BS2/BS1):
-      index 0, Fuse Low  : BS2=0, BS1=0
-      index 1, Fuse High : BS2=0, BS1=1
-      index 2, Fuse Ext  : BS2=1, BS1=0
+    Write Fuse byte-select (ATmega64A datasheet BS2/BS1; stack byteSel):
+      index 0, Fuse Low  : byteSel 0 (low, 0x66)  BS2=0, BS1=0
+      index 1, Fuse High : byteSel 1 (high, 0x76) BS2=0, BS1=1
+      index 2, Fuse Ext  : byteSel 2 (ext, 0x67)  BS2=1, BS1=0
     (The read fuse/lock table is different, see handleReadFusePp.)
   */
+  const uint8_t byteSel =
+      (fuse == 0) ? HVPP_BS_LOW : (fuse == 1) ? HVPP_BS_HIGH : HVPP_BS_EXT;
   loadCommand(s, 0x40);
-  loadData(s, data);
-  zifWrite(s.HVPP.BS1, (fuse & 0x01) == 1);
-  zifWrite(s.HVPP.BS2, (fuse & 0x02) == 2);
-  commitWrite(s, pulseWidth);
+  loadData(s, data, HVPP_BS_LOW);
+  commitWrite(s, pulseWidth, byteSel);
 
-  // Datasheet: after a fuse write restore BS1=0 and BS2=0 (explicit writes;
-  // required after high/extended fuse writes, harmless for low).
-  zifWrite(s.HVPP.BS1, false);
-  zifWrite(s.HVPP.BS2, false);
+  // Datasheet: after a fuse write restore BS1=0 and BS2=0. Applying the stack
+  // kDone low pattern (default 0x6e: BS1=BS2=0, XA idle, OE/WR high) returns
+  // to the idle state regardless of the commit byte-select.
+  applyHvppControls(s, HVPP_OP_DONE, HVPP_BS_LOW);
 
   if (!ppWaitReady(s, pollTimeout)) {
     respondError(s, STATUS_RDY_BSY_TOUT);
@@ -372,15 +366,18 @@ void handleReadFusePp(Session& s) {
   }
 
   /*
-    Read Fuse / Lock byte-select (ATmega64A datasheet, BS2/BS1):
-      index 0, Fuse Low  : BS2=0, BS1=0
-      index 1, Fuse High : BS2=1, BS1=1
-      index 2, Fuse Ext  : BS2=1, BS1=0
-      Lock bits          : BS2=0, BS1=1 (handleReadLockPp)
+    Read Fuse / Lock byte-select (ATmega64A datasheet BS2/BS1; stack byteSel):
+      index 0, Fuse Low  : byteSel 0 (low, 0x6a)   BS2=0, BS1=0
+      index 1, Fuse High : byteSel 3 (ext2, 0x7b)  BS2=1, BS1=1
+      index 2, Fuse Ext  : byteSel 2 (ext, 0x6b)   BS2=1, BS1=0
+      Lock bits          : byteSel 1 (high, 0x7a)  BS2=0, BS1=1
+      (values are the default stack kEnableRead patterns, OE=0)
   */
+  const uint8_t byteSel = (fuse == 0) ? HVPP_BS_LOW
+                        : (fuse == 1) ? HVPP_BS_EXT2
+                                      : HVPP_BS_EXT;
   loadCommand(s, 0x04);
-  zifWrite(s.HVPP.BS2, fuse >= 1);
-  const uint8_t val = readByte(s, (fuse & 0x01) == 1);
+  const uint8_t val = readByte(s, byteSel);
 
   s.msgLength = 3;
   s.msgBuffer[1] = STATUS_CMD_OK;
@@ -394,11 +391,9 @@ void handleProgramLockPp(Session& s) {
   const uint8_t pollTimeout = s.msgBuffer[4];  // ms
 
   loadCommand(s, 0x20);
-  loadData(s, data);
-  // Explicit byte-select low before the WR commit pulse.
-  zifWrite(s.HVPP.BS1, false);
-  zifWrite(s.HVPP.BS2, false);
-  commitWrite(s, pulseWidth);
+  loadData(s, data, HVPP_BS_LOW);
+  // kCommitData low pattern drives WR low with BS1=BS2=0, XA idle.
+  commitWrite(s, pulseWidth, HVPP_BS_LOW);
 
   if (!ppWaitReady(s, pollTimeout)) {
     respondError(s, STATUS_RDY_BSY_TOUT);
@@ -411,8 +406,8 @@ void handleReadLockPp(Session& s) {
   if (!validatePp(s, 2)) return;
 
   loadCommand(s, 0x04);
-  zifWrite(s.HVPP.BS2, false);    // required if XA1/BS2 share a pin
-  const uint8_t val = readByte(s, true);  // BS2=0, BS1=1 selects lock bits
+  // byteSel high selects the lock bits: BS2=0, BS1=1 (0x7a with OE low).
+  const uint8_t val = readByte(s, HVPP_BS_HIGH);
 
   s.msgLength = 3;
   s.msgBuffer[1] = STATUS_CMD_OK;
@@ -424,8 +419,8 @@ void handleReadSignaturePp(Session& s) {
   const uint8_t addr = s.msgBuffer[1];
 
   loadCommand(s, 0x08);
-  loadAddress(s, addr);
-  const uint8_t val = readByte(s, false);
+  loadAddress(s, addr, HVPP_BS_LOW);
+  const uint8_t val = readByte(s, HVPP_BS_LOW);
 
   if (addr <= 2) {
     s.signature[addr] = val;      // Store signature
@@ -441,8 +436,9 @@ void handleReadOsccalPp(Session& s) {
   const uint8_t addr = s.msgBuffer[1];
 
   loadCommand(s, 0x08);
-  loadAddress(s, addr);
-  const uint8_t val = readByte(s, true);
+  loadAddress(s, addr, HVPP_BS_LOW);
+  // byteSel high selects the OSCCAL/calibration byte (0x7a with OE low).
+  const uint8_t val = readByte(s, HVPP_BS_HIGH);
 
   s.msgLength = 3;
   s.msgBuffer[1] = STATUS_CMD_OK;

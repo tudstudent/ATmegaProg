@@ -63,10 +63,12 @@ struct Session {
                                       // SET 0xC0 = 2 bytes (hi,lo); GET 0x98 returns low byte
 
   /* ---- STK500/STK600 control stack (CMD_SET_CONTROL_STACK, 32 bytes) ----
-     Stored for the HVPP engine; this branch does not use it yet (the HVPP
-     engine keeps its fixed-pin behavior). controlStackLoaded records that a
-     valid 33-byte command was received so a later branch can fall back to
-     the fixed-pin sequences when the host never sent a stack. */
+     HVPP control stack (ScratchMonkey/AVR068 format: 8 operation groups x 4
+     byte-select entries). controlStackLoaded records that a valid 33-byte
+     command was received: when true the HVPP bus primitives use controlStack
+     as uploaded (even nonstandard/zeros); when false they fall back to the
+     built-in standard ATmega8/64/ATmega328 default stack in targets/hvpp.cpp.
+     Both controlStack and controlStackLoaded stay zero/false by default. */
   uint8_t controlStack[32];
   bool controlStackLoaded;            // default false
   uint8_t xprogMode;                  // default 0 (CMD_XPROG_SETMODE; CMD_XPROG not yet handled)

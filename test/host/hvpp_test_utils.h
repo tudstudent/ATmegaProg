@@ -122,6 +122,59 @@ inline int findLastPinWrite(uint8_t lp, bool level) {
   return -1;
 }
 
+// First PortWrite in [from, to) where the logical pin changes to 'level'.
+// Unlike findPinWrite this only matches real edges, not every port write that
+// carries the level while another pin on the same port is rewritten.
+inline int findPinEdge(uint8_t lp, bool level, size_t from = 0,
+                       size_t to = (size_t)-1, bool initial = false) {
+  PinRef pin = logicalPin(lp);
+  const std::vector<hosthal::Event>& ev = hosthal::events();
+  if (to > ev.size()) to = ev.size();
+  bool prev = initial;
+  for (size_t i = 0; i < from && i < ev.size(); i++) {
+    if (ev[i].type == hosthal::EventType::PortWrite && ev[i].a == pin.port) {
+      prev = (ev[i].b & pin.mask) != 0;
+    }
+  }
+  for (size_t i = from; i < to; i++) {
+    if (ev[i].type == hosthal::EventType::PortWrite && ev[i].a == pin.port) {
+      bool cur = (ev[i].b & pin.mask) != 0;
+      if (cur != prev && cur == level) return (int)i;
+      prev = cur;
+    }
+  }
+  return -1;
+}
+
+inline int findLastPinEdge(uint8_t lp, bool level, bool initial = false) {
+  PinRef pin = logicalPin(lp);
+  const std::vector<hosthal::Event>& ev = hosthal::events();
+  bool prev = initial;
+  int last = -1;
+  for (size_t i = 0; i < ev.size(); i++) {
+    if (ev[i].type == hosthal::EventType::PortWrite && ev[i].a == pin.port) {
+      bool cur = (ev[i].b & pin.mask) != 0;
+      if (cur != prev && cur == level) last = (int)i;
+      prev = cur;
+    }
+  }
+  return last;
+}
+
+inline int countPinEdges(uint8_t lp, bool level, bool initial = false) {
+  PinRef pin = logicalPin(lp);
+  bool prev = initial;
+  int count = 0;
+  for (const hosthal::Event& e : hosthal::events()) {
+    if (e.type == hosthal::EventType::PortWrite && e.a == pin.port) {
+      bool cur = (e.b & pin.mask) != 0;
+      if (cur != prev && cur == level) count++;
+      prev = cur;
+    }
+  }
+  return count;
+}
+
 inline int countPinWrites(uint8_t lp, bool level) {
   PinRef pin = logicalPin(lp);
   int count = 0;
