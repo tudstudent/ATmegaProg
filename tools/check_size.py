@@ -7,7 +7,7 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         32,158 B flash / 1,825 B RAM
+    shield         34,062 B flash / 1,825 B RAM (see BASELINE_HISTORY)
     bare_atmega64a 11,216 B flash /   607 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
@@ -47,9 +47,15 @@ TOLERANCE_DEFAULT = 0.05
 #     baseline update (new limit int(11216*1.05) = 11776 B). Shield unchanged:
 #     flash 32968 <= 33765 and RAM 1863 <= 1916 still pass on the old baselines;
 #     bare RAM 607 unchanged.
+#   feature/isp-limp-mode-and-sck:  shield flash baseline 32158 -> 34062 (+544 B over
+#     the previous branch's 33518 B for PARAM_SCK_DURATION mapping/HAL clock arg,
+#     software-SPI limp-mode helper/state and bounded ENTER retries). Old +5%
+#     limit was 33765 B, so 34062 B needs this explicit baseline update (new
+#     limit int(34062*1.05) = 35765 B). Shield RAM 1864 <= 1916, bare flash
+#     9350 <= 11776 and bare RAM 600 <= 637 still pass on the old baselines.
 ENVS = {
     "shield": {
-        "baseline_flash": 32158,
+        "baseline_flash": 34062,  # updated from 32158 in feature/isp-limp-mode-and-sck (see BASELINE_HISTORY)
         "baseline_ram": 1825,
         "max_flash": 253952,
         "max_ram": 8192,
