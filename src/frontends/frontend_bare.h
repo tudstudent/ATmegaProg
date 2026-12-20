@@ -3,10 +3,11 @@
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
   Bare Arduino Mega 2560 direct-wired frontend for all protocol engines:
-  HVPP (ATmega64A fixture), ISP (direct header), XPROG/TPI, XPROG/PDI/XMEGA
-  and HVSP (direct headers). No ZIF socket, 4053, OLED or keys are needed;
-  target VCC is ALWAYS supplied externally (per-target voltage) and
-  never driven by the Mega.
+  HVPP (target-independent fixed-signal fixture D22-D40; any HVPP-capable
+  AVR can be connected through a user-supplied passive adapter), ISP (direct
+  header), XPROG/TPI, XPROG/PDI/XMEGA and HVSP (direct headers). No ZIF
+  socket, 4053, OLED or keys are needed; target VCC is ALWAYS supplied
+  externally (per-target voltage) and never driven by the Mega.
 
   Logical pin map (1..40 are the IDs used by packageTable/HVxPpinsTable and
   the protocol engines; getOffsetPin leaves them unchanged because all bare
@@ -48,16 +49,18 @@
     targets require external 3.3 V and a level-safe adapter (see
     docs/hardware/bare_all_protocols_wiring.md).
 
-  Reset frontend (external circuit, shared by HVPP ATmega64A and HVSP targets):
-    D39 = PG2 : 12 V switch enable, active HIGH (Q3/Q4 2SA1943 high-side switch)
-    D40 = PG1 : reset-low sink enable, active HIGH (low-side NPN/NFET on HVPP_Reset)
+  Reset frontend (external circuit, shared by HVPP and HVSP targets):
+    D39 = PG2 : 12 V high-side switch enable, active HIGH (Q2 IRLZ44N drives
+                Q1 IRF9540N/IRF4905 P-MOSFET high-side switch)
+    D40 = PG1 : reset-low sink enable, active HIGH (Q3 IRLZ44N low-side sink)
     D39 and D40 are driven non-overlapping:
       hold reset low : D39=0, D40=1
       apply 12 V     : D40=0, short dead time, D39=1
       remove 12 V    : D39=0, short dead time, D40=1
     HVPP/HVSP target RESET must be connected to the reset-driver output (via a
     selector jumper when both fixtures are wired); never connect it to a Mega
-    GPIO. No 12 V current-sense (VPP_CSENSE) feedback exists on this frontend.
+    GPIO. The bare fixture has no 12 V current-sense channel; protect the
+    target with the external supply current limit.
 
   All extended pins are put into safe input/low state by frontendInit() and
   frontendDisconnect(); placeholders 18/19/20 and unmapped IDs are no-ops in

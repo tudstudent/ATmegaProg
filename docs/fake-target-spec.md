@@ -14,7 +14,7 @@ Implementation status in this fork:
 - HVPP and ISP suites use the fake HAL port bank, event trace, scripted `driveExternal`/`queuePinReads`
   inputs and fake SPI responses (no separate full HVPP/ISP memory model is linked into `test/host`).
 - The ATmega64A fuse/lock byte-select mapping is resolved (see §1.6); the HVSP instruction sequences and
-  PDI/TPI frame protocols are verified against the datasheets/ScratchMonkey/LUFA references and covered by
+  PDI/TPI frame protocols are verified against the Microchip/Atmel datasheets and AVR068 and covered by
   the host tests listed in `docs/test-plan.md`. Hardware scope verification is still pending per
   `docs/hardware/bringup_checklist.md`.
 - Bare all-protocol extension: the pin map is documented in `src/frontends/frontend_bare.h` and
@@ -23,7 +23,7 @@ Implementation status in this fork:
 
 Symbol/file names in the historical sections below (e.g. `src/stk500v2.h`, `src/avr_setup.h`) refer to the
 pre-refactor upstream tree; current sources live under `src/protocol/`, `src/targets/`, `src/frontends/`.
-References: `analysis/01-scratchmonkey-vs-atmegaprog.md` (R1), `analysis/02-atmegaprog-modularization-and-tests.md` (R2).
+Primary protocol references: Microchip AVR068, avrdude git (`src/avrdude.conf.in`, `src/stk500v2.c`), and the target datasheets cited in `docs/supported-ics.md`.
 
 ---
 
@@ -129,7 +129,7 @@ acts at `now_us`; busy release at `ready_at_us` during `tick`). Assertion helper
 
 ---
 
-## 1. HVPP fake target (ATmega64A-style; bare default, shield parameterized)
+## 1. HVPP fake target (ATmega64A datasheet profiles; target-independent bare fixture, shield parameterized)
 
 ### 1.1 State
 
@@ -164,9 +164,9 @@ enables), `fuse_write_map` (see §1.6), `chip_erase_eeprom` (default true), `dri
 The target observes physical pins continuously. Expected valid entry (bare):
 
 1. VDD present (external target VDD 5 V; fixture knob).
-2. Control/data bus driven low (Prog_enable = 0000). **NEEDS_DATASHEET_CONFIRMATION**: which physical ATmega64A
-   pins are `Prog_enable[2:0]` and how our fixture maps them to DATA/control lines. Default model rule (matches
-   firmware `setupHVxP` + `dataWrite(0x00)`): `prog_enable_ok = (PORTA==0 && control XA1/XA0/BS1/BS2/PAGEL==0)`.
+2. Control/data bus driven low (Prog_enable = 0000). Per the ATmega64A datasheet (DS8160 Table 31-10)
+   Prog_enable is PAGEL/XA1/XA0/BS1 all 0; on the firmware this is the data bus plus the control lines.
+   Model rule (matches firmware `setupHVxP` + `dataWrite(0x00)`): `prog_enable_ok = (PORTA==0 && control XA1/XA0/BS1/BS2/PAGEL==0)`.
 3. RESET held low (bare D40==1 -> sink on); XTAL1 (PD7) pulsed ≥ `minXtalPulses` (6) full rising edges while RESET low
    and 12 V off. Count rising edges only; each edge separating high/low widths are recorded (firmware `toggleXTAL` 1 µs/1 µs).
 4. 12 V applied: bare D40 transitions 1→0 (sink released), wait ≥ `HV_DEADTIME_MIN_US` (firmware 2 µs), then D39
@@ -213,17 +213,17 @@ Firmware primitives (`stk500v2.h:175-209`, `avr_setup.h:524-564`) and their pin 
 | `commitWrite()` | 0 | 0 | **as left** | 0 | 0→1 | 1 | — | WR 1→0→1 pulse (execute on rising edge) |
 | `readByte(bs1)` | 0 | 0 | `bs1` | as left | 1 | 0 | target drives | target drives while OE==0 |
 
-Notes / uncertainties:
+Model decoding notes:
 - XTAL rising edge latches command/address/data into the target; firmware `toggleXTAL()` holds high 1 µs, low 1 µs
   (`avr_setup.h:543-548`). If 12 V is active, same latch mechanism applies during programming.
-- WR/commit execution edge and required XA/BS levels during WR pulse: model executes on WR **rising** edge (after
-  low pulse) and logs the sampled control levels; exact ATmega64A latch edge and required levels are
-  `NEEDS_DATASHEET_CONFIRMATION`. Note ATmegaProg baseline leaves BS1=1 after `loadAddress(high, HIGH)` when
-  calling `commitWrite()` (`stk500v2.h:1047-1054`), whereas ScratchMonkey commits with byteSel=kLowByte after loading
-  the high address byte (`R1 §6.4/§6.5`). The fake target must record raw `(XA1,XA0,BS1,BS2)` at WR edge and make
-  page-commit acceptance policy configurable (`commit_requires_bs1_low`, default **lenient**: any BS at WR edge while
-  `cmd==0x10/0x11/0x40/0x20/0x80` commits using stored address; set strict per datasheet once confirmed) so baseline
-  round-trip tests pass without enshrining a possibly wrong assumption.
+- WR/commit execution edge and required XA/BS levels during WR pulse: the model executes on WR **rising** edge
+  (after the low pulse) and logs the sampled control levels; the ATmega64A datasheet HVPP waveforms (DS8160
+  section 31.6 and Figures 31-2/31-4) define command/address/data latching on XTAL1 rising and the WR low pulse
+  initiating the write. The host/firmware control stack supplies the part-specific BS/XA levels. The fake target
+  records raw `(XA1,XA0,BS1,BS2)` at the WR edge and makes page-commit acceptance policy configurable
+  (`commit_requires_bs1_low`, default **lenient**: any BS at WR edge while `cmd==0x10/0x11/0x40/0x20/0x80`
+  commits using stored address; strict mode checks BS1 low) so tests can assert baseline behavior or the strict
+  datasheet waveform.
 - PAGEL latch: baseline pulses PAGEL HIGH 1 µs then LOW while keeping XA1=0,XA0=1,BS1=high from last loadData.
   Model latches on PAGEL falling edge (configurable edge) using current `addr_lo` word offset and `data_lo`/`data_hi`.
 - Data bus read: firmware sets DDRA=0 (input), then OE low, reads PINA, sets OE high. Target must drive `pin_external[A]`
@@ -385,11 +385,10 @@ Supported instruction bytes (firmware passes host-provided `cmd1..cmd4`; standar
   (OSCCAL) returning value on byte 4.
 - Program fuse/lock: `AC A0 00 data` (fuse low/high/ext depending on byte1 addr? standard: `AC A0 addr data`),
   `AC E0 00 data` (lock). Firmware sends whatever body bytes host supplied and waits 20 ms (`stk500v2.h:802-826`).
-- Poll RDY/BSY: `F0 00 00 00` returns `poll_byte_ready` if `now>=busy_until_us` else `poll_byte_busy`. **Polling
-  polarity is configurable and NEEDS_DATASHEET_CONFIRMATION**: baseline ATmegaProg ISP code checks `val == 1` for
-  chip erase (`stk500v2.h:590`) and `(val & 0x01)` in flash/EEPROM loops (`:646,667,744,768`); real AVR returns a
-  status byte whose poll bit semantics must be verified (R1 §5.2, R2 §1.7.4). Tests set `poll_byte_busy/ready` to
-  exercise both outcomes.
+- Poll RDY/BSY: `F0 00 00 00` returns `poll_byte_ready` if `now>=busy_until_us` else `poll_byte_busy`.
+  **Polling polarity is configurable in the model**: baseline ATmegaProg ISP code checks `val == 1` for chip
+  erase (`stk500v2.h:590`) and `(val & 0x01)` in flash/EEPROM loops (`:646,667,744,768`); tests set
+  `poll_byte_busy/ready` to exercise busy and ready responses for the standard AVR ISP `0xF0` poll byte.
 - SPI_MULTI: arbitrary raw transfers forwarded to the state machine (supports multi-byte sequences across calls).
 - Violations: `_command_without_isp` (if commands sent while RESET high/not entered), `spi_write_before_enter`,
   `reset_glitch`. Busy timeout knob `never_ready` for `STATUS_RDY_BSY_TOUT`/`STATUS_CMD_TOUT` tests.
@@ -400,11 +399,12 @@ Example enter + read signature: `AC 53 00 00` (rx 00 00 53 00) → `30 00 00 00`
 
 ---
 
-## 3. HVSP fake target (both frontends; minimal for R2 §3.4G)
+## 3. HVSP fake target (both frontends; 11-clock and ATtiny15 16-pulse SCI modes)
 
 Signals come from the package's `HVSP_Pins` table (`avr_setup.h:467-477,504-505`, after `getOffsetPin`):
 PEN3,PEN2,PEN1,PEN0 (Prog_enable), SCI, SDI, SII, SDO. Attach to shield logical pins for package 4 (ATtiny24/44/84)
-or 5 (ATtiny25/45/85); the target observes `setupHVxP` pin events and frontend HV hooks.
+or 5 (ATtiny25/45/85), or to the bare direct-header pins for wiring presets 12/13; the target observes `setupHVxP`
+pin events and frontend HV hooks.
 
 Entry:
 - Firmware `CMD_ENTER_PROGMODE_HVSP` (`stk500v2.h:1329-1369`): setupHVxP -> PEN0..3 LOW, RESET LOW, VCC HIGH,
@@ -414,11 +414,14 @@ Entry:
   `hvsp_enabled=true`, SDO high (ready). Invalid -> SDO low forever.
 - Leave: SCI low, reset low, HV off, pins input -> disabled.
 
-`doubleTransfer(d, i)` protocol (`stk500v2.h:136-168`): SCI idle high; for each of 8 bits: target drives SDO bit
-sampled by programmer; programmer sets SDI (data) and SII (instruction); SCI low → high (4 µs) clock. After 8 bits:
-two extra SCI tail pulses then low. The target samples SII/SDI while SCI high (or on SCI falling/rising per config)
-MSB-first into an 8-bit instruction byte and 8-bit data byte, and shifts out 8 response bits on SDO (sampled before
-each SCI falling edge by firmware `o = (o<<1)|zifRead(HVSP.SDO)`).
+`doubleTransfer(d, i)` protocol (`stk500v2.h:136-168`, Microchip HVSP timing): SCI idle high; the standard mode
+uses 11 clock pulses per transfer: leading 0, 8 instruction/data bit pairs MSB-first on SDI/SII, two stop zero
+bits; SDO is sampled on the first 8 clocks (4 µs pulse width). The target samples SII/SDI MSB-first into 8-bit
+instruction and data bytes and shifts out 8 response bits on SDO. In ATtiny15L mode (`setSciPulsesPerBit(16)`,
+matching firmware `latchCycles >= 16` and avrdude `t15` `latchcycles = 16`) each logical bit is clocked by 16
+SCI pulses: SDI/SII are latched on the 8th rising edge and SDO becomes valid after the 9th rising edge
+(ATtiny15L DS1187H Tables 25/26, Figures 30/31); the model counts pulses and performs the same 8-bit/11-bit
+decode with 176 SCI pulses per transfer.
 
 Because the HVSP instruction bit layout is datasheet-specific, the model implements a **white-box sequence decoder**
 keyed on the instruction bytes the firmware actually emits (all values are instruction codes passed as second arg of
@@ -427,15 +430,16 @@ keyed on the instruction bytes the firmware actually emits (all values are instr
   `0x02` read flash, `0x03` read EEPROM, `0x04` read fuse/lock, `0x08` read signature/cal, `0x00` no-op.
 - Address/data loads (instr, data): `0x0C` addr low, `0x1C` addr high, `0x2C` data low, `0x3C` data high.
 - Latch/PAGEL pulses: `0x6D`/`0x6C` (low byte data 0) and `0x7D`/`0x7C` (high byte data 0) — model treats pairs as
-  latch strobes per the command sequence in `SMoHVSP.cpp`/`stk500v2.h:1411-1585`.
+  latch strobes per the HVSP command sequence in the ATtiny HVSP datasheets (`stk500v2.h:1411-1585`).
 - Commit/write: `0x64`/`0x6C` (and `0x74`/`0x7C` for high fuse / byte modes) start programming; busy until
   `ready_after_us`; `SDO` low while busy, high when ready (firmware polls `zifRead(HVSP.SDO) == LOW`).
 - Reads: after command 0x02/0x03/0x04/0x08, `doubleTransfer` with instr `0x6C` (`SDO` returns low-byte read for flash/
   eeprom/signature/fuse low/RC), `0x7C` (high byte/OSCCAL/high fuse), `0x68..0x6A`, `0x78/0x7A/0x7E` per
   `stk500v2.h:1483-1708`; model returns the addressed byte MSB-first on SDO during the corresponding transfer.
-- HVSP instruction codes/strobes above were verified against the ATtiny HVSP serial-instruction table and
-  ScratchMonkey; the implemented fake target is `test/host/fake_hvsp_target.h` (shield package-4 pins 2/7/34/35 or bare profile 12/13 pins 31/32/33/34, 11-clock transfer
-  decode, SDO response alignment, page buffers, busy read-observer polling). Chip erase 0x80/0x64/0x6C erases
+- HVSP instruction codes/strobes above follow the ATtiny HVSP serial-instruction tables (DS1187H, DS2586,
+  DS8006); the implemented fake target is `test/host/fake_hvsp_target.h` (shield package-4 pins 2/7/34/35 or
+  bare wiring presets 12/13 pins 31/32/33/34, 11-clock plus optional 16-pulse SCI transfer decode, SDO
+  response alignment, page buffers, busy read-observer polling). Chip erase 0x80/0x64/0x6C erases
   flash+EEPROM and lock bits while preserving fuses; `CMD_PROGRAM_FUSE_HVSP` addr 0/1/2 selects the low/high/ext
   instruction pairs, and addr>2 is rejected before activity by the hardened handler.
 - Violations: `hvsp_command_before_entry`, `hvsp_reset_glitch`, `hvsp_shoot_through`; busy timeout knob.
@@ -454,5 +458,5 @@ Trace events: `hvsp_transfer` (instr, data, sdo_out), `hvsp_cmd`, `hvsp_latch`, 
 - [x] ATmega64A fuse/lock selector mapping resolved and verified in `test_hvpp_program_sequences.cpp` (write 00/01/10; read 00/11/10; lock read 01; index >2 rejected).
 - [ ] Read bus drive only during OE low with firmware DDRA=input; contention violation detected.
 - [ ] ISP full memory model not linked; host ISP tests use scripted HAL SPI responses / event traces per §2.
-- [x] HVSP fake target per §3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock transfer/SDO polling model).
+- [x] HVSP fake target per §3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).
 - [ ] C++ assertion helpers for trace ordering, edge counts, pulse widths, memory snapshots; JSON trace lines printable by simulator for Python tests.

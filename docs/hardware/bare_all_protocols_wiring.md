@@ -5,7 +5,7 @@ yet.** This document defines and logs the circuits for using the **bare Mega
 2560** (`bare_atmega64a` frontend) without the stock ZIF/4053 shield to
 validate **every protocol engine on real chips**:
 
-- ATmega64A spare: HVPP (existing D22-D40 fixture + reset driver)
+- Any HVPP-capable spare target (e.g. ATmega64A, ATmega328P, ATtiny2313): HVPP via the fixed-signal D22-D40 fixture + reset driver (passive adapter tables in section 1.1)
 - ATmega644 (5 V): ISP via direct D50-D53 header
 - XMEGA128 (3.3 V): PDI via direct D41/D42 XPROG header + level-safe adapter
 - ATtiny25/45/85 or ATtiny24/44/84 (5 V): HVSP via direct D44-D49/A8 header +
@@ -23,22 +23,22 @@ documented separately in
 
 ## 1. Mega 2560 full pin allocation
 
-All existing HVPP pins (D22-D40) are unchanged. Extended pins are mapped in
+The HVPP fixed-signal pins (D22-D40) are listed below. Extended pins are mapped in
 `src/frontends/frontend_bare.h`; all extended pins are placed in safe
 input/low state by `frontendInit()` and `frontendDisconnect()`.
 
 | Mega pin | AVR port | Logical ID | Signal | Used by | Notes / external circuit |
 |---:|---|---:|---|---|---|
-| D22..D29 | PA0..PA7 | 1..8 | DATA0..DATA7 | HVPP | Existing ATmega64A fixture |
+| D22..D29 | PA0..PA7 | 1..8 | DATA0..DATA7 | HVPP | Fixed-signal HVPP fixture (any HVPP target via passive adapter) |
 | D30 | PC7 | 16 | RDY/BSY | HVPP | Input only |
-| D31 | PC6 | 14 | OE | HVPP | Existing fixture |
-| D32 | PC5 | 15 | WR | HVPP | Existing fixture |
-| D33 | PC4 | 12 | BS1 | HVPP | Existing fixture |
-| D34 | PC3 | 11 | XA0 | HVPP | Existing fixture |
-| D35 | PC2 | 10 | XA1 | HVPP | Existing fixture |
-| D36 | PC1 | 9 | PAGEL | HVPP | Existing fixture |
-| D37 | PC0 | 13 | BS2 | HVPP | Existing fixture |
-| D38 | PD7 | 17 | XTAL1 (clock out) | HVPP | Existing fixture |
+| D31 | PC6 | 14 | OE | HVPP | Fixed-signal HVPP fixture |
+| D32 | PC5 | 15 | WR | HVPP | Fixed-signal HVPP fixture |
+| D33 | PC4 | 12 | BS1 | HVPP | Fixed-signal HVPP fixture (unused for 20-pin profiles 2/3) |
+| D34 | PC3 | 11 | XA0 | HVPP | Fixed-signal HVPP fixture |
+| D35 | PC2 | 10 | XA1 | HVPP | Fixed-signal HVPP fixture |
+| D36 | PC1 | 9 | PAGEL | HVPP | Fixed-signal HVPP fixture |
+| D37 | PC0 | 13 | BS2 | HVPP | Fixed-signal HVPP fixture (unused for 20-pin profiles 2/3) |
+| D38 | PD7 | 17 | XTAL1 (clock out) | HVPP | Fixed-signal HVPP fixture |
 | D39 | PG2 | — | RESET 12 V switch enable | Reset driver | Active HIGH: Q2 IRLZ44N drives Q1 IRF9540N/IRF4905 high-side P-MOSFET |
 | D40 | PG1 | — | RESET-low sink enable | Reset driver | Active HIGH: Q3 IRLZ44N low-side N-MOSFET sink |
 | D41 | PG0 | 21 | XPROG_CLK | TPI / PDI | TPICLK / PDI_CLK (level shift for XMEGA) |
@@ -73,12 +73,175 @@ shield's existing IDC06 constants are unchanged.
   high-side P-MOSFET driven by Q2 IRLZ44N; Q3 IRLZ44N low-side sink). Never
   connect the +12 V supply to a Mega GPIO or directly to a target pin.
 - Connect **only the target/fixture under test**; disconnect or leave
-  unpowered the other fixture headers. The ATmega64A HVPP fixture and the
+  unpowered the other fixture headers. The HVPP fixed-signal fixture and the
   HVSP header share the reset driver output (`HVPP_Reset`); select one with
   a jumper/selector or physically disconnect the other target.
 - Keep a Bus Pirate v4 or logic analyzer available as an optional independent
   monitor/reference. Do not drive two masters (Bus Pirate and Mega) onto the
   same target ISP/TPI/PDI data/clock lines simultaneously.
+
+### 1.1 HVPP fixed-signal fixture and passive adapter tables
+
+The bare HVPP header is a **target-independent fixed-signal fixture**, not a
+target-specific socket. Every HVPP-capable AVR uses the same Mega signals:
+
+| Fixture signal | Logical ID | Mega pin | Direction at Mega | Notes |
+|---|---:|---:|---|---|
+| DATA0..DATA7 | 1..8 | D22..D29 (PA0..PA7) | I/O | Bidirectional data bus; target drives it when OE is low |
+| PAGEL | 9 | D36 (PC1) | Output | Page load |
+| XA1 | 10 | D35 (PC2) | Output | XTAL action select 1 |
+| XA0 | 11 | D34 (PC3) | Output | XTAL action select 0 |
+| BS1 | 12 | D33 (PC4) | Output | Byte select 1 (only for profiles with separate BS1) |
+| BS2 | 13 | D37 (PC0) | Output | Byte select 2 (only for profiles with separate BS2) |
+| OE | 14 | D31 (PC6) | Output | Output enable, active low |
+| WR | 15 | D32 (PC5) | Output | Write pulse, active low |
+| RDY/BSY | 16 | D30 (PC7) | Input | Target ready/busy (only input line) |
+| XTAL1 | 17 | D38 (PD7) | Output | Clock pulses during address/data/command load and entry |
+| RESET | 18 | `HVPP_Reset` via D39/D40 driver | Reset driver only | 12 V HV/reset node; **never connect to a Mega GPIO** |
+| VCC | 19 | external target VDD | External 5.00 V | Level = target; Mega never drives it |
+| GND | 20 | common ground | Hardwired | Common with Mega, target and +12 V driver supply |
+
+The firmware always ENTERs HVPP using this fixed fixture routing (profile 10
+logical placeholders) on bare, without overwriting `currentMCUpackage`. The
+host supplies the target part and its 32-byte HVPP control stack (avrdude
+`stk500pp` sends the part-specific `pp_controlstack` via
+`CMD_SET_CONTROL_STACK`; the firmware also has a built-in default stack).
+The adapter is purely passive wiring: connect the target package pins listed
+below to the fixture signals, add a 100 nF decoupling capacitor at target
+VCC/GND, optional 100-330 ohm series resistors on DATA/control lines, and
+connect the target RESET pin to the reset-driver output `HVPP_Reset` (never to
+D39/D40 directly). Use one target at a time on the shared `HVPP_Reset` node.
+
+> **20-pin shared control pins (profiles 2 and 3):** on ATtiny2313/4313 and
+> ATtiny26/261/461/861 the target has one shared PAGEL/BS1 pin and one shared
+> XA1/BS2 pin. Connect each shared target pin to the fixture PAGEL (D36) or
+> XA1 (D35) signal only, exactly as below; **do not also connect D33 (BS1) or
+> D37 (BS2)** to those shared pins. The host control stack handles the shared
+> function in the protocol sequence.
+
+#### Profile 1 - DIP28: ATmega48/88/168/328/8, ATtiny28/48/88, AT90S2333/4433, LGT8F clones
+
+| Target DIP28 pin | Target signal | Connect to fixture |
+|---:|---|---|
+| 14, 15, 16, 17, 18, 19, 23, 24 | DATA0..DATA7 (PB0..PB5, PC0, PC1) | D22..D29 (logical 1..8) |
+| 13 | PAGEL (PD7) | D36 (logical 9) |
+| 12 | XA1 (PD6) | D35 (logical 10) |
+| 11 | XA0 (PD5) | D34 (logical 11) |
+| 6 | BS1 (PD4) | D33 (logical 12) |
+| 25 | BS2 (PC2 on ATmega48/88/168/328; PA2 on ATtiny28, same physical pin) | D37 (logical 13) |
+| 4 | OE (PD2) | D31 (logical 14) |
+| 5 | WR (PD3) | D32 (logical 15) |
+| 3 | RDY/BSY (PD1) | D30 (logical 16, input) |
+| 9 | XTAL1 (PB6) | D38 (logical 17) |
+| 1 | RESET (PC6) | `HVPP_Reset` (reset-driver node) |
+| 7 | VCC | External 5.00 V target VDD |
+| 20 | Second supply pin: AVCC on ATmega48/88/168/328/8; VCC on ATtiny28 | External 5.00 V target VDD |
+| 8, 22 | GND | Common GND |
+
+Notes: ATtiny28 is HVPP-only (it has no ISP); its profile-1 DIP28 HVPP pin
+table applies. ATmega8 shares the same DIP28 position mapping.
+
+#### Profile 2 - DIP20: ATtiny2313/4313, AT90S1200/2313
+
+| Target DIP20 pin | Target signal | Connect to fixture |
+|---:|---|---|
+| 12, 13, 14, 15, 16, 17, 18, 19 | DATA0..DATA7 (PB0..PB7) | D22..D29 (logical 1..8) |
+| 8 | PAGEL/BS1 shared (PD4) | D36 (logical 9) **only** (leave D33 unconnected) |
+| 11 | XA1/BS2 shared (PD6) | D35 (logical 10) **only** (leave D37 unconnected) |
+| 9 | XA0 (PD5) | D34 (logical 11) |
+| 6 | OE (PD2) | D31 (logical 14) |
+| 7 | WR (PD3) | D32 (logical 15) |
+| 3 | RDY/BSY (PD1) | D30 (logical 16, input) |
+| 5 | XTAL1 | D38 (logical 17) |
+| 1 | RESET | `HVPP_Reset` (reset-driver node) |
+| 20 | VCC | External 5.00 V target VDD |
+| 10 | GND | Common GND |
+
+#### Profile 3 - DIP20: ATtiny26/261/461/861
+
+| Target DIP20 pin | Target signal | Connect to fixture |
+|---:|---|---|
+| 20, 19, 18, 17, 14, 13, 12, 11 | DATA0..DATA7 (PA0..PA7) | D22..D29 (logical 1..8) |
+| 4 | PAGEL/BS1 shared (PB3) | D36 (logical 9) **only** (leave D33 unconnected) |
+| 3 | XA1/BS2 shared (PB2) | D35 (logical 10) **only** (leave D37 unconnected) |
+| 2 | XA0 (PB1) | D34 (logical 11) |
+| 8 | OE (PB5) | D31 (logical 14) |
+| 1 | WR (PB0) | D32 (logical 15) |
+| 9 | RDY/BSY (PB6) | D30 (logical 16, input) |
+| 7 | XTAL1 (PB4) | D38 (logical 17) |
+| 10 | RESET (PB7) | `HVPP_Reset` (reset-driver node) |
+| 5 | VCC | External 5.00 V target VDD |
+| 15 | AVCC | External 5.00 V target VDD |
+| 6, 16 | GND | Common GND |
+
+#### Profile 6 - DIP40: ATmega16/32/8535, ATmega164/324/644/1284, AT90S4434/8535
+
+| Target DIP40 pin | Target signal | Connect to fixture |
+|---:|---|---|
+| 1..8 | DATA0..DATA7 (PB0..PB7) | D22..D29 (logical 1..8) |
+| 21 | PAGEL (PD7) | D36 (logical 9) |
+| 20 | XA1 (PD6) | D35 (logical 10) |
+| 19 | XA0 (PD5) | D34 (logical 11) |
+| 18 | BS1 (PD4) | D33 (logical 12) |
+| 40 | BS2 (PA0) | D37 (logical 13) |
+| 16 | OE (PD2) | D31 (logical 14) |
+| 17 | WR (PD3) | D32 (logical 15) |
+| 15 | RDY/BSY (PD1) | D30 (logical 16, input) |
+| 13 | XTAL1 | D38 (logical 17) |
+| 9 | RESET | `HVPP_Reset` (reset-driver node) |
+| 10 | VCC | External 5.00 V target VDD |
+| 30 | AVCC | External 5.00 V target VDD |
+| 11, 31 | GND | Common GND |
+
+#### Profile 7 - DIP40: ATmega162/8515, AT90S4414/8515
+
+| Target DIP40 pin | Target signal | Connect to fixture |
+|---:|---|---|
+| 1..8 | DATA0..DATA7 (PB0..PB7) | D22..D29 (logical 1..8) |
+| 17 | PAGEL (PD7) | D36 (logical 9) |
+| 16 | XA1 (PD6) | D35 (logical 10) |
+| 15 | XA0 (PD5) | D34 (logical 11) |
+| 14 | BS1 (PD4) | D33 (logical 12) |
+| 39 | BS2 (PA0) | D37 (logical 13) |
+| 12 | OE (PD2) | D31 (logical 14) |
+| 13 | WR (PD3) | D32 (logical 15) |
+| 11 | RDY/BSY (PD1) | D30 (logical 16, input) |
+| 19 | XTAL1 | D38 (logical 17) |
+| 9 | RESET | `HVPP_Reset` (reset-driver node) |
+| 40 | VCC | External 5.00 V target VDD |
+| 20 | GND | Common GND |
+
+Connect all AVCC pins (if present on the specific part) to external 5.00 V
+and add 100 nF decoupling near VCC/AVCC and GND.
+
+#### ATmega64A/64 64-lead (TQFP/MLF) via external wiring
+
+ATmega64A/64 is a 64-lead TQFP/MLF part with no DIP ZIF profile; wire it to
+the same fixed fixture signals using the pinout in the ATmega64A datasheet
+(DS8160, Figure 6-1 and Table 31-9):
+
+| ATmega64A 64-lead pin | Target signal | Connect to fixture |
+|---:|---|---|
+| 10, 11, 12, 13, 14, 15, 16, 17 | DATA0..DATA7 (PB0..PB7) | D22..D29 (logical 1..8) |
+| 32 | PAGEL (PD7) | D36 (logical 9) |
+| 31 | XA1 (PD6) | D35 (logical 10) |
+| 30 | XA0 (PD5) | D34 (logical 11) |
+| 29 | BS1 (PD4) | D33 (logical 12) |
+| 51 | BS2 (PA0) | D37 (logical 13) |
+| 27 | OE (PD2) | D31 (logical 14) |
+| 28 | WR (PD3) | D32 (logical 15) |
+| 26 | RDY/BSY (PD1) | D30 (logical 16, input) |
+| 24 | XTAL1 | D38 (logical 17) |
+| 20 | RESET | `HVPP_Reset` (reset-driver node) |
+| 21, 52 | VCC | External 5.00 V target VDD |
+| 64 | AVCC | External 5.00 V target VDD |
+| 22, 53, 63 | GND | Common GND |
+
+Leave PEN (pin 1) and unused port pins unconnected for HVPP; place 100 nF
+decoupling near the VCC/AVCC pins. The same pin-mapping method applies to
+other HVPP-capable packages not listed above: connect each target package pin
+to the corresponding fixture signal from the target datasheet and let the
+host supply the part-specific control stack.
 
 ## 2. ISP direct header (ATmega644 / 5 V classic AVR)
 
@@ -205,17 +368,24 @@ maximum). Never connect Mega D41/D42 directly to an XMEGA.** Use an external
   `python tools/xprog_pdi_smoke.py --port COMx --allow-pdi-read` for a
   read-only PDI ENTER + READ_MEM + LEAVE check.
 
-## 4. HVSP direct header (profile 12 / 13)
+## 4. HVSP direct header (wiring presets 12 / 13)
 
-The bare firmware has no ZIF package selection. HVSP `ENTER` automatically
-selects the compile-time profile:
+The bare firmware uses direct-header wiring presets instead of a ZIF socket.
+HVSP `ENTER` automatically selects the compile-time preset:
 
-- **Profile 12 (default, `ATMEGAPROG_BARE_HVSP_PACKAGE=12`)**: 8-pin
-  ATtiny25/45/85.
+- **Profile 12 (default wiring preset, `ATMEGAPROG_BARE_HVSP_PACKAGE=12`)**:
+  8-pin DIP pin positions (ATtiny25/45/85, ATtiny11/12/15/13/22 and
+  compatible 8-pin HVSP parts).
 - **Profile 13 (`-DATMEGAPROG_BARE_HVSP_PACKAGE=13` build flag)**: 14-pin
-  ATtiny24/44/84. Add the flag to the PlatformIO `bare_atmega64a`
-  `build_flags` (or Arduino compiler flags), rebuild and flash firmware.
-  No runtime package command is needed.
+  DIP pin positions (ATtiny24/44/84 and compatible 14-pin HVSP parts). Add
+  the flag to the PlatformIO `bare_atmega64a` `build_flags` (or Arduino
+  compiler flags), rebuild and flash firmware. No runtime package command is
+  needed.
+
+These are pin-position presets, not target restrictions: any HVSP-capable
+part can be wired to the D44-D49/A8 header through a passive adapter matching
+the chosen preset. Also note `HVPP_Reset` is the same 12 V/sink reset node
+used by HVPP; select only one target on it at a time.
 
 All HVSP pins use the same shared serial pins: D44 = SCI (logical 31),
 D45 = SDI (32), D46 = SII (33), D47 = SDO (34). Target VCC is external
@@ -226,7 +396,7 @@ reset driver (Q1 IRF9540N/IRF4905 high-side driven by Q2 IRLZ44N, Q3
 IRLZ44N low-side sink) provides HVSP 12 V/sink reset with the non-overlapping
 2 µs dead-time sequence used by HVPP.
 
-### Profile 12: ATtiny25/45/85 in 8-pin DIP/SOIC (verify package marking)
+### Profile 12: 8-pin DIP/SOIC preset (ATtiny25/45/85; also ATtiny15L/12/11/13/22 pinout)
 
 | Target DIP pin | Target signal | Connect to |
 |---:|---|---|
@@ -242,9 +412,14 @@ IRLZ44N low-side sink) provides HVSP 12 V/sink reset with the non-overlapping
 Profile 12 HVSP row (`PEN3,PEN2,PEN1,PEN0,SCI,SDI,SII,SDO`) is
 `{ 0, 34, 33, 32, 31, 32, 33, 34 }`; D48/D49/A8/A9 remain inputs and are not
 used. PEN0/1/2 share the SDI/SII/SDO pins; firmware drives them low during
-ENTER and releases PEN2/SDO to inputs after HV is applied.
+ENTER and releases PEN2/SDO to inputs after HV is applied. **ATtiny15L** uses
+this same 8-pin header pinout: SCI is PB3 = physical pin 2 (D44), SDI is PB0
+pin 5 (D45), SII is PB1 pin 6 (D46), SDO is PB2 pin 7 (D47). The host
+(avrdude `-c stk500hvsp -p t15`) sends `latchCycles = 16` in HVSP ENTER;
+the firmware then emits 16 SCI pulses per internal clock bit with the ATtiny15
+latch/output timing from datasheet DS1187H (Tables 25/26, Figures 30/31).
 
-### Profile 13: ATtiny24/44/84 in 14-pin DIP/SOIC (verify package marking)
+### Profile 13: 14-pin DIP/SOIC preset (ATtiny24/44/84)
 
 | Target DIP pin | Target signal | Connect to |
 |---:|---|---|
@@ -264,13 +439,14 @@ ENTER and releases PEN2/SDO to inputs after HV is applied.
 | 14 | GND | Common GND |
 
 Profile 13 HVSP row is `{ 0, 37, 36, 35, 31, 32, 33, 34 }`; PEN3/A9 is
-reserved and stays input. Verify the exact target datasheet pinout for the
-package variant before inserting a spare.
+reserved and stays input. The pinout is source-verified against the
+ATtiny24/44/84 datasheet (DS8006/DS7701); confirm the physical package
+marking before inserting a spare.
 
 ### Reset selection and decoupling
 
 Use a 100 nF decoupling capacitor at target VCC/GND. Because the HVPP
-ATmega64A fixture and the HVSP header share the `HVPP_Reset` net, fit a
+fixed-signal fixture and the HVSP header share the `HVPP_Reset` net, fit a
 selector jumper/header (or keep only one target attached) so the reset
 driver is connected to exactly one target RESET at a time. Scoping D39, D40
 and the `HVPP_Reset` node is mandatory before HVSP entry; see the reset
@@ -284,7 +460,7 @@ driver document and bring-up checklist.
   pins (especially D44-D47 for HVSP/TPI/PDI/XPROG and the shared reset
   driver output).
 - Target VCC is always from an external target VDD supply and must be set to
-  the right voltage: **5.00 V** for ATmega64A/ATmega644/classic AVR/HVSP/tiny TPI;
+  the right voltage: **5.00 V** for classic AVR/HVPP/HVSP/tiny TPI;
   **3.30 V + level-safe adapter** for XMEGA PDI. Never apply 5 V to an
   XMEGA.
 - Never connect `HVPP_Reset` (12 V/sink node) to a Mega GPIO; only D39/D40

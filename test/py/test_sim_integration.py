@@ -281,8 +281,9 @@ class HvppSimTests(unittest.TestCase):
             self.assertEqual(frame.status, s.STATUS_CMD_TOUT)
             client.transact(s.CMD_LEAVE_PROGMODE_PP, b"",
                             expect_status=s.STATUS_CMD_FAILED)
-        # Bare always selects the fixed ATmega64A fixture profile (10), so a
-        # fresh session with package 0 still enters HVPP (RDY high here).
+        # Bare always uses the target-independent fixed-signal HVPP fixture
+        # (profile 10 routing), so a fresh session with package 0 still enters
+        # HVPP (RDY high here) without assuming a target package.
         with running_sim("bare", "--package=0", "--ext=C:0x80:0x80") as (_t, client, _p):
             self.assertTrue(client.transact(s.CMD_ENTER_PROGMODE_PP, enter).is_ok())
             self.assertTrue(client.transact(s.CMD_LEAVE_PROGMODE_PP, b"").is_ok())

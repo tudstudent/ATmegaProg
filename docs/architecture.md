@@ -3,7 +3,7 @@
 This repository is a maintained fork of
 [rocob/ATmegaProg](https://github.com/rocob/ATmegaProg) (GPL-3.0). It keeps
 the stock Mega 2560 shield firmware and adds a bare Mega 2560 direct-wired
-all-protocol frontend (ATmega64A HVPP fixture plus ISP/XPROG/HVSP headers),
+all-protocol frontend (target-independent fixed-signal HVPP fixture plus ISP/XPROG/HVSP headers),
 protocol hardening, a portable HAL, full host-side tests, XPROG/TPI and
 XPROG/PDI-XMEGA support on both frontends. Hardware bring-up is still pending (see
 [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md)); all
@@ -43,7 +43,7 @@ src/
 │   ├── package_db.{h,cpp}  package table, DIP offset mapping, setupISP/setupHVxP (bare profiles 12/13)
 │   ├── types.h             AVRPackage/AVRDevice/HVPP_Pins/HVSP_Pins
 │   ├── hvpp.{h,cpp}        HVPP control-stack engine, bus primitives, ppWaitReady
-│   ├── hvsp.{h,cpp}        HVSP doubleTransfer 11-clock PHY, toggleSCI, hvspWaitReady
+│   ├── hvsp.{h,cpp}        HVSP doubleTransfer 11-clock PHY + ATtiny15 16-pulse SCI mode, toggleSCI, hvspWaitReady
 │   ├── isp.{h,cpp}         ISP SPI/bit-bang/limp-mode engine
 │   ├── bitbang_spi.{h,cpp} ZIF40 software SPI driver (shield; shared helper)
 │   ├── tpi.{h,cpp}         TPI bit-bang PHY + NVM engine
@@ -98,9 +98,9 @@ describes compile-time capabilities:
   [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md)). Supported command
   families: general, ISP, HVPP, HVSP (incl. STK600 aliases), XPROG/TPI,
   XPROG/PDI-XMEGA.
-- **Bare**: direct-wired Mega 2560 all-protocol fixture with the existing
-  ATmega64A HVPP D22-D40 map (DATA0..7=PA0..7, control PC0..6, RDY PC7,
-  XTAL PD7, reset driver D39/D40) plus direct extended pins:
+- **Bare**: direct-wired Mega 2560 all-protocol fixture with the
+  target-independent fixed-signal HVPP D22-D40 map (DATA0..7=PA0..7, control
+  PC0..6, RDY PC7, XTAL PD7, reset driver D39/D40) plus direct extended pins:
   - ISP D50-D53 (logical 24..27: RESET PB0, SCK PB1, MOSI PB2, MISO PB3)
     using the existing IDC06 hardware-SPI path; bare ISP enter forces
     `targetISP = IDC06`, skips package/setupISP, and leave does not call
@@ -108,12 +108,16 @@ describes compile-time capabilities:
   - XPROG D41/D42/D43 (logical 21 CLK/PG0, 22 DATA/PL7, 23 RESET/PL6);
     logical VCC=19 and GND=20 are no-op placeholders (external supply/common
     ground);
-  - HVSP D44-D49 + A8 (logical 31..37) with compile-time profile 12
-    (8-pin ATtiny25/45/85, default) or 13 (14-pin ATtiny24/44/84) selected
-    by `ATMEGAPROG_BARE_HVSP_PACKAGE`; target VCC comes from an external target
+  - HVSP D44-D49 + A8 (logical 31..37) with compile-time wiring preset 12
+    (8-pin positions, default) or 13 (14-pin positions) selected by
+    `ATMEGAPROG_BARE_HVSP_PACKAGE`; target VCC comes from an external target
     VDD supply (`drivesVcc=false`), reset comes from the all-MOSFET D39/D40
-    `HVPP_Reset` driver output (Q1 IRF9540N/IRF4905, Q2/Q3 IRLZ44N), and HVPP
-    ENTER always resets `currentMCUpackage` to profile 10.
+    `HVPP_Reset` driver output (Q1 IRF9540N/IRF4905, Q2/Q3 IRLZ44N). HVPP
+    ENTER selects the fixed-signal fixture profile (`ATMEGAPROG_BARE_HVPP_PROFILE`
+    = 10) locally and does not overwrite `currentMCUpackage`, so any HVPP
+    target/package works through a passive adapter and a host control stack.
+    HVSP ENTER with `latchCycles >= 16` selects the ATtiny15L 16-pulse SCI
+    clock mode (PB3 = DIP pin 2, 16 SCI pulses per logical HVSP bit).
   - `frontendInit()`/`frontendDisconnect()` release all extended pins to
     input/low while preserving the reset-driver bits and unrelated port bits.
   Supported command families: general, ISP, HVPP, HVSP (incl. STK600
@@ -125,7 +129,7 @@ describes compile-time capabilities:
   [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md): D39
   drives Q2 IRLZ44N which switches Q1 IRF9540N (or IRF4905) P-MOSFET 12 V
   high-side; D40 drives Q3 IRLZ44N low-side sink through R7 1 kΩ / R8 10 kΩ
-  with R6 330 Ω 0.5 W overlap limiter (shared by the HVPP ATmega64A fixture
+  with R6 330 Ω 0.5 W overlap limiter (shared by the HVPP fixed-signal fixture
   and HVSP header through a one-target-at-a-time jumper/selector).
 
 ## Session state
@@ -165,27 +169,28 @@ symbols; shield must retain UI/signature/Timer2). All protocol engines
 (ISP/HVPP/HVSP/TPI/PDI/XPROG) are now linked on both frontends; only truly
 absent UI/menu symbols stay forbidden on bare. Every baseline update is
 explicit and recorded in `BASELINE_HISTORY` in the script. Current accepted
-state (`feature/bare-all-protocols`):
+state (`feature/hvsp-attiny15-bare-hvpp-adapters`):
 
 | Env | Flash | Limit | RAM | Limit |
 |---|---:|---:|---:|---:|
-| shield | 40,410 B (baseline, unchanged) | 42,430 B | 1,880 B | 1,916 B |
-| bare_atmega64a | 20,748 B (baseline) | 21,785 B | 617 B (baseline) | 647 B |
+| shield | 40,636 B (baseline) | 42,667 B | 1,880 B | 1,916 B |
+| bare_atmega64a | 20,942 B (baseline) | 21,989 B | 617 B (baseline) | 647 B |
 
 History: baseline `b12558f` shield 32,158 B/1,825 B RAM, bare 10,338 B/570 B
 RAM; updates in parser/params/HVPP/ISP-limp/XPROG-TPI/HVSP branches; bare
-all-protocols baseline 11,216 B -> 20,748 B flash and 607 B -> 617 B RAM
-(bare now links all protocol engines; shield size is unchanged because bare
-profiles are conditionally compiled for the bare frontend). See the comments
-in `tools/check_size.py`.
+all-protocols baseline 11,216 B -> 20,748 B flash and 607 B -> 617 B RAM;
+`feature/hvsp-attiny15-bare-hvpp-adapters` baseline shield 40,410 -> 40,636 B
+and bare 20,748 -> 20,942 B for the ATtiny15L 16-pulse SCI mode and generic
+bare HVPP fixture selector (RAM unchanged). See the comments in
+`tools/check_size.py`.
 
 ## Protocol and target support matrix
 
 | Target family | Interface | Frontend | Engine / status |
 |---|---|---|---|
 | Classic AVR tiny/mega (8/14/20/28/40-pin) | ISP | shield (ZIF40 bit-bang + IDC06 hardware SPI); bare direct D50-D53 IDC06-style header | Implemented; SCK duration mapping, bounded polling, software-SPI limp-mode retries; bare always uses IDC06 hardware SPI with external target VCC and no ZIF package setup. |
-| Classic AVR mega/tiny with HVPP profile | HVPP | shield ZIF + bare ATmega64A fixture | Implemented; 32-byte control stack (default/uploaded), D39/D40 reset sequencing, XTAL pulses, fault sense (shield), exact-timeout RDY polling. |
-| Classic AVR tiny (HVSP parts) | HVSP + STK600 aliases | shield ZIF; bare direct header profile 12/13 | Implemented; validated handlers, page/word/byte modes, bounded SDO polling, ENTER/LEAVE safety; bare uses external target VCC and the D39/D40 reset-driver output. |
+| Classic AVR mega/tiny with HVPP profile | HVPP | shield ZIF profiles 1/2/3/6/7 + bare target-independent fixed-signal fixture | Implemented; 32-byte control stack (default/uploaded; host supplies part-specific `pp_controlstack`), D39/D40 reset sequencing, XTAL pulses, fault sense (shield), exact-timeout RDY polling; any HVPP target/package via passive adapter on bare. |
+| Classic AVR tiny (HVSP parts) | HVSP + STK600 aliases | shield ZIF; bare direct header wiring presets 12/13 | Implemented; validated handlers, page/word/byte modes, bounded SDO polling, ENTER/LEAVE safety; ATtiny15L 16-pulse SCI mode selected by ENTER `latchCycles >= 16`; bare uses external target VCC and the D39/D40 reset-driver output; any HVSP part via passive adapter. |
 | Reduced-core tinyAVR (ATtiny4/5/9/10/20/40/102/104) | TPI via XPROG 0x50/0x51 | shield XPROG adapter; bare D41/D42/D43 | Implemented: bit-bang PHY, enter/leave, chip/section erase, word write, read, NVM polling; signatures/profile 8/9/11; bare VCC/GND placeholders require external VCC before ENTER. |
 | XMEGA | PDI via XPROG 0x50/0x51 | shield XPROG adapter; bare D41/D42 level-safe adapter | Implemented: bit-bang PDI PHY, enter/leave with reset-clear retries, NVM read/write page+byte, erase, CRC; external 3.3 V VCC required, plus level shifting on bare. |
 | AVR XMEGA / tiny | UPDI | — | **Not supported** (no engine/command dispatch beyond rejected opcodes). |
@@ -194,7 +199,7 @@ in `tools/check_size.py`.
 
 ## HVPP control stack
 
-`targets/hvpp.cpp` implements the ScratchMonkey/AVR068 control-stack bus:
+`targets/hvpp.cpp` implements the AVR068/avrdude `pp_controlstack` control-stack bus:
 8 operation groups (`LOAD_ADDR`, `LOAD_DATA`, `LOAD_CMD`, `DONE`,
 `COMMIT_DATA`, `ENABLE_READ`, `PAGE_LOAD`, `INIT`) x 4 byte-select entries
 (`LOW`, `HIGH`, `EXT`, `EXT2`) = 32 bytes. Byte layout: bit0 BS2, bit1 unused,

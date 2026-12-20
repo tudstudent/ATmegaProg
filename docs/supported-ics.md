@@ -6,23 +6,23 @@ This document is the authoritative list of what the firmware tables and protocol
 - `src/targets/package_db.cpp` — `packageTable[]` (package pin map, ISP pins, VCC/GND) and `HVxPpinsTable[]` (HVPP control/data pins or HVSP pins; index-matched by profile number).
 - `src/targets/isp.cpp`, `hvpp.cpp`, `hvsp.cpp`, `tpi.cpp`, `pdi.cpp`, `xmega_nvm.cpp` and `src/protocol/cmd_*.cpp` for engine/command behaviour.
 
-> **Status:** all verification in this fork is host-side (unit tests, fake HAL/targets, simulator, golden vectors, size/symbol gate). No real-chip hardware bring-up has been performed yet. "Supported" means implemented in the firmware tables/engines; it is not a claim of hardware validation. See [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md).
+> **Status:** all verification in this fork is host-side (unit tests, fake HAL/targets, simulator, golden vectors, size/symbol gate). Hardware bring-up is pending. "Supported" here means source-verified against the primary references in [§8](#8-sources--verification) and implemented in the firmware tables/engines; it is not a claim of hardware validation. See [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md).
 
 ## How support is determined
 
 A device name in `signatureTable` is only an identification/UI label. Actual programming depends on three independent layers:
 
 1. **Package profile** (`packageTable[n]` / `HVxPpinsTable[n]`, number `n`): defines pin numbers, VCC/GND, ISP pins, and either an HVPP control/data bus (`HVxPpinsTable[n].DATA[0] != 0`) or HVSP pins (`DATA` all zero, fields reused as PEN/SCI/SDI/SII/SDO). A signature entry with profile `0` has **no** package profile.
-2. **Frontend** (`shield` or bare `bare_atmega64a`): maps logical ZIF/fixture pins to Mega 2560 pins and supplies HV/reset/VCC hooks. The shield exposes ZIF40 + IDC06 + XPROG adapter; the bare frontend exposes direct-wire HVPP, ISP, HVSP and XPROG headers. **Target VCC is always external on the bare frontend.**
-3. **Protocol engine**: ISP, HVPP, HVSP (+ STK600 aliases `0x3D`/`0x3E`), XPROG/TPI, XPROG/PDI-XMEGA. The host (avrdude or a custom STK500v2 client) supplies device parameters (memory sizes, page sizes, timings, control stack, XPROG `NVMBASE`/`EEPPAGESIZE`).
+2. **Frontend** (`shield` or bare `bare_atmega64a`): maps logical ZIF/fixture pins to Mega 2560 pins and supplies HV/reset/VCC hooks. The shield exposes ZIF40 + IDC06 + XPROG adapter; the bare frontend exposes direct-wire HVPP, ISP, HVSP and XPROG headers. On the bare frontend the HVPP header is a **target-independent fixed-signal fixture** (D22–D40); the user connects any HVPP-capable target package to those signals through a passive adapter. **Target VCC is always external on the bare frontend.**
+3. **Protocol engine**: ISP, HVPP, HVSP (+ STK600 aliases `0x3D`/`0x3E`), XPROG/TPI, XPROG/PDI-XMEGA. The host (avrdude or a custom STK500v2 client) supplies device parameters (memory sizes, page sizes, timings, control stack, XPROG `NVMBASE`/`EEPPAGESIZE`). For HVPP the host supplies the part-specific 32-byte control stack (`pp_controlstack` in avrdude); the firmware also has a built-in default stack.
 
 ### Protocol support at a glance
 
-| Protocol / interface | Target families | Shield (`shield`) | Bare (`bare_atmega64a`) | Limitations / notes |
+| Protocol / interface | Target families | Shield (`shield`) | Bare (`bare_atmega64a`) | Notes |
 |---|---|---|---|---|
-| **ISP** (STK500v2 `0x10`–`0x1D`) | Classic tinyAVR/megaAVR with ISP pins | Yes: ZIF40 bit-bang via package profile + IDC06 hardware SPI header; VCC switched by shield | Yes: hardware-SPI direct header **D50–D53** (MISO, MOSI, SCK, RESET) + external VCC | Generic engine; host supplies part parameters. Extended flash address (`0x4D`) supported; software-SPI limp mode; 166.7 kHz nominal bit-bang / SPI clock. |
-| **HVPP** (STK500v2 `0x20`–`0x2D`) | Classic AVR with a DIP20/28/40 HVPP profile: ATtiny2313/4313, ATtiny26/261/461/861, ATmega48/88/168/328, ATmega16/32/8535, ATmega162/8515, plus **ATmega64A** on the bare fixture | Yes: profiles 1, 2, 3, 6, 7 in ZIF40 with 4053 HV routing, 12 V switch, VCC switching, `VPP_CSENSE` fault sense | Yes: fixed **ATmega64A** fixture profile 10 on D22–D40 with external RESET driver (D39 12 V high-side / D40 low-side sink); external target VCC | 32-byte control stack (default stack or `CMD_SET_CONTROL_STACK`), page-mode flash/EEPROM, fuses/lock/signature/OSCCAL/erase, bounded RDY polling. Shield has no 64-pin ZIF profile for ATmega64A. |
-| **HVSP** (STK500v2 `0x30`–`0x3C` + STK600 aliases `0x3D`/`0x3E`) | 8/14-pin tinyAVRs: ATtiny25/45/85/13 (profile 5) and ATtiny24/44/84 (profile 4); see legacy tiny caveats below | Yes: ZIF40 profiles 4 and 5, HV via 4053 | Yes: direct headers for **ATtiny25/45/85** (bare profile **12**, default) and **ATtiny24/44/84** (bare profile **13** via `-DATMEGAPROG_BARE_HVSP_PACKAGE=13`), using D44–D49/A8 + `HVPP_Reset` driver; external VCC | Page/word/byte modes, bounded SDO polling. ATtiny15 needs a special SCI (pin 3, 16 pulses/clock) not implemented by the generic HVSP engine; old tiny11/12/15/22 entries are legacy/unverified. |
+| **ISP** (STK500v2 `0x10`–`0x1D`) | Classic tinyAVR/megaAVR with ISP (`PM_ISP` in avrdude) | Yes: ZIF40 bit-bang via package profile + IDC06 hardware SPI header; VCC switched by shield | Yes: hardware-SPI direct header **D50–D53** (MISO, MOSI, SCK, RESET) + external VCC | Generic engine; host supplies part parameters. Extended flash address (`0x4D`) supported; software-SPI limp mode; 166.7 kHz nominal bit-bang / SPI clock. |
+| **HVPP** (STK500v2 `0x20`–`0x2D`) | All classic AVR parts with `PM_HVPP` in avrdude: ATtiny26/261/461/861, ATtiny2313/4313, ATtiny48/88, ATtiny28, ATmega48/88/168/328, ATmega8, ATmega16/32/8535, ATmega164/324/644/1284, ATmega162/8515, ATmega64/64A, legacy AT90S HVPP parts | Yes: package profiles 1, 2, 3, 6, 7 in ZIF40 with 4053 HV routing, 12 V switch, VCC switching, `VPP_CSENSE` fault sense | Yes: **target-independent fixed-signal HVPP fixture** on D22–D40 (profile 10 logical routing) with external RESET driver (D39 12 V high-side / D40 low-side sink) and external target VCC; any HVPP target/package wires to those signals through a user-supplied passive adapter | 32-byte host control stack (default stack or `CMD_SET_CONTROL_STACK`), page-mode flash/EEPROM, fuses/lock/signature/OSCCAL/erase, bounded RDY polling. On 20-pin profiles 2/3 the target shares PAGEL/BS1 and XA1/BS2 pins; the adapter connects those pins to the fixture PAGEL and XA1 signals only. See [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md) for DIP20/28/40 adapter tables. |
+| **HVSP** (STK500v2 `0x30`–`0x3C` + STK600 aliases `0x3D`/`0x3E`) | Classic tinyAVR with `PM_HVSP` in avrdude: ATtiny11/12/15/22/13, ATtiny24/44/84, ATtiny25/45/85, legacy AT90S2323/2343 | Yes: ZIF40 profiles 4 and 5, HV via 4053 | Yes: direct HVSP header D44–D49/A8 + `HVPP_Reset` driver + external VCC; profiles **12** (default wiring preset) and **13** (build-time alternative) are pin-map presets, not a restriction on which parts can be wired | Page/word/byte modes, bounded SDO polling. **ATtiny15L is supported**: its HVSP SCI is PB3 (physical pin 2) and uses 16 SCI pulses per internal clock bit; the engine enters 16-pulse mode when `latchCycles >= 16` (avrdude `t15` sets `latchcycles = 16`). |
 | **TPI via XPROG** (`CMD_XPROG_SETMODE`, `CMD_XPROG`) | Reduced-core tinyAVR: ATtiny4, 5, 9, 10, 20, 40, 102, 104 | Yes: XPROG adapter logical pins 1 VCC / 2 CLK / 3 DATA / 4 RESET / 40 GND (drives 5 V VCC; TPI range 1.8–5.5 V) | Yes: XPROG header **D41 = CLK, D42 = DATA, D43 = TPI RESET** + external VCC | Bit-bang ~333 kbit/s nominal; enter/leave, chip/section erase, word write/read (≤256 B, even write length), NVM polling; no CRC; `SET_PARAM` can relocate NVMCMD/NVMCSR. |
 | **PDI / XMEGA via XPROG** (`CMD_XPROG_SETMODE`, `CMD_XPROG`) | XMEGA devices with PDI (XMEGA A/B/C/D/E family level; **no per-device table**) | Yes: XPROG adapter pins 2 (CLK), 3 (DATA), 40 (GND); **pin 1 kept high-Z, never drives XMEGA VCC** | Yes: XPROG header D41–D43 + **external 3.3 V** XMEGA VCC and level-safe adapter | Software bit-bang PDI ~500 kHz nominal; no hardware-USART fast path. Generic NVM engine: app/boot flash, EEPROM, fuses, lockbits, user signature, factory-calibration read; erase modes; CRC. Host supplies `NVMBASE`/`EEPPAGESIZE` via `XPROG_SET_PARAM`. Mega I/O is 5 V: use series resistors/level shifting. |
 | **UPDI** | tinyAVR 0/1/2-series, megaAVR 0-series, AVR-Dx, etc. | No | No | No UPDI engine or commands. |
@@ -38,38 +38,38 @@ The following devices have active signature entries assigned to package profiles
 
 | Profile | Package | `packageTable` pins (size, GND, VCC, HVPP/RESET, ISP MOSI/MISO/SCK, XTAL) | Protocols | Shield | Bare |
 |---:|---|---|---|---|---|
-| 1 | DIP28: ATmega48/88/168/328 family, ATmega8, ATtiny28/48/88, AT90S2333/4433, LGT8F clones | size 28; GND1=8, GND2=22; VCC=7; HVPP=RESET=1; ISP MOSI=17, MISO=18, SCK=19; XTAL=9 | ISP, HVPP | ZIF40 DIP28 socket/offset mapping + 4053 HV | Generic ISP header only; no bare HVPP profile (ATtiny28 note below) |
-| 2 | DIP20: ATtiny2313/4313, AT90S1200/2313 | size 20; GND=10; VCC=20; HVPP=RESET=1; ISP MOSI=17, MISO=18, SCK=19; XTAL=5 | ISP, HVPP | ZIF40 DIP20 + 4053 HV | Generic ISP header only |
-| 3 | DIP20: ATtiny26/261/461/861 | size 20; GND1=6, GND2=16; VCC=5; HVPP=RESET=10; ISP MOSI=1, MISO=2, SCK=3; XTAL=7 | ISP, HVPP | ZIF40 DIP20 + 4053 HV (pin-multiplexed 20-pin HVPP control/data) | Generic ISP header only |
-| 4 | DIP14: ATtiny24/44/84 | size 14; GND=14; VCC=1; HVPP=RESET=4 (HVSP pins instead); ISP MOSI=7, MISO=8, SCK=9; XTAL=2 | ISP, HVSP | ZIF40 DIP14 + 4053 HV | Bare HVSP profile 13 (`-DATMEGAPROG_BARE_HVSP_PACKAGE=13`); generic ISP header |
-| 5 | DIP8: ATtiny25/45/85/13 and legacy 8-pin tinies/AT90S2323/2343 | size 8; GND=4; VCC=8; HVPP=RESET=1 (HVSP pins instead); ISP MOSI=5, MISO=6, SCK=7; XTAL=2 | ISP, HVSP | ZIF40 DIP8 + 4053 HV | Bare HVSP profile 12 (default, ATtiny25/45/85); generic ISP header |
-| 6 | DIP40: ATmega16/32/8535, ATmega164/324/644/1284, AT90S4434/8535 | size 40; GND1=11, GND2=31; VCC=10; HVPP=RESET=9; ISP MOSI=6, MISO=7, SCK=8; XTAL=13 | ISP, HVPP | ZIF40 DIP40 + 4053 HV | Generic ISP header only |
-| 7 | DIP40: ATmega162/8515, AT90S4414/8515 | size 40; GND=20; VCC=40; HVPP=RESET=9; ISP MOSI=6, MISO=7, SCK=8; XTAL=19 | ISP, HVPP | ZIF40 DIP40 + 4053 HV | Generic ISP header only |
+| 1 | DIP28: ATmega48/88/168/328 family, ATmega8, ATtiny28/48/88, AT90S2333/4433, LGT8F clones | size 28; GND1=8, GND2=22; VCC=7; HVPP=RESET=1; ISP MOSI=17, MISO=18, SCK=19; XTAL=9 | ISP + HVPP (ATtiny28: HVPP only, no ISP) | ZIF40 DIP28 socket/offset mapping + 4053 HV | Generic ISP header; generic fixed-signal HVPP fixture via DIP28 passive adapter table |
+| 2 | DIP20: ATtiny2313/4313, AT90S1200/2313 | size 20; GND=10; VCC=20; HVPP=RESET=1; ISP MOSI=17, MISO=18, SCK=19; XTAL=5 | ISP + HVPP | ZIF40 DIP20 + 4053 HV | Generic ISP header; generic fixed-signal HVPP fixture via DIP20 passive adapter table |
+| 3 | DIP20: ATtiny26/261/461/861 | size 20; GND1=6, GND2=16; VCC=5; HVPP=RESET=10; ISP MOSI=1, MISO=2, SCK=3; XTAL=7 | ISP + HVPP | ZIF40 DIP20 + 4053 HV (pin-multiplexed 20-pin HVPP control/data) | Generic ISP header; generic fixed-signal HVPP fixture via DIP20 passive adapter table |
+| 4 | DIP14: ATtiny24/44/84 | size 14; GND=14; VCC=1; HVPP=RESET=4 (HVSP pins instead); ISP MOSI=7, MISO=8, SCK=9; XTAL=2 | ISP + HVSP | ZIF40 DIP14 + 4053 HV | Bare HVSP direct header preset 13 (or any wiring adapter to the same signals); generic ISP header |
+| 5 | DIP8: ATtiny25/45/85/13, ATtiny11/12/15/22 and legacy AT90S2323/2343 | size 8; GND=4; VCC=8; HVPP=RESET=1 (HVSP pins instead); ISP MOSI=5, MISO=6, SCK=7; XTAL=2 | ISP + HVSP (ATtiny11: HVSP only; ATtiny15: 16-pulse SCI mode) | ZIF40 DIP8 + 4053 HV | Bare HVSP direct header preset 12 (or any wiring adapter to the same signals); generic ISP header |
+| 6 | DIP40: ATmega16/32/8535, ATmega164/324/644/1284, AT90S4434/8535 | size 40; GND1=11, GND2=31; VCC=10; HVPP=RESET=9; ISP MOSI=6, MISO=7, SCK=8; XTAL=13 | ISP + HVPP | ZIF40 DIP40 + 4053 HV | Generic ISP header; generic fixed-signal HVPP fixture via DIP40 passive adapter table |
+| 7 | DIP40: ATmega162/8515, AT90S4414/8515 | size 40; GND=20; VCC=40; HVPP=RESET=9; ISP MOSI=6, MISO=7, SCK=8; XTAL=19 | ISP + HVPP | ZIF40 DIP40 + 4053 HV | Generic ISP header; generic fixed-signal HVPP fixture via DIP40 passive adapter table |
 
-> On the bare frontend, ISP is a **generic** direct header (D50–D53 + external VCC); the DIP ZIF package profiles above apply to the shield frontend (and to bare HVSP profiles 12/13 for the two tiny families). Bare HVPP is fixed to the ATmega64A fixture profile 10. See [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
+> On the bare frontend, ISP is a **generic** direct header (D50–D53 + external VCC) and HVPP uses the target-independent fixed-signal fixture on D22–D40 (profile 10 logical routing) with a user-supplied passive adapter for the target package. The DIP ZIF package profiles above describe the physical package pinouts used by the shield ZIF socket; the same pinout tables drive the bare HVPP adapter tables. Bare HVSP profiles 12/13 are direct-header wiring presets. See [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
 
 ### Profile 1 — DIP28 (21 devices)
 
 | Device | Signature (1E xx yy) | Profile | Protocols (profile/frontend) | Notes |
 |---|---|---:|---|---|
-| AT90S2333 | `1E 91 05` | 1 | ISP + HVPP | Legacy AT90 entry assigned profile 1; untested in this fork. |
-| AT90S4433 | `1E 92 03` | 1 | ISP + HVPP | Legacy AT90 entry assigned profile 1; untested in this fork. |
-| ATtiny28L/V | `1E 91 07` | 1 | ISP + HVPP | Upstream source comment: only HVPP, not yet tested (profile 1 pin table assigned; no ISP). |
-| ATtiny48 | `1E 92 09` | 1 | ISP + HVPP | 28-pin tinyAVR assigned the pin-compatible profile 1; upstream comment: not yet tested. |
-| ATtiny88 | `1E 93 11` | 1 | ISP + HVPP | 28-pin tinyAVR assigned the pin-compatible profile 1; upstream comment: not yet tested. |
-| ATmega8/L/A | `1E 93 07` | 1 | ISP + HVPP | 28-pin mega profile 1; untested in this fork. |
+| AT90S2333 | `1E 91 05` | 1 | ISP + HVPP | Legacy AT90 DIP28; ISP + HVPP per avrdude `prog_modes` and DS0839-class datasheet. |
+| AT90S4433 | `1E 92 03` | 1 | ISP + HVPP | Legacy AT90 DIP28; ISP + HVPP per avrdude `prog_modes`. |
+| ATtiny28L/V | `1E 91 07` | 1 | HVPP only | ATtiny28L/V datasheet 1062/avrdude `PM_HVPP` only: no ISP in silicon; profile-1 DIP28 HVPP pin table applies. |
+| ATtiny48 | `1E 92 09` | 1 | ISP + HVPP | 28-pin tinyAVR, DIP28 profile 1; avrdude `PM_ISP | PM_HVPP`. |
+| ATtiny88 | `1E 93 11` | 1 | ISP + HVPP | 28-pin tinyAVR, DIP28 profile 1; avrdude `PM_ISP | PM_HVPP`. |
+| ATmega8/L/A | `1E 93 07` | 1 | ISP + HVPP | 28-pin mega profile 1; avrdude `PM_ISP | PM_HVPP`, DS2486. |
 | ATmega48/A | `1E 92 05` | 1 | ISP + HVPP | 28-pin mega profile 1. |
 | ATmega48P | `1E 92 0A` | 1 | ISP + HVPP | 28-pin mega profile 1. |
-| ATmega48PB | `1E 92 10` | 1 | ISP + HVPP | 28-pin mega profile 1; untested. |
+| ATmega48PB | `1E 92 10` | 1 | ISP + HVPP | 28-pin mega profile 1; avrdude `PM_ISP | PM_HVPP`. |
 | ATmega88/A | `1E 93 0A` | 1 | ISP + HVPP | 28-pin mega profile 1. |
 | ATmega88P | `1E 93 0F` | 1 | ISP + HVPP | 28-pin mega profile 1. |
-| ATmega88PB | `1E 93 16` | 1 | ISP + HVPP | 28-pin mega profile 1; untested. |
+| ATmega88PB | `1E 93 16` | 1 | ISP + HVPP | 28-pin mega profile 1; avrdude `PM_ISP | PM_HVPP`. |
 | ATmega168/A | `1E 94 06` | 1 | ISP + HVPP | 28-pin mega profile 1. |
 | ATmega168P | `1E 94 0B` | 1 | ISP + HVPP | 28-pin mega profile 1. |
-| ATmega168PB | `1E 94 15` | 1 | ISP + HVPP | 28-pin mega profile 1; untested. |
+| ATmega168PB | `1E 94 15` | 1 | ISP + HVPP | 28-pin mega profile 1; avrdude `PM_ISP | PM_HVPP`. |
 | ATmega328 | `1E 95 14` | 1 | ISP + HVPP | 28-pin mega profile 1. |
 | ATmega328P | `1E 95 0F` | 1 | ISP + HVPP | 28-pin mega profile 1. |
-| ATmega328PB | `1E 95 16` | 1 | ISP + HVPP | 28-pin mega profile 1; untested. |
+| ATmega328PB | `1E 95 16` | 1 | ISP + HVPP | 28-pin mega profile 1; avrdude `PM_ISP | PM_HVPP`. |
 | LGT8F88P | `1E 93 0F` | 1 | ISP + HVPP | Logic Green clone entry; shares signature 1E 93 0F with ATmega88P; findDevice() returns the earlier ATmega88P entry; profile 1. |
 | LGT8F168P | `1E 94 0B` | 1 | ISP + HVPP | Logic Green clone entry; shares signature 1E 94 0B with ATmega168P; findDevice() returns the earlier ATmega168P entry; profile 1. |
 | LGT8F328P | `1E 95 0F` | 1 | ISP + HVPP | Logic Green clone entry; shares signature 1E 95 0F with ATmega328P; findDevice() returns the earlier ATmega328P entry; profile 1. |
@@ -78,39 +78,39 @@ The following devices have active signature entries assigned to package profiles
 
 | Device | Signature (1E xx yy) | Profile | Protocols (profile/frontend) | Notes |
 |---|---|---:|---|---|
-| AT90S1200/A | `1E 90 01` | 2 | ISP + HVPP | Legacy AT90 entry assigned profile 2; upstream note: chip erase no polling. Untested. |
-| AT90S2313 | `1E 91 01` | 2 | ISP + HVPP | Legacy AT90 entry assigned profile 2; untested. |
-| ATtiny2313/A | `1E 91 0A` | 2 | ISP + HVPP | 20-pin tiny profile 2; upstream tested ISP/HVPP for ATtiny2313/4313. |
-| ATtiny4313 | `1E 92 0D` | 2 | ISP + HVPP | 20-pin tiny profile 2; upstream tested ISP/HVPP. |
+| AT90S1200/A | `1E 90 01` | 2 | ISP + HVPP | Legacy AT90 DIP20; ISP + HVPP per avrdude `prog_modes`; chip erase has no polling. |
+| AT90S2313 | `1E 91 01` | 2 | ISP + HVPP | Legacy AT90 DIP20; ISP + HVPP per avrdude `prog_modes`. |
+| ATtiny2313/A | `1E 91 0A` | 2 | ISP + HVPP | 20-pin tiny DIP20 profile 2; avrdude `PM_ISP | PM_HVPP`, DS2543/DS8246. |
+| ATtiny4313 | `1E 92 0D` | 2 | ISP + HVPP | 20-pin tiny DIP20 profile 2; avrdude `PM_ISP | PM_HVPP`, DS8246. |
 
 ### Profile 3 — DIP20 ATtiny26/261/461/861 (4 devices)
 
 | Device | Signature (1E xx yy) | Profile | Protocols (profile/frontend) | Notes |
 |---|---|---:|---|---|
-| ATtiny26/L | `1E 91 09` | 3 | ISP + HVPP | 20-pin tiny profile 3; upstream tested ISP/HVPP. |
-| ATtiny261/A | `1E 91 0C` | 3 | ISP + HVPP | 20-pin tiny profile 3; untested. |
-| ATtiny461/A | `1E 92 08` | 3 | ISP + HVPP | 20-pin tiny profile 3; untested. |
-| ATtiny861/A | `1E 93 0D` | 3 | ISP + HVPP | 20-pin tiny profile 3; untested. |
+| ATtiny26/L | `1E 91 09` | 3 | ISP + HVPP | 20-pin tiny DIP20 profile 3; avrdude `PM_ISP | PM_HVPP`, DS1477. |
+| ATtiny261/A | `1E 91 0C` | 3 | ISP + HVPP | 20-pin tiny DIP20 profile 3; avrdude `PM_ISP | PM_HVPP`, DS2588. |
+| ATtiny461/A | `1E 92 08` | 3 | ISP + HVPP | 20-pin tiny DIP20 profile 3; avrdude `PM_ISP | PM_HVPP`, DS2588. |
+| ATtiny861/A | `1E 93 0D` | 3 | ISP + HVPP | 20-pin tiny DIP20 profile 3; avrdude `PM_ISP | PM_HVPP`, DS2588. |
 
 ### Profile 4 — DIP14 ATtiny24/44/84, HVSP (3 devices)
 
 | Device | Signature (1E xx yy) | Profile | Protocols (profile/frontend) | Notes |
 |---|---|---:|---|---|
-| ATtiny24/A/V | `1E 91 0B` | 4 | ISP + HVSP | 14-pin HVSP tiny; shield profile 4; bare profile 13 via -DATMEGAPROG_BARE_HVSP_PACKAGE=13. (Upstream README mislabeled it HVPP.) |
-| ATtiny44/A/V | `1E 92 07` | 4 | ISP + HVSP | 14-pin HVSP tiny; shield profile 4; bare profile 13 via -DATMEGAPROG_BARE_HVSP_PACKAGE=13. (Upstream README mislabeled it HVPP.) |
-| ATtiny84/A/V | `1E 93 0C` | 4 | ISP + HVSP | 14-pin HVSP tiny; shield profile 4; bare profile 13 via -DATMEGAPROG_BARE_HVSP_PACKAGE=13. |
+| ATtiny24/A/V | `1E 91 0B` | 4 | ISP + HVSP | 14-pin HVSP tiny; shield profile 4; bare HVSP header preset 13. Source: avrdude `PM_ISP | PM_HVSP`, DS8006/DS7701. |
+| ATtiny44/A/V | `1E 92 07` | 4 | ISP + HVSP | 14-pin HVSP tiny; shield profile 4; bare HVSP header preset 13. Source: avrdude `PM_ISP | PM_HVSP`, DS8006/DS7701. |
+| ATtiny84/A/V | `1E 93 0C` | 4 | ISP + HVSP | 14-pin HVSP tiny; shield profile 4; bare HVSP header preset 13. Source: avrdude `PM_ISP | PM_HVSP`, DS8006/DS7701. |
 
 ### Profile 5 — DIP8 ATtiny25/45/85/13 and legacy 8-pin devices, HVSP (10 devices)
 
 | Device | Signature (1E xx yy) | Profile | Protocols (profile/frontend) | Notes |
 |---|---|---:|---|---|
-| AT90S2323 | `1E 91 02` | 5 | ISP + HVSP | Legacy AT90 entry assigned profile 5; untested; verify ISP/HVSP support against the device datasheet. |
-| AT90S2343 | `1E 91 03` | 5 | ISP + HVSP | Legacy AT90 entry assigned profile 5; untested; verify ISP/HVSP support against the device datasheet. |
-| ATtiny11/L | `1E 90 04` | 5 | ISP + HVSP | Upstream source comment: only HVSP, not yet tested. |
-| ATtiny12/L/V | `1E 90 05` | 5 | ISP + HVSP | Legacy small AVR assigned profile 5; untested; verify ISP/HVSP support against the device datasheet. |
-| ATtiny15/L | `1E 90 06` | 5 | ISP + HVSP | Profile 5 assigned, but upstream source note says HVSP needs SCI on pin 3 and 16 pulses per SCI clock; the generic HVSP engine does not implement that special case. Treat HVSP as unsupported/unverified. |
-| ATtiny13/A | `1E 90 07` | 5 | ISP + HVSP | Small tinyAVR assigned profile 5 (ISP + HVSP); untested in this fork. |
-| ATtiny22/L | `1E 91 06` | 5 | ISP + HVSP | Legacy small AVR assigned profile 5; untested; verify ISP/HVSP support against the device datasheet. |
+| AT90S2323 | `1E 91 02` | 5 | ISP + HVSP | Legacy AT90 DIP8 profile 5; ISP + HVSP per avrdude `prog_modes`. |
+| AT90S2343 | `1E 91 03` | 5 | ISP + HVSP | Legacy AT90 DIP8 profile 5; ISP + HVSP per avrdude `prog_modes`. |
+| ATtiny11/L | `1E 90 04` | 5 | HVSP only | DS1006/avrdude `PM_HVSP` only: ATtiny11 has no ISP; profile-5 DIP8 HVSP pins apply. |
+| ATtiny12/L/V | `1E 90 05` | 5 | ISP + HVSP | Legacy small AVR DIP8 profile 5; avrdude `PM_ISP | PM_HVSP`, DS1006. |
+| ATtiny15/L | `1E 90 06` | 5 | ISP + HVSP (16-pulse SCI mode) | Profile 5 DIP8 pinout; **implemented**: HVSP SCI is PB3 (physical pin 2), 16 SCI pulses per internal clock bit; `latchCycles >= 16` selects the mode (avrdude `t15` `latchcycles = 16`; ATtiny15L DS1187H Tables 25/26, Figures 30/31). |
+| ATtiny13/A | `1E 90 07` | 5 | ISP + HVSP | Small tinyAVR DIP8 profile 5; avrdude `PM_ISP | PM_HVSP`; DS2535/DS40002307. |
+| ATtiny22/L | `1E 91 06` | 5 | ISP + HVSP | Legacy small AVR DIP8 profile 5; avrdude `PM_ISP | PM_HVSP`. |
 | ATtiny25/V | `1E 91 08` | 5 | ISP + HVSP | 8-pin HVSP tiny; shield profile 5; bare profile 12 (default). |
 | ATtiny45/V | `1E 92 06` | 5 | ISP + HVSP | 8-pin HVSP tiny; shield profile 5; bare profile 12 (default). |
 | ATtiny85/V | `1E 93 0B` | 5 | ISP + HVSP | 8-pin HVSP tiny; shield profile 5; bare profile 12 (default). (Upstream README mislabeled it HVPP.) |
@@ -119,30 +119,30 @@ The following devices have active signature entries assigned to package profiles
 
 | Device | Signature (1E xx yy) | Profile | Protocols (profile/frontend) | Notes |
 |---|---|---:|---|---|
-| AT90S4434 | `1E 92 02` | 6 | ISP + HVPP | Legacy AT90 entry assigned profile 6; untested. |
-| AT90S8535 | `1E 93 03` | 6 | ISP + HVPP | Legacy AT90 entry assigned profile 6; untested. |
-| ATmega16/L/A | `1E 94 03` | 6 | ISP + HVPP | 40-pin mega profile 6; untested in this fork. |
-| ATmega32/L/A | `1E 95 02` | 6 | ISP + HVPP | 40-pin mega profile 6; untested in this fork. |
-| ATmega8535/L | `1E 93 08` | 6 | ISP + HVPP | 40-pin mega profile 6; untested in this fork. |
-| ATmega164P/PA | `1E 94 0A` | 6 | ISP + HVPP | 40-pin mega profile 6; upstream listed as untested. |
-| ATmega164A | `1E 94 0F` | 6 | ISP + HVPP | 40-pin mega profile 6; untested. |
-| ATmega324P | `1E 95 08` | 6 | ISP + HVPP | 40-pin mega profile 6; untested. |
-| ATmega324A | `1E 95 15` | 6 | ISP + HVPP | 40-pin mega profile 6; untested. |
-| ATmega324PA | `1E 95 11` | 6 | ISP + HVPP | 40-pin mega profile 6; untested. |
-| ATmega324PB | `1E 95 17` | 6 | ISP + HVPP | 40-pin mega profile 6; untested. |
-| ATmega644P/PA | `1E 96 0A` | 6 | ISP + HVPP | 40-pin mega profile 6; untested. |
-| ATmega644A | `1E 96 09` | 6 | ISP + HVPP | 40-pin mega profile 6; untested. |
-| ATmega1284P | `1E 97 05` | 6 | ISP + HVPP | 40-pin mega profile 6; untested. |
-| ATmega1284 | `1E 97 06` | 6 | ISP + HVPP | 40-pin mega profile 6; untested. |
+| AT90S4434 | `1E 92 02` | 6 | ISP + HVPP | Legacy AT90 DIP40 profile 6; ISP + HVPP per avrdude `prog_modes`. |
+| AT90S8535 | `1E 93 03` | 6 | ISP + HVPP | Legacy AT90 DIP40 profile 6; ISP + HVPP per avrdude `prog_modes`. |
+| ATmega16/L/A | `1E 94 03` | 6 | ISP + HVPP | 40-pin mega DIP40 profile 6; avrdude `PM_ISP | PM_HVPP`, DS8154/DS2503. |
+| ATmega32/L/A | `1E 95 02` | 6 | ISP + HVPP | 40-pin mega DIP40 profile 6; avrdude `PM_ISP | PM_HVPP`, DS2503. |
+| ATmega8535/L | `1E 93 08` | 6 | ISP + HVPP | 40-pin mega DIP40 profile 6; avrdude `PM_ISP | PM_HVPP`, DS2502. |
+| ATmega164P/PA | `1E 94 0A` | 6 | ISP + HVPP | 40-pin mega DIP40 profile 6; avrdude `PM_ISP | PM_HVPP`, DS8272. |
+| ATmega164A | `1E 94 0F` | 6 | ISP + HVPP | 40-pin mega DIP40 profile 6; avrdude `PM_ISP | PM_HVPP`, DS8272. |
+| ATmega324P | `1E 95 08` | 6 | ISP + HVPP | 40-pin mega DIP40 profile 6; avrdude `PM_ISP | PM_HVPP`, DS8272. |
+| ATmega324A | `1E 95 15` | 6 | ISP + HVPP | 40-pin mega DIP40 profile 6; avrdude `PM_ISP | PM_HVPP`, DS8272. |
+| ATmega324PA | `1E 95 11` | 6 | ISP + HVPP | 40-pin mega DIP40 profile 6; avrdude `PM_ISP | PM_HVPP`, DS8272. |
+| ATmega324PB | `1E 95 17` | 6 | ISP + HVPP | 40-pin mega DIP40 profile 6; avrdude `PM_ISP | PM_HVPP`, DS8272. |
+| ATmega644P/PA | `1E 96 0A` | 6 | ISP + HVPP | 40-pin mega DIP40 profile 6; avrdude `PM_ISP | PM_HVPP`, DS8272. |
+| ATmega644A | `1E 96 09` | 6 | ISP + HVPP | 40-pin mega DIP40 profile 6; avrdude `PM_ISP | PM_HVPP`, DS8272. |
+| ATmega1284P | `1E 97 05` | 6 | ISP + HVPP | 40-pin mega DIP40 profile 6; avrdude `PM_ISP | PM_HVPP`, DS8272. |
+| ATmega1284 | `1E 97 06` | 6 | ISP + HVPP | 40-pin mega DIP40 profile 6; avrdude `PM_ISP | PM_HVPP`, DS8272. |
 
 ### Profile 7 — DIP40 ATmega162/8515 (4 devices)
 
 | Device | Signature (1E xx yy) | Profile | Protocols (profile/frontend) | Notes |
 |---|---|---:|---|---|
-| AT90S4414 | `1E 92 01` | 7 | ISP + HVPP | Legacy AT90 entry assigned profile 7; untested. |
-| AT90S8515 | `1E 93 01` | 7 | ISP + HVPP | Legacy AT90 entry assigned profile 7; untested. |
-| ATmega162/V | `1E 94 04` | 7 | ISP + HVPP | 40-pin mega profile 7 (different VCC/GND pinout from profile 6); untested. |
-| ATmega8515/L | `1E 93 06` | 7 | ISP + HVPP | 40-pin mega profile 7 (different VCC/GND pinout from profile 6); untested. |
+| AT90S4414 | `1E 92 01` | 7 | ISP + HVPP | Legacy AT90 DIP40 profile 7; ISP + HVPP per avrdude `prog_modes`, DS0841. |
+| AT90S8515 | `1E 93 01` | 7 | ISP + HVPP | Legacy AT90 DIP40 profile 7; ISP + HVPP per avrdude `prog_modes`, DS0841. |
+| ATmega162/V | `1E 94 04` | 7 | ISP + HVPP | 40-pin mega DIP40 profile 7 (different VCC/GND pinout from profile 6); avrdude `PM_ISP | PM_HVPP`, DS2513. |
+| ATmega8515/L | `1E 93 06` | 7 | ISP + HVPP | 40-pin mega DIP40 profile 7 (different VCC/GND pinout from profile 6); avrdude `PM_ISP | PM_HVPP`, DS2512. |
 
 ---
 
@@ -191,131 +191,128 @@ Electrical/physical constraints:
 - Mega 2560 GPIO (shield adapter and bare XPROG header) is 5 V logic; use series resistors and/or level shifting on PDI_CLK/PDI_DATA as described in [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md) and [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md).
 - PDI is software bit-banged at ~500 kHz nominal (1 µs half-bit); the XMEGA hardware-USART PDI fast path is **not** implemented. No JTAG support.
 
-> **Host tooling note:** avrdude's `stk500v2`/XPROG device-programmer selection and exact invocations for TPI/PDI are documented in [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md) and [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md); stock avrdude XPROG programmer selection can be version-dependent, so verify the invocation for your avrdude build.
+> **Host tooling note:** avrdude's `stk500v2`/XPROG device-programmer selection and exact invocations for TPI/PDI are documented in [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md) and [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md); stock avrdude XPROG programmer selection is version-dependent; use the documented [avrdude serial STK500_2 finding](hardware/bringup_checklist.md) and `tools/xprog_pdi_smoke.py` for this firmware.
 
 ---
 
 ## 4. Bare Mega 2560 fixture specifics (`bare_atmega64a`)
 
-The bare frontend has no ZIF40, no 4053, no OLED and **never generates target VCC**; every interface requires an external target VDD supply (5.00 V for classic AVR/HVSP/TPI; 3.30 V for XMEGA) and a common ground. See [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md), [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md) and [`../FRONTENDS.md`](../FRONTENDS.md).
+The bare frontend has direct-wire headers and **never generates target VCC**; every interface requires an external target VDD supply (5.00 V for classic AVR/HVSP/TPI; 3.30 V for XMEGA) and a common ground. There is no onboard ZIF/4053/OLED UI and no 12 V current-sense channel; hardware differences are described in [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md), [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md) and [`../FRONTENDS.md`](../FRONTENDS.md). All protocol engines run on the bare frontend; adapters are passive wiring that maps target package pins to the fixed fixture signals.
 
 | Interface | Mega pins | Targets | Profile / selection | Power / notes |
 |---|---|---|---|---|
-| HVPP (ATmega64A fixture) | DATA0–7 D22–D29, PAGEL D36, XA1 D35, XA0 D34, BS1 D33, BS2 D37, OE D31, WR D32, RDY D30, XTAL1 D38, D39 12 V enable, D40 reset-low sink | **ATmega64A** only | Fixed fixture profile **10** (`config.h`) | External target VDD + external +12 V reset-driver supply via all-MOSFET reset driver (Q1 IRF9540N/IRF4905 high-side, Q2/Q3 IRLZ44N driver/sink); target RESET 12 V via D39/D40 non-overlap; no current-sense feedback |
-| ISP direct header | **D50–D53** (hardware SPI MISO, MOSI, SCK, RESET) | Classic 5 V AVRs with ISP wired externally (e.g. ATmega328P, ATmega644/1284, ATtiny2313/4313, etc.) | Generic ISP engine; no ZIF profile | External target VCC; 5 V logic |
-| HVSP direct headers | **D44–D49/A8** + `HVPP_Reset` driver | **ATtiny25/45/85** (profile **12**, default) or **ATtiny24/44/84** (profile **13**, build with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13`) | Profile 12 default; profile 13 compile flag | External target VCC; shared `HVPP_Reset` 12 V driver path |
-| XPROG header | **D41 = CLK, D42 = DATA, D43 = TPI RESET** | TPI: ATtiny4/5/9/10/20/40/102/104. PDI: XMEGA with PDI | Fixed XPROG pins; no adapter profile needed | TPI: external VCC (1.8–5.5 V); PDI/XMEGA: **external 3.3 V** + level-safe adapter (Mega is 5 V) |
+| HVPP fixed-signal fixture | DATA0-7 D22-D29, PAGEL D36, XA1 D35, XA0 D34, BS1 D33, BS2 D37, OE D31, WR D32, RDY D30, XTAL1 D38, D39 12 V enable, D40 reset-low sink | **Any HVPP-capable AVR** (`PM_HVPP`): DIP20/28/40 adapter tables in [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md); larger packages (e.g. ATmega64A/64) via external passive adapter | Target-independent fixed-signal fixture profile **10** (`config.h`); host supplies part-specific 32-byte control stack | External target VDD + external +12 V reset-driver supply via all-MOSFET reset driver (Q1 IRF9540N/IRF4905 high-side, Q2/Q3 IRLZ44N driver/sink); target RESET 12 V via D39/D40 non-overlap |
+| ISP direct header | **D50-D53** (hardware SPI MISO, MOSI, SCK, RESET) | Classic 5 V AVRs with ISP wired externally (e.g. ATmega328P, ATmega644/1284, ATtiny2313/4313) | Generic ISP engine; no ZIF profile | External target VCC; 5 V logic |
+| HVSP direct header | **D44-D49/A8** + `HVPP_Reset` driver | Any HVSP-capable tinyAVR (ATtiny11/12/15/22/13/24/44/84/25/45/85, AT90S2323/2343) wired through a passive adapter | Profiles **12** (default 8-pin wiring preset) / **13** (`-DATMEGAPROG_BARE_HVSP_PACKAGE=13`, 14-pin wiring preset) | External target VCC; shared `HVPP_Reset` 12 V driver path; 16-pulse SCI mode auto-selected when HVSP ENTER `latchCycles >= 16` (ATtiny15) |
+| XPROG header | **D41 = CLK, D42 = DATA, D43 = TPI RESET** | TPI: ATtiny4/5/9/10/20/40/102/104. PDI: XMEGA with PDI | Fixed XPROG pins; no adapter profile needed | TPI: external VCC (1.8-5.5 V); PDI/XMEGA: **external 3.3 V** + level-safe adapter (Mega I/O is 5 V) |
 
 Bare profile notes:
 
-- Package profiles **12** (ATtiny25/45/85) and **13** (ATtiny24/44/84) are the bare direct-wire HVSP profiles; profile 12 is the default and profile 13 is selected at build time. The signature entries for these devices remain profiles 5 and 4 for shield ZIF use.
-- Bare HVPP supports only the fixed ATmega64A fixture profile 10; other HVPP-capable packages (DIP20/28/40) require the shield ZIF40 frontend.
-- Bare ISP/XPROG headers are generic direct-wire interfaces: they do not auto-detect package size and do not use ZIF pin routing; the host still must supply correct device memory/page parameters.
-- ATmega64/64A has one signature entry `1E 96 02` and profile `0` in `signatureTable` (it shares the signature with ATmega64). The bare frontend sets the fixed fixture profile 10 at boot; the shield has no 64-pin profile.
+- Profiles **12** and **13** are the bare direct-header HVSP wiring presets (pin positions for 8-pin and 14-pin DIP families); they are selected at build time and do not restrict supported HVSP parts. Any HVSP part can be wired to the D44-D49/A8 header through a passive adapter matching the chosen preset. The signature entries for these devices remain profiles 4/5 for shield ZIF use.
+- Bare HVPP works with any HVPP target because the fixture pins are fixed signals, not package pin positions. The host/avrdude selects the target part (signature, memory, control stack) and a passive adapter maps the package's DATA/control/RDY/XTAL1/RESET/VCC/GND pins to the bare fixture signals.
+- Bare ISP/XPROG headers are generic direct-wire interfaces: they do not auto-detect package size and do not use ZIF pin routing; the host still supplies correct device memory/page parameters.
+- ATmega64/64A shares signature `1E 96 02` and profile `0` in `signatureTable` (one name entry for both). It and other large-package HVPP parts use the generic bare HVPP fixture through an external passive adapter; the shield has no 64-pin ZIF socket/profile but supports generic external ISP via IDC06.
 
 ---
 
 ## 5. Known-signature-only entries (profile 0) — not in ZIF/HVPP/HVSP profiles
 
-These entries are present in `signatureTable[]` (mostly inherited from upstream) for signature lookup/UI identification but have **no package profile** (`pack1 = 0`). They are not available in the shield ZIF40/HVPP/HVSP package tables. For classic AVRs with an ISP interface, generic ISP commands can in principle be used only by wiring the chip externally to the shield IDC06 header or the bare ISP direct header with suitable external VCC and host part parameters — that is generic external wiring, not a tested ZIF/fixture profile, and is marked untested.
+These entries are present in `signatureTable[]` (mostly inherited from upstream) for signature lookup/UI identification but have **no package profile** (`pack1 = 0`). They are not in the shield ZIF40/HVPP/HVSP package tables. Classic AVRs in this group with `PM_ISP` are reachable only through generic external ISP wiring (shield IDC06 header or bare D50-D53 header) with external VCC and host-supplied part parameters; that is generic wiring, not a DIP ZIF/fixture profile. For HVPP-capable parts without a DIP ZIF profile (for example 64-pin ATmega64/64A), the bare fixed-signal HVPP fixture accepts any package through a user-supplied passive adapter.
 
 | Device | Signature (1E xx yy) | Profile | Status | Notes |
 |---|---|---:|---|---|
-| AT89S51 | `1E 51 06` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89C51RC | `1E 51 07` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89S52 | `1E 52 06` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89C55WD | `1E 55 06` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LS51 | `1E 61 06` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LS52 | `1E 62 06` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LS53 | `1E 63 00` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89S53 | `1E 53 00` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89S8252 | `1E 72 00` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89S8253 | `1E 73 00` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89C51 | `1E 51 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89C51-5 | `1E 51 05` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89C52 | `1E 52 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89C52-5 | `1E 52 05` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89C55 | `1E 55 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89C55-5 | `1E 55 05` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LV51 | `1E 61 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LV52 | `1E 62 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LV55 | `1E 65 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LP51 | `1E 54 05` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LP52 | `1E 54 06` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LP3240 | `1E 32 FC` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LP6440 | `1E 64 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LP213 | `1E 27 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LP214 | `1E 28 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LP216 | `1E 29 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89C1051 | `1E 11 00` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89C2051 | `1E 21 00` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89C4051 | `1E 41 00` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89S2051 | `1E 23 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89S4051 | `1E 43 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LP2052 | `1E 25 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LP4052 | `1E 45 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LP428 | `1E 40 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT89LP828 | `1E 42 FF` | 0 | Not supported | Legacy MCS-51/AT89 name entry; no AT89 protocol engine or package profile. |
-| AT90USB82 | `1E 93 82` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| AT90USB162 | `1E 94 82` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| AT90USB646/7 | `1E 96 82` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| AT90USB1286/7 | `1E 97 82` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega161/L | `1E 94 01` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega163/L | `1E 94 02` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega323/L | `1E 95 01` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega406 | `1E 95 07` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega103 | `1E 97 01` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega64/64A | `1E 96 02` | 0 | Supported on bare HVPP fixture | Bare frontend fixed profile 10 (ATmega64A HVPP). Profile 0 in signatureTable; no shield ZIF profile; generic shield ISP only via externally wired IDC06. |
-| ATmega128/L | `1E 97 02` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega1281 | `1E 97 04` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega2561 | `1E 98 02` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega169/L/V | `1E 94 05` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega169A | `1E 94 11` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega329/V | `1E 95 03` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega329P | `1E 95 0B` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega649/V | `1E 96 03` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega649P | `1E 96 0B` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega165/V | `1E 94 07` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega165P | `1E 94 10` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega325/V | `1E 95 05` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega325P | `1E 95 0D` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega645/V | `1E 96 05` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega645P | `1E 96 0D` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega640 | `1E 96 08` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega1280 | `1E 97 03` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega2560 | `1E 98 01` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega3290/V | `1E 95 04` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega3290P | `1E 95 0C` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega6490/V | `1E 96 04` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega6490P | `1E 96 0C` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega3250/A | `1E 95 06` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega3250P | `1E 95 0E` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega6450/A | `1E 96 06` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega6450P | `1E 96 0E` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega8U2 | `1E 93 89` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega16U2 | `1E 94 89` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega32U2 | `1E 95 8A` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega16U4 | `1E 94 88` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
-| ATmega32U4 | `1E 95 87` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP only via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters; untested. |
+| AT89S51 | `1E 51 06` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89C51RC | `1E 51 07` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89S52 | `1E 52 06` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89C55WD | `1E 55 06` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LS51 | `1E 61 06` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LS52 | `1E 62 06` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LS53 | `1E 63 00` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89S53 | `1E 53 00` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89S8252 | `1E 72 00` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89S8253 | `1E 73 00` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89C51 | `1E 51 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89C51-5 | `1E 51 05` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89C52 | `1E 52 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89C52-5 | `1E 52 05` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89C55 | `1E 55 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89C55-5 | `1E 55 05` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LV51 | `1E 61 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LV52 | `1E 62 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LV55 | `1E 65 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LP51 | `1E 54 05` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LP52 | `1E 54 06` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LP3240 | `1E 32 FC` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LP6440 | `1E 64 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LP213 | `1E 27 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LP214 | `1E 28 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LP216 | `1E 29 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89C1051 | `1E 11 00` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89C2051 | `1E 21 00` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89C4051 | `1E 41 00` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89S2051 | `1E 23 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89S4051 | `1E 43 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LP2052 | `1E 25 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LP4052 | `1E 45 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LP428 | `1E 40 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT89LP828 | `1E 42 FF` | 0 | Not supported | Legacy MCS-51/AT89 name only; no AT89 engine/profile in this firmware (avrdude defines MCS-51 `89S51`/`89S52` with `archnum = -1`; other legacy names are absent from avrdude). |
+| AT90USB82 | `1E 93 82` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| AT90USB162 | `1E 94 82` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| AT90USB646/7 | `1E 96 82` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| AT90USB1286/7 | `1E 97 82` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega161/L | `1E 94 01` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega163/L | `1E 94 02` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega323/L | `1E 95 01` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega406 | `1E 95 07` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega103 | `1E 97 01` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega64/64A | `1E 96 02` | 0 | Supported via generic HVPP fixture (bare) / generic ISP | HVPP + ISP + JTAG in avrdude (`m64`/`m64a`); 64-pin package has no DIP ZIF profile, so use the bare fixed-signal HVPP fixture with an external passive adapter or external ISP wiring (shield IDC06 / bare D50-D53). |
+| ATmega128/L | `1E 97 02` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega1281 | `1E 97 04` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega2561 | `1E 98 02` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega169/L/V | `1E 94 05` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega169A | `1E 94 11` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega329/V | `1E 95 03` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega329P | `1E 95 0B` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega649/V | `1E 96 03` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega649P | `1E 96 0B` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega165/V | `1E 94 07` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega165P | `1E 94 10` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega325/V | `1E 95 05` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega325P | `1E 95 0D` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega645/V | `1E 96 05` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega645P | `1E 96 0D` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega640 | `1E 96 08` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega1280 | `1E 97 03` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega2560 | `1E 98 01` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega3290/V | `1E 95 04` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega3290P | `1E 95 0C` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega6490/V | `1E 96 04` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega6490P | `1E 96 0C` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega3250/A | `1E 95 06` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega3250P | `1E 95 0E` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega6450/A | `1E 96 06` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega6450P | `1E 96 0E` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega8U2 | `1E 93 89` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega16U2 | `1E 94 89` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega32U2 | `1E 95 8A` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega16U4 | `1E 94 88` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
+| ATmega32U4 | `1E 95 87` | 0 | Signature only / no profile | No ZIF/HVPP/HVSP profile. Generic classic AVR ISP via externally wired IDC06 (shield) or bare ISP direct header, with host-supplied part parameters. |
 
-Profile-0 breakdown: 35 legacy AT89/MCS-51 name entries (no AT89 engine or profile, not supported), 41 AVR entries with signature only (of which ATmega64/64A is supported via the fixed bare HVPP fixture profile 10).
+Profile-0 breakdown: 35 legacy AT89/MCS-51 name entries (no AT89 engine or profile, not supported), 41 AVR entries with signature only (of which ATmega64/64A and other HVPP/ISP-capable classic AVRs can use the generic bare HVPP fixture or generic external ISP wiring with host-supplied parameters).
 
 Also present in upstream source as **commented-out** (not active in `signatureTable[]`, no package profile): ATtiny43U, ATtiny87, ATtiny167, ATtiny441, ATtiny841, ATtiny828, ATtiny1634. They are not supported.
 
 ---
 
-## 6. Not supported
+## 6. Not supported (protocol/engine gaps)
 
 - **UPDI** — no engine, commands, or package profiles (tinyAVR 0/1/2-series, megaAVR 0-series, AVR-Dx, etc.).
-- **JTAG** — not implemented (AVR JTAG / AVR32 JTAG constants exist only for protocol completeness; `CMD_XPROG_SETMODE` rejects JTAG).
+- **JTAG** — not implemented (AVR JTAG / JTAG constants exist only for protocol completeness; `CMD_XPROG_SETMODE` rejects JTAG).
 - **debugWIRE** — not implemented.
 - **XMEGA hardware-USART PDI fast path** — PDI is software bit-bang only (~500 kHz nominal).
-- **AT89 / MCS-51 programming** — legacy signature names only (no AT89 protocol engine or package profile).
-- **ATtiny15 HVSP special SCI mode** — profile 5 is assigned but the generic engine does not implement ATtiny15's 16-pulses-per-SCI-clock requirement on pin 3; treat as unsupported/unverified.
-- **Target VCC generation on the bare frontend** — all bare interfaces need external target VCC; the Mega never drives target VCC there.
-- **Bare HVPP for packages other than the fixed ATmega64A fixture profile** — DIP20/28/40 HVPP devices require the shield frontend.
-- **Shield ZIF/HVPP profile for 64-pin ATmega64A** — ATmega64A is supported on the bare fixture; on the shield only generic external ISP wiring exists.
-- **Signature-only devices without a package profile** — no ZIF/HVPP/HVSP support. Large TQFP/QFN parts (ATmega2560, ATmega32U4, AT90USB, and TQFP/QFN variants of parts whose DIP version has a profile, e.g. ATmega1284) need external wiring to IDC06/bare ISP header for generic ISP and are not in the DIP ZIF profiles; they are not supported via HVPP/HVSP. (DIP variants that do have a profile are listed in section 1.)
+- **AT89 / MCS-51 programming** — legacy signature names only (no AT89 protocol engine or package profile; AT89S51/S52 in avrdude are MCS-51 `archnum = -1`).
+- **STK600-specific board features** — socket/routing-card selection, relay rails, programmable target VCC and full STK600 parameter set are not implemented; only the compatibility parameter stubs described in `protocol-reference.md` exist.
+- **Signature-only devices without a package profile** — not present in the DIP ZIF/HVPP/HVSP profile tables (section 5). Classic AVRs with `PM_ISP` can still use generic external ISP wiring; HVPP-capable large-package parts can use the bare fixed-signal HVPP fixture with an external passive adapter. There is no per-device XPROG table for XMEGA; PDI is family-level.
 - **Devices absent from the tables** — any AVR family not listed above (AVR-Dx, tinyAVR 0/1/2, megaAVR 0, AVR32/SAM, etc.) is not supported.
 
 ---
@@ -324,10 +321,45 @@ Also present in upstream source as **commented-out** (not active in `signatureTa
 
 - `device_db.cpp` upstream comments/README mislabel some tinyAVRs: ATtiny24/44/84 are 14-pin **HVSP** parts (profile 4, no parallel data bus), and ATtiny85 is an 8-pin **HVSP** part (profile 5); the upstream README lists some of them as HVPP. This document follows the actual package/HV tables.
 - Logic Green `LGT8F88P`, `LGT8F168P`, `LGT8F328P` entries duplicate the ATmega88P/168P/328P signatures (`1E 93 0F`, `1E 94 0B`, `1E 95 0F`). `findDevice()` returns the first matching entry, so the UI/name lookup reports the ATmega part; the clone entries are effectively unreachable by signature lookup.
-- ATmega64/64A is profile `0` in `signatureTable`; it works on the bare fixture only because the bare frontend forces package profile 10 at boot.
-- The upstream README's "currently supported microprocessors" list mixed tested/untested parts and included commented-out entries (ATtiny43U, ATtiny87, ATtiny167, ATtiny441, ATtiny841, ATtiny828, ATtiny1634). Those are not active table entries in this fork.
+- ATmega64/64A is profile `0` in `signatureTable`; the bare frontend does not need a target-specific package: HVPP ENTER always uses the target-independent fixed-signal fixture (profile 10), so any HVPP part/package works through a passive adapter with a host-supplied control stack.
+- The upstream README's "currently supported microprocessors" list included commented-out entries (ATtiny43U, ATtiny87, ATtiny167, ATtiny441, ATtiny841, ATtiny828, ATtiny1634). Those are not active table entries in this fork (avrdude does define them, but this fork has no package profile/table entry for them).
 - `packageTable` profiles 8 and 9 (ATtiny102/104) are identification entries; the XPROG engines use fixed adapter logical pins, not the packageTable GND/VCC pins.
 - Bare profile numbers 12/13 and bare all-protocol pins (ISP D50–D53, XPROG D41–D43, HVSP D44–D49/A8) are implemented in the bare all-protocols frontend and covered by host tests; see [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md). Hardware validation is still pending for all interfaces.
+
+---
+
+## 8. Sources / verification
+
+This matrix is source-verified against primary/authoritative references only (Microchip/Atmel documentation and avrdude git); no third-party programmer implementation is used as authority. Hardware bring-up of this firmware remains pending and is tracked in [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md).
+
+### Primary sources used
+
+| Source | What was used |
+|---|---|
+| [avrdude git `src/avrdude.conf.in`](https://raw.githubusercontent.com/avrdudes/avrdude/main/src/avrdude.conf.in) (avrdudes/avrdude main, reviewed 2026-12-20) | Part existence, `signature`, `prog_modes` (`PM_ISP`/`PM_HVPP`/`PM_HVSP`/`PM_TPI`/`PM_PDI`), `latchcycles` (`t15 = 16`, all other HVSP parts = 1), `hvsp_controlstack`, `pp_controlstack`, memory/fuse definitions; `LGT8F88P/168P/328P` inherit from `m88`/`m168`/`m328`; AT89 `89S51`/`89S52` have `archnum = -1` (MCS-51). |
+| [avrdude git `src/stk500v2.c`](https://raw.githubusercontent.com/avrdudes/avrdude/main/src/stk500v2.c) | HVSP ENTER passes `p->latchcycles` in body byte 4 (`stk500hvsp_program_enable`), standard HVSP bit transfer and HVPP control-stack usage; XPROG programmer-type gating for the serial `STK500_2` identity. |
+| [Microchip AVR068: STK500 Communication Protocol (doc2591)](https://ww1.microchip.com/downloads/en/Appnotes/doc2591.pdf) | STK500v2 framing/commands, ENTER_PROGMODE_HVSP parameters (`synchCycles`, `latchCycles`), ENTER_PROGMODE_PP parameters, `SET_CONTROL_STACK`, read-size/body formats. |
+| [ATtiny15L datasheet DS1187H](https://ww1.microchip.com/downloads/en/DeviceDoc/doc1187.pdf) | DIP8 pinout, HVSP use of PB3 (physical pin 2) as SCI, 16 external SCI pulses per internal clock, SDI/SII latch on 8th rising edge, SDO valid after 9th rising edge; Tables 25/26 and Figures 30/31; `PM_ISP | PM_HVSP`. |
+| [ATtiny11/12 datasheet DS1006](https://ww1.microchip.com/downloads/en/devicedoc/1006s.pdf), [ATtiny13A DS40002307](https://ww1.microchip.com/downloads/en/DeviceDoc/ATtiny13A-Data-Sheet-DS40002307A.pdf) | DIP8 pinout; ATtiny11 HVSP only (no ISP), ATtiny12/13 ISP + HVSP; fused/reset pin behavior. |
+| [ATtiny25/45/85 datasheet DS2586](https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-2586-AVR-8-bit-Microcontroller-ATtiny25-ATtiny45-ATtiny85_Datasheet.pdf) | DIP8 pinout (PB0 SDI/pin 5, PB1 SII/pin 6, PB2 SDO/pin 7, PB3 SCI/pin 2, RESET/pin 1); ISP + HVSP; HVSP instruction set. |
+| [ATtiny24/44/84 datasheet DS8006/DS7701](https://ww1.microchip.com/downloads/en/DeviceDoc/8006S.pdf) | DIP14 pinout (VCC 1, SCI PB0 pin 2, RESET PB3 pin 4, SDI/SII/SDO on pins 7/8/9, PEN0/1/2 on pins 13/12/11, GND 14); ISP + HVSP; HVSP instruction set. |
+| [ATtiny2313 datasheet DS2543](https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-2543-AVR-ATtiny2313_Datasheet.pdf), [ATtiny2313A/4313 DS8246](https://ww1.microchip.com/downloads/en/DeviceDoc/doc8246.pdf) | DIP20 pinout and shared HVPP control pins (PAGEL/BS1 pin 8, XA1/BS2 pin 11); ISP + HVPP. |
+| [ATtiny26 datasheet DS1477](https://ww1.microchip.com/downloads/en/DeviceDoc/doc1477.pdf), [ATtiny261/461/861 DS2588](https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-2588-8-bit-AVR-Microcontrollers-tinyAVR-ATtiny261-ATtiny461-ATtiny861_Datasheet.pdf) | DIP20 pinout and shared HVPP control pins (PAGEL/BS1 pin 4, XA1/BS2 pin 3); ISP + HVPP. |
+| [ATmega48A/88A/168A/328/P DS40002061](https://ww1.microchip.com/downloads/en/DeviceDoc/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061A.pdf), [ATmega8/L DS2486](https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-2486-8-bit-AVR-microcontroller-ATmega8_L_datasheet.pdf) | DIP28 pinout (VCC 7, GND 8/22, RESET 1, XTAL1 9, ISP MOSI/MISO/SCK 17/18/19, HVPP data/control pins); ISP + HVPP. |
+| [ATmega16A DS8154](https://ww1.microchip.com/downloads/en/devicedoc/atmel-8154-8-bit-avr-atmega16a_datasheet.pdf), ATmega32 DS2503, [ATmega8535 DS2502](https://ww1.microchip.com/downloads/en/DeviceDoc/doc2502.pdf) | DIP40 profile 6 pinout (VCC 10, GND 11/31, RESET 9, XTAL1 13, ISP MOSI/MISO/SCK 6/7/8; HVPP control/data pins); ISP + HVPP. |
+| ATmega164A/PA/324A/PA/644A/PA/1284/P datasheet DS8272 | DIP40 profile 6 compatibility and pinout; ISP + HVPP (+JTAG in avrdude; JTAG not implemented here). |
+| [ATmega162 DS2513](https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-2513-8-bit-AVR-Microntroller-ATmega162_Datasheet.pdf), [ATmega8515 DS2512](https://ww1.microchip.com/downloads/en/DeviceDoc/2512S.pdf) | DIP40 profile 7 pinout (VCC 40, GND 20, RESET 9, XTAL1 19, ISP MOSI/MISO/SCK 6/7/8; HVPP control/data pins); ISP + HVPP. |
+| [ATmega64A DS8160](https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-8160-8-bit-AVR-Microcontroller-ATmega64A-datasheet.pdf) | HVPP entry/timing and fuse/lock byte-select mapping used as reference for the HVPP engine; ISP + HVPP + JTAG in avrdude (`m64`/`m64a`). |
+| [AT90S1200 DS0838](https://ww1.microchip.com/downloads/en/DeviceDoc/DOC0838.PDF), [AT90S8515/4414 DS0841](https://ww1.microchip.com/downloads/en/devicedoc/doc0841.pdf), AT90S8535 DS1041 | Legacy AT90S DIP pinouts and ISP/HVPP or ISP/HVSP protocol modes cross-checked with avrdude `prog_modes`. |
+| [ATtiny28L/V summary datasheet 1062FS](https://ww1.microchip.com/downloads/en/DeviceDoc/1062S.pdf), Microchip product pages for ATtiny22/ATtiny26 etc. | Cross-check of package pinouts and supported programming interfaces where a legacy PDF is not linked above. |
+
+### Verification notes and corrections
+
+- **ATtiny15L**: the earlier working note that its SCI was "pin 3" was wrong; the DIP8 pinout in DS1187H shows SCI on **PB3 = physical pin 2**. Its HVSP clock requires **16 external SCI pulses per internal clock bit**; SDI/SII are latched on the 8th rising edge and SDO is valid after the 9th rising edge (Tables 25/26, Figures 30/31). The engine implements this when HVSP ENTER `latchCycles >= 16`, matching avrdude `t15` (`latchcycles = 16`).
+- **ATtiny11** is HVSP-only (no ISP per DS1006 and avrdude `PM_HVSP`); **ATtiny28** is HVPP-only (no ISP per ATtiny28 datasheet 1062/avrdude `PM_HVPP`).
+- **ATmega64/64A** is a 64-pin part with no DIP ZIF profile in this fork; on the bare frontend it uses the generic fixed-signal HVPP fixture with an external passive adapter (no ATmega64A-specific firmware path), while the shield can still program it over generic external ISP via IDC06.
+- **AT89/MCS-51**: avrdude's `89S51`/`89S52` are explicitly MCS-51 (`archnum = -1`), not AVR; most AT89 names in the legacy table are not present in avrdude at all. This firmware implements no MCS-51 engine, so these remain identification names only.
+- **Package profile pinouts**: profiles 1–7 in `src/targets/package_db.cpp` were checked against the DIP pinouts in the datasheets above; the bare HVPP adapter tables in [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md) are derived from the same tables. For 20-pin profiles 2 and 3 the shared PAGEL/BS1 and XA1/BS2 pads are driven from the fixture PAGEL (D36) and XA1 (D35) signals only, matching the shield's single-pin connection.
 
 ---
 

@@ -170,7 +170,8 @@ void releaseIspPins(Session& s) {
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   setupISP(s, s.currentMCUpackage, false);   // Disconnect MCU
 #else
-  // Bare frontend has no ZIF/package power pins to disconnect; IDC06 logical
+  // Bare frontend uses direct header pins (external target VCC), so only
+  // the IDC06 logical
   // pins 24-27 were released above and external target VCC stays untouched.
 #endif
   s.ispLimpStep = 0;
@@ -196,7 +197,7 @@ void handleEnterProgmodeIsp(Session& s) {
     s.targetISP = IDC06;
   }
 #else
-  // Bare frontend has no ZIF socket: always use its direct D50-D53 IDC06-
+  // Bare frontend uses its direct D50-D53 IDC06-style header for ISP:
   // style header and never touch package power pins.
   s.targetISP = IDC06;
 #endif

@@ -1,7 +1,7 @@
 /*
   test_hvpp_hardware_baseline.cpp
   BASELINE hardware-facing flows for the command handlers over the fake HAL:
-  HVPP enter/leave sequencing and pin state on the bare ATmega64A fixture
+  HVPP enter/leave sequencing and pin state on the bare fixed-signal fixture
   (D39/D40, XTAL1 pulses, reset delays), READ_SIGNATURE_PP, PROGRAM_FLASH_PP
   page/commit tracing, shield IDC06 ISP enter/leave and shield HV fault path.
   No protocol fixes here: see test_commands_baseline.cpp header.
@@ -28,7 +28,7 @@ using cmdtest::hasHardwareActivity;
 
 TEST_CASE(commands_hvpp_program_flash_page_trace) {
   Session s = fresh();
-  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  s.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;
   frontendInit();
   hosthal::clearEvents();
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
@@ -109,7 +109,7 @@ TEST_CASE(commands_baseline_bare_accepts_isp_and_hvsp_enter) {
   // Bare direct-wired frontend now enables ISP (D50-D53) and HVSP (D44-D49/
   // A8 + D39/D40 reset driver) with external target VCC.
   Session s = fresh();
-  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  s.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;
   frontendInit();
   hosthal::setSpiFixedResponse(0x53);
   std::vector<uint8_t> out = testutil::send(
@@ -136,7 +136,7 @@ TEST_CASE(commands_baseline_bare_accepts_isp_and_hvsp_enter) {
 
 TEST_CASE(commands_baseline_hvpp_enter_trace_read_signature_and_leave_bare) {
   Session s = fresh();
-  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  s.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;
   frontendInit();              // as appInit() does on the real fixture
   hosthal::clearEvents();
   hosthal::driveExternal(HAL_PORTC, 0x80, 0x80);  // RDY/BSY (PC7) high

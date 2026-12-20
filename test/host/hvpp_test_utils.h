@@ -234,7 +234,7 @@ inline bool isData(const XtalOp& op, uint8_t data, bool high) {
 // Fresh session in HVPP programming mode (fixture profile, RDY high, events cleared).
 inline Session preparedPp(uint8_t rdyHigh = true) {
   Session s = cmdtest::fresh();
-  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  s.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;
   frontendInit();
   hosthal::clearEvents();
   driveRdy(rdyHigh != 0);

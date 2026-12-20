@@ -65,7 +65,15 @@ class FakeHvspTarget {
     sciHigh_ = (hosthal::portReg(sci_.port) & sci_.mask) != 0;
     inTransfer_ = false;
     pulseIndex_ = 0;
+    sciPulse_ = 0;
     hosthal::driveExternal(sdo_.port, sdo_.mask, sdo_.mask);  // ready high
+  }
+
+  // ATtiny15L mode: 16 SCI pulses per logical HVSP clock bit (datasheet
+  // 1187H Table 26/Figure 31: SDI/SII valid before 8th rising edge, SDO
+  // valid after 9th rising edge). Default 1 = standard HVSP PHY.
+  void setSciPulsesPerBit(uint8_t pulses) {
+    sciPulsesPerBit_ = pulses ? pulses : 1;
   }
 
   // ---- target memory / configuration ----
@@ -124,6 +132,7 @@ class FakeHvspTarget {
   int fuseWrites() const { return fuseWrites_; }
   int lockWrites() const { return lockWrites_; }
   int busyPollRemaining() const { return busyPollRemaining_; }
+  int sciPulses() const { return sciPulses_; }
 
   void clearLog() {
     transfers_.clear();
@@ -137,6 +146,7 @@ class FakeHvspTarget {
     eepromByteWrites_ = 0;
     fuseWrites_ = 0;
     lockWrites_ = 0;
+    sciPulses_ = 0;
   }
 
  private:
@@ -182,6 +192,9 @@ class FakeHvspTarget {
   bool sciHigh_ = false;
   bool inTransfer_ = false;
   int pulseIndex_ = 0;
+  uint8_t sciPulse_ = 0;
+  uint8_t sciPulsesPerBit_ = 1;
+  int sciPulses_ = 0;
   uint8_t instr_ = 0;
   uint8_t data_ = 0;
   uint8_t sdoOut_ = 0xFF;
@@ -243,31 +256,64 @@ inline void FakeHvspTarget::onClockRise() {
   if (!inTransfer_) {
     inTransfer_ = true;
     pulseIndex_ = 0;
+    sciPulse_ = 0;
     instr_ = 0;
     data_ = 0;
   }
+  sciPulses_++;
   const uint8_t siiOut = hosthal::portReg(sii_.port);
   const uint8_t sdiOut = hosthal::portReg(sdi_.port);
   const bool bSii = (siiOut & sii_.mask) != 0;
   const bool bSdi = (sdiOut & sdi_.mask) != 0;
-  if (pulseIndex_ == 0) {
-    if (bSii || bSdi) framingErrors_++;  // leading zero expected
-  } else if (pulseIndex_ <= 8) {
-    instr_ = (uint8_t)((instr_ << 1) | (bSii ? 1 : 0));
-    data_ = (uint8_t)((data_ << 1) | (bSdi ? 1 : 0));
-  } else {
-    if (bSii || bSdi) framingErrors_++;  // two stop zero bits expected
+  if (sciPulsesPerBit_ == 1) {
+    if (pulseIndex_ == 0) {
+      if (bSii || bSdi) framingErrors_++;  // leading zero expected
+    } else if (pulseIndex_ <= 8) {
+      instr_ = (uint8_t)((instr_ << 1) | (bSii ? 1 : 0));
+      data_ = (uint8_t)((data_ << 1) | (bSdi ? 1 : 0));
+    } else {
+      if (bSii || bSdi) framingErrors_++;  // two stop zero bits expected
+    }
+    if (pulseIndex_ <= 7) {
+      const bool bit = ((sdoOut_ >> (7 - pulseIndex_)) & 1) != 0;
+      hosthal::driveExternal(sdo_.port, sdo_.mask, bit ? sdo_.mask : 0);
+    }
+    pulseIndex_++;
+    if (pulseIndex_ == 11) {
+      processTransfer();
+      inTransfer_ = false;
+      pulseIndex_ = 0;
+      driveReadyLevel();
+    }
+    return;
   }
-  if (pulseIndex_ <= 7) {
+
+  // Multi-pulse SCI mode (ATtiny15L, 16 pulses per logical HVSP bit):
+  // inputs latched on the 8th rising edge, SDO valid after the 9th edge.
+  sciPulse_++;
+  if (sciPulse_ == 8) {
+    if (pulseIndex_ == 0) {
+      if (bSii || bSdi) framingErrors_++;
+    } else if (pulseIndex_ <= 8) {
+      instr_ = (uint8_t)((instr_ << 1) | (bSii ? 1 : 0));
+      data_ = (uint8_t)((data_ << 1) | (bSdi ? 1 : 0));
+    } else {
+      if (bSii || bSdi) framingErrors_++;
+    }
+  }
+  if (sciPulse_ == 9 && pulseIndex_ <= 7) {
     const bool bit = ((sdoOut_ >> (7 - pulseIndex_)) & 1) != 0;
     hosthal::driveExternal(sdo_.port, sdo_.mask, bit ? sdo_.mask : 0);
   }
-  pulseIndex_++;
-  if (pulseIndex_ == 11) {
-    processTransfer();
-    inTransfer_ = false;
-    pulseIndex_ = 0;
-    driveReadyLevel();
+  if (sciPulse_ >= sciPulsesPerBit_) {
+    sciPulse_ = 0;
+    pulseIndex_++;
+    if (pulseIndex_ == 11) {
+      processTransfer();
+      inTransfer_ = false;
+      pulseIndex_ = 0;
+      driveReadyLevel();
+    }
   }
 }
 

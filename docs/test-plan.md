@@ -67,7 +67,7 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **189 tests, 0 failed**; shield **183 tests, 0
+- **C++ host tests:** bare **194 tests, 0 failed**; shield **187 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`). Bare now runs all ISP,
   TPI, PDI, XPROG-wrapper and HVSP memory/poll/validation suites on its real
   frontend pin map, plus bare-specific pin/ISP/HVSP tests.
@@ -85,11 +85,12 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **40,410 B flash / 1,880 B RAM**
-  (limit 42,430 / 1,916; unchanged baseline 40,410 / 1,825); bare
-  **20,748 B flash / 617 B RAM** (limit 21,785 / 647; explicit baseline
-  update from 11,216 / 607 for bare all-protocols enablement). All baseline
-  updates are documented in `BASELINE_HISTORY` in `tools/check_size.py`.
+- **Firmware size/symbol gate:** shield **40,636 B flash / 1,880 B RAM**
+  (limit 42,667 / 1,916; baseline updated from 40,410 for ATtiny15L 16-pulse
+  SCI mode); bare **20,942 B flash / 617 B RAM** (limit 21,989 / 647;
+  baseline updated from 20,748 for the same HVSP engine plus the generic bare
+  HVPP fixture selector). All baseline updates are documented in
+  `BASELINE_HISTORY` in `tools/check_size.py`.
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
 
 ## Coverage map (implemented tests)
@@ -113,15 +114,17 @@ erase/write/program commands exist in the tool).
 
 - `test_hvpp_correctness.cpp`: PP-mode gating, validation before activity,
   pollTimeout 0 no-poll, exact-timeout RDY polling, chip erase, malformed
-  bodies; bare ENTER auto-selects fixture package 10, shield keeps
-  no-package TOUT.
+  bodies; bare ENTER uses the target-independent fixed-signal fixture without
+  overwriting `currentMCUpackage` (tested with packages 0/1/2 and an uploaded
+  part-specific control stack), shield keeps no-package TOUT.
 - `test_hvpp_program_sequences.cpp`: flash/EEPROM sequencing, page cache,
   command/load/page-load/commit traces, fuse/lock mapping and BS restore.
   **Verified ATmega64A fuse mapping:** write Low BS2=0/BS1=0, High 0/1,
   Extended 1/0 (index 3/ext2 rejected); read Low 0/0, Lock 0/1, Extended
   1/0, High 1/1; lock write BS2=0/BS1=0.
 - `test_hvpp_control_stack.cpp`: default stack fallback, uploaded stack
-  override, 8 ops x 4 byte-select mapping, primitives, stack traces.
+  override, 8 ops x 4 byte-select mapping, primitives, stack traces, plus the
+  generic bare HVPP test (any HVPP part package + uploaded control stack).
 - `test_hvpp_timing.cpp`: ENTER/LEAVE timing, VCC power-off/stab delays,
   delta/dead-time, XTAL pulses, RDY wait, read page caching; bare vs shield.
 - `test_hvpp_data_bus.cpp`: bare PA0..7 atomic fast path and fallbacks.
@@ -153,14 +156,14 @@ erase/write/program commands exist in the tool).
 
 - `test_hvsp_validation.cpp`: HVSP gating, ENTER validation, malformed/
   truncated/out-of-range validation on both frontends; shield keeps
-  no-package TOUT; bare auto-selects `ATMEGAPROG_BARE_HVSP_PACKAGE` (12/13)
-  and enters/leaves successfully.
+  no-package TOUT; bare auto-selects the compile-time direct-header wiring
+  preset (12/13) and enters/leaves successfully.
 - `test_hvsp_enter_leave.cpp`: shield tests (VCC powerOffDelay/syncCycles/
   reset delays, fault cleanup, LEAVE safe idle, STK600 aliases 0x3D/0x3E, SDO
   input setup) plus bare tests for auto profile selection, external-VCC
   no-op placeholders, D39/D40 reset-driver sequencing (2 µs dead time,
-  non-overlap), safe LEAVE release and HVSP->HVPP switching resetting
-  `currentMCUpackage` to fixture package 10.
+  non-overlap), safe LEAVE release and HVSP->HVPP switching using the generic
+  fixed-signal fixture without overwriting `currentMCUpackage`.
 - `test_hvsp_mem.cpp`: chip erase, flash page/word program and page-cache
   read, EEPROM page/byte program/read, fuse/lock/signature/OSCCAL, 272-byte
   read limit, zero-length reads; runs on both shield package 4 and bare
@@ -168,9 +171,15 @@ erase/write/program commands exist in the tool).
 - `test_hvsp_poll.cpp`: ready immediate, busy->ready, exact timeout,
   pollTimeout 0 skip/eraseTime delay, per-word/per-byte polls, bit order and
   transfer framing; runs on both frontends.
-- Fake target: `test/host/fake_hvsp_target.h` (11-clock decode, SDO response
-  timing, page buffers, busy poll injection; shield pins 2/7/34/35 or bare
-  pins 31/32/33/34 via `frontendLogicalPin`).
+- `test_hvsp_attiny15.cpp`: ATtiny15L 16-pulse SCI mode selection from HVSP
+  ENTER `latchCycles >= 16`, 16 sync pulses per logical cycle, 176 SCI pulses
+  per 11-bit transfer, inputs latched on the 8th rising edge and SDO sampled
+  after the 9th rising edge via the multi-pulse fake target, signature/flash/
+  EEPROM operation in 16-pulse mode, and standard 11-pulse mode regression.
+- Fake target: `test/host/fake_hvsp_target.h` (11-clock decode plus
+  configurable 16-pulse SCI mode, SDO response timing, page buffers, busy poll
+  injection; shield pins 2/7/34/35 or bare pins 31/32/33/34 via
+  `frontendLogicalPin`).
 
 ### XPROG wrapper / TPI / PDI-XMEGA (both frontends)
 
@@ -191,8 +200,9 @@ erase/write/program commands exist in the tool).
   ports) and verify VCC is never driven; shield tests remain unchanged.
 - Package/signature profiles: TPI adapter profile index 11 for ATtiny
   4/5/9/10/20/40; ATtiny102/104 profiles 8/9; bare fixture index 10; bare
-  HVSP profiles 12 (default 8-pin) / 13 (14-pin, compile flag
-  `-DATMEGAPROG_BARE_HVSP_PACKAGE=13`).
+  HVSP direct-header wiring presets 12 (default 8-pin positions) / 13 (14-pin
+  positions, compile flag `-DATMEGAPROG_BARE_HVSP_PACKAGE=13`), and the
+  target-independent bare fixed-signal HVPP fixture profile 10.
 - Adapter safety/wiring: [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md)
   (shield) and
   [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md)
@@ -228,8 +238,8 @@ frontends:
   buffers, busy/error injection); handles CLK/DATA on separate ports (bare
   PG0/PL7) as well as shared shield port.
 - `test/host/fake_hvsp_target.h`: bit-level HVSP target for shield package 4
-  or bare profiles 12/13 (11-clock transfer decode, SDO response timing,
-  memory/page buffers, busy read-observer polling).
+  or bare wiring presets 12/13 (11-clock + ATtiny15 16-pulse transfer decode,
+  SDO response timing, memory/page buffers, busy read-observer polling).
 - HVPP and ISP tests use `host_hal` virtual ports/pin events with scripted
   external drives (`driveExternal`, `queuePinReads`) and fake SPI responses;
   full signal-level HVPP/ISP model details and event trace conventions are in

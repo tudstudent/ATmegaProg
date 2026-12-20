@@ -7,8 +7,8 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         40,410 B flash / 1,825 B RAM (see BASELINE_HISTORY)
-    bare_atmega64a 20,748 B flash /   617 B RAM (see BASELINE_HISTORY)
+    shield         40,636 B flash / 1,825 B RAM (see BASELINE_HISTORY)
+    bare_atmega64a 20,942 B flash /   617 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -82,9 +82,16 @@ TOLERANCE_DEFAULT = 0.05
 #     int(20748*1.05) = 21785 B flash and int(617*1.05) = 647 B RAM. Shield is
 #     unchanged at 40410 B flash / 1880 B RAM (bare-only profiles are
 #     conditionally compiled for the bare frontend).
+#   feature/hvsp-attiny15-bare-hvpp-adapters:
+#     shield flash baseline 40410 -> 40636 (+226 B for the ATtiny15L
+#     16-pulse SCI clock mode in targets/hvsp.cpp; shield RAM unchanged 1880
+#     <= 1916). bare flash baseline 20748 -> 20942 (+194 B for the same HVSP
+#     engine plus the target-independent bare HVPP profile selector; bare RAM
+#     617 unchanged, <= 647). New +5% limits: shield int(40636*1.05) = 42667
+#     B flash, bare int(20942*1.05) = 21989 B flash.
 ENVS = {
     "shield": {
-        "baseline_flash": 40410,  # updated from 37470 in fix/hvsp-completeness (see BASELINE_HISTORY)
+        "baseline_flash": 40636,  # updated from 40410 in feature/hvsp-attiny15-bare-hvpp-adapters (see BASELINE_HISTORY)
         "baseline_ram": 1825,
         "max_flash": 253952,
         "max_ram": 8192,
@@ -92,7 +99,7 @@ ENVS = {
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 20748,  # updated from 11216 in feature/bare-all-protocols (see BASELINE_HISTORY)
+        "baseline_flash": 20942,  # updated from 20748 in feature/hvsp-attiny15-bare-hvpp-adapters (see BASELINE_HISTORY)
         "baseline_ram": 617,  # updated from 607 in feature/bare-all-protocols (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,

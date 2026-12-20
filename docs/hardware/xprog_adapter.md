@@ -58,7 +58,7 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
 * Do not insert or remove a target while the adapter VCC pin is driven HIGH.
 * TPI `LEAVE_PROGMODE` sets RESET high and releases DATA/CLK to inputs, but
-  leaves VCC and GND as set (ScratchMonkey `Stop` parity).
+  leaves VCC and GND as set (AVR068 stop-state parity).
 * PDI `LEAVE_PROGMODE` waits briefly for the NVM bus, clears the RESET key
   (`STCS RESET 0x00` + `LDCS RESET` until 0, up to 10 writes for the XMEGA
   silicon retry behaviour), then tristates DATA/CLK/VCC to inputs; GND stays
@@ -163,9 +163,10 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
 
 ## References
 
-Protocol facts cross-checked against ScratchMonkey (`SMoTPI.cpp`,
-`SMoHWIF_TPI.h`, BSD-2-Clause) and LUFA AVRISP-MKII (`TINYNVM.c/.h`,
-`XPROGTarget.c/.h`, `XPROGProtocol.c/.h`, `XMEGANVM.c/.h`, MIT, Dean Camera)
-plus AVR068/AVR079 / XMEGA PDI documentation. The implementations are
-independent HAL bit-bang/command engines; full third-party notices are in
-[`../../THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md).
+Protocol facts are verified against Microchip/Atmel primary documentation:
+AVR068 (STK500 communication protocol), AVR079/STK600 XPROG protocol
+documentation, and the Microchip/Atmel XMEGA PDI/NVM datasheets and PDI
+application documentation, cross-checked with avrdude git
+(`src/avrdude.conf.in`, `src/stk500v2.c`) where relevant. The
+implementations are independent HAL bit-bang/command engines; third-party
+attribution and notices are in [`../../THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md).

@@ -72,7 +72,7 @@ inline int countDelayUs(uint32_t us, size_t from = 0) {
 
 TEST_CASE(hvpp_enter_timing_bare_skips_poweroff_honors_stab) {
   Session s = fresh();
-  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  s.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;
   frontendInit();
   hosthal::clearEvents();
   driveRdy(true);
@@ -139,7 +139,7 @@ TEST_CASE(hvpp_enter_timing_bare_skips_poweroff_honors_stab) {
 
 TEST_CASE(hvpp_enter_timing_bare_zero_stab_keeps_100us_only) {
   Session s = fresh();
-  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  s.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;
   frontendInit();
   hosthal::clearEvents();
   driveRdy(true);
@@ -156,7 +156,7 @@ TEST_CASE(hvpp_enter_timing_bare_zero_stab_keeps_100us_only) {
 
 TEST_CASE(hvpp_enter_rdy_wait_timeout_after_timing_delays) {
   Session s = fresh();
-  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  s.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;
   frontendInit();
   hosthal::clearEvents();
   driveRdy(false);
@@ -181,7 +181,7 @@ TEST_CASE(hvpp_enter_rdy_wait_timeout_after_timing_delays) {
 
 TEST_CASE(hvpp_enter_timing_shield_power_off_vcc_and_stab) {
   Session s = fresh();
-  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;  // package 10
+  s.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;  // package 10
   frontendInit();
   hosthal::clearEvents();
   driveRdy(true);
@@ -225,7 +225,7 @@ TEST_CASE(hvpp_enter_timing_shield_power_off_vcc_and_stab) {
 
   // powerOffDelay == 0: explicit VCC low then high with no ms delay at all.
   Session s2 = fresh();
-  s2.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  s2.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;
   frontendInit();
   hosthal::clearEvents();
   driveRdy(true);

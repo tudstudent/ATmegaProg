@@ -45,6 +45,19 @@ namespace {
 // STK500v2 response body limit -> 272 data bytes.
 const uint16_t kPpMaxReadSize = STK_MAX_REQUEST_BODY - 3;
 
+// HVPP profile used for the pin/setup tables. On the shield this is the ZIF
+// package selected by the UI/host. On the bare frontend it is always the
+// target-independent fixed-signal fixture (D22-D40); the target's package
+// pins are mapped to those signals by the user's passive adapter.
+uint8_t hvppProfile(const Session& s) {
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+  (void)s;
+  return ATMEGAPROG_BARE_HVPP_PROFILE;
+#else
+  return s.currentMCUpackage;
+#endif
+}
+
 uint16_t readBe16(uint8_t hi, uint8_t lo) {
   return (uint16_t)(((uint16_t)hi << 8) | lo);
 }
@@ -83,15 +96,10 @@ void loadReadPageIfChanged(Session& s, uint16_t& prevPage) {
 void handleEnterProgmodePp(Session& s) {
   if (!requireLength(s, 8)) return;
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
-  // Bare frontend has a fixed ATmega64A fixture profile (10). Set it before
-  // the package check so switching from an HVSP session (which changes
-  // currentMCUpackage to 12/13) or a fresh session works in one session.
-  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
-#endif
-
-  // If current MCU package is none, disable progmode and answer timeout
-  if (!s.currentMCUpackage) {
+  const uint8_t profile = hvppProfile(s);
+  // On the shield, no ZIF package selected -> timeout. On the bare frontend
+  // the fixed-signal fixture is always available for any HVPP target.
+  if (!profile) {
     respondError(s, STATUS_CMD_TOUT);
     return;
   }
@@ -105,7 +113,7 @@ void handleEnterProgmodePp(Session& s) {
   s.STKP_resetDelayUs = s.msgBuffer[7];   // x10us delay after resetDelayMs (total ms + us*10)
 
   // 1. Pin preparation / load fixture or ZIF package profile
-  setupHVxP(s, s.currentMCUpackage);
+  setupHVxP(s, profile);
 
   dataMode(s, HAL_OUTPUT);
   dataWrite(s, 0x00);
@@ -129,8 +137,11 @@ void handleEnterProgmodePp(Session& s) {
   halDelayUs(100);                   // Stabilizácia
   if (s.STKP_stabDelay) halDelayMs(s.STKP_stabDelay);
 
-  // 2b. ATmega64A HVPP entry requires XTAL1 toggled at least 6 times
-  //     while RESET is low and Prog_enable pins are 0000, before +12 V.
+  // 2b. HVPP entry requires XTAL1 toggled at least 6 times while RESET is
+  //     low and Prog_enable pins are 0000, before +12 V (ATmega64A datasheet
+  //     HVPP entry; the same 6-pulse entry sequence applies to classic
+  //     ATmega/ATtiny HVPP parts). The target-specific control stack is
+  //     supplied by the host (default stack or CMD_SET_CONTROL_STACK).
   uint8_t xtalCycles = s.STKP_latchCycles;
   if (xtalCycles < 6) xtalCycles = 6;
   for (uint8_t i = 0; i < xtalCycles; ++i)
@@ -141,7 +152,7 @@ void handleEnterProgmodePp(Session& s) {
   halDelayUs(10);                    // Short delay on apply 12V
   if (frontendHvFault()) {                  // Shield: VPP_CSENSE; bare: always false
     frontendHvOff();
-    setupHVxP(s, s.currentMCUpackage, false);
+    setupHVxP(s, profile, false);
     frontendDisconnect();
     respondFailed(s);
     return;
@@ -187,7 +198,7 @@ void handleLeaveProgmodePp(Session& s) {
   const uint8_t resetDelayMs = s.msgLength >= 3 ? s.msgBuffer[2] : 0;
   uiTraceLine(s, "EndPP");
   frontendHvOff();
-  setupHVxP(s, s.currentMCUpackage, false);
+  setupHVxP(s, hvppProfile(s), false);
   frontendDisconnect();
 
   s.progMode = STK_PROGMODE_NONE;
@@ -375,7 +386,7 @@ void handleProgramFusePp(Session& s) {
   const uint8_t pollTimeout = s.msgBuffer[4];  // ms
 
   /*
-    Write Fuse byte-select (ATmega64A datasheet BS2/BS1; stack byteSel):
+    Write Fuse byte-select (HVPP BS2/BS1 mapping verified with ATmega64A datasheet; stack byteSel):
       index 0, Fuse Low  : byteSel 0 (low, 0x66)  BS2=0, BS1=0
       index 1, Fuse High : byteSel 1 (high, 0x76) BS2=0, BS1=1
       index 2, Fuse Ext  : byteSel 2 (ext, 0x67)  BS2=1, BS1=0
@@ -408,7 +419,7 @@ void handleReadFusePp(Session& s) {
   }
 
   /*
-    Read Fuse / Lock byte-select (ATmega64A datasheet BS2/BS1; stack byteSel):
+    Read Fuse / Lock byte-select (HVPP BS2/BS1 mapping verified with ATmega64A datasheet; stack byteSel):
       index 0, Fuse Low  : byteSel 0 (low, 0x6a)   BS2=0, BS1=0
       index 1, Fuse High : byteSel 3 (ext2, 0x7b)  BS2=1, BS1=1
       index 2, Fuse Ext  : byteSel 2 (ext, 0x6b)   BS2=1, BS1=0

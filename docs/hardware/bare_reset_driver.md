@@ -1,6 +1,6 @@
 # Bare fixture RESET driver (`bare_atmega64a` frontend)
 
-Standalone reference schematic for the ATmega64A HVPP fixture RESET circuit driven
+Standalone reference schematic for the generic bare fixed-signal HVPP/HVSP RESET circuit driven
 by Mega 2560 **D39** (12 V high-side enable) and **D40** (RESET-low sink enable).
 The circuit is an **all-MOSFET** design with modern parts: P-channel high-side
 switch **Q1 IRF9540N** (or IRF4905 alternative), logic-level N-channel gate
@@ -9,15 +9,17 @@ All three switching devices are MOSFETs (no bipolar devices or base-drive
 resistors). This schematic belongs to the ATmegaProg fork's
 bare Mega 2560 fixture and is independent of any other rig/project schematics.
 
-![Bare ATmega64A fixture RESET driver schematic](bare_reset_driver.svg)
+![Bare fixed-signal HVPP/HVSP fixture RESET driver schematic](bare_reset_driver.svg)
 
 Raster/PDF copies: [`bare_reset_driver.png`](bare_reset_driver.png),
 [`bare_reset_driver.pdf`](bare_reset_driver.pdf).
 
 ## Why this circuit
 
-ATmega64A HVPP entry requires the target RESET pin to be **held at 0 V while
-XTAL1 is pulsed at least 6 times**, and then raised to **12 V**. A high-side
+HVPP entry (for example ATmega64A datasheet DS8160 section 31.6.1 and classic
+HVPP parts) requires the target RESET pin to be **held at 0 V while XTAL1 is
+pulsed at least 6 times**, and then raised to **12 V**. HVSP entry uses the same
+reset driver output raised to 12 V after the SCI synchronization pulses. A high-side
 switch alone can only apply 12 V or release RESET to the 5 V pull-up; it cannot
 pull RESET low. This design uses:
 
@@ -73,14 +75,14 @@ The equations below assume R3 = 100 Ω is fitted.
 | Net | Connections |
 |---|---|
 | `+12V` (external +12 V reset-driver supply) | Q1 S, R2 top |
-| `+5V` (external target VDD supply, 5.00 V) | R5 top, ATmega64A VCC/AVCC |
-| `GND` (common ground) | Q2 S, Q3 S, R1 bottom, R8 bottom, ATmega64A GND, Mega 2560 GND, external supply common ground |
+| `+5V` (external target VDD supply, 5.00 V) | R5 top, target VCC/AVCC |
+| `GND` (common ground) | Q2 S, Q3 S, R1 bottom, R8 bottom, target GND, Mega 2560 GND, external supply common ground |
 | `D39` (Mega 2560 D39 / PG2) | Q2 G, R1 top |
 | `D40` (Mega 2560 D40 / PG1) | R7 left |
 | `Q1_G` | Q1 G, R2 bottom, R3 right |
 | `Q2_D` | Q2 D, R3 left |
 | `Q1_D` | Q1 D, R4 left |
-| `HVPP_Reset` | R4 right, R5 bottom, R6 top, ATmega64A pin 20 (RESET); HVSP target RESET via selector jumper only |
+| `HVPP_Reset` | R4 right, R5 bottom, R6 top, selected target RESET pin (e.g. ATmega64A pin 20; HVSP target RESET via selector jumper only) |
 | `Q3_D` | Q3 D, R6 bottom |
 | `Q3_G` | Q3 G, R7 right, R8 top |
 
@@ -164,7 +166,7 @@ If your fixture already has the equivalent D39 high-side stage
 2. With the external +12 V reset-driver supply and external target VDD +5 V
    supplied and Mega idle: D39 ≈ 0 V, D40 ≈ 5 V, `HVPP_Reset` ≈ 0.16 V
    (≤ 0.2 V); Q1 is off (no 12 V on RESET) and Q3 is on.
-3. Trigger HVPP entry (`avrdude -c stk500pp -p m64a ...` on the spare target
+3. Trigger HVPP entry (`avrdude -c stk500pp -p <part> ...`, e.g. `-p m64a`, on the spare target
    only; target VDD present first): D40 falls to 0 V, then D39 rises to 5 V;
    `HVPP_Reset` rises to ≈ 11.8–11.9 V. Q2 gate ≈ 5 V when on; Q1 gate
    ≈ 0.1 V when on (VGS ≈ −11.9 V); Q3 gate ≈ 0 V when off. On leave: D39
