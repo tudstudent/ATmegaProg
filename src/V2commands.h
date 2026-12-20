@@ -76,8 +76,66 @@
 #define CMD_READ_OSCCAL_HVSP                0x3C
 
 // *****************[ XPROG command constants ]*******************************
-// 0x50 (CMD_XPROG) is intentionally not handled yet; it waits for the TPI branch.
-#define CMD_XPROG_SETMODE                   0x51        // XPRG_MODE_* value in byte 1
+// CMD_XPROG (0x50) request: [0x50, subcmd, ...]; response: [0x50, subcmd, status, data...].
+// CMD_XPROG_SETMODE (0x51) request: [0x51, mode]; response: [0x51, stk_status].
+#define CMD_XPROG                           0x50
+#define CMD_XPROG_SETMODE                   0x51
+
+// XPROG modes (CMD_XPROG_SETMODE payload byte)
+#define XPRG_MODE_PDI                       0
+#define XPRG_MODE_JTAG                      1
+#define XPRG_MODE_TPI                       2
+
+// XPROG subcommands (CMD_XPROG byte 1)
+#define XPRG_CMD_ENTER_PROGMODE             0x01
+#define XPRG_CMD_LEAVE_PROGMODE             0x02
+#define XPRG_CMD_ERASE                      0x03
+#define XPRG_CMD_WRITE_MEM                  0x04
+#define XPRG_CMD_READ_MEM                   0x05
+#define XPRG_CMD_CRC                        0x06
+#define XPRG_CMD_SET_PARAM                  0x07
+
+// XPROG memory types (ERASE/WRITE_MEM/READ_MEM byte 2)
+#define XPRG_MEM_TYPE_APPL                  1
+#define XPRG_MEM_TYPE_BOOT                  2
+#define XPRG_MEM_TYPE_EEPROM                3
+#define XPRG_MEM_TYPE_FUSE                  4
+#define XPRG_MEM_TYPE_LOCKBITS              5
+#define XPRG_MEM_TYPE_USERSIG               6
+#define XPRG_MEM_TYPE_FACTORY_CALIBRATION   7
+
+// XPROG erase types (ERASE byte 2)
+#define XPRG_ERASE_CHIP                     1
+#define XPRG_ERASE_APP                      2
+#define XPRG_ERASE_BOOT                     3
+#define XPRG_ERASE_EEPROM                   4
+#define XPRG_ERASE_APP_PAGE                 5
+#define XPRG_ERASE_BOOT_PAGE                6
+#define XPRG_ERASE_EEPROM_PAGE              7
+#define XPRG_ERASE_USERSIG                  8
+#define XPRG_ERASE_CONFIG                   9   // TPI only, prepare fuse write
+
+// XPROG WRITE_MEM writeMode bit flags
+#define XPRG_WRITE_MODE_ERASE               (1 << 0)  // erase page buffer
+#define XPRG_WRITE_MODE_WRITE               (1 << 1)  // write/commit page
+
+// XPROG CRC types (CRC byte 2)
+#define XPRG_CRC_APP                        1
+#define XPRG_CRC_BOOT                       2
+#define XPRG_CRC_FLASH                      3
+
+// XPROG status codes (CMD_XPROG response byte 2)
+#define XPRG_ERR_OK                         0
+#define XPRG_ERR_FAILED                     1
+#define XPRG_ERR_COLLISION                  2
+#define XPRG_ERR_TIMEOUT                    3
+
+// XPROG SET_PARAM parameter ids (byte 2)
+#define XPRG_PARAM_NVMBASE                  0x01  // 4 bytes big-endian
+#define XPRG_PARAM_EEPPAGESIZE              0x02  // 2 bytes big-endian
+#define XPRG_PARAM_NVMCMD_ADDR              0x03  // 1 byte (TPI I/O register)
+#define XPRG_PARAM_NVMCSR_ADDR              0x04  // 1 byte (TPI I/O register)
+#define XPRG_PARAM_UNKNOWN_1                0x05  // 2 bytes, ignored (AVR Studio)
 
 // *****************[ STK status constants ]***************************
 

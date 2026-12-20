@@ -109,6 +109,11 @@ void releaseExternal(uint8_t port);
 // exhausted; normally used to emulate software-SPI MISO bit streams.
 void queuePinReads(uint8_t port, uint8_t mask,
                    const std::vector<uint8_t>& levels);
+// Optional synchronous observer invoked after every port/DDR write, used by
+// bit-level fake targets (e.g. TPI) that must react to pin edges. Cleared by
+// reset().
+typedef void (*PinObserver)(void* ctx, uint8_t port, bool isDdr, uint8_t value);
+void setPinObserver(PinObserver observer, void* ctx);
 
 // ---- Arduino-numbered pins (halPinMode / halDigitalWrite / halDigitalRead) ----
 uint8_t pinDir(uint8_t pin);

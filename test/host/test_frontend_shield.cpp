@@ -40,6 +40,13 @@ TEST_CASE(frontend_shield_capabilities) {
   CHECK_EQ(g_frontendCaps.hasHvFaultSense, true);
   CHECK_EQ(g_frontendCaps.hasUi, true);
   CHECK_EQ(g_frontendCaps.hasClockOut, true);
+  CHECK_EQ(g_frontendCaps.hasTpi, true);
+  CHECK_EQ(g_frontendCaps.hasPdi, true);
+  CHECK_EQ((int)XPROG_PIN_VCC, 1);
+  CHECK_EQ((int)XPROG_PIN_CLK, 2);
+  CHECK_EQ((int)XPROG_PIN_DATA, 3);
+  CHECK_EQ((int)XPROG_PIN_RESET, 4);
+  CHECK_EQ((int)XPROG_PIN_GND, 40);
 }
 
 TEST_CASE(frontend_shield_zif_logical_pin_to_port_mapping) {

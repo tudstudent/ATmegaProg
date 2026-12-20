@@ -93,9 +93,35 @@ TEST_CASE(package_db_setupISP_out_of_range_is_noop) {
   setupISP(s, 1, true);
   const AVRPackage before = s.currentMCU;
   const int ddrF = hosthal::ddrReg(HAL_PORTF);
-  setupISP(s, 11, true);
+  setupISP(s, 12, true);  // index 11 is now the TPI adapter profile
   CHECK_EQ(std::memcmp(&before, &s.currentMCU, sizeof(AVRPackage)), 0);
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTF), ddrF);
+}
+
+TEST_CASE(package_db_setupISP_pkg11_tpi_adapter_profile) {
+  Session s = fresh();
+  setupISP(s, 11, true);
+  CHECK_EQ((int)s.currentMCU.size, 40);
+  CHECK_EQ((int)s.currentMCU.GND1, 40);
+  CHECK_EQ((int)s.currentMCU.GND2, 0);
+  CHECK_EQ((int)s.currentMCU.VCC1, 1);
+  CHECK_EQ((int)s.currentMCU.VCC2, 0);
+  CHECK_EQ((int)s.currentMCU.RESET, 4);
+  CHECK_EQ((int)s.currentMCU.MOSI, 0);
+  CHECK_EQ((int)s.currentMCU.MISO, 3);
+  CHECK_EQ((int)s.currentMCU.SCK, 2);
+  CHECK_EQ((int)s.currentMCU.XTAL, 0);
+  CHECK_EQ((int)s.ZIF40_PIN_RESET, 4);
+  CHECK_EQ((int)s.ZIF40_PIN_MISO, 3);
+  CHECK_EQ((int)s.ZIF40_PIN_SCK, 2);
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+  // Adapter pins: GND logical 40 -> PORTB bit0 output low; VCC logical 1 ->
+  // PORTF bit1 output high; other adapter pins are left as inputs by setupISP.
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0x01);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0x00);
+  CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTF) & 0x1E), 0x02);
+  CHECK_EQ((int)(hosthal::portReg(HAL_PORTF) & 0x1E), 0x02);
+#endif
 }
 
 TEST_CASE(package_db_setupHVxP_fixture_pkg10_session_and_pins) {

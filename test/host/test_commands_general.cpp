@@ -331,34 +331,62 @@ TEST_CASE(general_set_control_stack_storage) {
   CHECK_EQ((int)s.HVPP.PAGEL, 0);
 }
 
-TEST_CASE(general_xprog_setmode_and_unknown_xprog) {
+TEST_CASE(general_xprog_setmode_and_xprog_wrapper) {
   Session s = fresh();
-  CHECK_EQ((int)s.xprogMode, 0);
+  CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
 
-  // CMD_XPROG (0x50) remains unknown until TPI support is added.
-  std::vector<uint8_t> out = testutil::send(s, 0xB0, {0x50, 0x02});
-  expectSimpleResponse(out, 0xB0, 0x50, STATUS_CMD_UNKNOWN);
-  CHECK_EQ((int)s.STKError, 0x50);
-  CHECK_EQ((int)s.xprogMode, 0);
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+  // CMD_XPROG (0x50) unknown subcmd -> XPROG response [0x50, subcmd, FAILED].
+  std::vector<uint8_t> out = testutil::send(s, 0xB0, {0x50, 0x7F});
+  CHECK(testutil::frameIsValid(out));
+  CHECK_BYTES_EQ(testutil::frameBody(out),
+                 (std::vector<uint8_t>{0x50, 0x7F, XPRG_ERR_FAILED}));
+  CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
 
-  expectSimpleResponse(testutil::send(s, 0xB1, {CMD_XPROG_SETMODE, 0x02}),
+  // SETMODE accepts PDI (0) and TPI (2); extra trailing bytes ignored.
+  expectSimpleResponse(testutil::send(s, 0xB1, {CMD_XPROG_SETMODE, XPRG_MODE_TPI}),
                        0xB1, CMD_XPROG_SETMODE, STATUS_CMD_OK);
-  CHECK_EQ((int)s.xprogMode, 2);
-  // Extra trailing bytes are ignored (length >= 2).
-  expectSimpleResponse(testutil::send(s, 0xB2, {CMD_XPROG_SETMODE, 0xFF, 0xAA}),
-                       0xB2, CMD_XPROG_SETMODE, STATUS_CMD_OK);
-  CHECK_EQ((int)s.xprogMode, 0xFF);
+  CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_TPI);
+  expectSimpleResponse(
+      testutil::send(s, 0xB2, {CMD_XPROG_SETMODE, XPRG_MODE_PDI, 0xAA}),
+      0xB2, CMD_XPROG_SETMODE, STATUS_CMD_OK);
+  CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
 
-  // Malformed (missing mode byte): FAILED, mode unchanged.
-  out = testutil::send(s, 0xB3, {CMD_XPROG_SETMODE});
+  // JTAG (1) and other modes rejected; mode unchanged; missing mode FAILED.
+  out = testutil::send(s, 0xB3, {CMD_XPROG_SETMODE, XPRG_MODE_JTAG});
   expectSimpleResponse(out, 0xB3, CMD_XPROG_SETMODE, STATUS_CMD_FAILED);
   CHECK_EQ((int)s.STKError, CMD_XPROG_SETMODE);
-  CHECK_EQ((int)s.xprogMode, 0xFF);
+  CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
+  out = testutil::send(s, 0xB4, {CMD_XPROG_SETMODE, 0xFF, 0xAA});
+  expectSimpleResponse(out, 0xB4, CMD_XPROG_SETMODE, STATUS_CMD_FAILED);
+  CHECK_EQ((int)s.STKError, CMD_XPROG_SETMODE);
+  CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
+  out = testutil::send(s, 0xB5, {CMD_XPROG_SETMODE});
+  expectSimpleResponse(out, 0xB5, CMD_XPROG_SETMODE, STATUS_CMD_FAILED);
+  CHECK_EQ((int)s.STKError, CMD_XPROG_SETMODE);
+  CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
 
-  // CMD_XPROG stays unknown regardless of xprogMode.
-  out = testutil::send(s, 0xB4, {0x50, 0x01});
-  expectSimpleResponse(out, 0xB4, 0x50, STATUS_CMD_UNKNOWN);
+  // PDI mode (default): ENTER returns XPRG_ERR_FAILED (engine next branch).
+  out = testutil::send(s, 0xB6, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
+  CHECK(testutil::frameIsValid(out));
+  CHECK_BYTES_EQ(testutil::frameBody(out),
+                 (std::vector<uint8_t>{0x50, XPRG_CMD_ENTER_PROGMODE,
+                                       XPRG_ERR_FAILED}));
+#else
+  // Bare: XPROG commands are compiled out and rejected cleanly.
+  std::vector<uint8_t> out = testutil::send(s, 0xB0, {0x50, 0x02});
+  expectSimpleResponse(out, 0xB0, 0x50, STATUS_CMD_FAILED);
   CHECK_EQ((int)s.STKError, 0x50);
+  CHECK_EQ((int)s.xprogMode, 0);
+  out = testutil::send(s, 0xB1, {CMD_XPROG_SETMODE, XPRG_MODE_TPI});
+  expectSimpleResponse(out, 0xB1, CMD_XPROG_SETMODE, STATUS_CMD_FAILED);
+  CHECK_EQ((int)s.STKError, CMD_XPROG_SETMODE);
+  CHECK_EQ((int)s.xprogMode, 0);
+  out = testutil::send(s, 0xB2, {CMD_XPROG_SETMODE});
+  expectSimpleResponse(out, 0xB2, CMD_XPROG_SETMODE, STATUS_CMD_FAILED);
+  CHECK_EQ((int)s.STKError, CMD_XPROG_SETMODE);
+  CHECK_EQ((int)s.xprogMode, 0);
+#endif
 }
 
 TEST_CASE(general_malformed_commands_do_not_trace_stale_param) {

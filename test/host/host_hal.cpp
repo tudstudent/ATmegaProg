@@ -57,6 +57,9 @@ struct State {
 
   std::vector<PinReadScript> pinReadScripts;
 
+  PinObserver pinObserver = nullptr;
+  void* pinObserverCtx = nullptr;
+
   std::vector<Event> events;
   std::vector<DelayEvent> delays;
   std::vector<UiEvent> ui;
@@ -172,6 +175,10 @@ void queuePinReads(uint8_t port, uint8_t mask,
   for (uint8_t level : levels) sc.levels.push_back(level ? 1 : 0);
   detail::st().pinReadScripts.push_back(sc);
 }
+void setPinObserver(PinObserver observer, void* ctx) {
+  detail::st().pinObserver = observer;
+  detail::st().pinObserverCtx = ctx;
+}
 
 uint8_t pinDir(uint8_t pin) { return pin < detail::kPinCount ? detail::st().pinDir[pin] : 0; }
 uint8_t pinOut(uint8_t pin) { return pin < detail::kPinCount ? detail::st().pinOut[pin] : 0; }
@@ -264,11 +271,15 @@ uint8_t halPortGet(uint8_t port) { return hosthal::portReg(port); }
 void halPortSet(uint8_t port, uint8_t value) {
   hosthal::detail::logEvent(hosthal::EventType::PortWrite, port, value);
   hosthal::setPortReg(port, value);
+  hosthal::detail::State& st = hosthal::detail::st();
+  if (st.pinObserver) st.pinObserver(st.pinObserverCtx, port, false, value);
 }
 uint8_t halDdrGet(uint8_t port) { return hosthal::ddrReg(port); }
 void halDdrSet(uint8_t port, uint8_t value) {
   hosthal::detail::logEvent(hosthal::EventType::DdrWrite, port, value);
   hosthal::setDdrReg(port, value);
+  hosthal::detail::State& st = hosthal::detail::st();
+  if (st.pinObserver) st.pinObserver(st.pinObserverCtx, port, true, value);
 }
 uint8_t halPinGet(uint8_t port) {
   if (port >= HAL_PORT_COUNT) return 0;

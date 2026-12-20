@@ -43,6 +43,26 @@ TEST_CASE(device_db_common_avr_signatures) {
   CHECK(found);
 }
 
+TEST_CASE(device_db_tpi_tiny_signatures) {
+  bool found = false;
+  CHECK_EQ(lookup(0x90, 0x0C, &found), std::string("ATtiny102"));
+  CHECK(found);
+  CHECK_EQ(lookup(0x90, 0x0B, &found), std::string("ATtiny104"));
+  CHECK(found);
+  CHECK_EQ(lookup(0x8F, 0x0A, &found), std::string("ATtiny4"));
+  CHECK(found);
+  CHECK_EQ(lookup(0x8F, 0x09, &found), std::string("ATtiny5"));
+  CHECK(found);
+  CHECK_EQ(lookup(0x90, 0x08, &found), std::string("ATtiny9"));
+  CHECK(found);
+  CHECK_EQ(lookup(0x90, 0x03, &found), std::string("ATtiny10"));
+  CHECK(found);
+  CHECK_EQ(lookup(0x91, 0x0F, &found), std::string("ATtiny20"));
+  CHECK(found);
+  CHECK_EQ(lookup(0x92, 0x0E, &found), std::string("ATtiny40"));
+  CHECK(found);
+}
+
 TEST_CASE(device_db_non_avr_old_parts) {
   bool found = false;
   CHECK_EQ(lookup(0x51, 0x06, &found), std::string("AT89S51"));

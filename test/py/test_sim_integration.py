@@ -176,12 +176,16 @@ class GeneralCommandSimTests(unittest.TestCase):
 
     def test_xprog_setmode_and_status_led_parameter(self) -> None:
         with running_sim("bare") as (_t, client, _p):
-            client.transact(s.CMD_XPROG, b"", expect_status=s.STATUS_CMD_UNKNOWN)
-            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x02").is_ok())
-            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\xff\x00").is_ok())
+            # Bare HVPP-only build compiles out XPROG (0x50/0x51 rejected FAILED).
+            client.transact(s.CMD_XPROG, b"", expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_XPROG_SETMODE, b"\x02",
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_XPROG_SETMODE, b"\xff\x00",
+                            expect_status=s.STATUS_CMD_FAILED)
             client.transact(s.CMD_XPROG_SETMODE, b"",
                             expect_status=s.STATUS_CMD_FAILED)
-            client.transact(s.CMD_XPROG, b"\x01", expect_status=s.STATUS_CMD_UNKNOWN)
+            client.transact(s.CMD_XPROG, b"\x01",
+                            expect_status=s.STATUS_CMD_FAILED)
             ok = client.transact(s.CMD_SET_PARAMETER,
                                  bytes([s.PARAM_SCRATCHMONKEY_STATUS_LEDS, 0x0F]))
             self.assertTrue(ok.is_ok())
@@ -354,6 +358,22 @@ class HvppSimTests(unittest.TestCase):
 
 
 class ShieldSimTests(unittest.TestCase):
+    def test_shield_xprog_setmode_and_framing(self) -> None:
+        with running_sim("shield", "--package=0") as (_t, client, _p):
+            # SETMODE accepts PDI (0) and TPI (2); JTAG (1) rejected.
+            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x02").is_ok())
+            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x00").is_ok())
+            client.transact(s.CMD_XPROG_SETMODE, b"\x01",
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_XPROG_SETMODE, b"",
+                            expect_status=s.STATUS_CMD_FAILED)
+            # Unknown XPROG subcmd -> [0x50, 0x7F, XPRG_ERR_FAILED=1].
+            frame = client.transact(0x50, b"\x7f", expect_status=None)
+            self.assertEqual(frame.body, bytes([0x50, 0x7f, 0x01]))
+            # PDI mode (selected above) ENTER -> XPROG_ERR_FAILED.
+            frame = client.transact(0x50, b"\x01", expect_status=None)
+            self.assertEqual(frame.body, bytes([0x50, 0x01, 0x01]))
+
     def test_shield_isp_enter_leave_idc06(self) -> None:
         enter = bytes([200, 100, 25, 32, 0, 0x53, 3, 0xAC, 0x53, 0, 0])
         with running_sim("shield", "--package=0", "--spi-rx=0x53") as (_t, client, _p):

@@ -22,7 +22,9 @@ const FrontendCaps g_frontendCaps = {
   false,  // drivesVcc
   false,  // hasHvFaultSense
   false,  // hasUi
-  false   // hasClockOut
+  false,  // hasClockOut
+  false,  // hasTpi
+  false   // hasPdi
 };
 
 // --- frontend hooks ---------------------------------------------------------

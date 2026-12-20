@@ -50,6 +50,12 @@ struct Session {
 
   uint32_t STKP_address;          // Flashing address
 
+  /* ---- XPROG shared state (TPI now; PDI next branch) ---- */
+  uint32_t xprogNvmBase;          // default 0x010001C0 (LUFA default; PDI)
+  uint16_t xprogEepPageSize;      // default 32 (PDI EEPROM page size)
+  uint8_t xprogNvmCmdReg;         // default 0x33 (TPI NVMCMD I/O register)
+  uint8_t xprogNvmCsrReg;         // default 0x32 (TPI NVMCSR I/O register)
+
   /* ---- Writeable parameter values ---- */
   uint8_t PARAM_VTARGET_VAL;          // default 50
   uint8_t PARAM_VADJUST_VAL;          // default 50
@@ -71,7 +77,7 @@ struct Session {
      Both controlStack and controlStackLoaded stay zero/false by default. */
   uint8_t controlStack[32];
   bool controlStackLoaded;            // default false
-  uint8_t xprogMode;                  // default 0 (CMD_XPROG_SETMODE; CMD_XPROG not yet handled)
+  uint8_t xprogMode;                  // default 0 = XPRG_MODE_PDI (CMD_XPROG_SETMODE)
 
   /* ---- Engine / target state ---- */
   uint8_t ZIF40_PIN_RESET;

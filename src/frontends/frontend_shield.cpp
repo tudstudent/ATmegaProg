@@ -23,7 +23,9 @@ const FrontendCaps g_frontendCaps = {
   true,   // drivesVcc
   true,   // hasHvFaultSense
   true,   // hasUi
-  true    // hasClockOut
+  true,   // hasClockOut
+  true,   // hasTpi
+  true    // hasPdi (engine arrives in the next branch)
 };
 
 // Route the 4053 to the requested ZIF socket pin while HV is disabled.

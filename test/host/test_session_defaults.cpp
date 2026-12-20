@@ -23,6 +23,10 @@ TEST_CASE(session_defaults_parameter_values) {
   CHECK_EQ((int)s.PARAM_CONTROLLER_INIT_VAL, 0);
   CHECK_EQ((int)s.PARAM_DISCHARGEDELAY_VAL, 0);
   CHECK_EQ((int)s.statusLedMask, 0);
+  CHECK_EQ(s.xprogNvmBase, (uint32_t)0x010001C0);
+  CHECK_EQ((int)s.xprogEepPageSize, 32);
+  CHECK_EQ((int)s.xprogNvmCmdReg, 0x33);
+  CHECK_EQ((int)s.xprogNvmCsrReg, 0x32);
 }
 
 TEST_CASE(session_defaults_state_flags) {
@@ -45,6 +49,10 @@ TEST_CASE(session_defaults_state_flags) {
   CHECK_EQ((int)s.STKP_address, 0);
   CHECK_EQ(s.controlStackLoaded, false);
   CHECK_EQ((int)s.xprogMode, 0);
+  CHECK_EQ(s.xprogNvmBase, (uint32_t)0x010001C0);
+  CHECK_EQ((int)s.xprogEepPageSize, 32);
+  CHECK_EQ((int)s.xprogNvmCmdReg, 0x33);
+  CHECK_EQ((int)s.xprogNvmCsrReg, 0x32);
 }
 
 TEST_CASE(session_defaults_all_bytes_zero_then_defaults) {
@@ -88,6 +96,10 @@ TEST_CASE(session_defaults_all_bytes_zero_then_defaults) {
   CHECK_EQ((int)s.PARAM_DISCHARGEDELAY_VAL, 0);
   CHECK_EQ((int)s.statusLedMask, 0);
   CHECK_EQ((int)s.xprogMode, 0);
+  CHECK_EQ(s.xprogNvmBase, (uint32_t)0x010001C0);
+  CHECK_EQ((int)s.xprogEepPageSize, 32);
+  CHECK_EQ((int)s.xprogNvmCmdReg, 0x33);
+  CHECK_EQ((int)s.xprogNvmCsrReg, 0x32);
   CHECK_EQ((int)s.ispLimpStep, 0);
   CHECK_EQ(s.controlStackLoaded, false);
 }
@@ -118,6 +130,10 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   s.statusLedMask = 0x0F;
   s.controlStackLoaded = true;
   s.xprogMode = 0x55;
+  s.xprogNvmBase = 0x12345678;
+  s.xprogEepPageSize = 0x1234;
+  s.xprogNvmCmdReg = 0xAA;
+  s.xprogNvmCsrReg = 0xBB;
   for (int i = 0; i < 32; i++) s.controlStack[i] = (uint8_t)(0xA0 + i);
 
   sessionInitDefaults(s);
@@ -144,6 +160,10 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   CHECK_EQ((int)s.statusLedMask, 0);
   CHECK_EQ(s.controlStackLoaded, false);
   CHECK_EQ((int)s.xprogMode, 0);
+  CHECK_EQ(s.xprogNvmBase, (uint32_t)0x010001C0);
+  CHECK_EQ((int)s.xprogEepPageSize, 32);
+  CHECK_EQ((int)s.xprogNvmCmdReg, 0x33);
+  CHECK_EQ((int)s.xprogNvmCsrReg, 0x32);
   for (int i = 0; i < 32; i++) CHECK_EQ((int)s.controlStack[i], 0);
 }
 

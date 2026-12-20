@@ -43,6 +43,8 @@ TEST_CASE(frontend_bare_capabilities_and_pin_constants) {
   CHECK_EQ(g_frontendCaps.hasHvFaultSense, false);
   CHECK_EQ(g_frontendCaps.hasUi, false);
   CHECK_EQ(g_frontendCaps.hasClockOut, false);
+  CHECK_EQ(g_frontendCaps.hasTpi, false);
+  CHECK_EQ(g_frontendCaps.hasPdi, false);
   CHECK_EQ((int)BARE_PIN_XTAL, 38);
   CHECK_EQ((int)BARE_PIN_RESET_12V, 39);
   CHECK_EQ((int)BARE_PIN_RESET_LOW, 40);

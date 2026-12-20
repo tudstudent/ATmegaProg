@@ -23,6 +23,8 @@ struct FrontendCaps {
   bool hasHvFaultSense;
   bool hasUi;
   bool hasClockOut;
+  bool hasTpi;
+  bool hasPdi;
 };
 extern const FrontendCaps g_frontendCaps;
 
