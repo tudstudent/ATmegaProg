@@ -266,7 +266,7 @@ uint8_t tpiWriteMemory(Session& s, uint32_t address, const uint8_t* data,
   return tpiPollNvmReady(s);
 }
 
-uint8_t tpiReadMemory(Session& s, uint32_t address, uint8_t* out,
+uint8_t tpiReadMemory(Session&, uint32_t address, uint8_t* out,
                       uint16_t len) {
   tpiSetPointer((uint16_t)(address & 0xFFFF));
   for (uint16_t i = 0; i < len; i++) {
