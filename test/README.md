@@ -67,9 +67,10 @@ test/
 │   ├── test_frontend_shield.cpp  ZIF map, 4053 HV_apply table, hooks, xtalSetup
 │   ├── test_commands_baseline.cpp   general commands golden responses + UI trace hooks
 │   ├── test_commands_general.cpp    parameter compat (1/2-byte), validation, control stack, XPROG_SETMODE, LED hook
-│   ├── hvpp_test_utils.h            shared HVPP trace/decode helpers for the two suites below
+│   ├── hvpp_test_utils.h            shared HVPP trace/decode helpers for the three suites below
 │   ├── test_hvpp_correctness.cpp    HVPP validation/gating, poll timeout, chip erase
 │   ├── test_hvpp_program_sequences.cpp  flash/EEPROM sequencing, fuse/lock BS tables, signature/OSCCAL
+│   ├── test_hvpp_control_stack.cpp  default/uploaded stack, apply mapping (8 ops x 4 byteSels), primitives, stack traces
 │   ├── test_hvpp_hardware_baseline.cpp  HVPP enter/leave/read-sig/program-flash traces,
 │   │                                    bare ISP/HVSP rejection, shield ISP enter/leave, fault
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
@@ -214,9 +215,10 @@ pointed at a real COM port via `SerialTransport`.
   return `[06, 0xC0]` + `STKError` and leave `STKP_address` unchanged.
 * `SET_CONTROL_STACK` requires exactly 33 bytes (cmd + 32), copies the 32
   stack bytes into `Session::controlStack` and sets `controlStackLoaded`
-  (default false); malformed lengths fail without touching stored bytes. The
-  HVPP engine keeps its fixed-pin behavior in this branch (no control-stack
-  use yet).
+  (default false; stored bytes stay zero); malformed lengths fail without
+  touching stored bytes. The HVPP bus engine now uses the uploaded stack when
+  loaded and falls back to the built-in standard default stack otherwise (see
+  the control-stack HVPP engine section below).
 * `CMD_XPROG_SETMODE` (0x51) requires length >= 2, stores `Session::xprogMode`
   and replies `[51, 00]`; malformed → `[51, C0]` + `STKError`. `CMD_XPROG`
   (0x50) remains `STATUS_CMD_UNKNOWN` (0xC9) until the TPI branch.
@@ -234,7 +236,8 @@ pointed at a real COM port via `SerialTransport`.
   (0xC9) and all other command families are unchanged in this branch.
 
 **Hardened HVPP command behavior (locked by `test_hvpp_correctness.cpp`,
-updated hardware baseline tests and Python sim tests):**
+`test_hvpp_program_sequences.cpp`, `test_hvpp_control_stack.cpp`, updated
+hardware baseline tests and Python sim tests):**
 
 * PP-mode gating: every PP data/control command (0x22-0x2C) and
   `LEAVE_PROGMODE_PP` require `Session::progMode == STK_PROGMODE_HVPP` (set by
@@ -260,20 +263,76 @@ updated hardware baseline tests and Python sim tests):**
   flash/EEPROM, program fuse and program lock. ENTER_PP entry wait is unchanged.
 * PROGRAM_FLASH_PP: commit high-address byte comes from the page's start
   address (`startAddress >> 8`), not the incremented `STKP_address`;
-  `STKP_address += size/2`; explicit BS2=LOW before commit;
-  `loadCommand(0x00)` is always sent at the end (even on timeout) to leave
-  flash programming mode; mode bit 0x40 is accepted as a harmless hint.
-* PROGRAM_EEPROM_PP: explicit BS1=LOW and BS2=LOW before commit; always
-  `loadCommand(0x00)` at the end (also on timeout); address increments per
-  byte; commit on mode bit 7 (0xC0 tolerated).
-* PROGRAM_LOCK_PP: explicit BS1=LOW, BS2=LOW before the WR commit pulse.
+  `STKP_address += size/2`; commit uses `loadAddress(high)` for the start high
+  byte (BS2=0, BS1=1) then the stack `kCommitData` low pattern (WR low, XA
+  idle, BS1=BS2=0); `loadCommand(0x00)` is always sent at the end (even on
+  timeout) to leave flash programming mode; mode bit 0x40 is accepted as a
+  harmless hint.
+* PROGRAM_EEPROM_PP: per-byte `loadAddress(low)`, `loadData(low)`,
+  `pageLoad(low)`; commit on mode bit 7 uses the stack `kCommitData` low
+  pattern (BS1=BS2=0, XA idle; 0xC0 tolerated); `loadCommand(0x00)` is always
+  sent at the end (also on timeout); address increments per byte.
+* PROGRAM_LOCK_PP: commit via `commitWrite(pulseWidth, low)` (kCommitData low
+  drives WR low with BS1=BS2=0, XA idle).
 * Fuse/lock BS2/BS1 mapping (ATmega64A datasheet): write fuse index 0 Low
   BS2=0,BS1=0; 1 High BS2=0,BS1=1; 2 Extended BS2=1,BS1=0; after a fuse
-  write BS1=0 and BS2=0 are explicitly restored. Read fuse/lock: index 0 Low
-  BS2=0,BS1=0; 1 High BS2=1,BS1=1; 2 Extended BS2=1,BS1=0; lock BS2=0,BS1=1.
-* `readByte` adds a 1 µs OE settle delay (`halDelayUs(1)`) after OE low
-  before sampling the data bus (trace change covered by fuse/lock read tests
-  and the existing baseline tests).
+  write the stack kDone low pattern is applied to restore BS1=0,BS2=0. Read
+  fuse/lock: index 0 Low BS2=0,BS1=0; 1 High BS2=1,BS1=1 (byteSel ext2);
+  2 Extended BS2=1,BS1=0 (byteSel ext); lock BS2=0,BS1=1 (byteSel high).
+* `readByte` enables read via the stack (kEnableRead byteSel, OE low), waits
+  1 µs OE settle, samples the data bus and ends with kDone low (OE high, BS
+  idle); trace change covered by fuse/lock/control-stack read tests and the
+  existing baseline tests.
+
+**Control-stack-driven HVPP bus engine (locked by
+`test_hvpp_control_stack.cpp` and updated branch-5 trace tests):**
+
+* 32-byte control stack (AVR068 / ScratchMonkey `pp_controlstack`): 8
+  operation groups x 4 byte-select entries (`HVPP_BS_LOW`=0, `HVPP_BS_HIGH`=1,
+  `HVPP_BS_EXT`=2, `HVPP_BS_EXT2`=3): `kLoadAddr`=0, `kLoadData`=4,
+  `kLoadCommand`=8, `kDone`=12, `kCommitData`=16, `kEnableRead`=20,
+  `kPageLoad`=24, `kInit`=28; entry index = group + byteSel.
+* Fallback: `controlStackLoaded == false` (default; `controlStack` stays
+  zero) uses the built-in PROGMEM default stack: `0x0e,0x1e,0x0f,0x1f,
+  0x2e,0x3e,0x2f,0x3f, 0x4e,0x5e,0x4f,0x5f, 0x6e,0x7e,0x6f,0x7f,
+  0x66,0x76,0x67,0x77, 0x6a,0x7a,0x6b,0x7b, 0xbe,0xfd,0x00,0x01,
+  0x00,0x00,0x00,0x00` (standard ATmega8/64/ATmega328). After
+  `SET_CONTROL_STACK` (`controlStackLoaded == true`) the uploaded bytes are
+  used as-is, even when nonstandard; an all-zero uploaded stack drives all 7
+  HVPP controls low (documented, not sanitized).
+* Byte layout (signal levels, not inverted): bit0 BS2, bit1 unused/ignored,
+  bit2 OE, bit3 WR, bit4 BS1, bit5 XA0, bit6 XA1, bit7 PAGEL.
+  `applyHvppControls()` rewrites all 7 control pins on every apply (no stale
+  state; byte selects first, then PAGEL/OE/WR with WR last) and waits 1 µs
+  (ScratchMonkey settle).
+* Primitives (`targets/hvpp.cpp`): `loadCommand` = data output, kLoadCommand
+  low, XTAL pulse; `loadAddress`/`loadData` = data output, kLoadAddr/kLoadData
+  byteSel, XTAL pulse; `pageLoad` = kPageLoad byteSel then kDone byteSel;
+  `commitWrite` = kDone byteSel, kCommitData byteSel, pulse delay (ms or
+  1 µs), kDone byteSel; `readByte` = data input, kLoadData byteSel,
+  kEnableRead byteSel (OE low), 1 µs OE settle, data sample, kDone low (OE
+  high, BS idle).
+* Command byteSel usage (default stack patterns): flash per word
+  `loadAddress(low)`, `loadData(low)`, `loadData(high)`, `pageLoad` high
+  (`0xfd`/`0x7e`), commit `loadAddress(high)` (`0x1e`) then `commitWrite(low)`
+  (`0x6e/0x66/0x6e`), end `loadCommand(0x00)`; EEPROM per byte
+  `loadAddress(low)`/`loadData(low)`/`pageLoad(low)` (`0xbe/0x6e`), commit
+  low; chip erase `commitWrite(pulseWidth, low)`; lock program `commitWrite
+  (pulseWidth, low)`. Read flash/EEPROM keep per-word/per-byte command and
+  address cycles with `readByte(low)` / `readByte(high)`.
+* Fuse/lock byteSel (ATmega64A datasheet BS2/BS1): write fuse index 0 Low
+  low `0x66` BS2=0,BS1=0; 1 High high `0x76` BS2=0,BS1=1; 2 Ext ext `0x67`
+  BS2=1,BS1=0; after commit kDone low (default `0x6e`) restores BS1=BS2=0.
+  Read fuse: index 0 Low low `0x6a` BS2=0,BS1=0; 1 High ext2 `0x7b`
+  BS2=1,BS1=1; 2 Ext ext `0x6b` BS2=1,BS1=0; lock high `0x7a` BS2=0,BS1=1;
+  signature low `0x6a`; OSCCAL high `0x7a`.
+* ENTER_PP/LEAVE_PP pin sequencing is unchanged; `kInit` is not applied on
+  entry because the default kInit bytes are `0x00` (would drive WR/OE/PAGEL
+  active), so the existing safer reset entry sequence is retained.
+* Timing trace change: every `applyHvppControls` adds its 1 µs settle, so a
+  chip erase with RDY high takes 7 µs virtual time (loadCommand 3 µs +
+  commitWrite 4 µs); `ppWaitReady` timeout offsets are unchanged. Branch-5
+  poll/pulse tests assert virtual time/pulse delays accordingly.
 * Chip-erase pulse width, lock/fuse `DelayMs(pulseWidth)` timing, signature
   and OSCCAL reads are covered by the new tests.
 
@@ -317,12 +376,13 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 | `shield` | 32,158 B (`b12558f`) | 1,825 B (`b12558f`) |
 | `bare_atmega64a` | 11,216 B (was 10,338 B at `b12558f`; +544 B over the previous 10,672 B in `fix/hvpp-command-correctness`) | 607 B (was 570 B at `b12558f`; +37 B `Session` state added in `fix/general-params-and-compat`) |
 
-Current sizes after the HVPP-correctness branch (within limits):
+Current sizes after the HVPP control-stack branch (within limits; baselines
+unchanged, no new baseline update needed):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 32,968 B (limit 33,765) | 1,863 B (limit 1,916) |
-| `bare_atmega64a` | 11,216 B (limit 11,776) | 607 B (limit 637) |
+| `shield` | 32,940 B (limit 33,765) | 1,863 B (limit 1,916) |
+| `bare_atmega64a` | 11,234 B (limit 11,776) | 607 B (limit 637) |
 
 Symbol assertions: `bare_atmega64a` must contain none of
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
@@ -335,8 +395,8 @@ and must keep `packageTable`/`HVxPpinsTable`; `shield` must keep
 
 * Pre-existing compiler warnings from untouched `src/` files appear when the
   core is compiled with `-Wall -Wextra`: unused `is_high` (`cmd_isp.cpp`),
-  `fuse` (`cmd_hvpp.cpp`), `synchCycles` (`cmd_hvsp.cpp`) and `o` used
-  uninitialized in `targets/hvsp.cpp::doubleTransfer`. They are not errors
+  `synchCycles` (`cmd_hvsp.cpp`) and `o` used uninitialized in
+  `targets/hvsp.cpp::doubleTransfer`. They are not errors
   (no `-Werror`) and belong to later firmware-cleanup branches.
 * Host tests are signal/register-level (fake HAL), not a gate-level
   simulation; real 12 V switching, dead time and HVPP entry timings still
