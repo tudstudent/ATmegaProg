@@ -73,6 +73,7 @@ test/
 │   ├── test_hvpp_control_stack.cpp  default/uploaded stack, apply mapping (8 ops x 4 byteSels), primitives, stack traces
 │   ├── test_hvpp_timing.cpp         ENTER/LEAVE timing params, RDY wait, read command/page caching
 │   ├── test_hvpp_data_bus.cpp       atomic bare PA0..7 data bus fast path + shield/nonstandard fallbacks
+│   ├── test_isp_protocol.cpp        ISP gating/validation, extended address, page/word modes, polls, SPI_MULTI
 │   ├── test_hvpp_hardware_baseline.cpp  HVPP enter/leave/read-sig/program-flash traces,
 │   │                                    bare ISP/HVSP rejection, shield ISP enter/leave, fault
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
@@ -236,6 +237,87 @@ pointed at a real COM port via `SerialTransport`.
   OK.
 * `SIGN_ON` (`"STK500_2"`), `SET_DEVICE_PARAMETERS`/`OSCCAL`/`FIRMWARE_UPGRADE`
   (0xC9) and all other command families are unchanged in this branch.
+
+**Hardened ISP protocol behavior (locked by `test_isp_protocol.cpp`,
+updated UI-trace baseline and Python sim tests):**
+
+* Frontend split: ISP handlers (`cmd_isp.cpp`), ISP helpers (`isp.cpp`) and
+  the bit-banged SPI driver (`bitbang_spi.cpp`) are compiled only for the
+  shield frontend. The bare HVPP-only build answers every ISP command
+  `0x10-0x1D` with `[cmd, STATUS_CMD_FAILED]`, `STKError = cmd` and no
+  pin/SPI activity; `tools/check_size.py` bare forbidden symbols include
+  `spi_transaction`, `spi_transfer`, `ispLoadExtendedAddress`, `ispPollReady`,
+  `BitBangedSPI`, `virtualSpi`. Shield UI helpers `signatureReadISP` /
+  `signatureReadOLD` still compile/link and work under the hardened
+  validation (synthesized frames set `msgLength` and valid `pollIndex`).
+* Gating: all ISP data/control commands `0x11-0x1D` (including
+  `LEAVE_PROGMODE_ISP`) require `Session::progMode == STK_PROGMODE_ISP`,
+  otherwise `STATUS_CMD_FAILED` + `STKError = cmd` with no pin/SPI activity.
+  `ENTER_PROGMODE_ISP` is not gated; shield behavior unchanged (20 ms delay,
+  reset sync loop, `uiTraceHex(loops, '#')`, `STATUS_CMD_TOUT` on exhausted
+  loops). `targetISP` selection by `currentMCUpackage` unchanged.
+* Validation before any field read/pin/SPI activity (malformed → `0xC0`,
+  `STKError = cmd`, no activity, address/state unchanged): ENTER_ISP >= 12;
+  LEAVE_ISP >= 1; CHIP_ERASE_ISP >= 7 (`eraseDelay` body[1], `pollMethod`
+  body[2], 4 command bytes body[3..6]); PROGRAM_FLASH_ISP >= 10 + even size +
+  `10 + size <= msgLength` (data at 10); READ_FLASH_ISP >= 4 + even size +
+  size <= 272; PROGRAM_EEPROM_ISP >= 10 + `10 + size <= msgLength` (data at
+  10, any size); READ_EEPROM_ISP >= 4 + size <= 272; PROGRAM_FUSE_ISP /
+  PROGRAM_LOCK_ISP >= 5 (4 command bytes body[1..4]); READ_FUSE_ISP /
+  READ_LOCK_ISP / READ_SIGNATURE_ISP / READ_OSCCAL_ISP >= 6 with `pollIndex`
+  body[1] in 1..4; SPI_MULTI >= 4, `4 + numTX <= msgLength`,
+  `3 + numRX <= 275`, `rxStart <= numTX`.
+* Extended address (`ispLoadExtendedAddress`, ScratchMonkey
+  `LoadExtendedAddress`): highBits = `STKP_address >> 16`; when
+  `(highBits >> 8) != (highBits & 0xFF)`, send `[0x4D, 0x00,
+  highBits & 0x7F, 0x00]`, then normalize `STKP_address` high bits to
+  `0x80 | (highBits & 0x7F)` mirrored into both bytes (e.g. word address
+  `0x00010000` → `0x81810000`). No `0x4D` for <=64K word addresses or already
+  mirrored high bytes (e.g. `0x0101`). Called once at start of
+  PROGRAM_FLASH_ISP, READ_FLASH_ISP, PROGRAM_EEPROM_ISP, READ_EEPROM_ISP;
+  crossing `0xFFFF -> 0x10000` mid-loop does not send a mid-loop `0x4D`
+  (ScratchMonkey parity).
+* Program memory (`programMemory`, ScratchMonkey `ProgramMemory`): FLASH
+  sends word pairs `cmd1` then `cmd1 | 0x08` at the same 16-bit address (page
+  and word modes) and increments `STKP_address` by `size/2` words in both
+  modes; EEPROM sends one `cmd1` byte transfer per address and increments by
+  `size` bytes. Page commit when `(mode & 0x81) == 0x81` sends `cmd2` at the
+  captured start address (`startAddress >> 8`, `startAddress & 0xFF`) then
+  `mode >>= 3` maps page bits 4..6 to termination bits 1..3; page mode
+  without write bit has no commit or termination; word mode uses bits 1..3
+  directly. Terminations: bit1 timed `halDelayMs(cmdDelay)`; bit2 value poll
+  via `cmd3` at the start address comparing `pollVal1` (flash, body[8]) or
+  `pollVal2` (EEPROM, body[9]) — if `pollVal == body[10]` (first data byte)
+  only `halDelayMs(cmdDelay)` is done; else bounded poll with timeout
+  `STKP_timeout ? STKP_timeout : 200` ms; bit3 RDY/BSY poll via
+  `ispPollReady` (`0xF0 00 00 00`, nonzero = ready) with timeout
+  `STKP_timeout ? STKP_timeout : 100` ms. All polls use wrap-safe
+  `halMillis()` with a 10 µs gap and respond `STATUS_RDY_BSY_TOUT` +
+  `STKError = cmd` on timeout (very small timeout windows follow millisecond
+  granularity, i.e. expire at the first millis tick >= timeout).
+* CHIP_ERASE_ISP: sends body[3..6]; `pollMethod == 1` uses bounded
+  `ispPollReady(100 ms)` and `STATUS_RDY_BSY_TOUT` on timeout; otherwise
+  delays `eraseDelay` ms when nonzero; success `STATUS_CMD_OK`. Fixes the old
+  `100 * eraseDelay` false-timeout/underflow logic.
+* Read memory: `cmd | 0x08` high-byte transfer at the same address for each
+  flash word (address incremented after the pair); EEPROM one transfer per
+  byte; response body layout unchanged (`[cmd, OK, data..., OK]`, max 272 data
+  → 275 bytes).
+* READ_FUSE_ISP / READ_LOCK_ISP / READ_SIGNATURE_ISP / READ_OSCCAL_ISP send
+  body[2..5] and return the response byte at relative index `pollIndex - 1`
+  (ScratchMonkey `SPITransaction(cmd, pollIndex-1)`); READ_SIGNATURE stores
+  `signature[body[4]]` for body[4] <= 2. Response shape remains
+  `[cmd, OK, value, OK]`; PROGRAM_FUSE/LOCK send body[1..4], wait 20 ms and
+  reply `[cmd, OK, OK]`.
+* SPI_MULTI: sends `numTX` TX bytes; captures up to `numRX` responses starting
+  at transfer index `rxStart` among the TX transfers, then clocks extra zero
+  bytes until `numRX` is captured; response `[cmd, OK, rxCount bytes..., OK]`
+  with `msgLength = 3 + rxCount` (`numRX=0` → `[cmd, OK, OK]`).
+* Shared helpers (`isp.h/cpp`): `spi_transfer` (IDC06 hardware SPI or ZIF40
+  bit-banged), `spi_transaction(sendData, responseIndex=3)` / 4-byte
+  overload, `ispLoadExtendedAddress`, bounded `ispPollReady` / `ispPollValue`.
+  SCK duration, limp-mode software SPI and clock-output hooks are **not**
+  part of this branch.
 
 **Hardened HVPP command behavior (locked by `test_hvpp_correctness.cpp`,
 `test_hvpp_program_sequences.cpp`, `test_hvpp_control_stack.cpp`,
@@ -409,16 +491,17 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 | `shield` | 32,158 B (`b12558f`) | 1,825 B (`b12558f`) |
 | `bare_atmega64a` | 11,216 B (was 10,338 B at `b12558f`; +544 B over the previous 10,672 B in `fix/hvpp-command-correctness`) | 607 B (was 570 B at `b12558f`; +37 B `Session` state added in `fix/general-params-and-compat`) |
 
-Current sizes after the HVPP timing / read-optimization / atomic-bus branch
-(within limits; baselines unchanged, no new baseline update needed):
+Current sizes after the ISP protocol branch (within limits; baselines
+unchanged, no new baseline update needed — bare shrinks because ISP and
+bit-banged SPI are compiled out):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 33,158 B (limit 33,765) | 1,863 B (limit 1,916) |
-| `bare_atmega64a` | 11,464 B (limit 11,776) | 607 B (limit 637) |
+| `shield` | 33,518 B (limit 33,765) | 1,863 B (limit 1,916) |
+| `bare_atmega64a` | 9,350 B (limit 11,776) | 599 B (limit 637) |
 
 Symbol assertions: `bare_atmega64a` must contain none of
-`u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
+`u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize/spi_transaction/spi_transfer/ispLoadExtendedAddress/ispPollReady/BitBangedSPI/virtualSpi`
 and must keep `packageTable`/`HVxPpinsTable`; `shield` must keep
 `signatureTable`, `display`, `u8g2_font_lubB14_tr` and the Timer2 ISR
 (`__vector_39`). Uses PlatformIO's `toolchain-atmelavr` `avr-size`/`avr-nm`
@@ -427,9 +510,9 @@ and must keep `packageTable`/`HVxPpinsTable`; `shield` must keep
 ## Known warnings / limitations
 
 * Pre-existing compiler warnings from untouched `src/` files appear when the
-  core is compiled with `-Wall -Wextra`: unused `is_high` (`cmd_isp.cpp`),
-  `synchCycles` (`cmd_hvsp.cpp`) and `o` used uninitialized in
-  `targets/hvsp.cpp::doubleTransfer`. They are not errors
+  core is compiled with `-Wall -Wextra`: `synchCycles` (`cmd_hvsp.cpp`) and
+  `o` used uninitialized in `targets/hvsp.cpp::doubleTransfer`. They are not
+  errors
   (no `-Werror`) and belong to later firmware-cleanup branches.
 * Host tests are signal/register-level (fake HAL), not a gate-level
   simulation; real 12 V switching, dead time and HVPP entry timings still
