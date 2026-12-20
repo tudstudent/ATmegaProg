@@ -67,6 +67,7 @@ test/
 │   ├── test_frontend_shield.cpp  ZIF map, 4053 HV_apply table, hooks, xtalSetup
 │   ├── test_commands_baseline.cpp   general commands golden responses + UI trace hooks
 │   ├── test_commands_general.cpp    parameter compat (1/2-byte), validation, control stack, XPROG_SETMODE, LED hook
+│   ├── test_hvpp_correctness.cpp    HVPP validation/gating, poll timeout, flash/EEPROM sequencing, fuse/lock BS tables
 │   ├── test_hvpp_hardware_baseline.cpp  HVPP enter/leave/read-sig/program-flash traces,
 │   │                                    bare ISP/HVSP rejection, shield ISP enter/leave, fault
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
@@ -230,13 +231,57 @@ pointed at a real COM port via `SerialTransport`.
 * `SIGN_ON` (`"STK500_2"`), `SET_DEVICE_PARAMETERS`/`OSCCAL`/`FIRMWARE_UPGRADE`
   (0xC9) and all other command families are unchanged in this branch.
 
+**Hardened HVPP command behavior (locked by `test_hvpp_correctness.cpp`,
+updated hardware baseline tests and Python sim tests):**
+
+* PP-mode gating: every PP data/control command (0x22-0x2C) and
+  `LEAVE_PROGMODE_PP` require `Session::progMode == STK_PROGMODE_HVPP` (set by
+  `ENTER_PROGMODE_PP`); otherwise `[cmd, 0xC0]` + `STKError = cmd` with no pin
+  activity. `LEAVE_PROGMODE_PP` outside HVPP mode is rejected (explicit
+  gating); normal enter → leave works.
+* Body-length/field validation before any pin activity: ENTER_PP >= 8
+  (no-package `STATUS_CMD_TOUT` and entry timing unchanged), LEAVE_PP >= 1,
+  CHIP_ERASE_PP >= 3, PROGRAM_FLASH_PP >= 5 (+ even size, `5 + size <=
+  msgLength`, page bit0 required; word mode cleanly rejected with
+  `STATUS_CMD_FAILED`), READ_FLASH_PP >= 3 (+ even size <= 272 so response
+  body <= 275 bytes), PROGRAM_EEPROM_PP >= 5 (+ `5 + size <= msgLength`,
+  page-load or commit bit required; 0xC0 commit-only hosts accepted),
+  READ_EEPROM_PP >= 3 (+ size <= 272), PROGRAM_FUSE_PP >= 5 (+ fuse index
+  0..2), READ_FUSE_PP >= 2 (+ fuse index 0..2), PROGRAM_LOCK_PP >= 5,
+  READ_LOCK_PP/READ_SIGNATURE_PP/READ_OSCCAL_PP >= 2. Malformed requests
+  return `[cmd, 0xC0]`, latch `STKError = cmd`, and leave pins/state untouched.
+* Poll semantics (`targets/hvpp.cpp::ppWaitReady`): `pollTimeoutMs == 0`
+  skips polling and succeeds immediately (no delay even if RDY is low);
+  otherwise RDY is polled every 10 µs until high (immediate OK when already
+  high) or the accumulated wait reaches `pollTimeoutMs * 1000 µs` exactly,
+  then `STATUS_RDY_BSY_TOUT` + `STKError = cmd`. Used by chip erase, program
+  flash/EEPROM, program fuse and program lock. ENTER_PP entry wait is unchanged.
+* PROGRAM_FLASH_PP: commit high-address byte comes from the page's start
+  address (`startAddress >> 8`), not the incremented `STKP_address`;
+  `STKP_address += size/2`; explicit BS2=LOW before commit;
+  `loadCommand(0x00)` is always sent at the end (even on timeout) to leave
+  flash programming mode; mode bit 0x40 is accepted as a harmless hint.
+* PROGRAM_EEPROM_PP: explicit BS1=LOW and BS2=LOW before commit; always
+  `loadCommand(0x00)` at the end (also on timeout); address increments per
+  byte; commit on mode bit 7 (0xC0 tolerated).
+* PROGRAM_LOCK_PP: explicit BS1=LOW, BS2=LOW before the WR commit pulse.
+* Fuse/lock BS2/BS1 mapping (ATmega64A datasheet): write fuse index 0 Low
+  BS2=0,BS1=0; 1 High BS2=0,BS1=1; 2 Extended BS2=1,BS1=0; after a fuse
+  write BS1=0 and BS2=0 are explicitly restored. Read fuse/lock: index 0 Low
+  BS2=0,BS1=0; 1 High BS2=1,BS1=1; 2 Extended BS2=1,BS1=0; lock BS2=0,BS1=1.
+* `readByte` adds a 1 µs OE settle delay (`halDelayUs(1)`) after OE low
+  before sampling the data bus (trace change covered by fuse/lock read tests
+  and the existing baseline tests).
+* Chip-erase pulse width, lock/fuse `DelayMs(pulseWidth)` timing, signature
+  and OSCCAL reads are covered by the new tests.
+
 **Remaining baseline behavior (intentional; later branches):**
 
-* `test_commands_baseline.cpp` / `test_hvpp_hardware_baseline.cpp`: HVPP
-  word mode (`mode bit0 == 0`) is a silent OK no-op; `ENTER_PROGMODE_PP`
-  without a package returns `STATUS_CMD_TOUT`; bare rejects ISP/HVSP enter
-  with `STATUS_CMD_FAILED`; shield `ENTER_PROGMODE_PP` fault path drives HV
-  off and reports `STATUS_CMD_FAILED`.
+* `test_commands_baseline.cpp` / `test_hvpp_hardware_baseline.cpp`:
+  `ENTER_PROGMODE_PP` without a package returns `STATUS_CMD_TOUT`; bare
+  rejects ISP/HVSP enter with `STATUS_CMD_FAILED`; shield
+  `ENTER_PROGMODE_PP` fault path drives HV off and reports
+  `STATUS_CMD_FAILED`.
 * `test_package_db.cpp`: `setupISP(pkg 0)` on the shield drives logical pin 0
   (PORTF bit0); HVSP/Fixture offset mappings as implemented.
 
@@ -268,14 +313,14 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
 | `shield` | 32,158 B (`b12558f`) | 1,825 B (`b12558f`) |
-| `bare_atmega64a` | 10,338 B (`b12558f`) | 607 B (was 570 B at `b12558f`; +37 B `Session` state added in `fix/general-params-and-compat`) |
+| `bare_atmega64a` | 11,216 B (was 10,338 B at `b12558f`; +544 B over the previous 10,672 B in `fix/hvpp-command-correctness`) | 607 B (was 570 B at `b12558f`; +37 B `Session` state added in `fix/general-params-and-compat`) |
 
-Current sizes after the general-params branch (within limits):
+Current sizes after the HVPP-correctness branch (within limits):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 32,556 B (limit 33,765) | 1,863 B (limit 1,916) |
-| `bare_atmega64a` | 10,672 B (limit 10,854) | 607 B (limit 637) |
+| `shield` | 32,968 B (limit 33,765) | 1,863 B (limit 1,916) |
+| `bare_atmega64a` | 11,216 B (limit 11,776) | 607 B (limit 637) |
 
 Symbol assertions: `bare_atmega64a` must contain none of
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
