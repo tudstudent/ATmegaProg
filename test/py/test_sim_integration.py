@@ -225,6 +225,35 @@ class HvppSimTests(unittest.TestCase):
             self.assertTrue(erase.is_ok())
             self.assertTrue(client.transact(s.CMD_LEAVE_PROGMODE_PP, b"").is_ok())
 
+    def test_hvpp_uploaded_control_stack(self) -> None:
+        args = ("--package=10", "--ext=C:0x80:0x80", "--ext=A:0xFF:0x5A")
+        default_stack = bytes([
+            0x0e, 0x1e, 0x0f, 0x1f, 0x2e, 0x3e, 0x2f, 0x3f,
+            0x4e, 0x5e, 0x4f, 0x5f, 0x6e, 0x7e, 0x6f, 0x7f,
+            0x66, 0x76, 0x67, 0x77, 0x6a, 0x7a, 0x6b, 0x7b,
+            0xbe, 0xfd, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+        ])
+        with running_sim("bare", *args) as (_t, client, _p):
+            enter = s.payload_enter_progmode_pp(stab_delay=10, progmode_delay=0,
+                                                latch_cycles=6, toggle_vtg=0,
+                                                power_off_delay=0, reset_delay_ms=0,
+                                                reset_delay_100us=0)
+            self.assertTrue(client.transact(s.CMD_ENTER_PROGMODE_PP, enter).is_ok())
+            self.assertTrue(client.transact(
+                s.CMD_SET_CONTROL_STACK, default_stack).is_ok())
+            self.assertTrue(client.load_address(0x00000100).is_ok())
+            page = s.payload_program_flash_pp_paged(b"\x11\x22\x33\x44", commit=True,
+                                                    last_page=False, poll_timeout_ms=5)
+            self.assertTrue(client.transact(s.CMD_PROGRAM_FLASH_PP, page).is_ok())
+            self.assertEqual(client.transact(
+                s.CMD_READ_SIGNATURE_PP, s.payload_read_signature_pp(0)).payload,
+                b"\x5a")
+            self.assertEqual(client.transact(
+                s.CMD_READ_FUSE_PP, s.payload_read_fuse_pp(1)).payload, b"\x5a")
+            self.assertTrue(client.transact(s.CMD_CHIP_ERASE_PP,
+                                            s.payload_chip_erase_pp(0, 5)).is_ok())
+            self.assertTrue(client.transact(s.CMD_LEAVE_PROGMODE_PP, b"").is_ok())
+
     def test_hvpp_enter_without_package_times_out(self) -> None:
         enter = s.payload_enter_progmode_pp(stab_delay=10, progmode_delay=0,
                                             latch_cycles=6, toggle_vtg=0,

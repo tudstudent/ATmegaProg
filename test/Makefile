@@ -65,7 +65,8 @@ TEST_FILES := \
 	test_commands_general.cpp \
 	test_hvpp_hardware_baseline.cpp \
 	test_hvpp_correctness.cpp \
-	test_hvpp_program_sequences.cpp
+	test_hvpp_program_sequences.cpp \
+	test_hvpp_control_stack.cpp
 TEST_SRCS := $(addprefix $(HOST_DIR)/,$(TEST_FILES))
 
 TEST_BINS := $(BUILD)/host_tests_bare$(EXE) $(BUILD)/host_tests_shield$(EXE)

@@ -165,7 +165,9 @@ TEST_CASE(hvpp_read_size_boundaries_272_accepted) {
 }
 
 TEST_CASE(hvpp_poll_timeout_semantics) {
-  // Chip erase is used as the vehicle: loadCommand adds 2 us, pulse 1 us.
+  // Chip erase is used as the vehicle. With the default control stack every
+  // applyHvppControls() settles 1 us: loadCommand = apply 1 + 2 XTAL us =
+  // 3 us, commitWrite = 3 applies + 1 us pulse = 4 us -> 7 us total.
   Session s = preparedPp(true);
 
   // RDY already high -> immediate OK, no poll delays.
@@ -174,7 +176,7 @@ TEST_CASE(hvpp_poll_timeout_semantics) {
   std::vector<uint8_t> out = testutil::send(s, 0x90, {CMD_CHIP_ERASE_PP, 0, 5});
   expectSimpleResponse(out, 0x90, CMD_CHIP_ERASE_PP, STATUS_CMD_OK);
   CHECK(!cmdtest::hasEvent(hosthal::EventType::DelayUs, 10));
-  CHECK_EQ(hosthal::nowUs() - t0, (uint64_t)3);  // loadCommand 2 us + pulse 1 us
+  CHECK_EQ(hosthal::nowUs() - t0, (uint64_t)7);  // loadCommand 3 us + commitWrite 4 us
 
   // pollTimeout == 0 with RDY low -> OK immediately, no polling/delay.
   driveRdy(false);
@@ -184,7 +186,7 @@ TEST_CASE(hvpp_poll_timeout_semantics) {
   expectSimpleResponse(out, 0x91, CMD_CHIP_ERASE_PP, STATUS_CMD_OK);
   CHECK_EQ((int)s.STKError, 0);
   CHECK(!cmdtest::hasEvent(hosthal::EventType::DelayUs, 10));
-  CHECK_EQ(hosthal::nowUs() - t0, (uint64_t)3);
+  CHECK_EQ(hosthal::nowUs() - t0, (uint64_t)7);
   int wrLow = findPinWrite(kLpWr, false);
   CHECK(wrLow >= 0);
   CHECK(findPinWrite(kLpWr, true, (size_t)(wrLow + 1)) > wrLow);
@@ -200,7 +202,7 @@ TEST_CASE(hvpp_poll_timeout_semantics) {
     if (!d.is_ms && d.value == 10) delay10++;
   }
   CHECK_EQ(delay10, 300);
-  CHECK_EQ(hosthal::nowUs() - t0, (uint64_t)(2 + 1 + 3000));
+  CHECK_EQ(hosthal::nowUs() - t0, (uint64_t)(7 + 3000));
 
   // RDY becomes high mid-poll -> OK before the timeout; with virtual time the
   // fake HAL cannot change RDY asynchronously, so verify RDY high with a
@@ -222,10 +224,11 @@ TEST_CASE(hvpp_chip_erase_pulse_width_and_timeout) {
   CHECK(wrLow >= 0);
   CHECK(wrHigh > wrLow);
   const std::vector<hosthal::Event>& ev = hosthal::events();
-  if (wrLow >= 0 && (size_t)(wrLow + 1) < ev.size()) {
-    CHECK(ev[wrLow + 1].type == hosthal::EventType::DelayMs);
-    CHECK_EQ((int)ev[wrLow + 1].a, 2);
+  bool sawPulseMs = false;
+  for (size_t i = (size_t)wrLow + 1; i < (size_t)wrHigh && i < ev.size(); i++) {
+    if (ev[i].type == hosthal::EventType::DelayMs && ev[i].a == 2) sawPulseMs = true;
   }
+  CHECK(sawPulseMs);
   // First XTAL op is loadCommand(0x80), then WR pulse.
   std::vector<int> ops = xtalRises();
   CHECK_EQ((size_t)ops.size(), (size_t)1);

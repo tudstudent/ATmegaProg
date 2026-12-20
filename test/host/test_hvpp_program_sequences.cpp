@@ -46,12 +46,17 @@ TEST_CASE(hvpp_program_flash_uses_start_address_and_always_leaves_mode) {
   int wrHigh = findPinWrite(kLpWr, true, wrLow + 1);
   CHECK(wrLow >= 0);
   CHECK(wrHigh > wrLow);
-  // Pulse width 0 -> 1 us delay between WR low and high.
+  // Pulse width 0: two 1 us delays between WR low and high (the apply settle
+  // after kCommitData and the commit pulse delay itself), no ms delay.
   const std::vector<hosthal::Event>& ev = hosthal::events();
-  if (wrLow >= 0 && (size_t)(wrLow + 1) < ev.size()) {
-    CHECK(ev[wrLow + 1].type == hosthal::EventType::DelayUs);
-    CHECK_EQ((int)ev[wrLow + 1].a, 1);
+  int pulseUs1 = 0;
+  bool pulseMs = false;
+  for (size_t i = (size_t)wrLow + 1; i < (size_t)wrHigh && i < ev.size(); i++) {
+    if (ev[i].type == hosthal::EventType::DelayUs && ev[i].a == 1) pulseUs1++;
+    if (ev[i].type == hosthal::EventType::DelayMs) pulseMs = true;
   }
+  CHECK_EQ(pulseUs1, 2);
+  CHECK(!pulseMs);
   // XTAL ops before commit: command 0x10, word0 addr/data lo/hi,
   // word1 addr/data lo/hi, then high-address load using START address >> 8.
   std::vector<int> ops = xtalRises(0, (size_t)wrLow);
@@ -242,12 +247,15 @@ TEST_CASE(hvpp_fuse_program_bs_table_and_restore) {
       testutil::send(s, 0xE4, {CMD_PROGRAM_FUSE_PP, 0, 0xE2, 4, 5});
   expectSimpleResponse(out, 0xE4, CMD_PROGRAM_FUSE_PP, STATUS_CMD_OK);
   int wrLow = findPinWrite(kLpWr, false);
+  int wrHigh = findPinWrite(kLpWr, true, wrLow + 1);
   const std::vector<hosthal::Event>& ev = hosthal::events();
   CHECK(wrLow >= 0);
-  if (wrLow >= 0 && (size_t)(wrLow + 1) < ev.size()) {
-    CHECK(ev[wrLow + 1].type == hosthal::EventType::DelayMs);
-    CHECK_EQ((int)ev[wrLow + 1].a, 4);
+  CHECK(wrHigh > wrLow);
+  bool sawPulseMs = false;
+  for (size_t i = (size_t)wrLow + 1; i < (size_t)wrHigh && i < ev.size(); i++) {
+    if (ev[i].type == hosthal::EventType::DelayMs && ev[i].a == 4) sawPulseMs = true;
   }
+  CHECK(sawPulseMs);
 }
 
 TEST_CASE(hvpp_fuse_read_bs_table_and_oe_settle) {
@@ -326,12 +334,15 @@ TEST_CASE(hvpp_lock_program_and_read_bs_levels) {
   out = testutil::send(s, 0x62, {CMD_PROGRAM_LOCK_PP, 0, 0xFE, 3, 5});
   expectSimpleResponse(out, 0x62, CMD_PROGRAM_LOCK_PP, STATUS_CMD_OK);
   wrLow = findPinWrite(kLpWr, false);
+  wrHigh = findPinWrite(kLpWr, true, wrLow + 1);
   const std::vector<hosthal::Event>& ev = hosthal::events();
   CHECK(wrLow >= 0);
-  if (wrLow >= 0 && (size_t)(wrLow + 1) < ev.size()) {
-    CHECK(ev[wrLow + 1].type == hosthal::EventType::DelayMs);
-    CHECK_EQ((int)ev[wrLow + 1].a, 3);
+  CHECK(wrHigh > wrLow);
+  bool sawPulseMs = false;
+  for (size_t i = (size_t)wrLow + 1; i < (size_t)wrHigh && i < ev.size(); i++) {
+    if (ev[i].type == hosthal::EventType::DelayMs && ev[i].a == 3) sawPulseMs = true;
   }
+  CHECK(sawPulseMs);
 }
 
 TEST_CASE(hvpp_signature_and_osccal_reads_and_index_handling) {

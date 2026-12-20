@@ -66,16 +66,19 @@ TEST_CASE(commands_hvpp_program_flash_page_trace) {
   // WR is high after enter; count edges from initial high level.
   CHECK_EQ(countBitTransitions(wrPort, wrMask, 0, (size_t)-1, true), 2);  // 1 commit pulse
   CHECK(!hasEvent(hosthal::EventType::DelayUs, 10));       // RDY high: no poll loop
-  // commitWrite with pulseWidth 0 uses a 1 us delay between WR low and high.
+  // commitWrite with pulseWidth 0 uses a 1 us pulse delay between WR low and
+  // high; the stack-driven commit also settles 1 us after applying kCommitData,
+  // so two 1 us delays appear between the WR edges.
   int wrLow = findPortWrite(wrPort, wrMask, 0);
   CHECK(wrLow >= 0);
+  int wrHigh = findPortWrite(wrPort, wrMask, wrMask, (size_t)wrLow + 1);
+  CHECK(wrHigh > wrLow);
   const std::vector<hosthal::Event>& ev = hosthal::events();
-  if (wrLow >= 0 && (size_t)wrLow + 2 < ev.size()) {
-    CHECK(ev[wrLow + 1].type == hosthal::EventType::DelayUs);
-    CHECK_EQ((int)ev[wrLow + 1].a, 1);
-    CHECK(ev[wrLow + 2].type == hosthal::EventType::PortWrite);
-    CHECK_EQ((int)(ev[wrLow + 2].b & wrMask), (int)wrMask);
+  int us1 = 0;
+  for (size_t i = (size_t)wrLow + 1; i < (size_t)wrHigh && i < ev.size(); i++) {
+    if (ev[i].type == hosthal::EventType::DelayUs && ev[i].a == 1) us1++;
   }
+  CHECK_EQ(us1, 2);
 
   // Hardened: word mode (mode bit0 == 0) is unsupported and cleanly
   // rejected before any pin activity; address is unchanged.
