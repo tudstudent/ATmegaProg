@@ -1,11 +1,13 @@
 # Host-side tests for the portable ATmegaProg core (protocol/programmer/
 # targets/frontends) compiled with the host g++ against test/host fake HAL.
 #
-#   make            build host_tests_{bare,shield}
+#   make            build host_tests_{bare,shield} and sim_main_{bare,shield}
 #   make check      run both C++ test binaries
 #   make clean      remove build/
 #
 # Run from test/ (or `make -C test ...`). No network, no PlatformIO needed.
+# Python integration tests + firmware size gate are wrapped by
+# test/run_host_tests.ps1 (or run manually, see test/README.md).
 
 CXX ?= g++
 CXXFLAGS ?= -std=c++11 -Wall -Wextra -O1 -g
@@ -64,14 +66,17 @@ TEST_FILES := \
 TEST_SRCS := $(addprefix $(HOST_DIR)/,$(TEST_FILES))
 
 TEST_BINS := $(BUILD)/host_tests_bare$(EXE) $(BUILD)/host_tests_shield$(EXE)
+SIM_BINS := $(BUILD)/sim_main_bare$(EXE) $(BUILD)/sim_main_shield$(EXE)
 
 HOST_INCLUDES := -I$(SRC_DIR) -I$(HOST_DIR)
 
-.PHONY: all check clean host_tests
+.PHONY: all check clean host_tests sim_main
 
-all: host_tests
+all: host_tests sim_main
 
 host_tests: $(TEST_BINS)
+
+sim_main: $(SIM_BINS)
 
 # ---- C++ unit test binaries -------------------------------------------------
 $(BUILD)/host_tests_bare$(EXE): $(CORE_SRCS) $(CORE_HDRS) $(HOST_LIB_SRCS) $(TEST_SRCS) $(HOST_HDRS)
@@ -81,6 +86,15 @@ $(BUILD)/host_tests_bare$(EXE): $(CORE_SRCS) $(CORE_HDRS) $(HOST_LIB_SRCS) $(TES
 $(BUILD)/host_tests_shield$(EXE): $(CORE_SRCS) $(CORE_HDRS) $(HOST_LIB_SRCS) $(TEST_SRCS) $(HOST_HDRS)
 	@$(MKDIR_BUILD)
 	$(CXX) $(CXXFLAGS) -DATMEGAPROG_FRONTEND=1 $(HOST_INCLUDES) $(CORE_SRCS) $(HOST_LIB_SRCS) $(TEST_SRCS) -o $@
+
+# ---- Host firmware simulators ----------------------------------------------
+$(BUILD)/sim_main_bare$(EXE): $(CORE_SRCS) $(CORE_HDRS) $(HOST_LIB_SRCS) $(HOST_DIR)/sim_main.cpp $(HOST_HDRS)
+	@$(MKDIR_BUILD)
+	$(CXX) $(CXXFLAGS) -DATMEGAPROG_FRONTEND=2 $(HOST_INCLUDES) $(CORE_SRCS) $(HOST_LIB_SRCS) $(HOST_DIR)/sim_main.cpp -o $@
+
+$(BUILD)/sim_main_shield$(EXE): $(CORE_SRCS) $(CORE_HDRS) $(HOST_LIB_SRCS) $(HOST_DIR)/sim_main.cpp $(HOST_HDRS)
+	@$(MKDIR_BUILD)
+	$(CXX) $(CXXFLAGS) -DATMEGAPROG_FRONTEND=1 $(HOST_INCLUDES) $(CORE_SRCS) $(HOST_LIB_SRCS) $(HOST_DIR)/sim_main.cpp -o $@
 
 # ---- Run C++ tests ----------------------------------------------------------
 check: $(TEST_BINS)
