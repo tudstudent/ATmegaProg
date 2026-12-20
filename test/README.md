@@ -73,7 +73,10 @@ test/
 │   ├── test_hvpp_control_stack.cpp  default/uploaded stack, apply mapping (8 ops x 4 byteSels), primitives, stack traces
 │   ├── test_hvpp_timing.cpp         ENTER/LEAVE timing params, RDY wait, read command/page caching
 │   ├── test_hvpp_data_bus.cpp       atomic bare PA0..7 data bus fast path + shield/nonstandard fallbacks
-│   ├── test_isp_protocol.cpp        ISP gating/validation, extended address, page/word modes, polls, SPI_MULTI
+│   ├── isp_test_utils.h             shared ISP trace/response/session helpers for the three suites below
+│   ├── test_isp_validation.cpp      ISP gating, bare rejection/compile-out, body/pollIndex validation
+│   ├── test_isp_program_read.cpp    extended address, flash/EEPROM modes/commit/polls, read bounds
+│   ├── test_isp_multi_poll.cpp      chip erase, fuse/lock/signature/OSCCAL pollIndex, SPI_MULTI, UI helpers
 │   ├── test_hvpp_hardware_baseline.cpp  HVPP enter/leave/read-sig/program-flash traces,
 │   │                                    bare ISP/HVSP rejection, shield ISP enter/leave, fault
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
@@ -238,8 +241,9 @@ pointed at a real COM port via `SerialTransport`.
 * `SIGN_ON` (`"STK500_2"`), `SET_DEVICE_PARAMETERS`/`OSCCAL`/`FIRMWARE_UPGRADE`
   (0xC9) and all other command families are unchanged in this branch.
 
-**Hardened ISP protocol behavior (locked by `test_isp_protocol.cpp`,
-updated UI-trace baseline and Python sim tests):**
+**Hardened ISP protocol behavior (locked by `test_isp_validation.cpp`,
+`test_isp_program_read.cpp`, `test_isp_multi_poll.cpp`, updated UI-trace
+baseline and Python sim tests):**
 
 * Frontend split: ISP handlers (`cmd_isp.cpp`), ISP helpers (`isp.cpp`) and
   the bit-banged SPI driver (`bitbang_spi.cpp`) are compiled only for the
