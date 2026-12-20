@@ -26,7 +26,8 @@ const FrontendCaps g_frontendCaps = {
   false,  // hasUi
   false,  // hasClockOut
   true,   // hasTpi          XPROG header D41/D42/D43, external VCC
-  true    // hasPdi          XPROG header D41/D42, external 3.3 V + level shift
+  true,   // hasPdi          XPROG header D41/D42, external 3.3 V + level shift
+  true    // hasUpdi         XPROG header DATA D42 only, external target VCC
 };
 
 // Release all extended protocol pins (D41-D53 and A8/A9) to inputs low,

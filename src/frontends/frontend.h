@@ -25,6 +25,7 @@ struct FrontendCaps {
   bool hasClockOut;
   bool hasTpi;
   bool hasPdi;
+  bool hasUpdi;
 };
 extern const FrontendCaps g_frontendCaps;
 
