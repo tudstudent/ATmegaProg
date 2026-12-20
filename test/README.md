@@ -71,6 +71,8 @@ test/
 │   ├── test_hvpp_correctness.cpp    HVPP validation/gating, poll timeout, chip erase
 │   ├── test_hvpp_program_sequences.cpp  flash/EEPROM sequencing, fuse/lock BS tables, signature/OSCCAL
 │   ├── test_hvpp_control_stack.cpp  default/uploaded stack, apply mapping (8 ops x 4 byteSels), primitives, stack traces
+│   ├── test_hvpp_timing.cpp         ENTER/LEAVE timing params, RDY wait, read command/page caching
+│   ├── test_hvpp_data_bus.cpp       atomic bare PA0..7 data bus fast path + shield/nonstandard fallbacks
 │   ├── test_hvpp_hardware_baseline.cpp  HVPP enter/leave/read-sig/program-flash traces,
 │   │                                    bare ISP/HVSP rejection, shield ISP enter/leave, fault
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
@@ -236,8 +238,9 @@ pointed at a real COM port via `SerialTransport`.
   (0xC9) and all other command families are unchanged in this branch.
 
 **Hardened HVPP command behavior (locked by `test_hvpp_correctness.cpp`,
-`test_hvpp_program_sequences.cpp`, `test_hvpp_control_stack.cpp`, updated
-hardware baseline tests and Python sim tests):**
+`test_hvpp_program_sequences.cpp`, `test_hvpp_control_stack.cpp`,
+`test_hvpp_timing.cpp`, `test_hvpp_data_bus.cpp`, updated hardware baseline
+tests and Python sim tests):**
 
 * PP-mode gating: every PP data/control command (0x22-0x2C) and
   `LEAVE_PROGMODE_PP` require `Session::progMode == STK_PROGMODE_HVPP` (set by
@@ -318,21 +321,51 @@ hardware baseline tests and Python sim tests):**
   (`0x6e/0x66/0x6e`), end `loadCommand(0x00)`; EEPROM per byte
   `loadAddress(low)`/`loadData(low)`/`pageLoad(low)` (`0xbe/0x6e`), commit
   low; chip erase `commitWrite(pulseWidth, low)`; lock program `commitWrite
-  (pulseWidth, low)`. Read flash/EEPROM keep per-word/per-byte command and
-  address cycles with `readByte(low)` / `readByte(high)`.
+  (pulseWidth, low)`. Read flash/EEPROM load the read command once
+  (`0x02` / `0x03`) and cache the address high byte per 256-address page
+  (prevPage sentinel `0x100`, so first page high `0xFF` is loaded; reloaded on
+  page change such as `0x00FF -> 0x0100`); per word/byte `loadAddress(low)`
+  then `readByte` (flash low+high, EEPROM low). Zero-size reads stay bus
+  no-ops with the same 3-byte body; data/response/`STKP_address` behavior is
+  unchanged.
 * Fuse/lock byteSel (ATmega64A datasheet BS2/BS1): write fuse index 0 Low
   low `0x66` BS2=0,BS1=0; 1 High high `0x76` BS2=0,BS1=1; 2 Ext ext `0x67`
   BS2=1,BS1=0; after commit kDone low (default `0x6e`) restores BS1=BS2=0.
   Read fuse: index 0 Low low `0x6a` BS2=0,BS1=0; 1 High ext2 `0x7b`
   BS2=1,BS1=1; 2 Ext ext `0x6b` BS2=1,BS1=0; lock high `0x7a` BS2=0,BS1=1;
   signature low `0x6a`; OSCCAL high `0x7a`.
-* ENTER_PP/LEAVE_PP pin sequencing is unchanged; `kInit` is not applied on
-  entry because the default kInit bytes are `0x00` (would drive WR/OE/PAGEL
-  active), so the existing safer reset entry sequence is retained.
+* ENTER_PP timing (fields in protocol ms unless noted): `powerOffDelay` is
+  honored only when the frontend drives target VCC (`g_frontendCaps.drivesVcc`
+  true, shield): explicit VCC1/VCC2 low, `DelayMs(powerOffDelay)` if nonzero,
+  VCC high. On bare (`drivesVcc` false, VCC permanently supplied by GPP CH2)
+  VCC toggling and `powerOffDelay` are skipped entirely. `stabDelay` adds
+  `DelayMs(stabDelay)` when nonzero after the always-kept 100 µs power-up
+  stabilization (both frontends). `progModeDelay` and `toggleVtg` are parsed
+  and stored but unused (ScratchMonkey ignores them too). Ordering preserved:
+  RESET low -> VCC on -> 100 µs + stabDelay -> >=6 XTAL pulses -> `frontendHvOn`
+  (2 µs D40-off dead time) -> 10 µs -> HV fault check -> `resetDelayMs` ->
+  `resetDelayUs * 10 µs` -> WR/OE high -> 50 ms (5000 x 10 µs) RDY wait ->
+  progMode set/response. `kInit` is not applied on entry (default kInit `0x00`
+  would drive WR/OE/PAGEL active); reset/HV sequencing is otherwise retained.
+* LEAVE_PP timing: body `[cmd, stabDelay, resetDelayMs]`; `resetDelayMs`
+  (byte 2) is honored when `msgLength >= 3` as `DelayMs(resetDelayMs)` (if
+  nonzero) after HvOff/setupHVxP(false)/disconnect/`progMode = NONE` and before
+  OK. Short frames (min length 1 kept, including len 2) treat `resetDelayMs`
+  as 0; byte 1 (`stabDelay`) is unused.
+* Atomic data-bus fast path (`frontendFastDataMode/Write/Read` in
+  `frontends/frontend.h`): on the bare fixture (`Session::HVPP.DATA` exactly
+  logical 1..8 = PA0..PA7) `dataMode(OUTPUT)` is one `DdrWrite` `0xFF`,
+  `dataMode(INPUT)` is one DDR clear + one port clear, `dataWrite` is one
+  atomic `PortWrite` of the full byte (no intermediate per-bit states), and
+  `dataRead` samples PINA once. `HAL_INPUT_PULLUP`, nonstandard data-pin lists
+  and the shield frontend (data pins spread/permuted across ports) return
+  false from the hooks and keep the per-pin `zifMode/zifWrite/zifRead` fallback
+  (unchanged outputs and modes; shield still emits 8 per-pin DDR/port events).
 * Timing trace change: every `applyHvppControls` adds its 1 µs settle, so a
   chip erase with RDY high takes 7 µs virtual time (loadCommand 3 µs +
   commitWrite 4 µs); `ppWaitReady` timeout offsets are unchanged. Branch-5
-  poll/pulse tests assert virtual time/pulse delays accordingly.
+  poll/pulse tests assert virtual time/pulse delays accordingly; branch-6
+  control-stack tests pass unchanged with the bare atomic bus.
 * Chip-erase pulse width, lock/fuse `DelayMs(pulseWidth)` timing, signature
   and OSCCAL reads are covered by the new tests.
 
@@ -376,13 +409,13 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 | `shield` | 32,158 B (`b12558f`) | 1,825 B (`b12558f`) |
 | `bare_atmega64a` | 11,216 B (was 10,338 B at `b12558f`; +544 B over the previous 10,672 B in `fix/hvpp-command-correctness`) | 607 B (was 570 B at `b12558f`; +37 B `Session` state added in `fix/general-params-and-compat`) |
 
-Current sizes after the HVPP control-stack branch (within limits; baselines
-unchanged, no new baseline update needed):
+Current sizes after the HVPP timing / read-optimization / atomic-bus branch
+(within limits; baselines unchanged, no new baseline update needed):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 32,940 B (limit 33,765) | 1,863 B (limit 1,916) |
-| `bare_atmega64a` | 11,234 B (limit 11,776) | 607 B (limit 637) |
+| `shield` | 33,158 B (limit 33,765) | 1,863 B (limit 1,916) |
+| `bare_atmega64a` | 11,464 B (limit 11,776) | 607 B (limit 637) |
 
 Symbol assertions: `bare_atmega64a` must contain none of
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
