@@ -55,9 +55,21 @@ struct Session {
   uint8_t PARAM_VADJUST_VAL;          // default 50
   uint8_t PARAM_OSC_PSCALE_VAL;       // default 1
   uint8_t PARAM_OSC_CMATCH_VAL;       // default 80
-  uint8_t PARAM_SCK_DURATION_VAL;     // default 4
   uint8_t PARAM_RESET_POLARITY_VAL;   // default 1
   uint8_t PARAM_CONTROLLER_INIT_VAL;  // default 0
+  uint8_t PARAM_DISCHARGEDELAY_VAL;   // default 0 (STK600 TPI param, stored only)
+  uint8_t statusLedMask;              // default 0 (PARAM_SCRATCHMONKEY_STATUS_LEDS latch)
+  uint16_t PARAM_SCK_DURATION_VAL;    // default 4; SET 0x98 = 1 byte (zero-extended),
+                                      // SET 0xC0 = 2 bytes (hi,lo); GET 0x98 returns low byte
+
+  /* ---- STK500/STK600 control stack (CMD_SET_CONTROL_STACK, 32 bytes) ----
+     Stored for the HVPP engine; this branch does not use it yet (the HVPP
+     engine keeps its fixed-pin behavior). controlStackLoaded records that a
+     valid 33-byte command was received so a later branch can fall back to
+     the fixed-pin sequences when the host never sent a stack. */
+  uint8_t controlStack[32];
+  bool controlStackLoaded;            // default false
+  uint8_t xprogMode;                  // default 0 (CMD_XPROG_SETMODE; CMD_XPROG not yet handled)
 
   /* ---- Engine / target state ---- */
   uint8_t ZIF40_PIN_RESET;

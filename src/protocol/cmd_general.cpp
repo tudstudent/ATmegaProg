@@ -3,15 +3,41 @@
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
   General STK500v2 commands: SIGN_ON, SET/GET_PARAMETER,
-  SET_DEVICE_PARAMETERS, OSCCAL, LOAD_ADDRESS, FIRMWARE_UPGRADE and
-  SET_CONTROL_STACK. Split mechanically from the former command chain.
+  SET_DEVICE_PARAMETERS, OSCCAL, LOAD_ADDRESS, FIRMWARE_UPGRADE,
+  SET_CONTROL_STACK and XPROG_SETMODE.
+
+  Parameter compatibility notes:
+  - SCRATCHMONKEY_STATUS_LEDS (0x2A), DISCHARGEDELAY (0xA4) and
+    STATUS_TGT_CONN (0xA1) are STK600/ScratchMonkey vendor extensions.
+  - Parameters >= 0xC0 are 2-byte parameters (big-endian hi, lo). Only
+    PARAM2_SCK_DURATION is implemented here; other 2-byte IDs fail.
+  - Unknown parameters now return STATUS_CMD_FAILED (0xC0), not the old
+    STATUS_SET_PARAM_MISSING (0x82) / silent OK-0 behavior.
 */
+
+#include <string.h>
 
 #include "../V2commands.h"
 #include "../app/version.h"
 #include "../hal/ui.h"
 #include "../programmer/session.h"
 #include "commands_internal.h"
+
+namespace {
+
+// Reply [cmd, status] for the current command, keeping msgBuffer[0] as-is.
+void respondStatus(Session& s, uint8_t status) {
+  s.msgLength = 2;
+  s.msgBuffer[1] = status;
+}
+
+// Command failed: latch STKError to the command byte and reply STATUS_CMD_FAILED.
+void respondFailed(Session& s) {
+  s.STKError = s.msgBuffer[0];
+  respondStatus(s, STATUS_CMD_FAILED);
+}
+
+}  // namespace
 
 void handleSignOn(Session& s) {
   s.STKError = 0;
@@ -31,90 +57,152 @@ void handleSignOn(Session& s) {
 }
 
 void handleSetParameter(Session& s) {
-  uint8_t ins = s.msgBuffer[1];
-  uint8_t val = 0;
-  uiTraceParam(s, ins);
-  uint8_t result = STATUS_CMD_OK;
-  val = s.msgBuffer[2];
-  switch (ins) {
-    case PARAM_VTARGET:
-      s.PARAM_VTARGET_VAL = val;
-      break;
-    case PARAM_VADJUST:
-      s.PARAM_VADJUST_VAL = val;
-      break;
-    case PARAM_OSC_PSCALE:
-      s.PARAM_OSC_PSCALE_VAL = val;
-      break;
-    case PARAM_OSC_CMATCH:
-      s.PARAM_OSC_CMATCH_VAL = val;
-      break;
-    case PARAM_SCK_DURATION:
-      s.PARAM_SCK_DURATION_VAL = val;
-      break;
-    case PARAM_RESET_POLARITY:
-      s.PARAM_RESET_POLARITY_VAL = val;
-      break;
-    case PARAM_CONTROLLER_INIT:
-      s.PARAM_CONTROLLER_INIT_VAL = val;
-      break;
-    default:
-      result = STATUS_SET_PARAM_MISSING;
-      s.STKError = s.msgBuffer[0];
+  // Body: cmd, param [, value] or [, value_hi, value_lo] for param >= 0xC0.
+  if (s.msgLength < 2) {
+    respondFailed(s);
+    return;
+  }
+  const uint8_t param = s.msgBuffer[1];
+  uiTraceParam(s, param);
+
+  const bool twoByteParam = (param >= 0xC0);
+  const uint16_t valueLength = twoByteParam ? 4 : 3;
+  if (s.msgLength < valueLength) {
+    // Truncated value: validate before reading msgBuffer[2..3].
+    respondFailed(s);
+    return;
   }
 
-   s.msgLength = 2;
-   s.msgBuffer[1] = result;
+  const uint16_t value = twoByteParam
+      ? (uint16_t)(((uint16_t)s.msgBuffer[2] << 8) | s.msgBuffer[3])
+      : (uint16_t)s.msgBuffer[2];
+
+  switch (param) {
+    case PARAM_VTARGET:
+      s.PARAM_VTARGET_VAL = (uint8_t)value;   // permissive; bare VCC is external
+      break;
+    case PARAM_VADJUST:
+      s.PARAM_VADJUST_VAL = (uint8_t)value;
+      break;
+    case PARAM_OSC_PSCALE:
+      s.PARAM_OSC_PSCALE_VAL = (uint8_t)value;
+      break;
+    case PARAM_OSC_CMATCH:
+      s.PARAM_OSC_CMATCH_VAL = (uint8_t)value;
+      break;
+    case PARAM_SCK_DURATION:
+      // 1-byte form: replace the value (zero-extended into the uint16 storage).
+      s.PARAM_SCK_DURATION_VAL = value;
+      break;
+    case PARAM2_SCK_DURATION:
+      // STK600 2-byte form: full 16-bit SCK duration.
+      s.PARAM_SCK_DURATION_VAL = value;
+      break;
+    case PARAM_RESET_POLARITY:
+      s.PARAM_RESET_POLARITY_VAL = (uint8_t)value;
+      break;
+    case PARAM_CONTROLLER_INIT:
+      s.PARAM_CONTROLLER_INIT_VAL = (uint8_t)value;
+      break;
+    case PARAM_DISCHARGEDELAY:
+      // STK600/ScratchMonkey TPI parameter: stored only (no TPI engine yet).
+      s.PARAM_DISCHARGEDELAY_VAL = (uint8_t)value;
+      break;
+    case PARAM_SCRATCHMONKEY_STATUS_LEDS:
+      // Vendor status LED mask; UI maps PGM/ERR/RDY/VFY onto the shield LEDs.
+      s.statusLedMask = (uint8_t)value;
+      uiStatusLeds(s, (uint8_t)value);
+      break;
+    default:
+      respondFailed(s);
+      return;
+  }
+
+  respondStatus(s, STATUS_CMD_OK);
 }
 
 void handleGetParameter(Session& s) {
-  uint8_t ins = s.msgBuffer[1];
-  uint8_t val = 0;
-  uiTraceParam(s, ins);
-  switch (ins) {
+  if (s.msgLength < 2) {
+    respondFailed(s);
+    return;
+  }
+  const uint8_t param = s.msgBuffer[1];
+  uiTraceParam(s, param);
+
+  // 2-byte parameter: 4-byte response body [cmd, OK, hi, lo].
+  if (param == PARAM2_SCK_DURATION) {
+    s.msgLength = 4;
+    s.msgBuffer[1] = STATUS_CMD_OK;
+    s.msgBuffer[2] = (uint8_t)(s.PARAM_SCK_DURATION_VAL >> 8);
+    s.msgBuffer[3] = (uint8_t)(s.PARAM_SCK_DURATION_VAL & 0xFF);
+    return;
+  }
+
+  uint8_t value = 0;
+  switch (param) {
     case PARAM_BUILD_NUMBER_LOW:  // 0x80
-      val = PARAM_BUILD_NUMBER_LOW_VAL;
+      value = PARAM_BUILD_NUMBER_LOW_VAL;
       break;
     case PARAM_BUILD_NUMBER_HIGH: // 0x81
-      val = PARAM_BUILD_NUMBER_HIGH_VAL;
+      value = PARAM_BUILD_NUMBER_HIGH_VAL;
       break;
     case PARAM_HW_VER:            // 0x90
-      val = HWVERSION;
+      value = HWVERSION;
       break;
     case PARAM_SW_MAJOR:          // 0x91
-      val = SWMAJOR;
+      value = SWMAJOR;
       break;
     case PARAM_SW_MINOR:          // 0x92
-      val = SWMINOR;
+      value = SWMINOR;
       break;
     case PARAM_VTARGET:           // 0x94
-      val = s.PARAM_VTARGET_VAL;    // target VCC voltage x100 mV
+      value = s.PARAM_VTARGET_VAL;    // target VCC voltage x100 mV
       break;
     case PARAM_VADJUST:           // 0x95
-      val = s.PARAM_VADJUST_VAL;    // target AREF voltage x100 mV
+      value = s.PARAM_VADJUST_VAL;    // target AREF voltage x100 mV
       break;
     case PARAM_OSC_PSCALE:        // 0x96
-      val = s.PARAM_OSC_PSCALE_VAL;
+      value = s.PARAM_OSC_PSCALE_VAL;
       break;
     case PARAM_OSC_CMATCH:        // 0x97
-      val = s.PARAM_OSC_CMATCH_VAL;
+      value = s.PARAM_OSC_CMATCH_VAL;
       break;
-    case PARAM_SCK_DURATION:      // 0x98
-      val = s.PARAM_SCK_DURATION_VAL;
+    case PARAM_SCK_DURATION:      // 0x98: low byte of the 16-bit duration
+      value = (uint8_t)(s.PARAM_SCK_DURATION_VAL & 0xFF);
+      break;
+    case PARAM_TOPCARD_DETECT:    // 0x9A: read-only stub
+      value = 0;
+      break;
+    case PARAM_STATUS:            // 0x9C: read-only stub
+      value = 0;
+      break;
+    case PARAM_DATA:              // 0x9D: read-only stub
+      value = 0;
       break;
     case PARAM_RESET_POLARITY:    // 0x9E
-      val = s.PARAM_RESET_POLARITY_VAL;
+      value = s.PARAM_RESET_POLARITY_VAL;
       break;
     case PARAM_CONTROLLER_INIT:   // 0x9F
-      val = s.PARAM_CONTROLLER_INIT_VAL;
+      value = s.PARAM_CONTROLLER_INIT_VAL;
+      break;
+    case PARAM_STATUS_TGT_CONN:   // 0xA1: STK600 stub
+      value = 0;
+      break;
+    case PARAM_DISCHARGEDELAY:    // 0xA4: STK600 TPI parameter (stored only)
+      value = s.PARAM_DISCHARGEDELAY_VAL;
+      break;
+    case PARAM_SCRATCHMONKEY_STATUS_LEDS:  // 0x2A: vendor write-only, read back latch
+      value = s.statusLedMask;
       break;
     default:
-      val = 0;
+      // Unknown 1-byte or 2-byte parameter ID.
+      respondFailed(s);
+      return;
   }
 
   s.msgLength = 3;
   s.msgBuffer[1] = STATUS_CMD_OK;
-  s.msgBuffer[2] = val;
+  s.msgBuffer[2] = value;
 }
 
 void handleSetDeviceParameters(Session& s) {
@@ -155,18 +243,17 @@ void handleOsccal(Session& s) {
 }
 
 void handleLoadAddress(Session& s) {
-  s.STKP_address = ((uint32_t)s.msgBuffer[1] << 24) | \
-                 ((uint32_t)s.msgBuffer[2] << 16) | \
-                 ((uint32_t)s.msgBuffer[3]  << 8) | \
-                  (uint32_t)s.msgBuffer[4];
-
-  // answer
-  s.msgBuffer[1] = STATUS_CMD_OK;
+  // Validate the exact length BEFORE reading address bytes. Unlike the old
+  // implementation, malformed frames leave STKP_address untouched.
   if (s.msgLength != 5) {
-    s.msgBuffer[1] = STATUS_CMD_FAILED;
-    s.STKError = s.msgBuffer[0];
+    respondFailed(s);
+    return;
   }
-  s.msgLength = 2;
+  s.STKP_address = ((uint32_t)s.msgBuffer[1] << 24) |
+                   ((uint32_t)s.msgBuffer[2] << 16) |
+                   ((uint32_t)s.msgBuffer[3] << 8) |
+                    (uint32_t)s.msgBuffer[4];
+  respondStatus(s, STATUS_CMD_OK);
 }
 
 void handleFirmwareUpgrade(Session& s) {
@@ -175,22 +262,23 @@ void handleFirmwareUpgrade(Session& s) {
 }
 
 void handleSetControlStack(Session& s) {
-  // Data = msgBuffer[1] - msgBuffer[33] // Control stack Data 32 bytes
+  // Body: cmd + 32 control-stack bytes. The fixed-pin HVPP engine does not
+  // use the stack yet; it is stored for the upcoming control-stack engine.
+  if (s.msgLength != 33) {
+    respondFailed(s);
+    return;
+  }
+  memcpy(s.controlStack, &s.msgBuffer[1], sizeof(s.controlStack));
+  s.controlStackLoaded = true;
+  respondStatus(s, STATUS_CMD_OK);
+}
 
-  /*
-    Bit	Signál	  Význam (pre ATmega328P)
-
-    Bit 0	PAGEL	  Program Memory Page Load
-    Bit 1	XA1	    Action Bit 1 (určuje typ operácie)
-    Bit 2	XA0	    Action Bit 0 (určuje typ operácie)
-    Bit 3	BS1	    Byte Select 1 (výber horného/dolného bajtu)
-
-    Bit 4	WR	    Write Pulse (aktívny v log. 0)
-    Bit 5	OE	    Output Enable (aktívny v log. 0)
-    Bit 6	RDY/BSY	Sledovanie stavu Ready/Busy
-    Bit 7	BS2	    Byte Select 2 (len pre čipy s >8KB Flash)
-    */
-
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
+void handleXprogSetMode(Session& s) {
+  // Body: cmd, xprog mode. CMD_XPROG (0x50) itself is still unknown.
+  if (s.msgLength < 2) {
+    respondFailed(s);
+    return;
+  }
+  s.xprogMode = s.msgBuffer[1];
+  respondStatus(s, STATUS_CMD_OK);
 }

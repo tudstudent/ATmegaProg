@@ -75,6 +75,10 @@
 #define CMD_READ_SIGNATURE_HVSP             0x3B
 #define CMD_READ_OSCCAL_HVSP                0x3C
 
+// *****************[ XPROG command constants ]*******************************
+// 0x50 (CMD_XPROG) is intentionally not handled yet; it waits for the TPI branch.
+#define CMD_XPROG_SETMODE                   0x51        // XPRG_MODE_* value in byte 1
+
 // *****************[ STK status constants ]***************************
 
 // Success
@@ -106,6 +110,16 @@
 #define PARAM_DATA                          0x9D	// R
 #define PARAM_RESET_POLARITY                0x9E	//  W
 #define PARAM_CONTROLLER_INIT               0x9F	// RW
+
+// STK600 / ScratchMonkey extensions (see ScratchMonkey stk_proto.h)
+#define PARAM_STATUS_TGT_CONN               0xA1	// R   STK600 target connection status (stub 0)
+#define PARAM_DISCHARGEDELAY                0xA4	// RW  STK600 TPI discharge delay (stored only)
+#define PARAM_SCRATCHMONKEY_STATUS_LEDS     0x2A	// W   vendor status LED mask (ScratchMonkey)
+#define SCRATCHMONKEY_RDY_LED               (1 << 0)	// bit mask values for the LED parameter
+#define SCRATCHMONKEY_PGM_LED               (1 << 1)
+#define SCRATCHMONKEY_VFY_LED               (1 << 2)
+#define SCRATCHMONKEY_ERR_LED               (1 << 3)
+#define PARAM2_SCK_DURATION                 0xC0	// RW  2-byte parameter (param >= 0xC0 -> hi, lo)
 
 // *****************[ STK answer constants ]***************************
 

@@ -5,7 +5,7 @@
   STK500v2 command dispatcher. Decodes the command byte, emits the STKdump
   trace hook, and calls the per-family handler declared in
   commands_internal.h. Unknown commands take the original default path
-  (STKError = cmd, msgLength = 2, STATUS_CMD_FAILED, "FAILED" trace).
+  (STKError = cmd, msgLength = 2, STATUS_CMD_UNKNOWN, "FAILED" trace).
 */
 
 #include "../V2commands.h"
@@ -28,6 +28,9 @@ bool stk500v2Commands(Session& s) {
     case CMD_LOAD_ADDRESS:            handleLoadAddress(s); return true;
     case CMD_FIRMWARE_UPGRADE:        handleFirmwareUpgrade(s); return true;
     case CMD_SET_CONTROL_STACK:       handleSetControlStack(s); return true;
+
+    // XPROG commands (CMD_XPROG 0x50 stays unknown until the TPI branch)
+    case CMD_XPROG_SETMODE:           handleXprogSetMode(s); return true;
 
     // ISP commands
     case CMD_ENTER_PROGMODE_ISP:      handleEnterProgmodeIsp(s); return true;

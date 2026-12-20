@@ -35,6 +35,14 @@ void uiPrintInfo(const Session& s, bool model, const char* name) {
                     ((uint32_t)s.STKError << 8) | (model ? 1u : 0u), 0, 0, name);
 }
 
+void uiStatusLeds(Session& s, uint8_t mask) {
+  hosthal::recordUi(hosthal::UiEvent::UiStatusLeds, mask,
+                    s.statusLedMask, 0);
+}
+
+void uiAutoLedProg(bool /*on*/) {}
+void uiAutoLedErr(bool /*on*/) {}
+
 void uiTraceCommand(Session& s, uint8_t cmd) {
   hosthal::recordUi(hosthal::UiEvent::UiTraceCommand, cmd,
                     s.STKdump ? 1u : 0u, s.newClear ? 1u : 0u);

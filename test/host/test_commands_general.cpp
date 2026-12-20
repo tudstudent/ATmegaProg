@@ -50,6 +50,7 @@ void expectFailed(Session& s, uint8_t seq, const std::vector<uint8_t>& body,
   CHECK_EQ((int)s.STKError, (int)cmd);
 }
 
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 // Returns the UiStatusLeds masks recorded since the last clearUiEvents().
 std::vector<uint8_t> statusLedMasks() {
   std::vector<uint8_t> masks;
@@ -58,6 +59,7 @@ std::vector<uint8_t> statusLedMasks() {
   }
   return masks;
 }
+#endif
 
 }  // namespace
 
@@ -139,9 +141,10 @@ TEST_CASE(general_set_get_all_one_byte_parameters) {
   CHECK_EQ((int)s.PARAM_DISCHARGEDELAY_VAL, 25);
 
   // VTARGET is permissive: another non-50 value is accepted and stored.
+  const uint8_t setSeq = seq++;
   expectSimpleResponse(
-      testutil::send(s, seq++, {CMD_SET_PARAMETER, PARAM_VTARGET, 33}),
-      (uint8_t)(seq - 1), CMD_SET_PARAMETER, STATUS_CMD_OK);
+      testutil::send(s, setSeq, {CMD_SET_PARAMETER, PARAM_VTARGET, 33}),
+      setSeq, CMD_SET_PARAMETER, STATUS_CMD_OK);
   CHECK_EQ((int)s.PARAM_VTARGET_VAL, 33);
   expectGetByte(s, seq++, PARAM_VTARGET, 33);
 }

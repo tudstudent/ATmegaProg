@@ -131,10 +131,10 @@ void appShieldPoll(Session& s) {
   uint32_t now = halMillis();
   // is pmode active?
   if (s.progMode) {
-    halDigitalWrite(LED_PROG, HAL_HIGH);
+    uiAutoLedProg(true);
   } else {
     if (s.viewMode == VIEW_MODE_NONE)
-      halDigitalWrite(LED_PROG, HAL_LOW);
+      uiAutoLedProg(false);
 
     if (halDigitalRead(KEY_UP) == HAL_LOW) {
       // key up
@@ -154,7 +154,7 @@ void appShieldPoll(Session& s) {
       detectTime = now;
       bool model = findDevice(s.signature[1], s.signature[2], deviceNameText);
       uiPrintInfo(s, model, deviceNameText);
-      halDigitalWrite(LED_PROG, HAL_LOW);
+      uiAutoLedProg(false);
 
     } else if (s.viewMode == VIEW_MODE_PACKAGE && \
       detectTime + 1000 < now) { // detection every 1 second
@@ -184,9 +184,9 @@ void appShieldPoll(Session& s) {
         bool model = findDevice(s.signature[1], s.signature[2], deviceNameText);
         uiViewMcu(s, sz, s.currentMCUpackage, model, deviceNameText);
         if (!s.STKError)
-          halDigitalWrite(LED_PROG, halDigitalRead(LED_PROG) == HAL_LOW ? HAL_HIGH : HAL_LOW);
+          uiAutoLedProg(halDigitalRead(LED_PROG) == HAL_LOW);
       } else {
-        halDigitalWrite(LED_PROG, HAL_LOW);
+        uiAutoLedProg(false);
         s.currentMCUpackage = 0;
         s.signature[0] = 0;
         s.signature[1] = 0;
@@ -200,11 +200,7 @@ void appShieldPoll(Session& s) {
   } // end if progMode
 
   // is there an error?
-  if (s.STKError) {
-    halDigitalWrite(LED_ERR, HAL_HIGH);
-  } else {
-    halDigitalWrite(LED_ERR, HAL_LOW);
-  }
+  uiAutoLedErr(s.STKError != 0);
 
   // light the heartbeat LED
   uiHeartbeat();

@@ -22,6 +22,7 @@ void handleOsccal(Session& s);
 void handleLoadAddress(Session& s);
 void handleFirmwareUpgrade(Session& s);
 void handleSetControlStack(Session& s);
+void handleXprogSetMode(Session& s);
 
 /* ISP commands 0x10-0x1D (cmd_isp.cpp) */
 void handleEnterProgmodeIsp(Session& s);

@@ -17,6 +17,7 @@
 #include <stdio.h>
 
 #include "ui.h"
+#include "../V2commands.h"
 #include "../programmer/session.h"
 #include "../frontends/frontend_shield.h"
 
@@ -25,6 +26,19 @@ U8G2_SSD1306_128X32_UNIVISION_F_HW_I2C display(U8G2_R0, /* reset=*/ U8X8_PIN_NON
 //U8G2_SSD1306_128X64_NONAME_F_HW_I2C display(U8G2_R0, /* reset=*/ U8X8_PIN_NONE);
 //U8G2_SH1106_128X64_NONAME_F_HW_I2C display(U8G2_R0, /* reset=*/ U8X8_PIN_NONE);
 //U8G2_SH1107_SEEED_128X128_F_HW_I2C display(U8G2_R0, /* reset=*/ U8X8_PIN_NONE);
+
+/*
+  Vendor status LED latch. While active, PARAM_SCRATCHMONKEY_STATUS_LEDS owns
+  LED_PROG/LED_ERR/LED_RUN: auto updates and the heartbeat PWM are suppressed
+  until reboot (no protocol command releases the latch; last SET wins).
+*/
+static bool statusLedOverride = false;
+
+static void applyStatusLedMask(uint8_t mask) {
+  digitalWrite(LED_PROG, (mask & SCRATCHMONKEY_PGM_LED) ? HIGH : LOW);
+  digitalWrite(LED_ERR,  (mask & SCRATCHMONKEY_ERR_LED) ? HIGH : LOW);
+  digitalWrite(LED_RUN,  (mask & (SCRATCHMONKEY_RDY_LED | SCRATCHMONKEY_VFY_LED)) ? HIGH : LOW);
+}
 
 static void lcdClear(Session& s) {
   display.clearDisplay();
@@ -192,6 +206,7 @@ void uiPrintInfo(const Session& s, bool model, const char* name) {
 
 // this provides a heartbeat on LED, so you can tell the software is running.
 void uiHeartbeat() {
+  if (statusLedOverride) return;  // vendor status LED mask owns LED_RUN
   static uint8_t hbval = 128;
   static int8_t hbdelta = 8;
   static unsigned long last_time = 0;
@@ -208,6 +223,21 @@ void uiHeartbeat() {
   }
   hbval += hbdelta;
   analogWrite(LED_RUN, hbval);
+}
+
+// --- status LED parameter ----------------------------------------------------
+
+void uiStatusLeds(Session& /*s*/, uint8_t mask) {
+  statusLedOverride = true;
+  applyStatusLedMask(mask);
+}
+
+void uiAutoLedProg(bool on) {
+  if (!statusLedOverride) digitalWrite(LED_PROG, on ? HIGH : LOW);
+}
+
+void uiAutoLedErr(bool on) {
+  if (!statusLedOverride) digitalWrite(LED_ERR, on ? HIGH : LOW);
 }
 
 // --- STKdump trace hooks -----------------------------------------------------

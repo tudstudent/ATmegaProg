@@ -12,7 +12,9 @@
     STKP_* = 0, STKP_address = 0
     PARAM_VTARGET_VAL = 50, PARAM_VADJUST_VAL = 50, PARAM_OSC_PSCALE_VAL = 1,
     PARAM_OSC_CMATCH_VAL = 80, PARAM_SCK_DURATION_VAL = 4,
-    PARAM_RESET_POLARITY_VAL = 1, PARAM_CONTROLLER_INIT_VAL = 0
+    PARAM_RESET_POLARITY_VAL = 1, PARAM_CONTROLLER_INIT_VAL = 0,
+    PARAM_DISCHARGEDELAY_VAL = 0, statusLedMask = 0,
+    controlStack = {0}, controlStackLoaded = false, xprogMode = 0
     ZIF40_PIN_* = 0, targetISP = false (ZIF40), STKError = 0,
     progMode = STK_PROGMODE_NONE, signature = {0,0,0}, newClear = true,
     STKdump = false, viewMode = 0, currentMCU = {0}, currentMCUpackage = 0,
