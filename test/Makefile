@@ -48,6 +48,9 @@ CORE_FILES := \
 	targets/xmega_nvm.cpp \
 	targets/updi.cpp \
 	targets/updi_nvm.cpp \
+	targets/jtag_tap.cpp \
+	targets/jtag.cpp \
+	targets/classic_jtag.cpp \
 	frontends/frontend_bare.cpp \
 	frontends/frontend_shield.cpp
 
@@ -90,6 +93,8 @@ TEST_FILES := \
 	test_updi_enter.cpp \
 	test_updi_mem.cpp \
 	test_updi_erase.cpp \
+	test_jtag_tap_classic.cpp \
+	test_jtag_xmega.cpp \
 	test_hvsp_validation.cpp \
 	test_hvsp_enter_leave.cpp \
 	test_hvsp_mem.cpp \

@@ -31,6 +31,10 @@ TEST_CASE(session_defaults_parameter_values) {
   CHECK_EQ((int)s.xprogUpdiNvmBase, 0x1000);
   CHECK_EQ((int)s.xprogUpdiNvmVer, 0xFF);
   CHECK_EQ((int)s.xprogUpdiFlags, 0);
+  CHECK_EQ((int)s.xprogJtagVariant, 2);
+  CHECK_EQ((int)s.jtagActiveVariant, 0);
+  CHECK_EQ((int)s.xprogJtagPageSize, 256);
+  CHECK_EQ(s.jtagIdcode, (uint32_t)0);
 }
 
 TEST_CASE(session_defaults_state_flags) {
