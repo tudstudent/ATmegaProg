@@ -6,14 +6,11 @@
 */
 
 #include "isp_test_utils.h"
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 #include "protocol/commands.h"
-#endif
 
 using namespace isptest;
 using cmdtest::expectSimpleResponse;
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 TEST_CASE(isp_chip_erase_delay_and_poll) {
   // method 0: send command bytes 3..6, delay eraseDelay ms.
@@ -228,5 +225,3 @@ TEST_CASE(isp_leave_and_ui_signature_helpers) {
   CHECK_EQ((int)s2.signature[1], 0x53);
   CHECK_EQ((int)s2.signature[2], 0x53);
 }
-
-#endif  // ATMEGAPROG_FRONTEND_SHIELD

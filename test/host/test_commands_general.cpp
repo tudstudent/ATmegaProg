@@ -335,7 +335,6 @@ TEST_CASE(general_xprog_setmode_and_xprog_wrapper) {
   Session s = fresh();
   CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   // CMD_XPROG (0x50) unknown subcmd -> XPROG response [0x50, subcmd, FAILED].
   std::vector<uint8_t> out = testutil::send(s, 0xB0, {0x50, 0x7F});
   CHECK(testutil::frameIsValid(out));
@@ -373,21 +372,6 @@ TEST_CASE(general_xprog_setmode_and_xprog_wrapper) {
   CHECK_BYTES_EQ(testutil::frameBody(out),
                  (std::vector<uint8_t>{0x50, XPRG_CMD_LEAVE_PROGMODE,
                                        XPRG_ERR_FAILED}));
-#else
-  // Bare: XPROG commands are compiled out and rejected cleanly.
-  std::vector<uint8_t> out = testutil::send(s, 0xB0, {0x50, 0x02});
-  expectSimpleResponse(out, 0xB0, 0x50, STATUS_CMD_FAILED);
-  CHECK_EQ((int)s.STKError, 0x50);
-  CHECK_EQ((int)s.xprogMode, 0);
-  out = testutil::send(s, 0xB1, {CMD_XPROG_SETMODE, XPRG_MODE_TPI});
-  expectSimpleResponse(out, 0xB1, CMD_XPROG_SETMODE, STATUS_CMD_FAILED);
-  CHECK_EQ((int)s.STKError, CMD_XPROG_SETMODE);
-  CHECK_EQ((int)s.xprogMode, 0);
-  out = testutil::send(s, 0xB2, {CMD_XPROG_SETMODE});
-  expectSimpleResponse(out, 0xB2, CMD_XPROG_SETMODE, STATUS_CMD_FAILED);
-  CHECK_EQ((int)s.STKError, CMD_XPROG_SETMODE);
-  CHECK_EQ((int)s.xprogMode, 0);
-#endif
 }
 
 TEST_CASE(general_malformed_commands_do_not_trace_stale_param) {

@@ -10,6 +10,8 @@
 
 #include "V2commands.h"
 #include "config.h"
+#include "frontends/frontend.h"
+#include "hal/hal.h"
 #include "hal/ui.h"
 #include "host_hal.h"
 #include "host_test_utils.h"
@@ -133,15 +135,30 @@ TEST_CASE(commands_set_control_stack_stored) {
   CHECK_EQ(s.STKP_address, (uint32_t)0);
 }
 
-TEST_CASE(commands_baseline_hvpp_enter_without_package_times_out) {
+TEST_CASE(commands_baseline_hvpp_enter_package_behavior) {
   Session s = fresh();
   s.currentMCUpackage = 0;
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+  // Shield: no ZIF package selected -> existing STATUS_CMD_TOUT behavior.
   std::vector<uint8_t> out =
       testutil::send(s, 0x1C, {CMD_ENTER_PROGMODE_PP, 10, 0, 6, 0, 0, 0, 0});
   expectSimpleResponse(out, 0x1C, CMD_ENTER_PROGMODE_PP, STATUS_CMD_TOUT);
   CHECK_EQ((int)s.STKError, CMD_ENTER_PROGMODE_PP);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
   CHECK(!hasHardwareActivity());
+#else
+  // Bare: ENTER always selects the fixed ATmega64A fixture profile (10).
+  frontendInit();
+  hosthal::driveExternal(HAL_PORTC, 0x80, 0x80);  // RDY/BSY PC7 high
+  std::vector<uint8_t> out =
+      testutil::send(s, 0x1C, {CMD_ENTER_PROGMODE_PP, 10, 0, 6, 0, 0, 0, 0});
+  expectSimpleResponse(out, 0x1C, CMD_ENTER_PROGMODE_PP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.currentMCUpackage, (int)ATMEGAPROG_BARE_FIXTURE_PACKAGE);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_HVPP);
+  out = testutil::send(s, 0x1D, {CMD_LEAVE_PROGMODE_PP, 0, 0});
+  expectSimpleResponse(out, 0x1D, CMD_LEAVE_PROGMODE_PP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
+#endif
 }
 
 TEST_CASE(commands_baseline_ui_trace_hooks) {

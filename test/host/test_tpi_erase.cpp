@@ -23,7 +23,6 @@
 using namespace xprogtest;
 using cmdtest::fresh;
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 namespace {
 
@@ -176,5 +175,3 @@ TEST_CASE(tpi_erase_malformed_bodies_rejected_without_activity) {
   CHECK_EQ(target.nvmcsrReads(), readsBefore);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_TPI);
 }
-
-#endif  // SHIELD

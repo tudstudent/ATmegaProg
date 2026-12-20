@@ -1,7 +1,7 @@
 /*
   fake_xmega_target.h
-  Host-side bit-level fake XMEGA PDI target on the shield XPROG adapter
-  logical pins (XPROG_PIN_CLK/DATA/VCC/GND). Observes PortWrite/DdrWrite via
+  Host-side bit-level fake XMEGA PDI target on the frontend XPROG logical
+  pins (XPROG_PIN_CLK/DATA/VCC/GND; shield ZIF adapter or bare D41/D42). Observes PortWrite/DdrWrite via
   hosthal::setPinObserver and models:
 
   - PDI enable sequence timing (CLK high + DATA low >= 100 us, DATA high
@@ -155,8 +155,9 @@ class FakeXmegaTarget {
 
   static Pin pinOf(uint8_t logicalPin) {
     Pin p;
-    p.port = shieldPort(logicalPin);
-    p.mask = (uint8_t)(1u << (logicalPin & 7));
+    p.port = 0xFF;
+    p.mask = 0;
+    frontendLogicalPin(logicalPin, p.port, p.mask);
     return p;
   }
   static void observerThunk(void* ctx, uint8_t port, bool isDdr, uint8_t value) {
@@ -371,15 +372,20 @@ inline void FakeXmegaTarget::resetRuntimeForEnable() {
 }
 
 inline void FakeXmegaTarget::onWrite(uint8_t port, bool isDdr) {
-  if (port != clk_.port) return;
-  const uint8_t ddr = hosthal::ddrReg(port);
-  const uint8_t out = hosthal::portReg(port);
+  // CLK and DATA may share one port (shield) or be on different ports (bare:
+  // CLK=PG0, DATA=PL7), so react to writes on either port and sample both.
+  if (port != clk_.port && port != data_.port) return;
+  const uint8_t ddrClk = hosthal::ddrReg(clk_.port);
+  const uint8_t outClk = hosthal::portReg(clk_.port);
+  const uint8_t ddrData = hosthal::ddrReg(data_.port);
+  const uint8_t outData = hosthal::portReg(data_.port);
   const uint64_t now = hosthal::nowUs();
-  const bool clkOut = (ddr & clk_.mask) != 0;
-  const bool clkLevel = clkOut && ((out & clk_.mask) != 0);
-  const bool dataOut = (ddr & data_.mask) != 0;
-  const bool dataBit = (out & data_.mask) != 0;
-  const bool vccOut = (ddr & vcc_.mask) != 0;
+  const bool clkOut = (ddrClk & clk_.mask) != 0;
+  const bool clkLevel = clkOut && ((outClk & clk_.mask) != 0);
+  const bool dataOut = (ddrData & data_.mask) != 0;
+  const bool dataBit = (outData & data_.mask) != 0;
+  const bool vccOut = vcc_.mask != 0 &&
+                      (hosthal::ddrReg(vcc_.port) & vcc_.mask) != 0;
   (void)isDdr;
   if (vccOut) vccEverOutput_ = true;
 

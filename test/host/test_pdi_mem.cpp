@@ -25,7 +25,6 @@ using namespace xprogtest;
 using namespace pditest;
 using cmdtest::fresh;
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 TEST_CASE(pdi_read_memory_single_stream_zero_and_limits) {
   Session s = fresh();
@@ -292,5 +291,3 @@ TEST_CASE(pdi_write_malformed_unsupported_and_256_limit) {
   CHECK_EQ((int)target.mem(app + 0x80), (int)(0x80 ^ 0x5A));
   CHECK_EQ((int)target.mem(app + 0xFF), (int)(0xFF ^ 0x5A));
 }
-
-#endif  // SHIELD

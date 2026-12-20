@@ -19,9 +19,7 @@
 #include "commands_test_utils.h"
 #include "xprog_test_utils.h"
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 #include "fake_xmega_target.h"
-#endif
 
 namespace pditest {
 
@@ -75,9 +73,8 @@ inline int findDelayUs(uint32_t us, size_t from = 0) {
   return -1;
 }
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
-
 inline bool everPinOutput(uint8_t logicalPin) {
+  if (!xprogtest::pinMapped(logicalPin)) return false;
   const uint8_t port = xprogtest::adapterPort(logicalPin);
   const uint8_t mask = xprogtest::adapterMask(logicalPin);
   const std::vector<hosthal::Event>& ev = hosthal::events();
@@ -120,7 +117,5 @@ inline std::vector<uint8_t> addrLe32(uint32_t a) {
   return {(uint8_t)a, (uint8_t)(a >> 8), (uint8_t)(a >> 16),
           (uint8_t)(a >> 24)};
 }
-
-#endif  // SHIELD
 
 }  // namespace pditest

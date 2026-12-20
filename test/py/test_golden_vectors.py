@@ -48,8 +48,8 @@ HARDENED_FINAL_EXCEPTIONS = {
         "final hardened parser replies [0x00, STATUS_CMD_UNKNOWN] immediately "
         "instead of dropping (vector proposed drop_no_response)",
     "GEN-XPROG-SETMODE-HARDENED":
-        "final bare firmware rejects command 0x51 with STATUS_CMD_FAILED "
-        "(0xC0) instead of STATUS_CMD_UNKNOWN (0xC9)",
+        "final bare firmware enables XPROG: SETMODE TPI (0x51 0x02) is "
+        "accepted with STATUS_CMD_OK instead of STATUS_CMD_UNKNOWN (0xC9)",
 }
 
 
@@ -204,14 +204,15 @@ class GoldenVectorTests(unittest.TestCase):
             self.assertEqual(follow.body, bytes((s.CMD_SIGN_ON,
                                                  s.STATUS_CMD_OK, 8)) + b"STK500_2")
 
-        # GEN-XPROG-SETMODE-HARDENED: final bare firmware rejects the
-        # shield-only XPROG command class with STATUS_CMD_FAILED (0xC0).
+        # GEN-XPROG-SETMODE-HARDENED: final bare firmware now enables XPROG,
+        # so SETMODE TPI (0x51 0x02) returns STATUS_CMD_OK (old HVPP-only
+        # vector proposed STATUS_CMD_UNKNOWN).
         with running_bare_sim(timeout_ms=500) as (transport, client):
             out = send_raw_frame(
                 transport, client,
                 s.Frame.request(0, s.CMD_XPROG_SETMODE, b"\x02").encode())
             self.assertEqual(out.body, bytes((s.CMD_XPROG_SETMODE,
-                                              s.STATUS_CMD_FAILED)))
+                                              s.STATUS_CMD_OK)))
             follow = send_raw_frame(
                 transport, client,
                 s.Frame.request(0x02, s.CMD_SIGN_ON).encode())

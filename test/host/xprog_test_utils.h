@@ -1,8 +1,8 @@
 /*
   xprog_test_utils.h
-  Shared helpers for the XPROG / TPI host tests: XPROG response framing
-  assertions, no-activity checks, delay/event queries and shield XPROG
-  adapter pin trace helpers.
+  Shared helpers for the XPROG / TPI / PDI host tests: XPROG response framing
+  assertions, no-activity checks, delay/event queries and frontend-agnostic
+  XPROG adapter pin trace helpers.
 */
 
 #pragma once
@@ -18,9 +18,7 @@
 #include "programmer/session.h"
 #include "test_runner.h"
 #include "commands_test_utils.h"
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 #include "fake_tpi_target.h"
-#endif
 
 namespace xprogtest {
 
@@ -67,18 +65,25 @@ inline int findDelayMs(uint32_t ms, size_t from = 0) {
   return -1;
 }
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+// Frontend-agnostic XPROG adapter pin helpers. On bare, VCC (19) and GND (20)
+// are placeholders (no pin mapped); helpers report false/-1/no writes for them.
+inline bool pinMapped(uint8_t logicalPin) {
+  uint8_t port = 0;
+  uint8_t mask = 0;
+  return frontendLogicalPin(logicalPin, port, mask);
+}
 
 inline uint8_t adapterPort(uint8_t logicalPin) {
-  return shieldPort(logicalPin);
+  return frontendPinPort(logicalPin);
 }
 
 inline uint8_t adapterMask(uint8_t logicalPin) {
-  return (uint8_t)(1u << (logicalPin & 7));
+  return frontendPinMask(logicalPin);
 }
 
 // Pin level after events[0..eventIndex-1] (initial false); -1 = all events.
 inline bool pinLevelAt(int eventIndex, uint8_t logicalPin) {
+  if (!pinMapped(logicalPin)) return false;
   const uint8_t port = adapterPort(logicalPin);
   const uint8_t mask = adapterMask(logicalPin);
   const std::vector<hosthal::Event>& ev = hosthal::events();
@@ -94,6 +99,7 @@ inline bool pinLevelAt(int eventIndex, uint8_t logicalPin) {
 }
 
 inline int findPinWrite(uint8_t logicalPin, bool level, size_t from = 0) {
+  if (!pinMapped(logicalPin)) return -1;
   const uint8_t port = adapterPort(logicalPin);
   const uint8_t mask = adapterMask(logicalPin);
   const std::vector<hosthal::Event>& ev = hosthal::events();
@@ -107,6 +113,7 @@ inline int findPinWrite(uint8_t logicalPin, bool level, size_t from = 0) {
 }
 
 inline int countPinWrites(uint8_t logicalPin, bool level) {
+  if (!pinMapped(logicalPin)) return 0;
   const uint8_t port = adapterPort(logicalPin);
   const uint8_t mask = adapterMask(logicalPin);
   int n = 0;
@@ -120,7 +127,9 @@ inline int countPinWrites(uint8_t logicalPin, bool level) {
 }
 
 inline bool pinDdrBit(uint8_t logicalPin) {
-  return (hosthal::ddrReg(adapterPort(logicalPin)) & adapterMask(logicalPin)) != 0;
+  if (!pinMapped(logicalPin)) return false;
+  return (hosthal::ddrReg(adapterPort(logicalPin)) &
+          adapterMask(logicalPin)) != 0;
 }
 
 // Fresh helper: set XPROG mode TPI, attach the fake target, ENTER TPI and
@@ -134,7 +143,5 @@ inline void enterTpi(Session& s, FakeTpiTarget& target, uint8_t seq = 0x10) {
                        {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
   expectXprog(out, (uint8_t)(seq + 1), XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
 }
-
-#endif  // SHIELD
 
 }  // namespace xprogtest

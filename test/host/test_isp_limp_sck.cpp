@@ -25,8 +25,6 @@ using namespace isptest;
 using cmdtest::expectSimpleResponse;
 using cmdtest::fresh;
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
-
 namespace {
 
 inline std::vector<uint8_t> bitLevels(const std::vector<uint8_t>& bytes) {
@@ -45,12 +43,12 @@ inline void appendBytes(std::vector<uint8_t>& dst,
   dst.insert(dst.end(), bits.begin(), bits.end());
 }
 
-inline uint8_t shieldPortOf(uint8_t logicalPin) {
-  return shieldPort(logicalPin);
+inline uint8_t portOf(uint8_t logicalPin) {
+  return frontendPinPort(logicalPin);
 }
 
-inline uint8_t shieldMaskOf(uint8_t logicalPin) {
-  return (uint8_t)(1u << (logicalPin & 7));
+inline uint8_t maskOf(uint8_t logicalPin) {
+  return frontendPinMask(logicalPin);
 }
 
 inline void setSckByte(Session& s, uint8_t value, uint8_t seq) {
@@ -113,6 +111,7 @@ TEST_CASE(isp_sck_duration_maps_to_hardware_spi_clock) {
   }
 }
 
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 TEST_CASE(isp_sck_duration_maps_to_zif40_bitbang_pulse_width) {
   struct Case {
     int kind;  // 0 = default (4), 1 = 1-byte SET, 2 = 2-byte 0xC0 SET
@@ -151,6 +150,8 @@ TEST_CASE(isp_sck_duration_maps_to_zif40_bitbang_pulse_width) {
     CHECK_EQ(hosthal::clockOutStartCount(), 0);
   }
 }
+
+#endif  // ATMEGAPROG_FRONTEND_SHIELD
 
 TEST_CASE(isp_enter_normal_idc06_stays_hardware_no_limp) {
   Session s = fresh();
@@ -194,8 +195,8 @@ TEST_CASE(isp_enter_limp_idc06_retry_then_success_and_leave_resets) {
   std::vector<uint8_t> levels;
   appendBytes(levels, {0x00, 0x00, 0x00, 0x00});
   appendBytes(levels, {0x00, 0x00, 0xFF, 0x00});
-  hosthal::queuePinReads(shieldPortOf(IDC06_PIN_MISO),
-                         shieldMaskOf(IDC06_PIN_MISO), levels);
+  hosthal::queuePinReads(portOf(IDC06_PIN_MISO),
+                         maskOf(IDC06_PIN_MISO), levels);
 
   std::vector<uint8_t> out =
       testutil::send(s, 0x70, enterBody(200, 1, 0xFF, 3));
@@ -216,11 +217,18 @@ TEST_CASE(isp_enter_limp_idc06_retry_then_success_and_leave_resets) {
   CHECK_EQ(countDelayUs(8), 128);       // retry step 3 quarter cycle (8 us)
   CHECK_EQ(countDelayUs(2), 0);         // no transfer at pre-slowdown step 1
 
-  // IDC06 software-SPI pins: MOSI(43)/SCK(42) output, MISO(44) input.
-  const uint8_t idcPort = HAL_PORTB;
-  CHECK_EQ((int)(hosthal::ddrReg(idcPort) & 0x1C), 0x0C);
-  CHECK(cmdtest::countBitTransitions(idcPort, 0x08) > 0);  // MOSI activity
-  CHECK(cmdtest::countBitTransitions(idcPort, 0x04) > 0);  // SCK activity
+  // IDC06 software-SPI pins: RESET/MOSI/SCK outputs, MISO input (shield
+  // logical 41..44 on PORTB bits 1..4; bare logical 24..27 on PORTB bits 0..3).
+  const uint8_t idcPort = portOf(IDC06_PIN_MOSI);
+  const uint8_t resetMask = maskOf(IDC06_PIN_RESET);
+  const uint8_t mosiMask = maskOf(IDC06_PIN_MOSI);
+  const uint8_t misoMask = maskOf(IDC06_PIN_MISO);
+  const uint8_t sckMask = maskOf(IDC06_PIN_SCK);
+  const uint8_t allMask = (uint8_t)(resetMask | mosiMask | misoMask | sckMask);
+  const uint8_t outMask = (uint8_t)(resetMask | mosiMask | sckMask);
+  CHECK_EQ((int)(hosthal::ddrReg(idcPort) & allMask), (int)outMask);
+  CHECK(cmdtest::countBitTransitions(idcPort, mosiMask) > 0);  // MOSI activity
+  CHECK(cmdtest::countBitTransitions(idcPort, sckMask) > 0);   // SCK activity
 
   // Subsequent command uses the software-SPI path with the working step 3
   // (quarter-cycle 8 us), no hardware SPI transfers.
@@ -273,8 +281,8 @@ TEST_CASE(isp_enter_limp_pollindex4_captures_fourth_byte) {
   std::vector<uint8_t> levels;
   appendBytes(levels, {0x00, 0x00, 0xFF, 0x00});
   appendBytes(levels, {0x00, 0x00, 0x00, 0xFF});
-  hosthal::queuePinReads(shieldPortOf(IDC06_PIN_MISO),
-                         shieldMaskOf(IDC06_PIN_MISO), levels);
+  hosthal::queuePinReads(portOf(IDC06_PIN_MISO),
+                         maskOf(IDC06_PIN_MISO), levels);
 
   std::vector<uint8_t> out =
       testutil::send(s, 0x80, enterBody(200, 1, 0xFF, 4));
@@ -318,6 +326,7 @@ TEST_CASE(isp_enter_limp_exhausted_fails_bounded) {
   CHECK_EQ(hosthal::clockOutStartCount(), 0);
 }
 
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 TEST_CASE(isp_enter_limp_zif40_switches_to_software_spi) {
   Session s = fresh();
   s.currentMCUpackage = 1;  // ATmega328 shield profile: ZIF40, MISO lp30
@@ -327,7 +336,7 @@ TEST_CASE(isp_enter_limp_zif40_switches_to_software_spi) {
   std::vector<uint8_t> levels;
   appendBytes(levels, {0x00, 0x00, 0x00, 0x00});
   appendBytes(levels, {0x00, 0x00, 0xFF, 0x00});
-  hosthal::queuePinReads(shieldPortOf(zifMiso), shieldMaskOf(zifMiso),
+  hosthal::queuePinReads(portOf(zifMiso), maskOf(zifMiso),
                          levels);
 
   std::vector<uint8_t> out =

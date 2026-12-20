@@ -23,8 +23,6 @@ using namespace xprogtest;
 using cmdtest::expectSimpleResponse;
 using cmdtest::fresh;
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
-
 namespace {
 
 std::vector<uint8_t> expectedEnterBytes() {
@@ -66,8 +64,9 @@ TEST_CASE(tpi_enter_success_sequence_pins_and_key) {
   CHECK_EQ(target.responseBytesQueued(), 2);  // TPIIR + TPISR
   CHECK_EQ(target.nvmcsrReads(), 0);
 
-  // Entry timing and order: VCC low -> 150 ms -> RESET high -> VCC high
-  // -> 150 ms -> RESET low -> 10 ms -> 32 high-data clocks.
+  // Entry timing and order: [VCC low] -> 150 ms -> RESET high -> [VCC high]
+  // -> 150 ms -> RESET low -> 10 ms -> 32 high-data clocks. On bare the VCC
+  // and GND logical pins are no-op placeholders (external supply/common GND).
   const int vccLow = findPinWrite(XPROG_PIN_VCC, false);
   const int d150a = findDelayMs(150);
   const int resetHigh = findPinWrite(XPROG_PIN_RESET, true);
@@ -76,22 +75,32 @@ TEST_CASE(tpi_enter_success_sequence_pins_and_key) {
   const int resetLow =
       findPinWrite(XPROG_PIN_RESET, false, resetHigh >= 0 ? (size_t)resetHigh + 1 : 0);
   const int d10 = findDelayMs(10);
-  CHECK(vccLow >= 0);
-  CHECK(d150a > vccLow);
+  CHECK(d150a >= 0);
   CHECK(resetHigh > d150a);
-  CHECK(vccHigh > resetHigh);
-  CHECK(d150b > vccHigh);
+  CHECK(d150b > resetHigh);
   CHECK(resetLow > d150b);
   CHECK(d10 > resetLow);
   CHECK_EQ(countMs(150), 2);
   CHECK_EQ(countMs(10), 1);
-
-  // Final pin state: GND/VCC/RESET/CLK outputs (GND low, VCC high, RESET
-  // low/active, CLK low), DATA released to input pull-up after the last byte.
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+  CHECK(vccLow >= 0);
+  CHECK(d150a > vccLow);
+  CHECK(vccHigh > resetHigh);
+  CHECK(d150b > vccHigh);
   CHECK(pinDdrBit(XPROG_PIN_GND));
   CHECK(!pinLevelAt(-1, XPROG_PIN_GND));
   CHECK(pinDdrBit(XPROG_PIN_VCC));
   CHECK(pinLevelAt(-1, XPROG_PIN_VCC));
+#else
+  CHECK_EQ(vccLow, -1);
+  CHECK_EQ(vccHigh, -1);
+  CHECK(!pinMapped(XPROG_PIN_VCC));
+  CHECK(!pinMapped(XPROG_PIN_GND));
+  CHECK(!pinDdrBit(XPROG_PIN_VCC));
+  CHECK(!pinDdrBit(XPROG_PIN_GND));
+#endif
+  // Final pin state: RESET/CLK outputs (RESET low/active, CLK low), DATA
+  // released to input pull-up after the last byte.
   CHECK(pinDdrBit(XPROG_PIN_RESET));
   CHECK(!pinLevelAt(-1, XPROG_PIN_RESET));
   CHECK(pinDdrBit(XPROG_PIN_CLK));
@@ -211,5 +220,3 @@ TEST_CASE(tpi_enter_malformed_and_unattached_validation) {
   expectXprog(out, 0x51, XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_TPI);
 }
-
-#endif  // SHIELD

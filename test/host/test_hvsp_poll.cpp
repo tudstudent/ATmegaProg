@@ -23,7 +23,6 @@ using namespace hvsptest;
 using cmdtest::expectSimpleResponse;
 using cmdtest::fresh;
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 TEST_CASE(hvsp_poll_chip_erase_ready_busy_timeout_and_skip) {
   // Ready immediately: one SDO read, no 10 us poll delays.
@@ -231,5 +230,3 @@ TEST_CASE(hvsp_double_transfer_bit_order_and_framing) {
   CHECK_EQ(target.framingErrors(), 0);
   CHECK_EQ(target.transferCount(), 19);
 }
-
-#endif  // SHIELD

@@ -93,7 +93,7 @@ TEST_CASE(package_db_setupISP_out_of_range_is_noop) {
   setupISP(s, 1, true);
   const AVRPackage before = s.currentMCU;
   const int ddrF = hosthal::ddrReg(HAL_PORTF);
-  setupISP(s, 12, true);  // index 11 is now the TPI adapter profile
+  setupISP(s, 14, true);  // 0..13 are defined (12/13 are bare HVSP profiles)
   CHECK_EQ(std::memcmp(&before, &s.currentMCU, sizeof(AVRPackage)), 0);
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTF), ddrF);
 }
@@ -258,10 +258,86 @@ TEST_CASE(package_db_setupHVxP_pkg0_and_out_of_range_behavior) {
   Session s2 = fresh();
   std::memset(&s2.HVPP, 0xBB, sizeof(s2.HVPP));
   std::memset(&s2.currentMCU, 0x66, sizeof(s2.currentMCU));
-  CHECK_EQ((int)setupHVxP(s2, 11, true), 0);
+  CHECK_EQ((int)setupHVxP(s2, 11, true), 0);  // XPROG adapter identity profile only
   CHECK_EQ((int)s2.currentMCU.size, 0x66);
   CHECK_EQ((int)s2.HVPP.PAGEL, 0xBB);
+
+  Session s3 = fresh();
+  std::memset(&s3.HVPP, 0xCC, sizeof(s3.HVPP));
+  std::memset(&s3.currentMCU, 0x77, sizeof(s3.currentMCU));
+  CHECK_EQ((int)setupHVxP(s3, 14, true), 0);  // out of range
+  CHECK_EQ((int)s3.currentMCU.size, 0x77);
+  CHECK_EQ((int)s3.HVPP.PAGEL, 0xCC);
 }
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+TEST_CASE(package_db_bare_hvsp_profiles_12_and_13) {
+  for (uint8_t profile = 12; profile <= 13; profile++) {
+    Session s = fresh();
+    uint8_t kind = setupHVxP(s, profile, true);
+    CHECK_EQ((int)kind, 2);  // HVSP
+    CHECK_EQ((int)s.currentMCU.size, 40);
+    CHECK_EQ((int)s.currentMCU.GND1, 20);   // placeholder (hardwired)
+    CHECK_EQ((int)s.currentMCU.GND2, 0);
+    CHECK_EQ((int)s.currentMCU.VCC1, 19);   // placeholder (external GPP)
+    CHECK_EQ((int)s.currentMCU.VCC2, 0);
+    CHECK_EQ((int)s.currentMCU.HVPP, 18);
+    CHECK_EQ((int)s.currentMCU.RESET, 18);
+    CHECK_EQ((int)s.currentMCU.XTAL, 0);
+    CHECK_EQ((int)s.currentMCU.MOSI, 0);
+    CHECK_EQ((int)s.currentMCU.MISO, 0);
+    CHECK_EQ((int)s.currentMCU.SCK, 0);
+    CHECK_EQ((int)s.currentMCU.UPDI, 0);
+
+    // Shared serial pins D44..D47 (SCI/SDI/SII/SDO).
+    CHECK_EQ((int)s.HVSP.SCI, 31);
+    CHECK_EQ((int)s.HVSP.SDI, 32);
+    CHECK_EQ((int)s.HVSP.SII, 33);
+    CHECK_EQ((int)s.HVSP.SDO, 34);
+    CHECK_EQ((int)s.HVSP.PEN3, 0);
+    if (profile == 12) {
+      CHECK_EQ((int)s.HVSP.PEN0, 32);  // DIP5 PEN0/SDI
+      CHECK_EQ((int)s.HVSP.PEN1, 33);  // DIP6 PEN1/SII
+      CHECK_EQ((int)s.HVSP.PEN2, 34);  // DIP7 PEN2/SDO
+    } else {
+      CHECK_EQ((int)s.HVSP.PEN0, 35);  // D13 D48/PL1
+      CHECK_EQ((int)s.HVSP.PEN1, 36);  // D12 D49/PL0
+      CHECK_EQ((int)s.HVSP.PEN2, 37);  // D11 A8/PK0
+    }
+
+    // Bare pin state: SCI/SDI/SII are PL5..PL3 outputs low; SDO (PL2) is the
+    // target's data output -> input. Profile 12 uses PEN0/1/2 aliases on
+    // PL4/PL3/PL2, so PL1/PL0 stay inputs. Profile 13 drives PEN0/PEN1 on
+    // PL1/PL0 and PEN2 on PK0.
+    const int expectedDdrL = (profile == 12) ? 0x38 : 0x3B;
+    CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTL) & 0x3F), expectedDdrL);
+    CHECK_EQ((int)(hosthal::portReg(HAL_PORTL) & 0x3F), 0x00);
+    CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTL) & 0x04), 0x00);  // SDO PL2 input
+    CHECK_EQ((int)(hosthal::portReg(HAL_PORTL) & 0x04), 0x00);
+    if (profile == 13) {
+      CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTK) & 0x01), 0x01);  // PEN2 PK0
+      CHECK_EQ((int)(hosthal::portReg(HAL_PORTK) & 0x01), 0x00);
+    } else {
+      CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTK) & 0x01), 0x00);
+    }
+    CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTK) & 0x02), 0x00);  // PEN3/A9 reserved
+    // VCC/GND placeholders are never driven; reset driver holds RESET low.
+    CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0);  // no ISP pins touched by HVSP setup
+    CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x02);  // D40 sink on, D39 off
+    // setupHVxP holds reset low through D40/PG1 (D39/PG2 is configured by
+    // frontendInit, not by setupHVxP itself).
+    CHECK_EQ((int)hosthal::ddrReg(HAL_PORTG) & 0x02, 0x02);
+
+    // Disconnect returns all active HVSP pins to inputs low; reset stays safe.
+    CHECK_EQ((int)setupHVxP(s, profile, false), 0);
+    CHECK_EQ((int)hosthal::ddrReg(HAL_PORTL), 0);
+    CHECK_EQ((int)hosthal::portReg(HAL_PORTL), 0);
+    CHECK_EQ((int)hosthal::ddrReg(HAL_PORTK), 0);
+    CHECK_EQ((int)hosthal::portReg(HAL_PORTK), 0);
+    CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x02);
+  }
+}
+#endif  // ATMEGAPROG_FRONTEND_BARE_MEGA2560
 
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 TEST_CASE(package_db_setupISP_pkg0_baseline_zeros_package_writes_low_pins) {

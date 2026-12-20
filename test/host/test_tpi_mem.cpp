@@ -23,7 +23,6 @@
 using namespace xprogtest;
 using cmdtest::fresh;
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 namespace {
 
@@ -309,5 +308,3 @@ TEST_CASE(tpi_read_memory_phy_parity_stop_and_timeout_errors) {
   expectXprog(out, 0x5A, XPRG_CMD_READ_MEM, XPRG_ERR_TIMEOUT);
   CHECK_EQ(target3.readClocks() - clocksBefore, 256);
 }
-
-#endif  // SHIELD

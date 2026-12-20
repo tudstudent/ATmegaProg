@@ -6,7 +6,6 @@
 using namespace isptest;
 using cmdtest::expectSimpleResponse;
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 TEST_CASE(isp_extended_address_and_program_read_order) {
   // READ_FLASH at word address 0x00010000 -> extended address 0x4D,
@@ -445,5 +444,3 @@ TEST_CASE(isp_read_memory_bounds_and_order) {
   }
   CHECK_EQ(s.STKP_address, (uint32_t)272);
 }
-
-#endif  // ATMEGAPROG_FRONTEND_SHIELD

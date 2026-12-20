@@ -1,9 +1,10 @@
 /*
   test_isp_validation.cpp
-  ISP gating and validation tests: bare build rejects every ISP command with
-  STATUS_CMD_FAILED and no activity; shield requires progMode ISP for all
-  data/control commands (incl. LEAVE), validates ENTER body length, rejects
-  malformed/truncated bodies for every ISP command and checks pollIndex 1..4.
+  ISP gating and validation tests on both frontends: data/control commands
+  (incl. LEAVE) require progMode ISP, ENTER validates body length, malformed/
+  truncated bodies are rejected without activity and pollIndex 1..4 is
+  enforced. Bare additionally verifies the fixed IDC06-style D50-D53 path
+  without ZIF package setup; shield keeps ZIF40/IDC06 behavior.
 */
 
 #include "isp_test_utils.h"
@@ -12,49 +13,6 @@ using namespace isptest;
 using cmdtest::fresh;
 using cmdtest::hasHardwareActivity;
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
-
-TEST_CASE(isp_bare_rejects_all_commands_without_activity) {
-  Session s = fresh();
-  const std::vector<std::vector<uint8_t> > cases = {
-      {CMD_ENTER_PROGMODE_ISP, 200, 100, 25, 32, 0, 0x53, 3, 0xAC, 0x53, 0, 0},
-      {CMD_LEAVE_PROGMODE_ISP},
-      {CMD_CHIP_ERASE_ISP, 1, 0, 0xAC, 0x80, 0, 0},
-      {CMD_PROGRAM_FLASH_ISP, 0, 2, 0x81, 5, 0x40, 0x4C, 0x20, 0xFF, 0xFF,
-       0x11, 0x22},
-      {CMD_READ_FLASH_ISP, 0, 2, 0x20},
-      {CMD_PROGRAM_EEPROM_ISP, 0, 1, 0x81, 5, 0xC1, 0xC2, 0xA0, 0xFF, 0xFF,
-       0x11},
-      {CMD_READ_EEPROM_ISP, 0, 1, 0xA0},
-      {CMD_PROGRAM_FUSE_ISP, 0xAC, 0x80, 0, 0},
-      {CMD_READ_FUSE_ISP, 3, 0x30, 0, 0, 0},
-      {CMD_PROGRAM_LOCK_ISP, 0xAC, 0xE0, 0, 0},
-      {CMD_READ_LOCK_ISP, 3, 0x58, 0, 0, 0},
-      {CMD_READ_SIGNATURE_ISP, 3, 0x30, 0, 1, 0},
-      {CMD_READ_OSCCAL_ISP, 3, 0x38, 0, 0, 0},
-      {CMD_SPI_MULTI, 1, 1, 0, 0x55},
-  };
-  uint8_t seq = 0x40;
-  for (const std::vector<uint8_t>& body : cases) {
-    hosthal::clearEvents();
-    std::vector<uint8_t> out = testutil::send(s, seq, body);
-    uint8_t cmd = body[0];
-    CHECK(testutil::frameIsValid(out));
-    CHECK_BYTES_EQ(testutil::frameBody(out),
-                   (std::vector<uint8_t>{cmd, STATUS_CMD_FAILED}));
-    CHECK_EQ((int)s.STKError, (int)cmd);
-    CHECK(!hasHardwareActivity());
-    CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
-    CHECK_EQ(s.targetISP, false);
-    seq++;
-  }
-  CHECK_EQ(hosthal::spiBeginCount(), 0);
-  CHECK(hosthal::spiMosiLog().empty());
-}
-
-#endif  // ATMEGAPROG_FRONTEND_BARE_MEGA2560
-
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 TEST_CASE(isp_commands_require_isp_progmode) {
   const std::vector<std::vector<uint8_t> > cases = {
@@ -208,4 +166,73 @@ TEST_CASE(isp_malformed_and_truncated_bodies_rejected) {
   CHECK_EQ(s.STKP_address, (uint32_t)0x5678);
 }
 
-#endif  // ATMEGAPROG_FRONTEND_SHIELD
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+TEST_CASE(isp_bare_enter_uses_direct_idc06_without_package_setup) {
+  Session s = fresh();
+  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  frontendInit();
+  hosthal::setSpiFixedResponse(0x53);
+  hosthal::clearEvents();
+
+  std::vector<uint8_t> out = testutil::send(
+      s, 0x30,
+      {CMD_ENTER_PROGMODE_ISP, 200, 100, 25, 2, 0, 0x53, 3,
+       0xAC, 0x53, 0x00, 0x00});
+  cmdtest::expectSimpleResponse(out, 0x30, CMD_ENTER_PROGMODE_ISP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_ISP);
+  CHECK_EQ(s.targetISP, true);  // always IDC06-style hardware SPI on bare
+  CHECK_EQ((int)s.currentMCUpackage,
+           (int)ATMEGAPROG_BARE_FIXTURE_PACKAGE);  // no package table setup
+  CHECK_EQ(hosthal::spiBeginCount(), 1);
+  CHECK_EQ(hosthal::spiBeginTransactionCount(), 1);
+  CHECK_EQ(hosthal::spiBeginTransactionClockHz(), 125000);
+  CHECK_BYTES_EQ(spiMosi(), (std::vector<uint8_t>{0xAC, 0x53, 0x00, 0x00}));
+
+  // Direct ISP header on PORTB: PB0 RESET output low (active), PB1 SCK
+  // output, PB2 MOSI output, PB3 MISO input. Other PORTB bits untouched.
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0x07);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0x00);
+  // No ZIF/HVPP pins were touched by ISP enter; reset driver stays idle.
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTA), 0x00);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTA), 0x00);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTC), 0x00);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x02);  // D40 sink on, D39 off
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTG), 0x06);
+
+  // LEAVE releases PB0..PB3 inputs/low and ends hardware SPI; it must not
+  // call setupISP on bare (other ports stay untouched).
+  out = testutil::send(s, 0x31, {CMD_LEAVE_PROGMODE_ISP, 0, 0});
+  cmdtest::expectSimpleResponse(out, 0x31, CMD_LEAVE_PROGMODE_ISP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
+  CHECK_EQ(hosthal::spiEndCount(), 1);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTA), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTC), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x02);
+}
+
+TEST_CASE(isp_bare_accepts_enter_regardless_of_session_package) {
+  // After HVPP/HVSP sessions currentMCUpackage may be 10/12/13; bare ISP must
+  // still force the direct IDC06 path and never feed that index to setupISP.
+  for (uint8_t pkg : {(uint8_t)ATMEGAPROG_BARE_FIXTURE_PACKAGE,
+                      (uint8_t)ATMEGAPROG_BARE_HVSP_PACKAGE}) {
+    Session s = fresh();
+    s.currentMCUpackage = pkg;
+    frontendInit();
+    hosthal::setSpiFixedResponse(0x53);
+    std::vector<uint8_t> out = testutil::send(
+        s, 0x32,
+        {CMD_ENTER_PROGMODE_ISP, 200, 0, 0, 1, 0, 0x53, 3,
+         0xAC, 0x53, 0x00, 0x00});
+    cmdtest::expectSimpleResponse(out, 0x32, CMD_ENTER_PROGMODE_ISP, STATUS_CMD_OK);
+    CHECK_EQ(s.targetISP, true);
+    CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_ISP);
+    CHECK_EQ((int)hosthal::ddrReg(HAL_PORTA), 0);
+    CHECK_EQ((int)hosthal::ddrReg(HAL_PORTC), 0);
+    out = testutil::send(s, 0x33, {CMD_LEAVE_PROGMODE_ISP, 0, 0});
+    cmdtest::expectSimpleResponse(out, 0x33, CMD_LEAVE_PROGMODE_ISP, STATUS_CMD_OK);
+  }
+}
+#endif  // ATMEGAPROG_FRONTEND_BARE_MEGA2560

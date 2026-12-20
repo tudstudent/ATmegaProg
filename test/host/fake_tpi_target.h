@@ -1,7 +1,7 @@
 /*
   fake_tpi_target.h
-  Host-side bit-level fake TPI target on the shield XPROG adapter logical pins
-  (XPROG_PIN_VCC/CLK/DATA/RESET/GND). Observes PortWrite/DdrWrite events via
+  Host-side bit-level fake TPI target on the frontend XPROG logical pins
+  (XPROG_PIN_VCC/CLK/DATA/RESET/GND; shield ZIF adapter or bare D41/D42/D43). Observes PortWrite/DdrWrite events via
   hosthal::setPinObserver, decodes 12-bit TPI frames (start 0, 8 data bits
   LSB-first, even parity, 2 stop bits high), validates host TX framing, and
   drives response frames on the half-duplex DATA line for read commands.
@@ -87,8 +87,9 @@ class FakeTpiTarget {
 
   static Pin pinOf(uint8_t logicalPin) {
     Pin p;
-    p.port = shieldPort(logicalPin);
-    p.mask = (uint8_t)(1u << (logicalPin & 7));
+    p.port = 0xFF;
+    p.mask = 0;
+    frontendLogicalPin(logicalPin, p.port, p.mask);
     return p;
   }
 

@@ -105,22 +105,33 @@ TEST_CASE(commands_hvpp_program_flash_page_trace) {
 
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
 
-TEST_CASE(commands_baseline_bare_rejects_isp_and_hvsp_enter) {
+TEST_CASE(commands_baseline_bare_accepts_isp_and_hvsp_enter) {
+  // Bare direct-wired frontend now enables ISP (D50-D53) and HVSP (D44-D49/
+  // A8 + D39/D40 reset driver) with external target VCC.
   Session s = fresh();
+  s.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  frontendInit();
+  hosthal::setSpiFixedResponse(0x53);
   std::vector<uint8_t> out = testutil::send(
-      s, 0x20, {CMD_ENTER_PROGMODE_ISP, 200, 100, 25, 32, 0, 0x53, 3, 0xAC, 0x53, 0, 0});
-  expectSimpleResponse(out, 0x20, CMD_ENTER_PROGMODE_ISP, STATUS_CMD_FAILED);
-  CHECK_EQ((int)s.STKError, CMD_ENTER_PROGMODE_ISP);
+      s, 0x20, {CMD_ENTER_PROGMODE_ISP, 200, 100, 25, 2, 0, 0x53, 3, 0xAC, 0x53, 0, 0});
+  expectSimpleResponse(out, 0x20, CMD_ENTER_PROGMODE_ISP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_ISP);
+  CHECK_EQ(s.targetISP, true);  // bare always uses IDC06-style hardware SPI
+  CHECK_BYTES_EQ(hosthal::spiMosiLog(),
+                 (std::vector<uint8_t>{0xAC, 0x53, 0x00, 0x00}));
+  out = testutil::send(s, 0x21, {CMD_LEAVE_PROGMODE_ISP, 0, 0});
+  expectSimpleResponse(out, 0x21, CMD_LEAVE_PROGMODE_ISP, STATUS_CMD_OK);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
-  CHECK_EQ(s.targetISP, false);
-  CHECK(!hasHardwareActivity());
+  CHECK((int)hosthal::spiEndCount() >= 1);
 
   hosthal::clearEvents();
-  out = testutil::send(s, 0x21, {CMD_ENTER_PROGMODE_HVSP, 10, 0, 6, 1, 0, 0, 0, 7});
-  expectSimpleResponse(out, 0x21, CMD_ENTER_PROGMODE_HVSP, STATUS_CMD_FAILED);
-  CHECK_EQ((int)s.STKError, CMD_ENTER_PROGMODE_HVSP);
+  out = testutil::send(s, 0x22, {CMD_ENTER_PROGMODE_HVSP, 10, 0, 6, 1, 0, 0, 0, 7});
+  expectSimpleResponse(out, 0x22, CMD_ENTER_PROGMODE_HVSP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_HVSP);
+  CHECK_EQ((int)s.currentMCUpackage, (int)ATMEGAPROG_BARE_HVSP_PACKAGE);
+  out = testutil::send(s, 0x23, {CMD_LEAVE_PROGMODE_HVSP});
+  expectSimpleResponse(out, 0x23, CMD_LEAVE_PROGMODE_HVSP, STATUS_CMD_OK);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
-  CHECK(!hasHardwareActivity());
 }
 
 TEST_CASE(commands_baseline_hvpp_enter_trace_read_signature_and_leave_bare) {

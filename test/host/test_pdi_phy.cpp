@@ -26,8 +26,6 @@ using namespace pditest;
 using cmdtest::expectSimpleResponse;
 using cmdtest::fresh;
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
-
 TEST_CASE(pdi_enter_enable_sequence_pins_and_key) {
   Session s = fresh();
   FakeXmegaTarget target;
@@ -52,8 +50,13 @@ TEST_CASE(pdi_enter_enable_sequence_pins_and_key) {
   CHECK(!target.vccEverOutput());
   CHECK(!everPinOutput(XPROG_PIN_VCC));
   CHECK(!pinDdrBit(XPROG_PIN_VCC));
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   CHECK(pinDdrBit(XPROG_PIN_GND));
   CHECK(!pinLevelAt(-1, XPROG_PIN_GND));
+#else
+  CHECK(!pinMapped(XPROG_PIN_GND));
+  CHECK(!pinDdrBit(XPROG_PIN_GND));
+#endif
   CHECK(target.keyMatched());
   CHECK(target.nvmen());
   const std::vector<uint8_t> key = {0xFF, 0x88, 0xD8, 0xCD,
@@ -77,7 +80,12 @@ TEST_CASE(pdi_enter_enable_sequence_pins_and_key) {
   CHECK(pinDdrBit(XPROG_PIN_CLK));
   CHECK(!pinLevelAt(-1, XPROG_PIN_CLK));
   CHECK(!pinDdrBit(XPROG_PIN_VCC));
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   CHECK(pinDdrBit(XPROG_PIN_GND));
+#else
+  CHECK(!pinMapped(XPROG_PIN_GND));
+  CHECK(!pinDdrBit(XPROG_PIN_GND));
+#endif
 }
 
 TEST_CASE(pdi_enter_nvmen_timeout_and_cleanup) {
@@ -94,7 +102,12 @@ TEST_CASE(pdi_enter_nvmen_timeout_and_cleanup) {
   CHECK(!pinDdrBit(XPROG_PIN_DATA));
   CHECK(!pinDdrBit(XPROG_PIN_CLK));
   CHECK(!pinDdrBit(XPROG_PIN_VCC));
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   CHECK(pinDdrBit(XPROG_PIN_GND));
+#else
+  CHECK(!pinMapped(XPROG_PIN_GND));
+  CHECK(!pinDdrBit(XPROG_PIN_GND));
+#endif
   CHECK_EQ(target.resetReg(), 0x00);  // failure cleanup releases reset key
 }
 
@@ -116,7 +129,12 @@ TEST_CASE(pdi_enter_phy_errors_parity_stop_and_drop) {
     CHECK(!pinDdrBit(XPROG_PIN_DATA));
     CHECK(!pinDdrBit(XPROG_PIN_CLK));
     CHECK(!pinDdrBit(XPROG_PIN_VCC));
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
     CHECK(pinDdrBit(XPROG_PIN_GND));
+#else
+    CHECK(!pinMapped(XPROG_PIN_GND));
+    CHECK(!pinDdrBit(XPROG_PIN_GND));
+#endif
     CHECK(!everPinOutput(XPROG_PIN_VCC));
     seq += 0x10;
   }
@@ -143,7 +161,12 @@ TEST_CASE(pdi_leave_reset_retries_tristate_and_repeat) {
   CHECK(!pinDdrBit(XPROG_PIN_DATA));
   CHECK(!pinDdrBit(XPROG_PIN_CLK));
   CHECK(!pinDdrBit(XPROG_PIN_VCC));
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   CHECK(pinDdrBit(XPROG_PIN_GND));
+#else
+  CHECK(!pinMapped(XPROG_PIN_GND));
+  CHECK(!pinDdrBit(XPROG_PIN_GND));
+#endif
   CHECK(!everPinOutput(XPROG_PIN_VCC));
 
   // Repeated enter/leave starts a fresh PDI session (runtime reset) and the
@@ -195,5 +218,3 @@ TEST_CASE(pdi_inactive_gating_and_unknown_subcmd_no_activity) {
     CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_PDI);
   }
 }
-
-#endif  // SHIELD

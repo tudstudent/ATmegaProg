@@ -20,6 +20,7 @@
 
 namespace {
 
+const uint8_t kPg0Mask = 1 << BARE_BIT_PG0;  // D41 XPROG_CLK
 const uint8_t kPg1Mask = 1 << BARE_BIT_PG1;  // D40 reset-low sink enable
 const uint8_t kPg2Mask = 1 << BARE_BIT_PG2;  // D39 12 V switch enable
 const uint8_t kPd7Mask = 1 << BARE_BIT_PD7;  // D38 XTAL1
@@ -34,20 +35,32 @@ void expectAllPortsZeroExcept(uint8_t port, uint8_t ddr, uint8_t out) {
 }  // namespace
 
 TEST_CASE(frontend_bare_capabilities_and_pin_constants) {
-  CHECK_EQ(g_frontendCaps.hasIsp, false);
-  CHECK_EQ(g_frontendCaps.hasHvsp, false);
+  // Bare direct-wired frontend enables all protocol engines; only ZIF/UI/
+  // VCC switching/fault sense/clock-out remain unavailable.
+  CHECK_EQ(g_frontendCaps.hasIsp, true);
+  CHECK_EQ(g_frontendCaps.hasHvsp, true);
   CHECK_EQ(g_frontendCaps.hasHvpp, true);
   CHECK_EQ(g_frontendCaps.hasZif, false);
-  CHECK_EQ(g_frontendCaps.hasIdc06, false);
+  CHECK_EQ(g_frontendCaps.hasIdc06, true);
   CHECK_EQ(g_frontendCaps.drivesVcc, false);
   CHECK_EQ(g_frontendCaps.hasHvFaultSense, false);
   CHECK_EQ(g_frontendCaps.hasUi, false);
   CHECK_EQ(g_frontendCaps.hasClockOut, false);
-  CHECK_EQ(g_frontendCaps.hasTpi, false);
-  CHECK_EQ(g_frontendCaps.hasPdi, false);
+  CHECK_EQ(g_frontendCaps.hasTpi, true);
+  CHECK_EQ(g_frontendCaps.hasPdi, true);
   CHECK_EQ((int)BARE_PIN_XTAL, 38);
   CHECK_EQ((int)BARE_PIN_RESET_12V, 39);
   CHECK_EQ((int)BARE_PIN_RESET_LOW, 40);
+
+  CHECK_EQ((int)IDC06_PIN_RESET, 24);
+  CHECK_EQ((int)IDC06_PIN_MOSI, 25);
+  CHECK_EQ((int)IDC06_PIN_MISO, 26);
+  CHECK_EQ((int)IDC06_PIN_SCK, 27);
+  CHECK_EQ((int)XPROG_PIN_VCC, 19);
+  CHECK_EQ((int)XPROG_PIN_CLK, 21);
+  CHECK_EQ((int)XPROG_PIN_DATA, 22);
+  CHECK_EQ((int)XPROG_PIN_RESET, 23);
+  CHECK_EQ((int)XPROG_PIN_GND, 20);
 }
 
 TEST_CASE(frontend_bare_data_bus_maps_to_porta) {
@@ -126,8 +139,91 @@ TEST_CASE(frontend_bare_xtal_pin_maps_to_portd7) {
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTD), 0);
 }
 
+TEST_CASE(frontend_bare_extended_protocol_pins_map_to_ports) {
+  struct Entry {
+    uint8_t lp;
+    uint8_t port;
+    uint8_t bit;
+  };
+  const Entry table[] = {
+      {21, HAL_PORTG, 0},  // D41 XPROG_CLK (PG0)
+      {22, HAL_PORTL, 7},  // D42 XPROG_DATA (PL7)
+      {23, HAL_PORTL, 6},  // D43 XPROG_RESET (PL6)
+      {24, HAL_PORTB, 0},  // D53 ISP_RESET (PB0)
+      {25, HAL_PORTB, 2},  // D51 ISP_MOSI (PB2)
+      {26, HAL_PORTB, 3},  // D50 ISP_MISO (PB3)
+      {27, HAL_PORTB, 1},  // D52 ISP_SCK (PB1)
+      {31, HAL_PORTL, 5},  // D44 HVSP_SCI (PL5)
+      {32, HAL_PORTL, 4},  // D45 HVSP_SDI (PL4)
+      {33, HAL_PORTL, 3},  // D46 HVSP_SII (PL3)
+      {34, HAL_PORTL, 2},  // D47 HVSP_SDO (PL2)
+      {35, HAL_PORTL, 1},  // D48 HVSP_PEN0 (PL1)
+      {36, HAL_PORTL, 0},  // D49 HVSP_PEN1 (PL0)
+      {37, HAL_PORTK, 0},  // A8  HVSP_PEN2 (PK0)
+      {38, HAL_PORTK, 1},  // A9  HVSP_PEN3 (PK1)
+  };
+  for (const Entry& e : table) {
+    const uint8_t mask = (uint8_t)(1u << e.bit);
+    uint8_t mapPort = 0xFF;
+    uint8_t mapMask = 0;
+    CHECK(frontendLogicalPin(e.lp, mapPort, mapMask));
+    CHECK_EQ((int)mapPort, (int)e.port);
+    CHECK_EQ((int)mapMask, (int)mask);
+    CHECK_EQ((int)frontendPinPort(e.lp), (int)e.port);
+    CHECK_EQ((int)frontendPinMask(e.lp), (int)mask);
+
+    hosthal::reset();
+    zifMode(e.lp, HAL_OUTPUT);
+    expectAllPortsZeroExcept(e.port, mask, 0x00);
+    zifWrite(e.lp, true);
+    CHECK_EQ((int)hosthal::portReg(e.port), (int)mask);
+    zifWrite(e.lp, false);
+    CHECK_EQ((int)hosthal::portReg(e.port), 0);
+    zifMode(e.lp, HAL_INPUT_PULLUP);
+    CHECK_EQ((int)hosthal::ddrReg(e.port), 0);
+    CHECK_EQ((int)hosthal::portReg(e.port), (int)mask);
+    zifMode(e.lp, HAL_INPUT);
+    CHECK_EQ((int)hosthal::ddrReg(e.port), 0);
+    CHECK_EQ((int)hosthal::portReg(e.port), 0);
+  }
+
+  // Placeholders (VCC=19, GND=20, RESET=18) and unmapped IDs have no mapping.
+  for (uint8_t lp : {0, 18, 19, 20, 28, 29, 30, 39, 40}) {
+    uint8_t port = 0;
+    uint8_t mask = 0;
+    CHECK(!frontendLogicalPin(lp, port, mask));
+    CHECK_EQ((int)frontendPinMask(lp), 0);
+  }
+}
+
+TEST_CASE(frontend_bare_extended_pins_read_from_pin_registers) {
+  hosthal::reset();
+  hosthal::driveExternal(HAL_PORTG, kPg0Mask, 0);              // D41 low
+  hosthal::driveExternal(HAL_PORTL, 0xFF, 0xA5);               // D42..D49
+  hosthal::driveExternal(HAL_PORTK, 0x03, 0x02);               // A8 low, A9 high
+  hosthal::driveExternal(HAL_PORTB, 0x0F, 0x06);               // PB2/PB1 high
+  CHECK_EQ(zifRead(21), false);   // PG0
+  CHECK_EQ(zifRead(22), true);    // PL7 = A5 bit7 (1)
+  CHECK_EQ(zifRead(23), false);   // PL6 = A5 bit6 (0)
+  CHECK_EQ(zifRead(24), false);   // PB0 = 0
+  CHECK_EQ(zifRead(25), true);    // PB2 = 1
+  CHECK_EQ(zifRead(26), false);   // PB3 = 0
+  CHECK_EQ(zifRead(27), true);    // PB1 = 1
+  CHECK_EQ(zifRead(31), true);    // PL5 = A5 bit5 (1)
+  CHECK_EQ(zifRead(32), false);   // PL4 = A5 bit4 (0)
+  CHECK_EQ(zifRead(33), false);   // PL3 = A5 bit3 (0)
+  CHECK_EQ(zifRead(34), true);    // PL2 = A5 bit2 (1)
+  CHECK_EQ(zifRead(35), false);   // PL1 = A5 bit1 (0)
+  CHECK_EQ(zifRead(36), true);    // PL0 = A5 bit0 (1)
+  CHECK_EQ(zifRead(37), false);   // PK0
+  CHECK_EQ(zifRead(38), true);    // PK1
+  // Placeholders are never readable.
+  for (uint8_t lp : {19, 20}) CHECK_EQ(zifRead(lp), false);
+}
+
 TEST_CASE(frontend_bare_reserved_and_out_of_range_pins_are_noops) {
-  const uint8_t ignored[] = {0, BARE_LP_RESET, BARE_LP_VCC, BARE_LP_GND, 21, 25, 36, 40};
+  const uint8_t ignored[] = {0, BARE_LP_RESET, BARE_LP_VCC, BARE_LP_GND,
+                             28, 29, 30, 39, 40};
   for (uint8_t lp : ignored) {
     hosthal::reset();
     zifMode(lp, HAL_OUTPUT);
@@ -321,6 +417,51 @@ TEST_CASE(frontend_bare_disconnect_returns_to_safe_state_and_releases_bus) {
   CHECK_EQ((int)hosthal::portReg(HAL_PORTD), 0x01);
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0);     // unrelated ports untouched
   CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0);
+}
+
+TEST_CASE(frontend_bare_init_and_disconnect_release_extended_pins) {
+  hosthal::reset();
+  // Dirty all extended protocol pins plus the reset driver bits. PORTB bits
+  // 4..7 and PORTK bits 2..7 are unrelated and must be preserved.
+  hosthal::setDdrReg(HAL_PORTB, 0xFF);
+  hosthal::setPortReg(HAL_PORTB, 0xFF);
+  hosthal::setDdrReg(HAL_PORTK, 0xFF);
+  hosthal::setPortReg(HAL_PORTK, 0xFF);
+  hosthal::setDdrReg(HAL_PORTL, 0xFF);
+  hosthal::setPortReg(HAL_PORTL, 0xFF);
+  hosthal::setDdrReg(HAL_PORTG, kPg0Mask | kPg1Mask | kPg2Mask);
+  hosthal::setPortReg(HAL_PORTG, kPg0Mask | kPg2Mask);  // PG0 high, 12V on
+
+  frontendInit();
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTG), (int)(kPg1Mask | kPg2Mask));
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTG), (int)kPg1Mask);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0xF0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0xF0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTK), 0xFC);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTK), 0xFC);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTL), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTL), 0);
+
+  // Dirty again, then verify disconnect keeps 12 V off, sink on, releases
+  // every extended pin and preserves unrelated bits.
+  hosthal::setDdrReg(HAL_PORTB, 0xFF);
+  hosthal::setPortReg(HAL_PORTB, 0xFF);
+  hosthal::setDdrReg(HAL_PORTK, 0xFF);
+  hosthal::setPortReg(HAL_PORTK, 0xFF);
+  hosthal::setDdrReg(HAL_PORTL, 0xFF);
+  hosthal::setPortReg(HAL_PORTL, 0xFF);
+  hosthal::setDdrReg(HAL_PORTG, kPg0Mask | kPg1Mask | kPg2Mask);
+  hosthal::setPortReg(HAL_PORTG, kPg0Mask | kPg2Mask);
+
+  frontendDisconnect();
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTG), (int)(kPg1Mask | kPg2Mask));
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTG), (int)kPg1Mask);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0xF0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0xF0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTK), 0xFC);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTK), 0xFC);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTL), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTL), 0);
 }
 
 TEST_CASE(frontend_bare_hv_fault_is_always_false) {

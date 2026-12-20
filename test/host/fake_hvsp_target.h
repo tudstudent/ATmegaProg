@@ -1,8 +1,9 @@
 /*
   fake_hvsp_target.h
-  Host-side bit-level fake HVSP target on the shield package-4 (ATtiny84)
-  HVSP pins: SCI=logical 2 (PORTF bit2), SDI=7 (PORTF bit7), SII=34
-  (PORTA bit2), SDO=35 (PORTA bit3).
+  Host-side bit-level fake HVSP target on the selected frontend HVSP pins.
+  Shield package 4 (ATtiny84): SCI=2, SDI=7, SII=34, SDO=35.
+  Bare profiles 12/13: SCI=31 (D44/PL5), SDI=32 (D45/PL4), SII=33 (D46/PL3),
+  SDO=34 (D47/PL2).
 
   Watches port writes via hosthal::setPinObserver and decodes the 11-clock
   HVSP transfers used by doubleTransfer(): leading 0, 8 instruction bits on
@@ -27,10 +28,17 @@
 
 class FakeHvspTarget {
  public:
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   static const uint8_t kSciPin = 2;
   static const uint8_t kSdiPin = 7;
   static const uint8_t kSiiPin = 34;
   static const uint8_t kSdoPin = 35;
+#else
+  static const uint8_t kSciPin = 31;
+  static const uint8_t kSdiPin = 32;
+  static const uint8_t kSiiPin = 33;
+  static const uint8_t kSdoPin = 34;
+#endif
 
   typedef std::pair<uint8_t, uint8_t> Xfer;  // {data (SDI), instr (SII)}
 
@@ -138,8 +146,9 @@ class FakeHvspTarget {
   };
   static Pin pinOf(uint8_t logicalPin) {
     Pin p;
-    p.port = shieldPort(logicalPin);
-    p.mask = (uint8_t)(1u << (logicalPin & 7));
+    p.port = 0xFF;
+    p.mask = 0;
+    frontendLogicalPin(logicalPin, p.port, p.mask);
     return p;
   }
   static void observerThunk(void* ctx, uint8_t port, bool isDdr,

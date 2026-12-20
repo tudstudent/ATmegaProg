@@ -37,14 +37,24 @@ TEST_CASE(hvpp_enter_validation_and_package_check) {
     CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
   }
 
-  // Valid 8-byte body with no package: existing STATUS_CMD_TOUT behavior.
+  // Valid 8-byte body with no package: shield keeps STATUS_CMD_TOUT; bare
+  // auto-selects the fixed ATmega64A fixture package (10) and enters HVPP
+  // (RDY low here -> RDY_BSY_TOUT after pin activity, progMode still set).
   hosthal::clearEvents();
   Session s0 = fresh();
   std::vector<uint8_t> out =
       testutil::send(s0, 0x30, {CMD_ENTER_PROGMODE_PP, 10, 0, 6, 0, 0, 0, 0});
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   expectSimpleResponse(out, 0x30, CMD_ENTER_PROGMODE_PP, STATUS_CMD_TOUT);
   CHECK_EQ((int)s0.STKError, CMD_ENTER_PROGMODE_PP);
   CHECK(!hasHardwareActivity());
+#else
+  expectSimpleResponse(out, 0x30, CMD_ENTER_PROGMODE_PP, STATUS_RDY_BSY_TOUT);
+  CHECK_EQ((int)s0.STKError, CMD_ENTER_PROGMODE_PP);
+  CHECK_EQ((int)s0.currentMCUpackage, (int)ATMEGAPROG_BARE_FIXTURE_PACKAGE);
+  CHECK_EQ((int)s0.progMode, (int)STK_PROGMODE_HVPP);
+  CHECK(hasHardwareActivity());
+#endif
 }
 
 TEST_CASE(hvpp_commands_require_hvpp_progmode) {

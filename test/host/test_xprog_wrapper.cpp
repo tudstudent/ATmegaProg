@@ -1,9 +1,8 @@
 /*
   test_xprog_wrapper.cpp
-  Shared XPROG wrapper tests: CMD_XPROG_SETMODE validation, CMD_XPROG framing
-  and unknown subcommands, PDI/unsupported dispatch (PDI engine arrives next
-  branch), TPI CRC unsupported, shared SET_PARAM storage/validation, and bare
-  build rejection/compile-out behavior for 0x50/0x51.
+  Shared XPROG wrapper tests on both frontends: CMD_XPROG_SETMODE validation,
+  CMD_XPROG framing and unknown subcommands, TPI/PDI gating, TPI CRC
+  unsupported and shared SET_PARAM storage/validation.
 */
 
 #include <vector>
@@ -21,40 +20,6 @@ using namespace xprogtest;
 using cmdtest::expectSimpleResponse;
 using cmdtest::fresh;
 using cmdtest::hasHardwareActivity;
-
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
-
-TEST_CASE(xprog_bare_rejects_xprog_commands) {
-  Session s = fresh();
-  const std::vector<std::vector<uint8_t> > cases = {
-      {CMD_XPROG},
-      {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE},
-      {CMD_XPROG, XPRG_CMD_ERASE, XPRG_ERASE_CHIP, 0, 0, 0, 0},
-      {CMD_XPROG, XPRG_CMD_READ_MEM, XPRG_MEM_TYPE_APPL, 0, 0, 0, 0, 0, 1},
-      {CMD_XPROG, XPRG_CMD_SET_PARAM, XPRG_PARAM_NVMCMD_ADDR, 0x33},
-      {CMD_XPROG_SETMODE},
-      {CMD_XPROG_SETMODE, XPRG_MODE_PDI},
-      {CMD_XPROG_SETMODE, XPRG_MODE_TPI},
-  };
-  uint8_t seq = 0x30;
-  for (const std::vector<uint8_t>& body : cases) {
-    hosthal::clearEvents();
-    std::vector<uint8_t> out = testutil::send(s, seq, body);
-    const uint8_t cmd = body[0];
-    CHECK(testutil::frameIsValid(out));
-    CHECK_BYTES_EQ(testutil::frameBody(out),
-                   (std::vector<uint8_t>{cmd, STATUS_CMD_FAILED}));
-    CHECK_EQ((int)s.STKError, (int)cmd);
-    CHECK(!hasHardwareActivity());
-    CHECK_EQ((int)s.xprogMode, 0);
-    CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
-    seq++;
-  }
-}
-
-#endif  // BARE
-
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 TEST_CASE(xprog_setmode_validation) {
   Session s = fresh();
@@ -226,5 +191,3 @@ TEST_CASE(xprog_set_param_shared) {
   CHECK_EQ((int)s.xprogNvmCsrReg, 0x30);
   CHECK(!hasHardwareActivity());
 }
-
-#endif  // SHIELD

@@ -176,36 +176,42 @@ class GeneralCommandSimTests(unittest.TestCase):
 
     def test_xprog_setmode_and_status_led_parameter(self) -> None:
         with running_sim("bare") as (_t, client, _p):
-            # Bare HVPP-only build compiles out XPROG (0x50/0x51 rejected FAILED).
-            client.transact(s.CMD_XPROG, b"", expect_status=s.STATUS_CMD_FAILED)
-            client.transact(s.CMD_XPROG_SETMODE, b"\x02",
+            # Bare now enables XPROG: SETMODE accepts PDI (0) and TPI (2),
+            # rejects JTAG/unknown/missing mode with FAILED.
+            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x02").is_ok())
+            self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x00").is_ok())
+            client.transact(s.CMD_XPROG_SETMODE, b"\x01",
                             expect_status=s.STATUS_CMD_FAILED)
             client.transact(s.CMD_XPROG_SETMODE, b"\xff\x00",
                             expect_status=s.STATUS_CMD_FAILED)
             client.transact(s.CMD_XPROG_SETMODE, b"",
                             expect_status=s.STATUS_CMD_FAILED)
-            client.transact(s.CMD_XPROG, b"\x01",
-                            expect_status=s.STATUS_CMD_FAILED)
+            # Unknown XPROG subcmd -> [0x50, 0x7f, XPRG_ERR_FAILED=1].
+            frame = client.transact(0x50, b"\x7f", expect_status=None)
+            self.assertEqual(frame.body, bytes([0x50, 0x7f, 0x01]))
+            # PDI mode selected above: data commands before ENTER are gated.
+            frame = client.transact(0x50, b"\x02", expect_status=None)
+            self.assertEqual(frame.body, bytes([0x50, 0x02, 0x01]))
             ok = client.transact(s.CMD_SET_PARAMETER,
                                  bytes([s.PARAM_SCRATCHMONKEY_STATUS_LEDS, 0x0F]))
             self.assertTrue(ok.is_ok())
             self.assertEqual(client.get_parameter(s.PARAM_SCRATCHMONKEY_STATUS_LEDS), 0x0F)
 
-    def test_bare_rejects_isp_and_hvsp_enter(self) -> None:
-        isp_enter = bytes([200, 100, 25, 32, 0, 0x53, 3, 0xAC, 0x53, 0, 0])
+    def test_bare_isp_and_hvsp_enter_leave(self) -> None:
+        isp_enter = bytes([200, 0, 0, 1, 0, 0x53, 3, 0xAC, 0x53, 0, 0])
         hvsp_enter = bytes([10, 0, 6, 1, 0, 0, 0, 7])
-        with running_sim("bare") as (_t, client, _p):
-            f1 = client.transact(s.CMD_ENTER_PROGMODE_ISP, isp_enter,
-                                 expect_status=s.STATUS_CMD_FAILED)
-            self.assertEqual(f1.command, s.CMD_ENTER_PROGMODE_ISP)
-            f2 = client.transact(s.CMD_ENTER_PROGMODE_HVSP, hvsp_enter,
-                                 expect_status=s.STATUS_CMD_FAILED)
-            self.assertEqual(f2.command, s.CMD_ENTER_PROGMODE_HVSP)
-            # All HVSP commands incl. STK600 aliases 0x3D/0x3E are compiled out.
-            for cmd in range(0x30, 0x3F):
-                frame = client.transact(cmd, b"",
-                                        expect_status=s.STATUS_CMD_FAILED)
-                self.assertEqual(frame.command, cmd)
+        with running_sim("bare", "--package=0", "--spi-rx=0x53") as (_t, client, _p):
+            # Bare ISP always uses the direct D50-D53 IDC06-style path.
+            self.assertTrue(client.transact(s.CMD_ENTER_PROGMODE_ISP, isp_enter).is_ok())
+            self.assertTrue(client.transact(s.CMD_LEAVE_PROGMODE_ISP, b"\x00\x00").is_ok())
+            # HVSP auto-selects bare profile 12/13; external VCC (no switching).
+            self.assertTrue(client.transact(s.CMD_ENTER_PROGMODE_HVSP, hvsp_enter).is_ok())
+            self.assertTrue(client.transact(s.CMD_LEAVE_PROGMODE_HVSP, b"").is_ok())
+            # Data command outside active mode still gated.
+            client.transact(s.CMD_CHIP_ERASE_HVSP, bytes([0, 5]),
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_READ_FLASH_ISP, bytes([0, 2, 0x20]),
+                            expect_status=s.STATUS_CMD_FAILED)
 
 
 class HvppSimTests(unittest.TestCase):
@@ -263,18 +269,23 @@ class HvppSimTests(unittest.TestCase):
                                             s.payload_chip_erase_pp(0, 5)).is_ok())
             self.assertTrue(client.transact(s.CMD_LEAVE_PROGMODE_PP, b"").is_ok())
 
-    def test_hvpp_enter_without_package_times_out(self) -> None:
+    def test_hvpp_enter_without_package_behavior(self) -> None:
         enter = s.payload_enter_progmode_pp(stab_delay=10, progmode_delay=0,
                                             latch_cycles=6, toggle_vtg=0,
                                             power_off_delay=0, reset_delay_ms=0,
                                             reset_delay_100us=0)
-        with running_sim("bare", "--package=0") as (_t, client, _p):
+        # Shield keeps the no-package STATUS_CMD_TOUT behavior.
+        with running_sim("shield", "--package=0") as (_t, client, _p):
             frame = client.transact(s.CMD_ENTER_PROGMODE_PP, enter,
                                     expect_status=s.STATUS_CMD_TOUT)
             self.assertEqual(frame.status, s.STATUS_CMD_TOUT)
-            # No package -> still not in HVPP mode, so LEAVE is rejected too.
             client.transact(s.CMD_LEAVE_PROGMODE_PP, b"",
                             expect_status=s.STATUS_CMD_FAILED)
+        # Bare always selects the fixed ATmega64A fixture profile (10), so a
+        # fresh session with package 0 still enters HVPP (RDY high here).
+        with running_sim("bare", "--package=0", "--ext=C:0x80:0x80") as (_t, client, _p):
+            self.assertTrue(client.transact(s.CMD_ENTER_PROGMODE_PP, enter).is_ok())
+            self.assertTrue(client.transact(s.CMD_LEAVE_PROGMODE_PP, b"").is_ok())
 
     def test_hvpp_mode_gating_validation_and_poll_semantics(self) -> None:
         enter = s.payload_enter_progmode_pp(stab_delay=10, progmode_delay=0,

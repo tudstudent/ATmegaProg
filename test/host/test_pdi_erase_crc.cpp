@@ -26,7 +26,6 @@ using namespace xprogtest;
 using namespace pditest;
 using cmdtest::fresh;
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 TEST_CASE(pdi_erase_chip_sections_and_pages) {
   Session s = fresh();
@@ -229,5 +228,3 @@ TEST_CASE(pdi_set_param_nvmbse_drives_nvm_accesses) {
   expectXprog(out, 0x74, XPRG_CMD_READ_MEM, XPRG_ERR_OK, {0x5A});
   CHECK_EQ(target.lastNvmRegAddress() & ~0x3Fu, customBase);
 }
-
-#endif  // SHIELD

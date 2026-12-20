@@ -238,4 +238,145 @@ TEST_CASE(hvsp_setup_leaves_sdo_input_and_enter_keeps_pen2_until_release) {
   CHECK(!pinDdrBit(kSdoPin));
 }
 
-#endif  // SHIELD
+#else
+
+// Bare direct-HVSP-header tests: fixed profile 12 (default) or 13, external
+// target VCC, RESET via the D39/D40 reset-driver output (HVPP_Reset node).
+TEST_CASE(hvsp_bare_enter_leave_profile_and_reset_driver) {
+  Session s = fresh();
+  frontendInit();
+  hosthal::clearEvents();
+
+  // ENTER with no package selected: bare auto-selects ATMEGAPROG_BARE_HVSP_PACKAGE.
+  // syncCycles=6, powerOffDelay=2 (ignored: no VCC switching), resetMs=3,
+  // resetUs=4 (40 us); stab=10/cmdexe=9/latch=1/toggle=5 parsed only.
+  std::vector<uint8_t> out =
+      testutil::send(s, 0x10, enterBody(10, 9, 6, 1, 5, 2, 3, 4));
+  expectSimpleResponse(out, 0x10, CMD_ENTER_PROGMODE_HVSP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_HVSP);
+  CHECK_EQ((int)s.currentMCUpackage, (int)ATMEGAPROG_BARE_HVSP_PACKAGE);
+  CHECK_EQ((int)s.STKError, 0);
+  CHECK_EQ((int)s.STKP_synchLoops, 6);
+  CHECK_EQ((int)s.STKP_powerOffDelay, 2);
+  CHECK_EQ((int)s.STKP_resetDelayMs, 3);
+  CHECK_EQ((int)s.STKP_resetDelayUs, 4);
+
+  // External target VCC only: VCC/GND placeholders are unmapped no-ops and
+  // the powerOffDelay is not applied as a VCC-off delay (bare drivesVcc=false).
+  CHECK_EQ((int)frontendPinMask(kVccPin), 0);
+  CHECK_EQ((int)frontendPinMask(kGndPin), 0);
+  CHECK(!pinDdrBit(kVccPin));
+  CHECK(!pinDdrBit(kGndPin));
+  CHECK_EQ(findDelayMs(2), -1);
+  CHECK_EQ(findDelayMs(10), -1);
+  CHECK_EQ(findDelayMs(9), -1);
+  CHECK_EQ(findDelayMs(1), -1);
+  CHECK_EQ(findDelayMs(5), -1);
+  CHECK_EQ(countDelayMs(), 1);  // resetDelayMs=3 only
+  CHECK(findDelayMs(3) >= 0);
+
+  // Reset driver: D40 sink released -> 2 us dead time -> D39 12 V on, and
+  // D39/D40 are never driven high together (ATmega64A/HVSP reset sequence).
+  const std::vector<hosthal::Event>& ev = hosthal::events();
+  const int hvOn = cmdtest::findPortWrite(HAL_PORTG, 0x06, 0x04);
+  CHECK(hvOn >= 2);
+  if (hvOn >= 2) {
+    CHECK(ev[hvOn - 1].type == hosthal::EventType::DelayUs);
+    CHECK_EQ((int)ev[hvOn - 1].a, 2);
+    CHECK(ev[hvOn - 2].type == hosthal::EventType::PortWrite);
+    CHECK_EQ((int)ev[hvOn - 2].a, (int)HAL_PORTG);
+    CHECK_EQ((int)ev[hvOn - 2].b, 0x00);
+  }
+  for (const hosthal::Event& e : ev) {
+    if (e.type == hosthal::EventType::PortWrite && e.a == HAL_PORTG) {
+      CHECK((e.b & 0x06) != 0x06);
+    }
+  }
+  CHECK_EQ(countPinEdges(kSciPin, true), 6);
+  CHECK(findDelayUs(40) >= 0);
+  CHECK(findDelayUs(40) > hvOn);
+  CHECK(findDelayUs(300) > findDelayUs(40));
+
+  // Final active pin state: reset driver D39=1/D40=0; SCI/SDI/SII and
+  // profile-specific PEN pins are outputs low; pushed PEN2/SDO are released
+  // to inputs; unused pins stay inputs low.
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x04);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTG), 0x06);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTL), 0x00);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTK), 0x00);
+  const int expectedDdrL = (ATMEGAPROG_BARE_HVSP_PACKAGE == 13) ? 0x3B : 0x38;
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTL), expectedDdrL);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTK), 0);
+  CHECK(pinDdrBit(kSciPin));
+  CHECK(pinDdrBit(kSdiPin));
+  CHECK(pinDdrBit(kSiiPin));
+  CHECK(!pinLevelAt(-1, kSciPin));
+  CHECK(!pinLevelAt(-1, kSdiPin));
+  CHECK(!pinLevelAt(-1, kSiiPin));
+  CHECK(!pinDdrBit(kPen2Pin));  // released after HV entry
+  CHECK(!pinDdrBit(kSdoPin));
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTA), 0);
+
+  // LEAVE: 12 V off -> 2 us dead time -> sink on, all extended pins inputs
+  // low, hardware reset driver remains in safe idle (D39=0, D40=1).
+  hosthal::clearEvents();
+  out = testutil::send(s, 0x11, {CMD_LEAVE_PROGMODE_HVSP});
+  expectSimpleResponse(out, 0x11, CMD_LEAVE_PROGMODE_HVSP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
+  CHECK_EQ(s.newClear, true);
+  const int hvOff = cmdtest::findPortWrite(HAL_PORTG, 0x06, 0x00);
+  const int sinkOn = cmdtest::findPortWrite(HAL_PORTG, 0x06, 0x02,
+                                            hvOff >= 0 ? (size_t)hvOff + 1 : 0);
+  CHECK(hvOff >= 0);
+  CHECK(sinkOn > hvOff);
+  if (hvOff >= 0 && sinkOn > hvOff) {
+    CHECK(hosthal::events()[hvOff + 1].type == hosthal::EventType::DelayUs);
+    CHECK_EQ((int)hosthal::events()[hvOff + 1].a, 2);
+  }
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x02);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTG), 0x06);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTA), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTA), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTC), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTC), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTL), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTL), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTK), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTK), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0);
+}
+
+TEST_CASE(hvsp_bare_then_hvpp_switches_package_to_fixture) {
+  Session s = fresh();
+  frontendInit();
+  // Enter HVSP first (bare profile 12/13), leave, then enter HVPP. The HVPP
+  // ENTER must reset currentMCUpackage to ATMEGAPROG_BARE_FIXTURE_PACKAGE (10)
+  // (otherwise setupHVxP would use the wrong HVSP profile and pins).
+  std::vector<uint8_t> out = testutil::send(s, 0x10, enterBodyDefault());
+  expectSimpleResponse(out, 0x10, CMD_ENTER_PROGMODE_HVSP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.currentMCUpackage, (int)ATMEGAPROG_BARE_HVSP_PACKAGE);
+  out = testutil::send(s, 0x11, {CMD_LEAVE_PROGMODE_HVSP});
+  expectSimpleResponse(out, 0x11, CMD_LEAVE_PROGMODE_HVSP, STATUS_CMD_OK);
+
+  hosthal::clearEvents();
+  hosthal::driveExternal(HAL_PORTC, 0x80, 0x80);  // RDY/BSY high
+  out = testutil::send(s, 0x12,
+                       {CMD_ENTER_PROGMODE_PP, 0, 0, 6, 0, 0, 0, 0});
+  expectSimpleResponse(out, 0x12, CMD_ENTER_PROGMODE_PP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_HVPP);
+  CHECK_EQ((int)s.currentMCUpackage, (int)ATMEGAPROG_BARE_FIXTURE_PACKAGE);
+  CHECK_EQ((int)s.HVPP.PAGEL, 9);
+  CHECK_EQ((int)s.HVPP.DATA[0], 1);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTA), 0xFF);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTL), 0);  // HVSP pins released to input
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTL), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTK), 0);
+  out = testutil::send(s, 0x13, {CMD_LEAVE_PROGMODE_PP, 0, 0});
+  expectSimpleResponse(out, 0x13, CMD_LEAVE_PROGMODE_PP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x02);
+}
+
+#endif  // ATMEGAPROG_FRONTEND_SHIELD

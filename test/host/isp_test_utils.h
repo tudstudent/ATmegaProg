@@ -101,13 +101,12 @@ inline void expectIspFailedNoActivity(Session& s, uint8_t seq,
   CHECK_EQ(s.STKP_address, addrBefore);
 }
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
-
-// Fresh shield session in ISP mode via IDC06 hardware SPI (package 0),
-// with the enter transaction cleared from the event trace.
+// Fresh session in ISP mode via IDC06-style hardware SPI, with the enter
+// transaction cleared from the event trace. On shield package 0 selects the
+// IDC06 connector; on bare the direct D50-D53 header is always used.
 inline Session preparedIsp(uint8_t timeoutMs = 200) {
   Session s = cmdtest::fresh();
-  s.currentMCUpackage = 0;  // no ZIF package -> IDC06 hardware SPI
+  s.currentMCUpackage = 0;
   hosthal::setSpiFixedResponse(0x53);
   std::vector<uint8_t> out = testutil::send(
       s, 0x10,
@@ -136,7 +135,5 @@ inline int countTxWithCommand(uint8_t cmd) {
   }
   return n;
 }
-
-#endif  // ATMEGAPROG_FRONTEND_SHIELD
 
 }  // namespace isptest

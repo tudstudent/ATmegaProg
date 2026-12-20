@@ -1,6 +1,6 @@
 /*
   test_hvsp_validation.cpp
-  HVSP compile-out/rejection on bare, HVSP session gating, ENTER validation,
+  HVSP session gating and validation on both frontends, ENTER validation,
   and malformed/truncated/out-of-range body validation for every HVSP handler
   (failed requests must not touch pins or change STKP_address).
 */
@@ -21,44 +21,6 @@
 using namespace hvsptest;
 using cmdtest::fresh;
 using cmdtest::hasHardwareActivity;
-
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
-
-TEST_CASE(hvsp_bare_rejects_all_hvsp_commands_without_activity) {
-  Session s = fresh();
-  const std::vector<std::vector<uint8_t> > cases = {
-      enterBodyDefault(),
-      {CMD_LEAVE_PROGMODE_HVSP},
-      {CMD_CHIP_ERASE_HVSP, 0, 0},
-      {CMD_PROGRAM_FLASH_HVSP, 0, 2, 0x81, 0, 0xAA, 0x55},
-      {CMD_READ_FLASH_HVSP, 0, 2},
-      {CMD_PROGRAM_EEPROM_HVSP, 0, 1, 0x81, 0, 0xAA},
-      {CMD_READ_EEPROM_HVSP, 0, 1},
-      {CMD_PROGRAM_FUSE_HVSP, 0, 0xE2, 0},
-      {CMD_READ_FUSE_HVSP, 0},
-      {CMD_PROGRAM_LOCK_HVSP, 0, 0xFC, 0},
-      {CMD_READ_LOCK_HVSP},
-      {CMD_READ_SIGNATURE_HVSP, 0},
-      {CMD_READ_OSCCAL_HVSP},
-      enterBody(0, 0, 0, 0, 0, 0, 0, 0, CMD_ENTER_PROGMODE_HVSP_STK600),
-      {CMD_LEAVE_PROGMODE_HVSP_STK600},
-  };
-  uint8_t seq = 0x30;
-  for (size_t i = 0; i < cases.size(); i++) {
-    hosthal::clearEvents();
-    std::vector<uint8_t> out = testutil::send(s, seq, cases[i]);
-    const uint8_t cmd = cases[i][0];
-    cmdtest::expectSimpleResponse(out, seq, cmd, STATUS_CMD_FAILED);
-    CHECK_EQ((int)s.STKError, (int)cmd);
-    CHECK(!hasHardwareActivity());
-    CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
-    seq++;
-  }
-}
-
-#endif  // BARE
-
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 TEST_CASE(hvsp_commands_require_hvsp_progmode) {
   const std::vector<std::vector<uint8_t> > cases = {
@@ -102,13 +64,25 @@ TEST_CASE(hvsp_enter_validation_and_no_package) {
       expectFailedNoActivity(s, seq++, body, cmds[c]);
       CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
     }
-    // Valid length with no package keeps the no-package TOUT behavior.
+    // Valid length: shield keeps the no-package TOUT behavior; bare
+    // auto-selects its fixed HVSP header profile and enters successfully.
     Session s0 = fresh();
     std::vector<uint8_t> valid = enterBodyDefault();
     valid[0] = cmds[c];
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
     expectToutNoActivity(s0, 0x60, valid, cmds[c]);
     CHECK_EQ((int)s0.progMode, (int)STK_PROGMODE_NONE);
     CHECK_EQ(s0.STKP_address, (uint32_t)0);
+#else
+    std::vector<uint8_t> out = testutil::send(s0, 0x60, valid);
+    cmdtest::expectSimpleResponse(out, 0x60, cmds[c], STATUS_CMD_OK);
+    CHECK_EQ((int)s0.progMode, (int)STK_PROGMODE_HVSP);
+    CHECK_EQ((int)s0.currentMCUpackage, (int)ATMEGAPROG_BARE_HVSP_PACKAGE);
+    out = testutil::send(s0, 0x61, {CMD_LEAVE_PROGMODE_HVSP});
+    cmdtest::expectSimpleResponse(out, 0x61, CMD_LEAVE_PROGMODE_HVSP,
+                                  STATUS_CMD_OK);
+    CHECK_EQ((int)s0.progMode, (int)STK_PROGMODE_NONE);
+#endif
   }
 }
 
@@ -178,5 +152,3 @@ TEST_CASE(hvsp_malformed_bodies_rejected_without_activity) {
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_HVSP);
   CHECK_EQ((int)s.STKError, (int)CMD_READ_SIGNATURE_HVSP);
 }
-
-#endif  // SHIELD

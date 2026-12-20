@@ -20,12 +20,11 @@
 #include "test_runner.h"
 #include "commands_test_utils.h"
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 #include "fake_hvsp_target.h"
-#endif
 
 namespace hvsptest {
 
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 // Package-4 (ATtiny84) HVSP logical pins on the shield frontend.
 const uint8_t kHvspPackage = 4;
 const uint8_t kSciPin = 2;
@@ -38,6 +37,23 @@ const uint8_t kPen0Pin = 39;
 const uint8_t kVccPin = 1;
 const uint8_t kResetPin = 4;
 const uint8_t kGndPin = 40;
+#else
+// Bare direct HVSP header: profile 12 (8-pin) or 13 (14-pin). D44..D47 are
+// shared SCI/SDI/SII/SDO; profile 12 has PEN0=SDI, PEN1=SII, PEN2=SDO; profile
+// 13 adds PEN0/PEN1/PEN2 on D48/D49/A8. VCC/RESET/GND are placeholders
+// (external VCC, reset via D39/D40 reset-driver output, common GND).
+const uint8_t kHvspPackage = ATMEGAPROG_BARE_HVSP_PACKAGE;
+const uint8_t kSciPin = 31;
+const uint8_t kSdiPin = 32;
+const uint8_t kSiiPin = 33;
+const uint8_t kSdoPin = 34;
+const uint8_t kPen2Pin = (ATMEGAPROG_BARE_HVSP_PACKAGE == 13) ? 37 : 34;
+const uint8_t kPen1Pin = (ATMEGAPROG_BARE_HVSP_PACKAGE == 13) ? 36 : 33;
+const uint8_t kPen0Pin = (ATMEGAPROG_BARE_HVSP_PACKAGE == 13) ? 35 : 32;
+const uint8_t kVccPin = 19;
+const uint8_t kResetPin = 18;
+const uint8_t kGndPin = 20;
+#endif
 
 inline std::vector<uint8_t> enterBody(uint8_t stabDelay, uint8_t cmdexeDelay,
                                       uint8_t syncCycles, uint8_t latchCycles,
@@ -132,8 +148,6 @@ inline int findDigitalWrite(uint8_t pin, uint8_t level, size_t from = 0) {
   return -1;
 }
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
-
 inline void enterHvsp(Session& s, FakeHvspTarget* target = 0,
                       uint8_t seq = 0x10) {
   s.currentMCUpackage = kHvspPackage;
@@ -153,20 +167,21 @@ inline void enterHvspBody(Session& s, const std::vector<uint8_t>& body,
   cmdtest::expectSimpleResponse(out, seq, body[0], STATUS_CMD_OK);
 }
 
-inline void logicalPinRef(uint8_t lp, uint8_t& port, uint8_t& mask) {
-  port = shieldPort(lp);
-  mask = (uint8_t)(1u << (lp & 7));
+inline bool logicalPinRef(uint8_t lp, uint8_t& port, uint8_t& mask) {
+  port = 0xFF;
+  mask = 0;
+  return frontendLogicalPin(lp, port, mask);
 }
 
 inline bool pinDdrBit(uint8_t lp) {
   uint8_t port, mask;
-  logicalPinRef(lp, port, mask);
+  if (!logicalPinRef(lp, port, mask)) return false;
   return (hosthal::ddrReg(port) & mask) != 0;
 }
 
 inline bool pinLevelAt(int eventIndex, uint8_t lp) {
   uint8_t port, mask;
-  logicalPinRef(lp, port, mask);
+  if (!logicalPinRef(lp, port, mask)) return false;
   const std::vector<hosthal::Event>& ev = hosthal::events();
   int limit = eventIndex < 0 ? (int)ev.size() : eventIndex;
   if (limit > (int)ev.size()) limit = (int)ev.size();
@@ -182,7 +197,7 @@ inline bool pinLevelAt(int eventIndex, uint8_t lp) {
 inline int findPinWrite(uint8_t lp, bool level, size_t from = 0,
                         size_t to = (size_t)-1) {
   uint8_t port, mask;
-  logicalPinRef(lp, port, mask);
+  if (!logicalPinRef(lp, port, mask)) return -1;
   const std::vector<hosthal::Event>& ev = hosthal::events();
   if (to > ev.size()) to = ev.size();
   for (size_t i = from; i < to; i++) {
@@ -199,7 +214,7 @@ inline int findPinWrite(uint8_t lp, bool level, size_t from = 0,
 inline int findPinEdge(uint8_t lp, bool level, size_t from = 0,
                        size_t to = (size_t)-1, bool initial = false) {
   uint8_t port, mask;
-  logicalPinRef(lp, port, mask);
+  if (!logicalPinRef(lp, port, mask)) return -1;
   const std::vector<hosthal::Event>& ev = hosthal::events();
   if (to > ev.size()) to = ev.size();
   bool prev = initial;
@@ -221,7 +236,7 @@ inline int findPinEdge(uint8_t lp, bool level, size_t from = 0,
 
 inline int countPinEdges(uint8_t lp, bool level) {
   uint8_t port, mask;
-  logicalPinRef(lp, port, mask);
+  if (!logicalPinRef(lp, port, mask)) return 0;
   bool prev = false;
   int n = 0;
   const std::vector<hosthal::Event>& ev = hosthal::events();
@@ -259,7 +274,5 @@ inline void expectTransfers(const FakeHvspTarget& target,
     CHECK_EQ((int)actual[i].second, (int)expected[i].second);
   }
 }
-
-#endif  // SHIELD
 
 }  // namespace hvsptest

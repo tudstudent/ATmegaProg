@@ -24,7 +24,6 @@ using namespace hvsptest;
 using cmdtest::expectSimpleResponse;
 using cmdtest::fresh;
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 TEST_CASE(hvsp_chip_erase_sequence_and_memory) {
   Session s = fresh();
@@ -373,5 +372,3 @@ TEST_CASE(hvsp_zero_length_reads_are_valid_empty_responses) {
                                        STATUS_CMD_OK}));
   expectTransfers(target, {x(0x03, 0x4C)});
 }
-
-#endif  // SHIELD
