@@ -2,56 +2,71 @@
 
 **Status: NO hardware has been tested yet in this fork.** All automated tests
 are host-side (fake HAL/targets/simulator). This checklist is the manual
-hardware validation plan; run it first on a **spare sacrifice target only**,
-never on an original/production chip. Stop at the first unexpected value or
-physical symptom.
+hardware validation plan for the **bare Mega 2560 direct-wired setup**
+(`bare_atmega64a` frontend, no ZIF shield) covering every protocol engine on
+real spare chips. Run it first on **spare sacrifice targets only**; never on
+an original/production chip. Stop at the first unexpected value or physical
+symptom.
 
 Related hardware docs:
 
-- bare fixture reset driver:
+- bare all-protocol pin map, ISP/XPROG/HVSP circuits and level-shifting:
+  [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)
+- bare fixture RESET driver (D39 12 V high-side + D40 low-side sink):
   [`bare_reset_driver.md`](bare_reset_driver.md) (SVG/PNG/PDF alongside)
-- XPROG/TPI/PDI adapter wiring/safety:
+- shield XPROG adapter (reference; not used for the bare-only matrix):
   [`xprog_adapter.md`](xprog_adapter.md)
-- fuse/lock/control-stack architecture:
-  [`../architecture.md`](../architecture.md)
+- architecture/fuse mapping: [`../architecture.md`](../architecture.md)
 
 ## 0. Bench safety and equipment
 
 - [ ] Work on a current-limited bench supply; keep the spare target socketed
-      so it can be removed quickly.
-- [ ] GPP-4323 **CH2 = target VDD 5.00 V** for the bare ATmega64A fixture
-      (the Mega does not supply target VDD there), current limit starting at
-      **0.10 A**, adjust only after confirming quiescent draw (no target
-      short). Common GND with Mega 2560 and target.
-- [ ] GPP-4323 **CH1 = +12.00 V** reset-driver rail, current limit starting
-      at **0.10 A** (normal reset load is ~1 mA; worst-case overlap fault is
+      so it can be removed quickly. Use **spare targets only**.
+- [ ] GPP-4323 **CH2 = external target VDD**, set per target:
+      **5.00 V** for ATmega64A/ATmega644/ATtiny HVSP/TPI; **3.30 V for XMEGA
+      PDI only**. Current limit start **0.10 A**, adjust only after confirming
+      quiescent draw (no target short). Common GND with Mega 2560 and target.
+      The bare Mega never drives target VCC.
+- [ ] GPP-4323 **CH1 = +12.00 V** reset-driver rail, current limit start
+      **0.10 A** (normal reset load is ~1 mA; worst-case overlap fault is
       ~27 mA with R4+R6 = 430 Ω — see reset doc). Verify polarity before
-      connecting.
-- [ ] Shield variant: Mega/USB supplies logic and shield 5 V target VCC;
-      verify `VTG_PIN`/VPP_CSENSE wiring and that HV is off at boot
-      (`HVxP_ON_12V` D9 = HIGH = 12 V off).
+      connecting; never connect CH1 to a Mega GPIO or directly to a target.
+- [ ] Connect **only the fixture/target under test** (one at a time); keep
+      other headers disconnected or unpowered. The ATmega64A HVPP fixture and
+      HVSP header share the `HVPP_Reset` reset-driver output: use a selector
+      jumper or physically swap the target. See
+      [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
 - [ ] Use a DMM/scope with adequate probe ratings; never probe 12 V with a
-      3.3 V-only input without attenuation.
+      3.3 V-only input without attenuation. Verify XMEGA PDI_CLK/PDI_DATA
+      never exceed 3.3 V before connecting the XMEGA.
+- [ ] A Bus Pirate v4 / logic analyzer may be used as an optional independent
+      monitor/reference; never drive two masters simultaneously on the same
+      target ISP/TPI/PDI lines.
 
-## 1. Build and flash the two Mega 2560 variants
+## 1. Build and flash the bare Mega image
 
 ```powershell
 # Build both firmware environments (no hardware interaction):
 pio run -e shield -e bare_atmega64a
 
-# Flash the correct image to the Mega 2560 (adjust COM port):
+# Flash the bare all-protocols image to the Mega 2560 (adjust COM port):
 pio run -e bare_atmega64a -t upload --upload-port COMx
-# or:
-pio run -e shield -t upload --upload-port COMx
+
+# Optional 14-pin HVSP profile 13 build (ATtiny24/44/84): add
+# -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to the bare_atmega64a build_flags, rebuild,
+# and reflash. Default 12 = 8-pin ATtiny25/45/85.
 ```
 
-- [ ] Confirm the Mega is running the intended image (`.\tools\serial_smoke.py
-      --port COMx --baud 115200` or `SIGN_ON` returns `"STK500_2"`).
+- [ ] Confirm the Mega runs the intended image:
+      `python tools\serial_smoke.py --port COMx --baud 115200` (SIGN_ON returns
+      `"STK500_2"`, safe read-only checks pass; no programming commands sent).
 - [ ] Confirm `bare_atmega64a` boot safe state: 12 V OFF, RESET-low sink ON
-      (D39=0, D40=1), fatigue/thermal normal.
-- [ ] Confirm `shield` boot UI/OLED/heartbeat and HV off (D9 high).
+      (D39=0, D40=1), D41-D53/A8/A9 all inputs low, no heat/odour.
+- [ ] Run host self-tests before touching hardware:
+      `python tools\serial_smoke.py --self-test`,
+      `python tools\xprog_pdi_smoke.py --self-test`.
 
-## 2. Bare fixture reset driver static/scope checks
+## 2. Bare reset driver static/scope checks
 
 Reference: [`bare_reset_driver.md`](bare_reset_driver.md).
 
@@ -59,7 +74,8 @@ Reference: [`bare_reset_driver.md`](bare_reset_driver.md).
       R8≈10 kΩ, R6≈330 Ω/0.5 W, R7≈4.7 kΩ, no Q3 C–E short).
 - [ ] With rails on and Mega idle: D39≈0 V, D40≈5 V, `HVPP_Reset`≈0.3 V
       (target held in reset, 12 V off).
-- [ ] Scope `D39`, `D40`, `HVPP_Reset` during a PP ENTER/LEAVE:
+- [ ] Scope `D39`, `D40`, `HVPP_Reset` during PP ENTER/LEAVE (and an HVSP
+      ENTER/LEAVE on the spare tiny):
       - ENTER: D40 falls to 0 before D39 rises to 5 V; dead time ~2 µs
         (firmware `frontendHvOn`: D40=0 → 2 µs → D39=1); `HVPP_Reset`
         rises to ≈12 V only after D39; never D39=D40=1 together.
@@ -68,20 +84,32 @@ Reference: [`bare_reset_driver.md`](bare_reset_driver.md).
       - If transistor turn-off is slower than 2 µs on the built hardware,
         increase the firmware dead time and re-run host timing tests before
         continuing (hardware-dependent, document the value used).
-- [ ] Scope `RDY/BSY` (D30) and `WR` (D32) during a harmless read/preflight:
-      RDY goes high when ready; WR commit pulse width matches the command
-      (programmed `pulseWidth` ms or 1 µs default), no spurious WR edges.
+- [ ] Scope `RDY/BSY` (D30) and `WR` (D32) during a harmless HVPP read:
+      RDY goes high when ready; WR commit pulse width matches the command.
 
-## 3. Read-only avrdude preflight — SPARE ATmega64A ONLY
+## 3. Bare-only validation matrix (no shield)
 
-Connect **only a spare ATmega64A** (never the original chip) and use the
-read-only preflight. Expected values on the spare: **signature `1e9602`,
-`hfuse 97`, `lock FC`** (record `lfuse`/`efuse` as read).
+Run in the order below; stop on any anomaly. Each row is optional if the
+corresponding spare chip/header is not available, but at minimum validate the
+three core chips: ATmega64A HVPP, ATmega644 ISP, XMEGA128 PDI.
+
+| # | Target (spare) | Interface / bare pins | Read-only check first | Expected identity / read | Then safe write test |
+|---:|---|---|---|---|---|
+| 1 | ATmega64A | HVPP D22-D40 + D39/D40 | `tools/avrdude_preflight.ps1 -Port COMx -Execute` (`stk500pp m64a`) | signature `1e9602`, hfuse `97`, lock `FC` | erase/program/readback + optional fuses |
+| 2 | ATmega644 (5 V) | ISP D50-D53 (+ D53 reset), external 5 V | `avrdude -c stk500v2 -p m644 ...` signature/fuse read | signature `1e9609` (`m644p`/`m644pa`: `1e960a`); record fuses/lock | erase/program/readback + verify |
+| 3 | XMEGA128 (3.3 V) | PDI D41/D42 + level-safe adapter, external 3.3 V | `python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read` (read-only PDI) | SIGN_ON `STK500_2`, PDI enter, 16 bytes at `0x00800000`, leave | any write/erase is explicit custom test only |
+| 4 | ATtiny85/45/25 or ATtiny84/44/24 (5 V) | HVSP D44-D49/A8 + `HVPP_Reset`; profile 12/13 | `avrdude -c stk500hvsp -p t85` / `t84` read signature/fuse/lock | `t85`: `1e930b`; `t84`: `1e930c` (record fuses/lock) | erase/program/readback + scope HVSP |
+| 5 | Optional ATtiny4/5/9/10/20/40/102/104 (5 V) | TPI D41/D42/D43, external 5 V before ENTER | no stock avrdude path; use Python read-only XPROG note below | read-only TPI ENTER/READ_MEM/LEAVE | optional custom TPI test |
+
+### 3.1 ATmega64A HVPP (D22-D40 + reset driver)
+
+Connect **only a spare ATmega64A** (never the original chip). Ensure GPP CH2
+target VDD = 5.00 V and CH1 +12 V present. Use the read-only preflight:
 
 ```powershell
 # Safe default: prints the exact command/warnings without running avrdude.
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx
-# Actually run the read-only preflight:
+# Actually run the read-only preflight on the spare:
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Execute
 ```
 
@@ -92,89 +120,222 @@ avrdude -c stk500pp -p m64a -P COMx -b 115200 -v `
   -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h
 ```
 
-- [ ] Ensure GPP CH2 target VDD = 5.00 V, CH1 +12 V present, targets/cables
-      stable; run preflight.
 - [ ] Verify signature `1e9602`; if anything else, stop immediately (S*),
       power down and inspect wiring/target orientation.
-- [ ] Record expected `lfuse`, `hfuse 97`, `efuse`, `lock FC`; do not
-      write fuses or memory yet.
-- [ ] Run `tools/serial_smoke.py --port COMx` (safe protocol-only checks:
-      SIGN_ON/GET params/SET benign/LOAD_ADDRESS/malformed recovery; no
-      programming commands).
-
-## 4. Safe erase / program / readback on the spare (bare fixture)
-
-Only after preflight and scope checks pass. Prepare a small known test
-image (e.g. a few flash pages with a distinctive pattern) on the host.
-
-- [ ] Chip erase the spare via `stk500pp`, then read blank flash (`0xFF`)
-      and confirm no timeout/error status.
-- [ ] Program the small test image to flash; read it back and compare
+- [ ] Record expected `lfuse`, `hfuse 97`, `efuse`, `lock FC`; do not write
+      fuses or memory yet.
+- [ ] Scope/confirm RDY behavior and reset/12 V transitions; no unexpected
+      current draw (`VPP_CSENSE` fault sense does not exist on bare; watch
+      CH1/CH2 current limits and the reset driver).
+- [ ] Prepare a small known test image on the host. Chip erase the spare via
+      `stk500pp`, read blank flash (`0xFF`) and confirm no timeout/error.
+- [ ] Program the small test image to flash; read back and compare
       byte-for-byte (avrdude `-U flash:v:test.hex:i` or read+diff).
 - [ ] Repeat for EEPROM with a small pattern; verify erase/write/readback.
-- [ ] Scope/confirm RDY behavior and reset/12 V transitions during each
-      operation; no HV fault (`VPP_CSENSE`) and no unexpected current draw.
-- [ ] Fuse write tests are optional and only on the spare after verifying
-      the mapping: write low/high/extended fuse values, read back, and
-      restore recorded originals; verify BS2/BS1 behavior from the test-plan
-      table (write 00/01/10, read 00/11/10, lock 01). Do not touch lock bits
-      unless prepared to lose further programming access.
-- [ ] Leave the fixture in safe idle (12 V off, reset low sink on or reset
-      released per leave sequence), verify D39=0, and power down.
+- [ ] Optional fuse write tests only on the spare after verifying the
+      mapping (write low/high/extended 00/01/10; read 00/11/10; lock 01;
+      ext2/index 3 rejected): write values, read back, restore recorded
+      originals. Do not touch lock bits unless prepared to lose further
+      programming access.
+- [ ] Leave the fixture in safe idle (12 V off, reset low sink on), verify
+      D39=0, and power down before changing fixtures.
 
-## 5. Shield smoke order (all on spare targets)
+### 3.2 ATmega644 ISP (direct D50-D53 header + external 5 V)
 
-Run in this order; use host tests/simulator first and stop on any anomaly.
-Exact protocol/status expectations are in
-[`../test-plan.md`](../test-plan.md) and [`../test/README.md`](../test/README.md).
+Wire per [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)
+section 2: D53→ATmega644 DIP pin 9 RESET, D51→pin 6 MOSI, D50→pin 7 MISO,
+D52→pin 8 SCK; external 5.00 V from GPP CH2 to pins 10 (VCC) and 30 (AVCC);
+pins 11/31 GND common; 100 nF decoupling; optional 100-330 Ω series
+resistors and 10 k RESET pull-up. Confirm target VCC is 5.00 V and no short
+before applying target power.
 
-1. **Serial/smoke (no target):** `tools/serial_smoke.py --port COMx`.
-2. **ISP:** spare ATmega328P/ATtiny in ZIF/IDC06; verify RESET/SCK/MOSI/MISO
-   scope edges and `STATUS_CMD_OK`, read signature, erase/program/verify,
-   TEST limp-mode SCK behavior if needed.
-3. **HVPP (shield):** spare ATmega328P/ATtiny in ZIF; first verify
-   `VPP_CSENSE` fault path with HV off/on safely, then PP entry/exit,
-   signature/read-only preflight, erase/program/verify. Confirm 4053 routing
-   matches the package table.
-4. **HVSP:** spare ATtiny84/85 in package 4/5 ZIF (or adapter); verify PEN,
-   RESET, VCC, HV sequencing/scope, SDO ready polling, signature/OSCCAL
-   read, erase/program/verify, and STK600 alias enter/leave (0x3D/0x3E).
-5. **TPI (shield XPROG adapter):** wire per
-   [`xprog_adapter.md`](xprog_adapter.md) (VCC=1, CLK=2, DATA=3, RESET=4,
-   GND=40; TPI tinyAVR VCC 1.8–5.5 V so shield 5 V is acceptable). Verify
-   adapter logical pin mapping and no short before inserting target.
-   `SETMODE TPI`, ENTER (scope 150 ms VCC/RESET sequencing/24 clocks if
-   desired), read signature/memory, erase/write/readback on a spare
-   ATtiny4/5/9/10/20/40/102/104.
-6. **PDI/XMEGA (shield XPROG adapter):** **XMEGA VCC is external 3.3 V.**
-   The PDI engine keeps logical pin 1 high-Z and must never drive 5 V into
-   the XMEGA; power XMEGA from an external 3.3 V supply and use series
-   resistors/level shifting on PDI_CLK/PDI_DATA as needed (Mega outputs are
-   5 V). Verify with DMM that pin 1 is not driven before connecting.
-   `SETMODE PDI`, ENTER (scope enable/reset/guard behavior), read
-   memory/signature, write/erase/CRC on a spare supported XMEGA; keep all
-   PDI signals within XMEGA voltage ratings.
+Read-only preflight (uses the bare direct IDC06-style hardware SPI path; no
+ZIF/package setup):
 
-## 6. Stop rules (S / S* / A)
+```powershell
+avrdude -c stk500v2 -p m644 -P COMx -b 115200 -v `
+  -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h
+```
+
+- [ ] For ATmega644P/PA use `-p m644p`/`-p m644pa` as appropriate; expected
+      signature **`1e9609`** for `m644`, **`1e960a`** for `m644p`/`m644pa`.
+      If the part name in avrdude does not match the chip marking, read
+      `signature` first and verify against the datasheet; stop (S*) on a
+      mismatch.
+- [ ] Record fuse/lock values as read (do not write fuses/lock yet).
+- [ ] Optionally inspect `avrdude -v` output for SCK/SPI timing and confirm
+      INFO/status responses; `tools/serial_smoke.py --port COMx` exercises
+      safe SIGN_ON/GET/SET/LOAD_ADDRESS/malformed frames before this.
+- [ ] Scope RESET (D53), SCK (D52), MOSI (D51), MISO (D50) during ENTER/read;
+      verify no signal exceeds target VCC rating (5 V). Default SCK is
+      125 kHz; optionally test `PARAM_SCK_DURATION` 0/1/4 and the
+      software-SPI limp fallback.
+- [ ] Only after read-only checks pass: chip erase, program a small known
+      image, read back and compare; verify EEPROM too. Test `SPI_MULTI`/fuses
+      only as needed on the spare. Leave ISP mode cleanly and power down.
+- [ ] If `ENTER_PROGMODE_ISP` fails/times out, stop (S), verify wiring/VCC
+      and target RESET/pin orientation before retrying.
+
+### 3.3 XMEGA128 PDI (D41/D42 + external 3.3 V + level-safe adapter)
+
+**Never connect Mega D41/D42 directly to an XMEGA and never apply 5 V to
+XMEGA VCC.** Build the bidirectional BSS138 MOSFET level shifter for PDI_DATA
+and the 3.3 V buffer/divider for PDI_CLK described in
+[`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md) section 3.
+Power target VCC/AVCC from external 3.3 V GPP CH2, common GND. Confirm with a
+DMM that logical VCC placeholder/pin is never driven by the Mega before
+inserting the spare.
+
+**Stock avrdude 8.3 XPROG/PDI finding:** stock avrdude cannot use XPROG over
+this firmware's STK500v2 serial framing. In upstream `src/stk500v2.c`:
+
+- `stk500v2_getsync()` maps the `SIGN_ON` identity `"STK500_2"` to
+  `PGMTYPE_STK500`;
+- `stk500v2_use_xprog()` returns true only for `PGMTYPE_STK600`,
+  `PGMTYPE_AVRISP_MKII` or `PGMTYPE_JTAGICE_MKII`, and its config entry for
+  `-c stk500v2` does not advertise `PM_PDI`;
+- `-c stk600` / `-c avrispmkII` are USB programmer types (`connection_type
+  = usb`) and use raw USB framing (`stk500v2_send_mk2`/`recv_mk2`), not the
+  0x1B-framed serial protocol; returning `"STK600"`/`"AVRISP_MK2"` from the
+  serial firmware would therefore break framing rather than enable XPROG.
+
+The clean, supported read-only path is the Python client tool in this repo
+(uses the same `test/py/stk500v2.py` framed serial client; explicit opt-in;
+**no erase/write/program commands exist**):
+
+```powershell
+# In-memory self-test first (no hardware):
+python tools\xprog_pdi_smoke.py --self-test
+
+# Hardware read-only smoke (requires explicit --allow-pdi-read):
+python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
+# Optional address/length (default 0x00800000 application flash, 16 bytes):
+python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read --address 0x00800000 --length 16
+```
+
+Expected successful output includes `[PASS] sign_on`, `[PASS] setmode_pdi`,
+`[PASS] enter_pdi`, `[PASS] read_mem`, `[PASS] leave_pdi`, the 16 read bytes
+printed in hex, and a note that no erase/write commands were sent. The tool
+only sends SIGN_ON, XPROG_SETMODE(PDI), XPROG ENTER_PROGMODE, read-only
+READ_MEM and XPROG LEAVE_PROGMODE; it refuses to open the port without
+`--allow-pdi-read`.
+
+- [ ] Verify XMEGA VCC = 3.30 V and all PDI signals are level-safe before
+      connecting.
+- [ ] Run `xprog_pdi_smoke.py --port COMx --allow-pdi-read`; if ENTER returns
+      FAILED/TIMEOUT, stop (S), remove target power and verify PDI_CLK/PDI_DATA
+      polarity, level shifter orientation, target RESET/PDI pins and VCC.
+- [ ] Scope `D41`/`D42` at the Mega side and target-side PDI_CLK/PDI_DATA:
+      Mega side 0-5 V, target side must stay within 0-3.6 V. PDI is software
+      bit-bang at ~500 kHz nominal; check for clean edges and no excessive
+      ringing.
+- [ ] Record the read bytes and compare with expected blank/known spare
+      content. Full write/erase/CRC validation on XMEGA is not part of the
+      default read-only tool; any such test must be an explicit custom script
+      on a spare with 3.3 V-safe wiring (do not add erase/write to the
+      default tool).
+- [ ] Leave PDI mode (tool attempts LEAVE) and power down.
+
+### 3.4 Optional HVSP tiny (profile 12 / 13)
+
+Build/flash the bare image with default profile 12 (8-pin ATtiny25/45/85) or
+reflash with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` for 14-pin ATtiny24/44/84.
+Wire per [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)
+section 4: D44 SCI, D45 SDI, D46 SII, D47 SDO; D48/D49/A8 profile-specific
+PEN pins; target RESET to the `HVPP_Reset` reset-driver output (selector
+jumper); external 5.00 V target VCC from CH2; common GND. Keep any other
+reset-driver target disconnected.
+
+Read-only preflight on a spare (avrdude's STK500v2 HVSP programmer type; it
+uses the framed serial STK500_2 path and does not need XPROG):
+
+```powershell
+# Default profile 12 (ATtiny85/45/25):
+avrdude -c stk500hvsp -p t85 -P COMx -b 115200 -v `
+  -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h
+# Profile 13 (ATtiny84/44/24) after reflashing with the build flag:
+avrdude -c stk500hvsp -p t84 -P COMx -b 115200 -v `
+  -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h
+```
+
+Expected identities: ATtiny85 `1e930b` (ATtiny45 `1e9206`, ATtiny25 `1e9108`);
+ATtiny84 `1e930c` (ATtiny44 `1e9207`, ATtiny24 `1e910b`). Confirm part name
+in avrdude matches the chip marking; stop (S*) on mismatch.
+
+- [ ] Verify D39/D40 reset sequencing on scope during HVSP ENTER/LEAVE
+      (same non-overlap 2 µs dead time as HVPP; `HVPP_Reset` only to the
+      target RESET pin; never D39=D40=1).
+- [ ] Verify PEN/SCI/SDI/SII/SDO pins on D44-D49/A8 per profile; SDO must be
+      released to input after ENTER; no 12 V reaches Mega pins.
+- [ ] Read signature/fuses/lock as above; then only on spare test erase,
+      program a small image, readback/verify, and STK600 alias enter/leave
+      (0x3D/0x3E) if desired.
+- [ ] Power down and remove/re jumper reset selector before attaching another
+      target.
+
+### 3.5 Optional TPI tiny (D41/D42/D43 + external 5 V)
+
+Wire per [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)
+section 3: D41 CLK→TPICLK, D42 DATA→TPIDATA, D43 RESET→target RESET, common
+GND; **turn on external 5.00 V target VCC before TPI ENTER** (bare VCC
+placeholder is a no-op). TinyAVR TPI parts accept 1.8-5.5 V supply. Stock
+avrdude has the same XPROG limitation described for PDI (it cannot enable
+XPROG over the STK500_2 serial identity); no stock-avrdude TPI command is
+documented here. A read-only TPI check (SETMODE TPI, ENTER, READ_MEM at
+address 0, LEAVE) can be scripted with `test/py/stk500v2.py` the same way as
+`tools/xprog_pdi_smoke.py`; any TPI write/erase test is an explicit custom
+script on a spare only.
+
+- [ ] Verify target VCC is present before ENTER and the XPROG header logical
+      pins D41/D42/D43 are mapped correctly (no adapter VCC drive from Mega).
+- [ ] Scope D43/D41/D42 during TPI ENTER/LEAVE; verify RESET/data/clock
+      levels are 5 V max and no 12 V is present.
+- [ ] If using a custom read-only script, record read bytes and leave TPI
+      mode cleanly; otherwise mark TPI as not hardware-tested.
+
+## 4. Stop rules (S / S* / A)
 
 - **S — Stop step:** stop the current test step, return to safe idle (HV
   off, target power removed/held safe, no further commands), record what
   failed; do not advance to the next step until reviewed.
 - **S* — Stop all:** immediately stop the entire run and remove/disable
   power rails (CH1/CH2) for: unexpected signature/identity, overcurrent,
-  HV fault sense, smoke/heat/odour, target or Mega reset/brownout, repeated
-  timeouts, or any doubt about adapter/target wiring. Disconnect the spare
-  target only after rails are off.
+  HV fault/abnormal current, smoke/heat/odour, target or Mega reset/brownout,
+  PDI signal above 3.6 V, repeated timeouts, or any doubt about
+  adapter/target wiring. Disconnect the spare target only after rails are
+  off.
 - **A — Abort:** abort the bring-up campaign and escalate for investigation
   for any risk to the original chip (original chip must never be used),
   damaged hardware, mains/bench hazard, or ambiguous safety result. Document
   the abort and do not resume until root cause is resolved.
 
-## 7. Sign-off record
+## 5. Sign-off record
 
-Record for each hardware session: firmware git commit, env
-(`shield`/`bare_atmega64a`), target part/signature, rail voltages/current
-limits, scope captures (reset dead time, RDY/WR, TPI/PDI entry), `serial_smoke`
-result, avrdude preflight values, erase/program/readback result, and any
-stop/abort events. Until all items above are checked on real hardware, the
-project remains **host-verified only**.
+Record for each hardware session / matrix row: firmware git commit, env
+(`bare_atmega64a`, plus `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` if profile 13),
+target part/package/signature, rail voltages/current limits, scope captures
+(reset dead time, RDY/WR, ISP edges, PDI/TPI levels, HVSP timing),
+`serial_smoke.py` result, `xprog_pdi_smoke.py` result/data if PDI, avrdude
+preflight values, erase/program/readback result, and any stop/abort events.
+Until all applicable items above are checked on real hardware, the project
+remains **host-verified only**.
+
+## Appendix: original shield smoke order (reference only, not part of bare-only validation)
+
+Run in this order on spare targets; exact protocol/status expectations are in
+[`../test-plan.md`](../test-plan.md) and [`../test/README.md`](../test/README.md).
+1. Serial/smoke (no target): `tools/serial_smoke.py --port COMx`.
+2. ISP: spare ATmega328P/ATtiny in ZIF/IDC06; verify scope edges and status,
+   read signature, erase/program/verify, test limp-mode SCK if needed.
+3. HVPP (shield): spare ATmega328P/ATtiny in ZIF; verify `VPP_CSENSE` fault
+   path safely, then PP entry/exit, preflight, erase/program/verify; confirm
+   4053 routing.
+4. HVSP: spare ATtiny84/85 in package 4/5 ZIF; verify PEN/RESET/VCC/HV
+   sequencing, SDO polling, signature/OSCCAL, erase/program/verify, STK600
+   aliases 0x3D/0x3E.
+5. TPI (shield XPROG adapter wiring [`xprog_adapter.md`](xprog_adapter.md)):
+   `SETMODE TPI`, ENTER (150 ms VCC/RESET sequencing), read memory/signature,
+   erase/write/readback on spare TPI tiny.
+6. PDI/XMEGA (shield XPROG adapter): XMEGA VCC external 3.3 V, pin 1 high-Z;
+   `SETMODE PDI`, ENTER, read/write/erase/CRC on spare XMEGA within voltage
+   ratings.

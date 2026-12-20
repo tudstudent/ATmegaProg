@@ -2,7 +2,8 @@
 
 This repository is an independent maintained fork of **ATmegaProg** with
 additional host tests, hardened STK500v2 protocol handling, pluggable
-frontends (stock Mega 2560 shield and bare ATmega64A HVPP fixture), and TPI /
+frontends (stock Mega 2560 shield and bare Mega 2560 direct-wired
+all-protocol frontend with HVPP/ISP/HVSP/TPI/PDI headers), and TPI /
 PDI-XMEGA support. The fork is distributed under the same GPL-3.0 license as
 upstream; the full license text is in [`LICENSE`](LICENSE).
 

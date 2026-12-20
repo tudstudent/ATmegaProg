@@ -4,13 +4,15 @@ Offline, hardware-free tests that compile the **same portable core sources**
 (`src/programmer`, `src/protocol`, `src/targets`, `src/frontends`) with the
 host `g++` against a fake HAL and fake UI, plus a host firmware simulator,
 Python protocol integration tests, vendored golden vectors, safe serial-smoke
-tool tests, and a firmware size/symbol gate.
+and read-only XPROG/PDI smoke tool tests, and a firmware size/symbol gate.
 
-Current host results: **117** C++ tests in `host_tests_bare` and **183** in
+Current host results: **189** C++ tests in `host_tests_bare` and **183** in
 `host_tests_shield` (0 failed); **30** Python tests in `test/py` (including
-the golden vector suite, 0 skipped); **8** tools tests in `tools/`; all
-PlatformIO size/symbol checks pass. Hardware bring-up is still pending (see
-[`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
+the golden vector suite, 0 skipped); **17** tools tests in `tools/` (8 serial
+smoke + 9 XPROG/PDI smoke); all PlatformIO size/symbol checks pass. The bare
+frontend now enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/XPROG), so
+the protocol suites run on both frontends. Hardware bring-up is still pending
+(see [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
 
 No source files under `src/` are modified or mocked in place: the AVR-only
 pieces (`src/hal/hal_avr.*`, `src/hal/ui_u8g2.cpp`, `src/app/app_shield.cpp`)
@@ -30,7 +32,8 @@ are excluded from the host build and replaced by `test/host/host_hal.cpp` and
 
 The wrapper builds the host binaries, runs both C++ test suites, runs the
 Python `unittest` simulator/golden-vector tests (`test/py`) and the tools
-serial-smoke unit tests (`tools`), and runs `tools/check_size.py --build`
+unit tests (`tools`: serial smoke + XPROG/PDI read-only smoke), and runs
+`tools/check_size.py --build`
 (PlatformIO `pio run -e shield -e bare_atmega64a`, offline via cached deps).
 
 Prerequisites: MinGW `g++` (tested 16.2.0), GNU `make`, Python 3 (stdlib
@@ -45,6 +48,7 @@ make -C test check          # run both C++ test binaries (or filter: .\test\buil
 python -m unittest discover -s test/py -p "test_*.py" -v
 python -m unittest discover -s tools -p "test_*.py" -v
 python tools/serial_smoke.py --self-test   # safe smoke suite over in-memory pseudo firmware
+python tools/xprog_pdi_smoke.py --self-test   # read-only PDI smoke over in-memory pseudo firmware
 python tools/check_size.py            # check existing .pio/build/*/firmware.elf
 python tools/check_size.py --build    # run `pio run -e shield -e bare_atmega64a` first
 ```
@@ -85,14 +89,14 @@ test/
 │   ├── test_hvpp_timing.cpp         ENTER/LEAVE timing params, RDY wait, read command/page caching
 │   ├── test_hvpp_data_bus.cpp       atomic bare PA0..7 data bus fast path + shield/nonstandard fallbacks
 │   ├── isp_test_utils.h             shared ISP trace/response/session helpers for the three suites below
-│   ├── test_isp_validation.cpp      ISP gating, bare rejection/compile-out, body/pollIndex validation
+│   ├── test_isp_validation.cpp      ISP gating/body/pollIndex validation + bare direct IDC06-enter tests
 │   ├── test_isp_program_read.cpp    extended address, flash/EEPROM modes/commit/polls, read bounds
 │   ├── test_isp_multi_poll.cpp      chip erase, fuse/lock/signature/OSCCAL pollIndex, SPI_MULTI, UI helpers
 │   ├── test_isp_limp_sck.cpp        SCK duration clock/bitbang mapping, software-SPI limp retries/state
 │   ├── xprog_test_utils.h           XPROG response framing, pin/delay trace and enterTpi helpers
-│   ├── fake_tpi_target.h            bit-level fake TPI target on shield XPROG adapter pins
+│   ├── fake_tpi_target.h            bit-level fake TPI target on shield or bare XPROG pins
 │   │                                (12-bit frame decode, parity/stop checks, registers, NVM model)
-│   ├── test_xprog_wrapper.cpp       bare 0x50/0x51 rejection, SETMODE, XPROG framing, PDI gating, shared SET_PARAM
+│   ├── test_xprog_wrapper.cpp       SETMODE, XPROG framing, PDI/TPI gating, shared SET_PARAM (both frontends)
 │   ├── test_tpi_enter.cpp           TPI entry timing/pins/key, identity/PHY failures, NVMEN timeout, LEAVE
 │   ├── test_tpi_erase.cpp           TPI erase pointer/NVMCMD/poll sequence, config section, bounds, malformed
 │   ├── test_tpi_mem.cpp             TPI word write/read, limits, malformed, parity/stop/timeout errors
@@ -102,14 +106,14 @@ test/
 │   ├── test_pdi_phy.cpp             PDI enable timing/VCC safety/key/NVMEN, PHY errors, LEAVE reset retries/tristate, gating
 │   ├── test_pdi_mem.cpp             PDI LDS/repeat reads, page/EEPROM/usersig/fuse/lock writes, 256 limits, malformed
 │   ├── test_pdi_erase_crc.cpp       PDI erase commands/EEPROM page-size sequence, CRC mapping/byte order/errors, NVMBASE
-│   ├── hvsp_test_utils.h            package-4 HVSP pin/event helpers, ENTER helper, transfer assertions
+│   ├── hvsp_test_utils.h            shield package-4 / bare profile 12/13 HVSP pin/event helpers, ENTER helper
 │   ├── fake_hvsp_target.h           bit-level fake HVSP target (11-clock frames, SDO response/poll timing, memory/page buffers)
-│   ├── test_hvsp_validation.cpp     bare 0x30-0x3E rejection, HVSP gating, malformed/truncated input validation
-│   ├── test_hvsp_enter_leave.cpp    ENTER timing/VCC/sync/reset/VCC safety/SDO input, fault cleanup, LEAVE, STK600 aliases
+│   ├── test_hvsp_validation.cpp     HVSP gating, ENTER/malformed validation; bare auto-profile + shield no-package TOUT
+│   ├── test_hvsp_enter_leave.cpp    shield ENTER timing/VCC/fault/LEAVE/STK600 aliases + bare reset-driver/package-switch tests
 │   ├── test_hvsp_mem.cpp            chip erase, flash/EEPROM page+word/byte sequences, fuse/lock/signature/OSCCAL, 272 limit
 │   ├── test_hvsp_poll.cpp           SDO ready/busy/timeout/skip polling, per-word/byte polls, transfer bit order/framing
 │   ├── test_hvpp_hardware_baseline.cpp  HVPP enter/leave/read-sig/program-flash traces,
-│   │                                    bare ISP/HVSP rejection, shield ISP enter/leave, fault
+│   │                                    bare ISP/HVSP enter leave, shield ISP enter/leave, fault
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
 ├── py/
 │   ├── stk500v2.py           vendored STK500v2 codec/client (see "Vendored assets")
@@ -122,8 +126,10 @@ test/
 Hardware-facing tooling lives in `../tools/`: `serial_smoke.py` (safe
 read-only STK500v2 serial smoke + `--self-test`), `test_serial_smoke.py`
 (8 unit tests using `test/py/stk500v2.py` and an in-memory transport),
-`avrdude_preflight.ps1` (read-only `stk500pp` preflight wrapper) and
-`check_size.py`.
+`xprog_pdi_smoke.py` (explicit `--allow-pdi-read` read-only XMEGA PDI
+ENTER/READ_MEM/LEAVE smoke + `--self-test`; no erase/write commands),
+`test_xprog_pdi_smoke.py` (9 unit tests), `avrdude_preflight.ps1` (read-only
+`stk500pp` preflight wrapper) and `check_size.py`.
 
 ## How the host build selects the frontend
 
@@ -132,18 +138,19 @@ test binary / simulator twice:
 
 | Variant | Compile flag | Frontend under test |
 |---|---|---|
-| `bare` | `-DATMEGAPROG_FRONTEND=2` | `frontend_bare` (ATmega64A HVPP fixture, D22-D40, D39/D40 reset sequencing) |
+| `bare` | `-DATMEGAPROG_FRONTEND=2` | `frontend_bare` (all protocols: HVPP D22-D40 + reset driver, ISP D50-D53, XPROG D41-D43, HVSP D44-D49/A8 profiles 12/13) |
 | `shield` | `-DATMEGAPROG_FRONTEND=1` | `frontend_shield` (ZIF40/4053, IDC06, Timer2 clock-out, fake UI sink) |
 
 Common sources compiled into every host binary: `programmer/session.cpp`,
 `protocol/{frame,parser,commands,cmd_general,cmd_xprog,cmd_isp,cmd_hvpp,cmd_hvsp}.cpp`,
 `targets/{device_db,package_db,hvpp,hvsp,isp,bitbang_spi,tpi,pdi,xmega_nvm}.cpp`,
 `frontends/frontend_{bare,shield}.cpp` (the non-selected one compiles to an
-empty TU; `cmd_xprog.cpp`, `tpi.cpp`, `pdi.cpp` and `xmega_nvm.cpp` are also
-shield-only) plus `test/host/host_hal.cpp` and `test/host/fake_ui_shield.cpp`.
-`frontend_bare`-only tests are compiled under `#if AT...BARE_MEGA2560`,
-shield-only tests under `#if ...SHIELD`; the general/protocol tests run in
-both binaries.
+empty TU; all protocol handlers/engines are compiled on both frontends, with
+bare-only package profiles 12/13 conditionally included) plus
+`test/host/host_hal.cpp` and `test/host/fake_ui_shield.cpp`. All protocol test
+suites (ISP/HVSP/TPI/PDI/XPROG/HVPP) run in both binaries using
+frontend-agnostic fake target/helper pin lookup; `frontend_bare`/`frontend_shield`
+specific tests and bare-only mapping/profile tests are guarded accordingly.
 
 ### Fake HAL semantics worth knowing
 
@@ -268,11 +275,11 @@ pointed at a real COM port via `SerialTransport`.
   touching stored bytes. The HVPP bus engine now uses the uploaded stack when
   loaded and falls back to the built-in standard default stack otherwise (see
   the control-stack HVPP engine section below).
-* `CMD_XPROG_SETMODE` (0x51) on shield requires length >= 2 and only accepts
-  PDI (`0`) or TPI (`2`), storing `Session::xprogMode`; response `[51, 00]`.
-  JTAG (`1`), other modes and missing mode byte → `[51, C0]` + `STKError`,
-  mode unchanged. Bare rejects `0x51`/`0x50` with `[cmd, C0]` + `STKError`
-  and no activity (XPROG compiled out).
+* `CMD_XPROG_SETMODE` (0x51) on both frontends requires length >= 2 and only
+  accepts PDI (`0`) or TPI (`2`), storing `Session::xprogMode`; response
+  `[51, 00]`. JTAG (`1`), other modes and missing mode byte → `[51, C0]` +
+  `STKError`, mode unchanged. Both frontends also handle `CMD_XPROG` (0x50)
+  with XPROG framing; the former bare HVPP-only rejection is removed.
 * Vendor status LED parameter (`PARAM_SCRATCHMONKEY_STATUS_LEDS` 0x2A,
   masks RDY=0x01, PGM=0x02, VFY=0x04, ERR=0x08): SET stores `statusLedMask`
   and calls `uiStatusLeds(s, mask)`. Shield mapping in `ui_u8g2.cpp`:
@@ -294,9 +301,11 @@ general/device/package/session tests and Python sim tests):**
 * Shared XPROG state (`Session`): `xprogNvmBase` default `0x010001C0`,
   `xprogEepPageSize` default `32`, `xprogNvmCmdReg` default `0x33`,
   `xprogNvmCsrReg` default `0x32` (all restored by `sessionInitDefaults`).
-  Capabilities: `hasTpi`/`hasPdi` true on shield, false on bare; adapter
-  logical pins `XPROG_PIN_VCC=1`, `CLK=2`, `DATA=3`, `RESET=4`, `GND=40`.
-* `CMD_XPROG` (0x50) framing on shield: request `[0x50, subcmd, ...]`,
+  Capabilities: `hasTpi`/`hasPdi` true on both frontends. Shield adapter
+  logical pins `XPROG_PIN_VCC=1`, `CLK=2`, `DATA=3`, `RESET=4`, `GND=40`;
+  bare uses `VCC=19`/`GND=20` no-op placeholders, `CLK=21` (D41/PG0),
+  `DATA=22` (D42/PL7), `RESET=23` (D43/PL6) with external VCC.
+* `CMD_XPROG` (0x50) framing on both frontends: request `[0x50, subcmd, ...]`,
   response `[0x50, subcmd, xprog_status, data...]` with `msgLength =
   3 + dataLen` and `XPRG_ERR_OK=0/FAILED=1/TIMEOUT=3`. Length < 2 echoes
   subcmd `0` with `XPRG_ERR_FAILED`. Unknown subcommands and JTAG/unsupported
@@ -407,22 +416,24 @@ general/device/package/session tests and Python sim tests):**
 `test_isp_program_read.cpp`, `test_isp_multi_poll.cpp`,
 `test_isp_limp_sck.cpp`, updated UI-trace baseline and Python sim tests):**
 
-* Frontend split: ISP handlers (`cmd_isp.cpp`), ISP helpers (`isp.cpp`) and
-  the bit-banged SPI driver (`bitbang_spi.cpp`) are compiled only for the
-  shield frontend. The bare HVPP-only build answers every ISP command
-  `0x10-0x1D` with `[cmd, STATUS_CMD_FAILED]`, `STKError = cmd` and no
-  pin/SPI activity; `tools/check_size.py` bare forbidden symbols include
-  `spi_transaction`, `spi_transfer`, `ispLoadExtendedAddress`, `ispPollReady`,
-  `BitBangedSPI`, `virtualSpi`. Shield UI helpers `signatureReadISP` /
-  `signatureReadOLD` still compile/link and work under the hardened
-  validation (synthesized frames set `msgLength` and valid `pollIndex`).
+* Frontend behavior: ISP handlers (`cmd_isp.cpp`), helpers (`isp.cpp`) and
+  the bit-banged SPI driver (`bitbang_spi.cpp`) are compiled on both
+  frontends. On bare the direct D50-D53 header always uses
+  `targetISP = IDC06` (logical 24 RESET=PB0, 25 MOSI=PB2, 26 MISO=PB3,
+  27 SCK=PB1), skips `setupISP` package/power-pin setup on ENTER, and its
+  LEAVE releases only those pins/hardware SPI without calling `setupISP(false)`.
+  Target VCC is external; software-SPI limp mode uses the same four pins.
+  `tools/check_size.py` no longer forbids protocol symbols on bare. UI
+  helpers `signatureReadISP`/`signatureReadOLD` still compile/link and work
+  on both frontends under the hardened validation.
 * Gating: all ISP data/control commands `0x11-0x1D` (including
   `LEAVE_PROGMODE_ISP`) require `Session::progMode == STK_PROGMODE_ISP`,
   otherwise `STATUS_CMD_FAILED` + `STKError = cmd` with no pin/SPI activity.
   `ENTER_PROGMODE_ISP` is not gated; its normal 20 ms delay, reset sync loop
   and `uiTraceHex(loops, '#')` are unchanged (polling exhaustion now enters
   the limp-mode fallback described below and ends in `STATUS_CMD_FAILED` if
-  all retries fail). `targetISP` selection by `currentMCUpackage` unchanged.
+  all retries fail). Shield selects ZIF40/IDC06 from `currentMCUpackage`;
+  bare always selects IDC06.
 * Validation before any field read/pin/SPI activity (malformed → `0xC0`,
   `STKError = cmd`, no activity, address/state unchanged): ENTER_ISP >= 12;
   LEAVE_ISP >= 1; CHIP_ERASE_ISP >= 7 (`eraseDelay` body[1], `pollMethod`
@@ -661,14 +672,19 @@ tests and Python sim tests):**
 `test_hvsp_enter_leave.cpp`, `test_hvsp_mem.cpp`, `test_hvsp_poll.cpp`,
 updated package/baseline/Python tests):**
 
-* Compile-out/gating: `cmd_hvsp.cpp` and `targets/hvsp.cpp` are shield-only.
-  Bare rejects every HVSP command `0x30-0x3E` (including STK600 aliases
-  `0x3D`/`0x3E`) with `STATUS_CMD_FAILED` + `STKError = cmd` and no pin
-  activity; bare forbidden symbols include the HVSP helper/handler names.
-  On shield all HVSP data/control commands `0x32-0x3C` and LEAVE
-  (`0x31`/`0x3E`) require `progMode == STK_PROGMODE_HVSP`; ENTER
+* Frontend behavior/gating: `cmd_hvsp.cpp` and `targets/hvsp.cpp` are compiled
+  on both frontends. On shield all HVSP data/control commands `0x32-0x3C` and
+  LEAVE (`0x31`/`0x3E`) require `progMode == STK_PROGMODE_HVSP`; ENTER
   (`0x30`/`0x3D`) is ungated and keeps no-package `STATUS_CMD_TOUT`.
-  STK600 aliases map to the same handlers and echo the request command byte.
+  On bare ENTER auto-selects `ATMEGAPROG_BARE_HVSP_PACKAGE` (12 default 8-pin
+  ATtiny25/45/85, or 13 via `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` for 14-pin
+  ATtiny24/44/84) and proceeds even if the session package was 0; external
+  target VCC is used and target RESET is driven by the D39/D40 reset-driver
+  output. Bare HVSP leaves all D44-D49/A8 pins inputs/low; HVPP ENTER resets
+  `currentMCUpackage` to fixture package 10. STK600 aliases map to the same
+  handlers and echo the request command byte; tests for aliases and shield
+  timing remain shield-only, while HVSP memory/poll/validation suites run on
+  both frontends with the fake HVSP target.
 * Validation before field reads/pin activity (malformed → `STATUS_CMD_FAILED` +
   `STKError = cmd`, no pin activity, `STKP_address` unchanged): ENTER ≥ 9;
   LEAVE ≥ 1 (body ignored; HVSP LEAVE has no delay fields); CHIP_ERASE ≥ 3;
@@ -744,8 +760,9 @@ the repository; a missing file fails the test):
 - asserts the two hardened vectors whose original proposal predates the final
   hardened firmware decision in a dedicated test:
   `PARSE-ZERO-HARDENED` (final parser replies `[00 C9]` immediately instead of
-  dropping) and `GEN-XPROG-SETMODE-HARDENED` (final bare firmware returns
-  `STATUS_CMD_FAILED` 0xC0 instead of `STATUS_CMD_UNKNOWN` 0xC9).
+  dropping) and `GEN-XPROG-SETMODE-HARDENED` (final bare firmware now enables
+  XPROG: SETMODE TPI returns `STATUS_CMD_OK` 0x00 instead of the proposed
+  `STATUS_CMD_UNKNOWN` 0xC9).
 
 ## Firmware size / symbol gate
 
@@ -757,31 +774,29 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 40,410 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B, in `feature/xprog-tpi` to 37,470 B and in `fix/hvsp-completeness` to 40,410 B; see `BASELINE_HISTORY`) | 1,825 B (`b12558f`) |
-| `bare_atmega64a` | 11,216 B (was 10,338 B at `b12558f`; +544 B over the previous 10,672 B in `fix/hvpp-command-correctness`) | 607 B (was 570 B at `b12558f`; +37 B `Session` state added in `fix/general-params-and-compat`) |
+| `shield` | 40,410 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B, in `feature/xprog-tpi` to 37,470 B and in `fix/hvsp-completeness` to 40,410 B; unchanged in `feature/bare-all-protocols`; see `BASELINE_HISTORY`) | 1,825 B (`b12558f`) |
+| `bare_atmega64a` | 20,748 B (was 11,216 B after `fix/hvpp-command-correctness`; updated in `feature/bare-all-protocols` from 11,216 B when all protocol engines were enabled on bare; see `BASELINE_HISTORY`) | 617 B (was 607 B after `fix/general-params-and-compat`; updated in `feature/bare-all-protocols`) |
 
-Current sizes after the HVSP completeness branch (within limits; **explicit
-shield-flash baseline update** — see `BASELINE_HISTORY`). The final
-docs/attribution/tools/warning-cleanup changes do not change firmware code
-size:
+Current sizes after `feature/bare-all-protocols` (within limits; **explicit
+bare flash/RAM baseline update**, shield unchanged — see
+`BASELINE_HISTORY`):
 
 | env | flash | RAM |
 |---|---:|---:|
 | `shield` | 40,410 B (limit 42,430) | 1,880 B (limit 1,916) |
-| `bare_atmega64a` | 7,322 B (limit 11,776) | 608 B (limit 637) |
+| `bare_atmega64a` | 20,748 B (limit 21,785) | 617 B (limit 647) |
 
-The shield flash grew 38,040 → 40,410 B (+2,370 B; baseline 37,470 → 40,410)
-for HVSP completeness: validation/gating for every handler, bounded SDO
-polling, ENTER/LEAVE timing/VCC/fault cleanup, flash page+word and EEPROM
-page+byte sequences, STK600 aliases and SDO input setup. This exceeded the
-old +5% limit 39,343 B, so `tools/check_size.py` updates only
-`shield.baseline_flash` (new limit 42,430 B, tolerance unchanged). Shield RAM
-is unchanged at 1,880 B. Bare flash drops 9,356 → 7,322 B (-2,034 B) because
-HVSP is compiled out; bare RAM is unchanged at 608 B.
+The bare frontend now compiles/links ISP, HVSP, XPROG wrapper, TPI and
+PDI/XMEGA engines plus the bare pin map and HVSP profiles 12/13 (bare-only
+profiles are conditionally compiled so shield flash stays at 40,410 B and RAM
+at 1,880 B). Old +5% bare limits were 11,776 B flash / 637 B RAM; the
+explicit baseline update sets the limits to 21,785 B flash and 647 B RAM
+(tolerance +5% unchanged).
 
-Symbol assertions: `bare_atmega64a` must contain none of
-`u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize/spi_transaction/spi_transfer/ispLoadExtendedAddress/ispPollReady/BitBangedSPI/virtualSpi/handleXprog/cmd_xprog/tpiEnter/tpiLeave/tpiErase/tpiWriteMemory/tpiReadMemory/tpiSendBit/tpiReadBit/tpiSendByte/tpiReadByte/tpiPollNvmReady/tpiSetPointer/tpiSetNvmCommand/kTpiNvmKey/pdiEnablePhysical/pdiDisablePins/pdiSendByte/pdiReceiveByte/pdiTxBit/pdiRxBit/waitPdiNvmBusReady/xmegaEnter/xmegaLeave/xmegaErase/xmegaWriteMemory/xmegaReadMemory/xmegaCrc/doubleTransfer/toggleSCI/hvspWaitReady/validateHvsp/handleEnterProgmodeHvsp/handleLeaveProgmodeHvsp/handleChipEraseHvsp/handleProgramFlashHvsp/handleReadFlashHvsp/handleProgramEepromHvsp/handleReadEepromHvsp/handleProgramFuseHvsp/handleReadFuseHvsp/handleProgramLockHvsp/handleReadLockHvsp/handleReadSignatureHvsp/handleReadOsccalHvsp`
-and must keep `packageTable`/`HVxPpinsTable`; `shield` must keep
+Symbol assertions: `bare_atmega64a` must contain none of the truly absent
+`u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
+symbols and must keep `packageTable`/`HVxPpinsTable`; all protocol engines
+are now expected on bare (they are no longer forbidden). `shield` must keep
 `signatureTable`, `display`, `u8g2_font_lubB14_tr` and the Timer2 ISR
 (`__vector_39`). Uses PlatformIO's `toolchain-atmelavr` `avr-size`/`avr-nm`
 (found automatically) or `AVR_SIZE`/`AVR_NM` env vars / `PATH`.

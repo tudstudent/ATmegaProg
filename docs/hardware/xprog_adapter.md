@@ -1,13 +1,23 @@
 # XPROG adapter wiring (TPI and PDI/XMEGA)
 
-The shield frontend exposes the STK500v2 XPROG family (`CMD_XPROG_SETMODE`
-0x51, `CMD_XPROG` 0x50) through a small **XPROG adapter** wired to fixed
-logical ZIF40 positions. Both the TPI engine (reduced-core tinyAVRs) and the
-PDI/XMEGA engine are implemented. Shared pin constants live in
-`src/frontends/frontend_shield.h` (`XPROG_PIN_*`), capabilities in
-`FrontendCaps` (`hasTpi`, `hasPdi`: true on shield, false on bare), and the
-engine sources are `src/targets/tpi.*`, `src/targets/pdi.*` and
-`src/targets/xmega_nvm.*` (all compiled out of the bare build).
+The firmware exposes the STK500v2 XPROG family (`CMD_XPROG_SETMODE` 0x51,
+`CMD_XPROG` 0x50) on **both** frontends; both the TPI engine (reduced-core
+tinyAVRs) and the PDI/XMEGA engine are implemented and compiled for shield
+and bare.
+
+- **Shield** (`shield` env, this document): XPROG adapter wired to fixed
+  logical ZIF40 positions (`src/frontends/frontend_shield.h` `XPROG_PIN_*`:
+  VCC=1, CLK=2, DATA=3, RESET=4, GND=40).
+- **Bare Mega 2560** (`bare_atmega64a` env): direct D41/D42/D43 header
+  (`src/frontends/frontend_bare.h` `XPROG_PIN_CLK=21`, `XPROG_PIN_DATA=22`,
+  `XPROG_PIN_RESET=23`); `XPROG_PIN_VCC=19` / `XPROG_PIN_GND=20` are no-op
+  placeholders (external target supply/common GND). **XMEGA PDI on bare
+  requires a level-safe adapter (Mega outputs 5 V, XMEGA is 3.3 V)** — see
+  [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
+
+Capabilities in `FrontendCaps` are `hasTpi = true`, `hasPdi = true` on both
+frontends. Engine sources: `src/targets/tpi.*`, `src/targets/pdi.*`,
+`src/targets/xmega_nvm.*`.
 
 ## Pin mapping
 
@@ -19,9 +29,10 @@ engine sources are `src/targets/tpi.*`, `src/targets/pdi.*` and
 | 4 | PF4 | target RESET | driven by TPI entry/leave | unused by PDI (reset is controlled through STCS RESET/PDI registers) |
 | 40 | PB0 | GND | driven LOW | driven LOW (shared reference) |
 
-The mapping is shared by TPI and PDI. The engines use these fixed
-`XPROG_PIN_*` logical pins regardless of `currentMCUpackage`; package table
-entries are for UI/signature identification:
+The mapping above is the **shield** adapter (TPI and PDI share it). The
+engines use the frontend `XPROG_PIN_*` logical pins regardless of
+`currentMCUpackage`; package table entries are for UI/signature
+identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
 
 * profiles 8/9: ATtiny102/104 (existing logical adapter pins);
 * profile 11: ATtiny4/5/9/10/20/40 (`size=40`, GND1=40, VCC1=1, RESET=4,
@@ -39,6 +50,12 @@ entries are for UI/signature identification:
   its VCC there, not to pin 1. Mega 2560 GPIO outputs are 5 V logic: use
   series resistors and/or level shifting on PDI_CLK/PDI_DATA as required for
   the XMEGA inputs.
+* **Bare frontend:** logical VCC (19) and GND (20) are no-op placeholders, so
+  external target VCC must be present before TPI/PDI `ENTER` and GND is
+  hardwired. TPI direct wiring accepts external 5 V; PDI **requires** a
+  level-safe adapter (recommended BSS138 bidirectional shifter for
+  PDI_DATA, 3.3 V buffer/divider for PDI_CLK) as detailed in
+  [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
 * Do not insert or remove a target while the adapter VCC pin is driven HIGH.
 * TPI `LEAVE_PROGMODE` sets RESET high and releases DATA/CLK to inputs, but
   leaves VCC and GND as set (ScratchMonkey `Stop` parity).
@@ -131,10 +148,18 @@ entries are for UI/signature identification:
 ## Frontend scope
 
 * **Shield** (`shield` env): `hasTpi = true`, `hasPdi = true`; XPROG/TPI and
-  PDI/XMEGA commands are handled.
-* **Bare Mega 2560 fixture** (`bare_atmega64a` env): no adapter pins; XPROG,
-  TPI and PDI/XMEGA code is compiled out and `0x50`/`0x51` are rejected with
-  `STATUS_CMD_FAILED` + `STKError` and no hardware activity (HVPP-only).
+  PDI/XMEGA commands are handled through the ZIF adapter pins 1/2/3/4/40
+  described above.
+* **Bare Mega 2560** (`bare_atmega64a` env): `hasTpi = true`, `hasPdi = true`;
+  XPROG/TPI and PDI/XMEGA commands are handled through direct D41 (CLK/PG0),
+  D42 (DATA/PL7), D43 (TPI RESET/PL6); VCC/GND logical pins 19/20 are no-op
+  placeholders (external target supply, hardwired GND). TPI tinyAVRs accept
+  external 5 V; XMEGA PDI requires external 3.3 V plus level shifting on
+  PDI_CLK/PDI_DATA (see
+  [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)). Stock
+  avrdude 8.3 cannot use XPROG over the serial STK500_2 identity; use
+  `tools/xprog_pdi_smoke.py --allow-pdi-read` for read-only PDI validation
+  (see [`bringup_checklist.md`](bringup_checklist.md)).
 
 ## References
 
@@ -142,5 +167,5 @@ Protocol facts cross-checked against ScratchMonkey (`SMoTPI.cpp`,
 `SMoHWIF_TPI.h`, BSD-2-Clause) and LUFA AVRISP-MKII (`TINYNVM.c/.h`,
 `XPROGTarget.c/.h`, `XPROGProtocol.c/.h`, `XMEGANVM.c/.h`, MIT, Dean Camera)
 plus AVR068/AVR079 / XMEGA PDI documentation. The implementations are
-independent HAL bit-bang/command engines; full third-party notices are added
-in the documentation/attribution branch.
+independent HAL bit-bang/command engines; full third-party notices are in
+[`../../THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md).

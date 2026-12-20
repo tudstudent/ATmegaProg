@@ -5,15 +5,21 @@ pin operations the firmware emits on hardware** (not firmware helper functions),
 only input pins (data bus during reads, RDY/BSY, ISP MISO, SDO), and record a deterministic event trace for assertions.
 
 Implementation status in this fork:
-- Implemented bit-level host fake targets: `test/host/fake_tpi_target.h` (TPI adapter target),
+- Implemented bit-level host fake targets: `test/host/fake_tpi_target.h` (TPI target),
   `test/host/fake_xmega_target.h` (XMEGA PDI/NVM target), and `test/host/fake_hvsp_target.h`
-  (package-4 HVSP target with SDO read-observer polling).
+  (HVSP target with SDO read-observer polling). All use `frontendLogicalPin`/`frontendPinPort`/
+  `frontendPinMask` and therefore run on **both** frontends: shield ZIF adapter/package pins and
+  bare direct pins (TPI/PDI D41/D42/D43, HVSP D44-D47 profiles 12/13). Fake XMEGA observes CLK and
+  DATA on separate ports for bare (PG0/PL7) as well as the shared shield port.
 - HVPP and ISP suites use the fake HAL port bank, event trace, scripted `driveExternal`/`queuePinReads`
   inputs and fake SPI responses (no separate full HVPP/ISP memory model is linked into `test/host`).
 - The ATmega64A fuse/lock byte-select mapping is resolved (see §1.6); the HVSP instruction sequences and
   PDI/TPI frame protocols are verified against the datasheets/ScratchMonkey/LUFA references and covered by
   the host tests listed in `docs/test-plan.md`. Hardware scope verification is still pending per
   `docs/hardware/bringup_checklist.md`.
+- Bare all-protocol extension: the pin map is documented in `src/frontends/frontend_bare.h` and
+  `docs/hardware/bare_all_protocols_wiring.md`; added logical IDs 21-23 (XPROG), 24-27 (ISP/IDC06),
+  31-38 (HVSP) and bare package/HVxP profiles 12/13. Logical 18/19/20 remain placeholders/no-ops.
 
 Symbol/file names in the historical sections below (e.g. `src/stk500v2.h`, `src/avr_setup.h`) refer to the
 pre-refactor upstream tree; current sources live under `src/protocol/`, `src/targets/`, `src/frontends/`.
@@ -65,6 +71,16 @@ References: `analysis/01-scratchmonkey-vs-atmegaprog.md` (R1), `analysis/02-atme
 | RESET 12 V switch enable | PORTG PG2 | D39 | out, active high (12 V on) |
 | RESET low sink enable | PORTG PG1 | D40 | out, active high (sink on = RESET low) |
 | GPP VDD 5 V / 12 V rail / GND | external | — | test fixture knobs (`vdd_present`, `hv12_present`) |
+| XPROG_CLK | PORTG PG0 | D41 | out (TPI/PDI clock) |
+| XPROG_DATA | PORTL PL7 | D42 | half-duplex in/out |
+| XPROG_RESET | PORTL PL6 | D43 | out (TPI reset) |
+| ISP_RESET | PORTB PB0 | D53 | out (ISP reset) |
+| ISP_MOSI | PORTB PB2 | D51 | out (hardware SPI) |
+| ISP_MISO | PORTB PB3 | D50 | **input** (hardware SPI) |
+| ISP_SCK | PORTB PB1 | D52 | out (hardware SPI) |
+| HVSP_SCI/SDI/SII/SDO | PORTL PL5..PL2 | D44..D47 | out/in (SDO input) |
+| HVSP_PEN0/PEN1 | PORTL PL1..PL0 | D48..D49 | out (profile 13) |
+| HVSP_PEN2/PEN3 | PORTK PK0..PK1 | A8/A9 | out/reserved (profile 13) |
 
 Control byte from PORTC: `bit0=BS2, bit1=PAGEL, bit2=XA1, bit3=XA0, bit4=BS1, bit5=WR, bit6=OE, bit7=RDY`.
 `zifWrite(logical)` updates only the mapped bit; `dataWrite()` writes bits individually via PORTA bit sets
@@ -384,7 +400,7 @@ Example enter + read signature: `AC 53 00 00` (rx 00 00 53 00) → `30 00 00 00`
 
 ---
 
-## 3. HVSP fake target (shield only; minimal for R2 §3.4G)
+## 3. HVSP fake target (both frontends; minimal for R2 §3.4G)
 
 Signals come from the package's `HVSP_Pins` table (`avr_setup.h:467-477,504-505`, after `getOffsetPin`):
 PEN3,PEN2,PEN1,PEN0 (Prog_enable), SCI, SDI, SII, SDO. Attach to shield logical pins for package 4 (ATtiny24/44/84)
@@ -418,7 +434,7 @@ keyed on the instruction bytes the firmware actually emits (all values are instr
   eeprom/signature/fuse low/RC), `0x7C` (high byte/OSCCAL/high fuse), `0x68..0x6A`, `0x78/0x7A/0x7E` per
   `stk500v2.h:1483-1708`; model returns the addressed byte MSB-first on SDO during the corresponding transfer.
 - HVSP instruction codes/strobes above were verified against the ATtiny HVSP serial-instruction table and
-  ScratchMonkey; the implemented fake target is `test/host/fake_hvsp_target.h` (package-4 pins, 11-clock transfer
+  ScratchMonkey; the implemented fake target is `test/host/fake_hvsp_target.h` (shield package-4 pins 2/7/34/35 or bare profile 12/13 pins 31/32/33/34, 11-clock transfer
   decode, SDO response alignment, page buffers, busy read-observer polling). Chip erase 0x80/0x64/0x6C erases
   flash+EEPROM and lock bits while preserving fuses; `CMD_PROGRAM_FUSE_HVSP` addr 0/1/2 selects the low/high/ext
   instruction pairs, and addr>2 is rejected before activity by the hardened handler.

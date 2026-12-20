@@ -1,9 +1,9 @@
-﻿# Pluggable frontends (Mega 2560 shield / bare ATmega64A fixture)
+﻿# Pluggable frontends (Mega 2560 shield / bare direct-wire all-protocols)
 
 Fork of [rocob/ATmegaProg](https://github.com/rocob/ATmegaProg) (GPL-3.0, upstream
 v1.1.0 / Rev2, commit `83a6e708d27e2e2fac41cca78430c7c0d22ea15e`) with two
 compile-time pin/hardware frontends in `src/frontends/` sharing the same
-portable STK500v2 core, HAL and programming engines. See
+portable STK500v2 core, HAL and protocol engines. See
 [`docs/architecture.md`](docs/architecture.md) for the module layout and
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for attribution.
 
@@ -11,6 +11,8 @@ portable STK500v2 core, HAL and programming engines. See
 targets, simulator, size/symbol gate). No hardware bring-up has been performed
 yet; the manual validation plan is
 [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
+Circuits and netlists for the bare all-protocols setup are in
+[`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
 
 ## Frontends
 
@@ -19,22 +21,29 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | Value | Macro | Target hardware |
 |---|---|---|
 | `1` | `ATMEGAPROG_FRONTEND_SHIELD` | Stock ATmegaProg Mega 2560 shield: ZIF40, 4053 HV switch, IDC06 ISP, OLED/keys/LEDs. Default; upstream behaviour. |
-| `2` | `ATMEGAPROG_FRONTEND_BARE_MEGA2560` | Bare Mega 2560 direct-wired ATmega64A HVPP fixture (Phase B/C rig). No ZIF, no 4053, no OLED. |
+| `2` | `ATMEGAPROG_FRONTEND_BARE_MEGA2560` | Bare Mega 2560 direct-wired all-protocol fixture: existing ATmega64A HVPP D22-D40 + direct ISP/XPROG/HVSP headers, no ZIF/4053/OLED. |
 
-| Capability | Shield | Bare ATmega64A fixture |
+| Capability | Shield | Bare direct-wire |
 |---|---|---|
-| ISP (ZIF40 bit-bang and IDC06 hardware SPI) | yes | compiled out |
-| HVPP | yes | yes |
-| HVSP (+ STK600 aliases 0x3D/0x3E) | yes | compiled out |
-| XPROG/TPI (reduced-core tinyAVR) | yes, via XPROG adapter | compiled out |
-| XPROG/PDI (XMEGA NVM) | yes, via XPROG adapter | compiled out |
+| ISP | ZIF40 bit-bang or IDC06 hardware SPI | direct D50-D53 header (hardware SPI + software limp fallback) |
+| HVPP | yes (ZIF) | yes (ATmega64A fixture D22-D40 + D39/D40 reset driver) |
+| HVSP (+ STK600 aliases 0x3D/0x3E) | yes (ZIF packages 4/5) | yes (direct header, profile 12/13, external VCC) |
+| XPROG/TPI (reduced-core tinyAVR) | yes via ZIF XPROG adapter | yes via direct D41/D42/D43 header, external VCC |
+| XPROG/PDI (XMEGA NVM) | yes via ZIF XPROG adapter | yes via D41/D42 + external 3.3 V + level-safe adapter |
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
-| Target VCC switching / HV fault sense / clock-out | yes | no (target VDD from external bench supply) |
+| Target VCC switching | yes | no (target VDD always external from GPP CH2) |
+| HV fault sense (`VPP_CSENSE`) / clock-out | yes | no (fault sense always false; no clock-out) |
 
 Not supported on either frontend: UPDI, JTAG, debugWIRE, and the XMEGA PDI
-hardware-USART fast path (PDI is software bit-bang). On the bare frontend the
-shield-only command families are rejected with `STATUS_CMD_FAILED` (and
-`STKError = cmd`) without pin activity.
+hardware-USART fast path (PDI is software bit-bang). Target-specific caveats:
+
+- Classic AVR ISP/HVPP/HVSP targets require **external target VCC** on bare
+  (5 V for ATmega64A/ATmega644/HVSP parts; XMEGA is 3.3 V only). The bare
+  `VCC`/`GND` logical pins 19/20 are no-op placeholders; real GND is
+  hardwired.
+- XMEGA PDI on bare **requires level shifting/level-safe adapter** on
+  PDI_CLK/PDI_DATA because Mega outputs 5 V and XMEGA is a 3.3 V part; see
+  [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
 
 ### Build and test
 
@@ -42,8 +51,10 @@ shield-only command families are rejected with `STATUS_CMD_FAILED` (and
 # stock shield variant
 pio run -e shield
 
-# bare Mega 2560 + ATmega64A Phase B/C fixture
+# bare Mega 2560 all-protocols fixture
 pio run -e bare_atmega64a
+# optional 14-pin HVSP profile 13 (ATtiny24/44/84): add
+# -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to bare_atmega64a build_flags
 ```
 
 Outputs are in `.pio/build/<env>/firmware.hex` / `firmware.elf`.
@@ -56,39 +67,106 @@ Outputs are in `.pio/build/<env>/firmware.hex` / `firmware.elf`.
 See [`test/README.md`](test/README.md) and [`docs/test-plan.md`](docs/test-plan.md)
 for the host harness and test layers.
 
-### Shield XPROG adapter (TPI and PDI/XMEGA)
+## Shield fixture
 
-The shield frontend supports TPI and PDI/XMEGA through the logical ZIF40 XPROG
-adapter described in
-[`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md)
-(VCC=1, CLK=2, DATA=3, RESET=4, GND=40). TPI tinyAVRs accept the shield 5 V
-VCC; **XMEGA VCC is external 3.3 V and must never be driven by the shield** —
-PDI keeps logical pin 1 high-Z, and PDI_CLK/PDI_DATA need series
-resistors/level shifting as described in that document. The bare ATmega64A
-fixture has no adapter pins and keeps XPROG compiled out.
+- ZIF40 socket with 4053 HV routing, IDC06 ISP connector, VCC switching,
+  `VPP_CSENSE` fault sense, 100 kHz clock-out, OLED/keys/status LEDs.
+- XPROG/TPI and PDI/XMEGA via the logical ZIF40 XPROG adapter described in
+  [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md)
+  (VCC=1, CLK=2, DATA=3, RESET=4, GND=40; TPI tinyAVRs accept shield 5 V
+  VCC; XMEGA VCC is external 3.3 V and must never be driven by the shield).
 
-## Bare fixture wiring (`bare_atmega64a`)
+## Bare direct-wire fixture (`bare_atmega64a`)
 
-Logical signal mapping (Mega 2560):
+### Existing HVPP pin map (unchanged)
 
-| Signal | Mega pin | AVR port |
-|---|---|---|
-| DATA0..DATA7 | D22..D29 | PA0..PA7 |
-| PAGEL | D36 | PC1 |
-| XA1 | D35 | PC2 |
-| XA0 | D34 | PC3 |
-| BS1 | D33 | PC4 |
-| BS2 | D37 | PC0 |
-| OE | D31 | PC6 |
-| WR | D32 | PC5 |
-| RDY/BSY | D30 | PC7 (input) |
-| XTAL1 (clock out) | D38 | PD7 |
-| RESET 12 V switch enable | D39 | PG2, active HIGH (Q3/Q4 2SA1943 high-side) |
-| RESET-low sink enable | D40 | PG1, active HIGH (low-side NPN/NFET on HVPP_Reset) |
+| Signal | Mega pin | AVR port | Logical ID |
+|---|---|---|---|
+| DATA0..DATA7 | D22..D29 | PA0..PA7 | 1..8 |
+| PAGEL | D36 | PC1 | 9 |
+| XA1 | D35 | PC2 | 10 |
+| XA0 | D34 | PC3 | 11 |
+| BS1 | D33 | PC4 | 12 |
+| BS2 | D37 | PC0 | 13 |
+| OE | D31 | PC6 | 14 |
+| WR | D32 | PC5 | 15 |
+| RDY/BSY | D30 | PC7 (input) | 16 |
+| XTAL1 (clock out) | D38 | PD7 | 17 |
+| RESET placeholder (external reset driver) | — | — | 18 |
+| VCC placeholder (external GPP CH2) | — | — | 19 |
+| GND placeholder (hardwired) | — | — | 20 |
+| RESET 12 V switch enable | D39 | PG2, active HIGH (Q3/Q4 2SA1943 high-side) | — |
+| RESET-low sink enable | D40 | PG1, active HIGH (low-side NPN/NFET) | — |
 
 Target VDD is **not** driven by the Mega in this frontend: the GPP-4323 CH2
-5 V rail supplies it (controlled from the host script), and `VCC` writes are
+rail supplies it (controlled from the host script), and `VCC` writes are
 no-ops. GND is common.
+
+### Extended bare pins (all protocols)
+
+Defined in `src/frontends/frontend_bare.h`; `frontendInit()` /
+`frontendDisconnect()` put all extended pins in safe input/low state and
+preserve unrelated port bits and the D39/D40 reset-driver state.
+
+| Logical ID | Mega pin | AVR port | Signal / use |
+|---:|---|---|---|
+| 21 | D41 | PG0 | XPROG_CLK (TPICLK / PDI_CLK) |
+| 22 | D42 | PL7 | XPROG_DATA (TPIDATA / PDI_DATA, half-duplex) |
+| 23 | D43 | PL6 | XPROG_RESET (TPI target RESET; unused for PDI) |
+| 24 | D53 | PB0 | `IDC06_PIN_RESET` (ISP target RESET) |
+| 25 | D51 | PB2 | `IDC06_PIN_MOSI` (hardware SPI MOSI) |
+| 26 | D50 | PB3 | `IDC06_PIN_MISO` (hardware SPI MISO) |
+| 27 | D52 | PB1 | `IDC06_PIN_SCK` (hardware SPI SCK) |
+| 31 | D44 | PL5 | HVSP_SCI |
+| 32 | D45 | PL4 | HVSP_SDI (PEN0/SDI on profile 12) |
+| 33 | D46 | PL3 | HVSP_SII (PEN1/SII on profile 12) |
+| 34 | D47 | PL2 | HVSP_SDO (PEN2/SDO on profile 12) |
+| 35 | D48 | PL1 | HVSP_PEN0 (profile 13) |
+| 36 | D49 | PL0 | HVSP_PEN1 (profile 13) |
+| 37 | A8 / D62 | PK0 | HVSP_PEN2 (profile 13) |
+| 38 | A9 / D63 | PK1 | HVSP_PEN3 (reserved/future) |
+
+XPROG adapter macros on bare: `XPROG_PIN_VCC=19`, `XPROG_PIN_CLK=21`,
+`XPROG_PIN_DATA=22`, `XPROG_PIN_RESET=23`, `XPROG_PIN_GND=20` (VCC/GND are
+no-op placeholders; external supply required). Shield keeps its own
+1/2/3/4/40 macros unchanged.
+
+### ISP on bare
+
+`handleEnterProgmodeIsp` always selects `targetISP = IDC06` on bare (no ZIF
+package setup and no package/power-pin table changes); hardware SPI uses
+D50-D53, reset is D53/PB0, and software-SPI limp mode uses the same four
+IDC06 logical pins. LEAVE releases those pins as inputs/low and ends
+hardware SPI without calling `setupISP`. External target VCC is required;
+ATmega644 DIP40 wiring and expected signature are in
+[`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
+and [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
+
+### HVSP on bare
+
+Two bare-specific package/HVxP profiles are appended for the bare build only
+(shield indices 0..11 and shield sizes are unchanged):
+
+- **Profile 12 (default)** — 8-pin ATtiny25/45/85:
+  `HVxP` row `{PEN3,PEN2,PEN1,PEN0,SCI,SDI,SII,SDO} = {0,34,33,32,31,32,33,34}`.
+  D44 SCI, D45 PEN0/SDI, D46 PEN1/SII, D47 PEN2/SDO; D48/D49/A8/A9 unused;
+  target DIP1 RESET→`HVPP_Reset`, DIP4 GND, DIP8 VCC external.
+- **Profile 13** — 14-pin ATtiny24/44/84: row
+  `{0,37,36,35,31,32,33,34}`. D44 SCI, D45 SDI, D46 SII, D47 SDO,
+  D48 PEN0, D49 PEN1, A8 PEN2; RESET DIP4→`HVPP_Reset`, VCC DIP1 external,
+  GND DIP14.
+
+Compile-time macro in `src/config.h`:
+`#ifndef ATMEGAPROG_BARE_HVSP_PACKAGE` / `#define ATMEGAPROG_BARE_HVSP_PACKAGE 12`.
+Override with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` (add to PlatformIO
+`bare_atmega64a` `build_flags` or Arduino compiler flags) and rebuild.
+`handleEnterProgmodeHvsp` sets `currentMCUpackage = ATMEGAPROG_BARE_HVSP_PACKAGE`
+on bare before setup; `handleEnterProgmodePp` always sets
+`currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE` (10) so switching
+HVSP→HVPP in one session works. Target VCC is external from GPP CH2 (the
+`drivesVcc=false` path skips VCC toggling); target RESET must be jumpered to
+the existing `HVPP_Reset` reset-driver output. Only one reset-driver target
+at a time.
 
 ### Reset sequencing
 
@@ -107,50 +185,50 @@ BOM, netlist and bring-up checks) is in
 [PDF](docs/hardware/bare_reset_driver.pdf)). It is part of this repository and
 does not depend on any other rig schematics.
 
-This matches the ATmega64A HVPP entry sequence added to the shared engine:
-VCC present -> RESET low -> >= 6 XTAL1 pulses with Prog_enable = 0000 ->
-apply 12 V.
-
-The bare frontend supports **HVPP only** (target fixture = ATmega64A, package
-profile index 10 in `src/targets/package_db.cpp`). ISP/HVSP/XPROG enter
-commands return `STATUS_CMD_FAILED`. No 12 V current-sense (`VPP_CSENSE`)
-feedback exists on the bare fixture; `frontendHvFault()` returns false.
+This matches the ATmega64A HVPP and ATtiny HVSP entry sequence: VCC present ->
+RESET low -> (HVPP: >= 6 XTAL1 pulses with Prog_enable = 0000; HVSP: SCI sync
+pulses) -> apply 12 V. No 12 V current-sense (`VPP_CSENSE`) feedback exists on
+the bare fixture; `frontendHvFault()` returns false. Never connect
+`HVPP_Reset` to a Mega GPIO; select only one target fixture at a time.
 
 ## Host test / avrdude usage
 
-`avrdude` talks to the bare fixture through the `stk500pp` programmer type.
-Use the read-only preflight wrapper (dry-run by default, prints the exact
-command and warnings; `-Execute` runs it on a **spare target only**):
+`avrdude` talks to the bare frontend through the standard STK500v2-style
+programmer types sharing the framed serial protocol:
+
+- HVPP ATmega64A: `-c stk500pp -p m64a` (read-only preflight wrapper below).
+- ISP 5 V AVR (e.g. ATmega644): `-c stk500v2 -p m644`.
+- HVSP tiny (profile 12/13): `-c stk500hvsp -p t85` / `-p t84`.
 
 ```powershell
+# Read-only HVPP preflight (dry-run by default; -Execute runs it on a spare):
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Execute
+
+# Safe read-only serial smoke (no programming/entry/erase commands):
+python tools\serial_smoke.py --port COMx --baud 115200
+python tools\serial_smoke.py --self-test
+
+# Read-only XMEGA PDI smoke (explicit opt-in; no erase/write commands):
+python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
 ```
 
-Equivalent command:
-
-```sh
-# read-only preflight (signature + fuses + lock bits)
-avrdude -c stk500pp -p m64a -P COMx -b 115200 -v \
-  -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h
-```
-
-- Supply target VDD from GPP CH2 at 5.00 V before starting avrdude; the bare
-  frontend does not switch target VCC.
-- GPP CH1 provides the 12 V rail for the external reset driver.
+- Supply target VDD from GPP CH2 (5.00 V classic/TPI/HVSP; **3.30 V XMEGA**)
+  before starting; the bare frontend does not switch target VCC.
+- GPP CH1 provides the 12 V rail for the external reset driver only.
 - Expected values on the spare ATmega64A: signature `1e9602`, hfuse `97`,
-  lock `FC`.
+  lock `FC`; ATmega644 expected signature `1e9609`; ATtiny85 `1e930b`,
+  ATtiny84 `1e930c`.
 - Never connect the original chip; follow
   [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
-- Do not expect ISP or HVSP commands to work on the bare frontend.
-
-Before avrdude, run the safe protocol-only smoke suite (no programming, entry,
-erase or fuse commands are ever sent):
-
-```powershell
-python tools\serial_smoke.py --port COMx --baud 115200
-python tools\serial_smoke.py --self-test   # in-memory pseudo firmware, no hardware
-```
+- **Stock avrdude 8.3 cannot use XPROG/PDI/TPI over the serial STK500_2
+  identity** (`stk500v2_getsync` maps `"STK500_2"` to `PGMTYPE_STK500`;
+  `stk500v2_use_xprog()` only enables XPROG for `PGMTYPE_STK600`/
+  `PGMTYPE_AVRISP_MKII`/`PGMTYPE_JTAGICE_MKII`, which are USB programmer
+  types). Use the Python read-only `tools/xprog_pdi_smoke.py` path for PDI;
+  details and the source references are in
+  [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md)
+  and [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
 
 ## Repository layout
 
@@ -162,11 +240,14 @@ python tools\serial_smoke.py --self-test   # in-memory pseudo firmware, no hardw
 - `src/` - portable core under `app/`, `hal/`, `programmer/`, `protocol/`,
   `targets/`, `frontends/`; `config.h`, `V2commands.h`; `ATmegaProg.ino`
 - `docs/architecture.md`, `docs/test-plan.md`, `docs/fake-target-spec.md`
-- `docs/hardware/xprog_adapter.md` - XPROG adapter wiring/safety
+- `docs/hardware/xprog_adapter.md` - shield XPROG adapter wiring/safety
+- `docs/hardware/bare_all_protocols_wiring.md` - bare all-protocol pin map,
+  ISP/XPROG/HVSP circuits, level-shifting and safety
 - `docs/hardware/bare_reset_driver.*` - standalone bare-fixture RESET driver
   schematic (D39 12 V high-side + D40 low-side sink; md/svg/png/pdf)
-- `docs/hardware/bringup_checklist.md` - manual hardware validation plan
+- `docs/hardware/bringup_checklist.md` - manual bare-only hardware validation
+  matrix, stop rules and sign-off
 - `test/` - host C++ tests, simulator, Python client/integration/golden vector
   tests, fake targets; see [`test/README.md`](test/README.md)
 - `tools/` - `check_size.py`, `serial_smoke.py`, `test_serial_smoke.py`,
-  `avrdude_preflight.ps1`
+  `xprog_pdi_smoke.py`, `test_xprog_pdi_smoke.py`, `avrdude_preflight.ps1`

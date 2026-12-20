@@ -2,9 +2,10 @@
 
 This repository is a maintained fork of
 [rocob/ATmegaProg](https://github.com/rocob/ATmegaProg) (GPL-3.0). It keeps
-the stock Mega 2560 shield firmware and adds a bare ATmega64A HVPP fixture,
+the stock Mega 2560 shield firmware and adds a bare Mega 2560 direct-wired
+all-protocol frontend (ATmega64A HVPP fixture plus ISP/XPROG/HVSP headers),
 protocol hardening, a portable HAL, full host-side tests, XPROG/TPI and
-XPROG/PDI-XMEGA support. Hardware bring-up is still pending (see
+XPROG/PDI-XMEGA support on both frontends. Hardware bring-up is still pending (see
 [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md)); all
 verification so far is host-side.
 
@@ -13,7 +14,7 @@ verification so far is host-side.
 ```
 src/
 ├── ATmegaProg.ino          Arduino entry shim (calls appInit/appPoll)
-├── config.h                frontend selection, bare fixture constants, baud/SPI clock
+├── config.h                frontend selection, bare fixture + HVSP profile constants, baud/SPI clock
 ├── V2commands.h            STK500v2/AVR068/XPROG/STK600 command & status constants
 ├── app/
 │   ├── app.{h,cpp}         shared app loop and session/UI hooks
@@ -30,29 +31,33 @@ src/
 ├── protocol/
 │   ├── frame.{h,cpp}       STK500v2 response encoder/checksum
 │   ├── parser.{h,cpp}      hardened streaming parser (275-byte limit, resync, checksum response)
-│   ├── commands.{h,cpp}    command dispatcher (compile-time frontend guards)
+│   ├── commands.{h,cpp}    command dispatcher (all families on both frontends)
 │   ├── respond.h           shared [cmd,status] response helpers
 │   ├── cmd_general.cpp     general commands/parameters, LOAD_ADDRESS, control stack
-│   ├── cmd_xprog.cpp       shared XPROG 0x50/0x51 wrapper + TPI/PDI dispatch (shield only)
-│   ├── cmd_isp.cpp         ISP 0x10-0x1D handlers (shield only)
+│   ├── cmd_xprog.cpp       shared XPROG 0x50/0x51 wrapper + TPI/PDI dispatch
+│   ├── cmd_isp.cpp         ISP 0x10-0x1D handlers (shield ZIF40/IDC06 or bare direct IDC06 path)
 │   ├── cmd_hvpp.cpp        HVPP 0x20-0x2D handlers
-│   └── cmd_hvsp.cpp        HVSP 0x30-0x3C + STK600 aliases 0x3D/0x3E (shield only)
+│   └── cmd_hvsp.cpp        HVSP 0x30-0x3C + STK600 aliases 0x3D/0x3E
 ├── targets/
 │   ├── device_db.{h,cpp}   signature lookup table (shield UI/signature detection)
-│   ├── package_db.{h,cpp}  package table, DIP offset mapping, setupISP/setupHVxP
+│   ├── package_db.{h,cpp}  package table, DIP offset mapping, setupISP/setupHVxP (bare profiles 12/13)
 │   ├── types.h             AVRPackage/AVRDevice/HVPP_Pins/HVSP_Pins
 │   ├── hvpp.{h,cpp}        HVPP control-stack engine, bus primitives, ppWaitReady
-│   ├── hvsp.{h,cpp}        HVSP doubleTransfer 11-clock PHY, toggleSCI, hvspWaitReady (shield only)
-│   ├── isp.{h,cpp}         ISP SPI/bit-bang/limp-mode engine (shield only)
-│   ├── bitbang_spi.{h,cpp} ZIF40 software SPI driver (shield only)
-│   ├── tpi.{h,cpp}         TPI bit-bang PHY + NVM engine (shield only)
-│   ├── pdi.{h,cpp}         PDI bit-bang PHY + physical enable/disable (shield only)
-│   └── xmega_nvm.{h,cpp}   PDI/XMEGA NVM command engine + ENTER/LEAVE (shield only)
+│   ├── hvsp.{h,cpp}        HVSP doubleTransfer 11-clock PHY, toggleSCI, hvspWaitReady
+│   ├── isp.{h,cpp}         ISP SPI/bit-bang/limp-mode engine
+│   ├── bitbang_spi.{h,cpp} ZIF40 software SPI driver (shield; shared helper)
+│   ├── tpi.{h,cpp}         TPI bit-bang PHY + NVM engine
+│   ├── pdi.{h,cpp}         PDI bit-bang PHY + physical enable/disable
+│   └── xmega_nvm.{h,cpp}   PDI/XMEGA NVM command engine + ENTER/LEAVE
 └── frontends/
     ├── frontend.h          FrontendCaps + frontend API/hooks
     ├── frontend_shield.{h,cpp}  stock ZIF40/4053/IDC06 shield mapping, HV/clock hooks, XPROG pins
-    └── frontend_bare.{h,cpp}    bare Mega 2560 ATmega64A fixture mapping + D39/D40 reset hooks
+    └── frontend_bare.{h,cpp}    bare Mega 2560 all-protocol pin map (HVPP/ISP/XPROG/HVSP) + D39/D40 reset hooks
 ```
+
+Note: `targets/bitbang_spi.cpp` is compiled on both frontends (plain logic);
+at runtime the ZIF40 `virtualSpi()` path is only selected on shield because
+bare ISP always forces the IDC06-style hardware-SPI path.
 
 ## HAL boundary and host build
 
@@ -80,11 +85,11 @@ describes compile-time capabilities:
 
 | Capability | Shield (`shield`) | Bare (`bare_atmega64a`) |
 |---|---|---|
-| `hasIsp`, `hasHvsp`, `hasHvpp` | true, true, true | false, false, true |
-| `hasZif`, `hasIdc06` | true, true | false, false |
+| `hasIsp`, `hasHvsp`, `hasHvpp` | true, true, true | true, true, true |
+| `hasZif`, `hasIdc06` | true, true | false, true (direct D50-D53 header) |
 | `drivesVcc`, `hasHvFaultSense` | true, true (VPP_CSENSE D2) | false, false |
 | `hasUi`, `hasClockOut` | true, true | false, false |
-| `hasTpi`, `hasPdi` | true, true | false, false |
+| `hasTpi`, `hasPdi` | true, true | true, true |
 
 - **Shield**: ZIF40 with 4053 HV routing (logical pin -> port/bit mapping in
   `frontend_shield.h`), IDC06 ISP connector, VCC switching, HV fault sense,
@@ -93,15 +98,32 @@ describes compile-time capabilities:
   [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md)). Supported command
   families: general, ISP, HVPP, HVSP (incl. STK600 aliases), XPROG/TPI,
   XPROG/PDI-XMEGA.
-- **Bare**: direct-wired ATmega64A HVPP fixture (DATA0..7=PA0..7, control
-  PC0..6, RDY PC7, XTAL PD7, reset driver D39/D40; target VDD supplied by
-  GPP-4323 CH2, not by Mega). Supported: general + HVPP only. ISP, HVSP,
-  XPROG/TPI and PDI-XMEGA translation units compile to empty TUs and the
-  dispatcher rejects their commands with `STATUS_CMD_FAILED` + `STKError`
-  without pin activity. Bare flash is much smaller as a result.
+- **Bare**: direct-wired Mega 2560 all-protocol fixture with the existing
+  ATmega64A HVPP D22-D40 map (DATA0..7=PA0..7, control PC0..6, RDY PC7,
+  XTAL PD7, reset driver D39/D40) plus direct extended pins:
+  - ISP D50-D53 (logical 24..27: RESET PB0, SCK PB1, MOSI PB2, MISO PB3)
+    using the existing IDC06 hardware-SPI path; bare ISP enter forces
+    `targetISP = IDC06`, skips package/setupISP, and leave does not call
+    `setupISP(false)`; software-SPI limp mode runs on the same pins;
+  - XPROG D41/D42/D43 (logical 21 CLK/PG0, 22 DATA/PL7, 23 RESET/PL6);
+    logical VCC=19 and GND=20 are no-op placeholders (external supply/common
+    ground);
+  - HVSP D44-D49 + A8 (logical 31..37) with compile-time profile 12
+    (8-pin ATtiny25/45/85, default) or 13 (14-pin ATtiny24/44/84) selected
+    by `ATMEGAPROG_BARE_HVSP_PACKAGE`; target VCC is external from GPP CH2
+    (`drivesVcc=false`), reset comes from the D39/D40 `HVPP_Reset` driver
+    output, and HVPP ENTER always resets `currentMCUpackage` to profile 10.
+  - `frontendInit()`/`frontendDisconnect()` release all extended pins to
+    input/low while preserving the reset-driver bits and unrelated port bits.
+  Supported command families: general, ISP, HVPP, HVSP (incl. STK600
+  aliases), XPROG/TPI, XPROG/PDI-XMEGA. There is no UI, ZIF signature
+  detection, clock-out, VCC switching or HV fault sense on bare.
+  Wiring/circuits: [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
 - **Reset driver**: standalone bare-fixture D39 12 V high-side + D40 low-side
   sink schematic/BOM/netlist/checks in
-  [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md).
+  [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md) (shared
+  by the HVPP ATmega64A fixture and HVSP header through a one-target-at-a-time
+  jumper/selector).
 
 ## Session state
 
@@ -131,33 +153,38 @@ PlatformIO (`platformio.ini`):
 | Env | Frontend | Purpose |
 |---|---|---|
 | `shield` | `ATMEGAPROG_FRONTEND_SHIELD` | stock Mega 2560 shield + XPROG adapter, U8g2 UI |
-| `bare_atmega64a` | `ATMEGAPROG_FRONTEND_BARE_MEGA2560` | bare Mega 2560 + ATmega64A HVPP fixture, no UI |
+| `bare_atmega64a` | `ATMEGAPROG_FRONTEND_BARE_MEGA2560` | bare Mega 2560 direct-wired all-protocol fixture, no UI; optional `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` for 14-pin HVSP |
 
 `tools/check_size.py` enforces a +5% tolerance over accepted per-branch
 baselines with hard Mega 2560 limits (253,952 B flash / 8,192 B RAM) and
 symbol isolation (bare must not contain UI/U8g2/Wire/signature-table/Timer2
-or ISP/HVSP/XPROG/HVSP helper symbols; shield must retain UI/signature/Timer2).
-Every baseline update is explicit and recorded in `BASELINE_HISTORY` in the
-script. Current accepted state (branch `fix/hvsp-completeness` baseline):
+symbols; shield must retain UI/signature/Timer2). All protocol engines
+(ISP/HVPP/HVSP/TPI/PDI/XPROG) are now linked on both frontends; only truly
+absent UI/menu symbols stay forbidden on bare. Every baseline update is
+explicit and recorded in `BASELINE_HISTORY` in the script. Current accepted
+state (`feature/bare-all-protocols`):
 
 | Env | Flash | Limit | RAM | Limit |
 |---|---:|---:|---:|---:|
-| shield | 40,410 B (baseline) | 42,430 B | 1,880 B | 1,916 B |
-| bare_atmega64a | 7,322 B (baseline flash 11,216 B) | 11,776 B | 608 B (baseline 607 B) | 637 B |
+| shield | 40,410 B (baseline, unchanged) | 42,430 B | 1,880 B | 1,916 B |
+| bare_atmega64a | 20,748 B (baseline) | 21,785 B | 617 B (baseline) | 647 B |
 
 History: baseline `b12558f` shield 32,158 B/1,825 B RAM, bare 10,338 B/570 B
-RAM; updates in parser/params/HVPP/ISP-limp/XPROG-TPI/HVSP branches (see the
-comments in `tools/check_size.py`).
+RAM; updates in parser/params/HVPP/ISP-limp/XPROG-TPI/HVSP branches; bare
+all-protocols baseline 11,216 B -> 20,748 B flash and 607 B -> 617 B RAM
+(bare now links all protocol engines; shield size is unchanged because bare
+profiles are conditionally compiled for the bare frontend). See the comments
+in `tools/check_size.py`.
 
 ## Protocol and target support matrix
 
 | Target family | Interface | Frontend | Engine / status |
 |---|---|---|---|
-| Classic AVR tiny/mega (8/14/20/28/40-pin) | ISP | shield (ZIF40 bit-bang + IDC06 hardware SPI) | Implemented; SCK duration mapping, bounded polling, software-SPI limp-mode retries; bare rejects ISP. |
-| Classic AVR mega/tiny with HVPP profile | HVPP | shield + bare fixture | Implemented; 32-byte control stack (default/uploaded), D39/D40 reset sequencing, XTAL pulses, fault sense, exact-timeout RDY polling. |
-| Classic AVR tiny (HVSP parts) | HVSP + STK600 aliases | shield only | Implemented; validated handlers, page/word/byte modes, bounded SDO polling, ENTER/LEAVE safety; bare rejects all 0x30-0x3E. |
-| Reduced-core tinyAVR (ATtiny4/5/9/10/20/40/102/104) | TPI via XPROG 0x50/0x51 | shield only | Implemented: bit-bang PHY, enter/leave, chip/section erase, word write, read, NVM polling; signatures/profile 8/9/11. |
-| XMEGA | PDI via XPROG 0x50/0x51 | shield only | Implemented: bit-bang PDI PHY, enter/leave with reset-clear retries, NVM read/write page+byte, erase, CRC; 3.3 V external VCC required. |
+| Classic AVR tiny/mega (8/14/20/28/40-pin) | ISP | shield (ZIF40 bit-bang + IDC06 hardware SPI); bare direct D50-D53 IDC06-style header | Implemented; SCK duration mapping, bounded polling, software-SPI limp-mode retries; bare always uses IDC06 hardware SPI with external target VCC and no ZIF package setup. |
+| Classic AVR mega/tiny with HVPP profile | HVPP | shield ZIF + bare ATmega64A fixture | Implemented; 32-byte control stack (default/uploaded), D39/D40 reset sequencing, XTAL pulses, fault sense (shield), exact-timeout RDY polling. |
+| Classic AVR tiny (HVSP parts) | HVSP + STK600 aliases | shield ZIF; bare direct header profile 12/13 | Implemented; validated handlers, page/word/byte modes, bounded SDO polling, ENTER/LEAVE safety; bare uses external target VCC and the D39/D40 reset-driver output. |
+| Reduced-core tinyAVR (ATtiny4/5/9/10/20/40/102/104) | TPI via XPROG 0x50/0x51 | shield XPROG adapter; bare D41/D42/D43 | Implemented: bit-bang PHY, enter/leave, chip/section erase, word write, read, NVM polling; signatures/profile 8/9/11; bare VCC/GND placeholders require external VCC before ENTER. |
+| XMEGA | PDI via XPROG 0x50/0x51 | shield XPROG adapter; bare D41/D42 level-safe adapter | Implemented: bit-bang PDI PHY, enter/leave with reset-clear retries, NVM read/write page+byte, erase, CRC; external 3.3 V VCC required, plus level shifting on bare. |
 | AVR XMEGA / tiny | UPDI | — | **Not supported** (no engine/command dispatch beyond rejected opcodes). |
 | AVR | JTAG / debugWIRE | — | **Not supported**; `CMD_XPROG_SETMODE` rejects JTAG and debugWIRE is not implemented. |
 | XMEGA PDI | hardware USART fast path | — | **Not implemented**; PDI is software bit-bang (~500 kHz nominal, 1 µs half-bit). |
@@ -207,19 +234,26 @@ tests (`test_hvpp_program_sequences.cpp`): write fuse Low BS2=0/BS1=0, High
   against the fake HAL/UI, producing `host_tests_{bare,shield}` and
   `sim_main_{bare,shield}`.
 - C++ suites cover frame/parser, session defaults, device/package DBs,
-  frontends (bare pin/port/reset/HV hooks; shield ZIF/4053/HV/HVSP/XPROG),
-  general commands, HVPP correctness/sequences/control-stack/timing/data-bus,
-  ISP validation/program-read/multi-poll/limp-SCK, XPROG wrapper, TPI
-  enter/erase/mem, PDI PHY/mem/erase-CRC, and HVSP validation/enter-leave/
-  mem/poll. Fake bit-level targets: `fake_tpi_target.h`,
-  `fake_xmega_target.h`, `fake_hvsp_target.h`; HVPP/ISP use event traces and
-  scripted pin/SPI responses.
+  frontends (bare all-protocol pin map/reset/HV hooks; shield ZIF/4053/HV/
+  HVSP/XPROG), general commands, HVPP correctness/sequences/control-stack/
+  timing/data-bus, ISP validation/program-read/multi-poll/limp-SCK, XPROG
+  wrapper, TPI enter/erase/mem, PDI PHY/mem/erase-CRC, and HVSP validation/
+  enter-leave/mem/poll. The protocol suites run on both frontends (bare
+  exercises the real D41-D53/A8-A9 pin map and profiles 12/13 through
+  frontend-agnostic fake targets); bare-specific tests cover extended pins,
+  IDC06-forced ISP, profile 12/13 setup, HVSP enter/leave/reset sequencing
+  and HVSP->HVPP package switching. Fake bit-level targets:
+  `fake_tpi_target.h`, `fake_xmega_target.h`, `fake_hvsp_target.h`; HVPP/ISP
+  use event traces and scripted pin/SPI responses.
 - Python (`test/py`) contains the vendored STK500v2 codec/client, simulator
   integration tests over pipes (`sim_main`), and golden vector schema/
   re-encode + hardened replay against the bare simulator.
-- `test/run_host_tests.ps1` builds, runs C++ + Python tests + tools smoke
-  self-test, and runs `tools/check_size.py --build` (PlatformIO both envs).
+- `test/run_host_tests.ps1` builds, runs C++ + Python tests + tools tests
+  (serial smoke and XPROG/PDI read-only smoke), and runs
+  `tools/check_size.py --build` (PlatformIO both envs).
 - Hardware validation is not automated yet: see
-  [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md); safe
-  serial smoke (`tools/serial_smoke.py`) and read-only avrdude preflight
-  (`tools/avrdude_preflight.ps1`) are the first hardware steps.
+  [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md) and
+  [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md);
+  safe serial smoke (`tools/serial_smoke.py`), read-only avrdude preflight
+  (`tools/avrdude_preflight.ps1`) and read-only XPROG/PDI smoke
+  (`tools/xprog_pdi_smoke.py --allow-pdi-read`) are the hardware steps.
