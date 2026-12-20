@@ -30,12 +30,19 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | HVSP (+ STK600 aliases 0x3D/0x3E) | yes (ZIF packages 4/5) | yes (direct header, profile 12/13, external VCC) |
 | XPROG/TPI (reduced-core tinyAVR) | yes via ZIF XPROG adapter | yes via direct D41/D42/D43 header, external VCC |
 | XPROG/PDI (XMEGA NVM) | yes via ZIF XPROG adapter | yes via D41/D42 + external 3.3 V + level-safe adapter |
+| XPROG/UPDI (tinyAVR 0/1/2, megaAVR 0, AVR-Dx) | yes via ZIF XPROG adapter DATA pin 3 only, external target VCC | yes via D42 DATA only + external target VCC (level-safe adapter for 3.3 V parts) |
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
 | Target VCC switching | yes | no (target VDD always from an external target VDD supply) |
 | HV fault sense (`VPP_CSENSE`) / clock-out | yes | no (fault sense always false; no clock-out) |
 
-Not supported on either frontend: UPDI, JTAG, debugWIRE, and the XMEGA PDI
-hardware-USART fast path (PDI is software bit-bang). Target-specific caveats:
+Not supported on either frontend: JTAG, debugWIRE, and the XMEGA PDI
+hardware-USART fast path (PDI is software bit-bang). UPDI is implemented on
+both frontends (host-tested only; hardware bring-up pending) but has no NVMCRC
+(`XPRG_CMD_CRC` returns FAILED), no 12 V HV-UPDI activation (rejected with
+`XPRG_ERR_ILLEGAL_PARAM`; locked parts use software chip-erase-to-enter
+unlock), and requires an external target VDD supply plus external DATA
+pull-up (and level-safe wiring for 3.3 V-class parts; Mega I/O is 5 V).
+Target-specific caveats:
 
 - Classic AVR ISP/HVPP/HVSP targets require **external target VCC** on bare
   (5 V for ATmega64A/ATmega644/HVSP parts; XMEGA is 3.3 V only). The bare
@@ -71,10 +78,12 @@ for the host harness and test layers.
 
 - ZIF40 socket with 4053 HV routing, IDC06 ISP connector, VCC switching,
   `VPP_CSENSE` fault sense, 100 kHz clock-out, OLED/keys/status LEDs.
-- XPROG/TPI and PDI/XMEGA via the logical ZIF40 XPROG adapter described in
-  [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md)
+- XPROG/TPI, PDI/XMEGA and UPDI via the logical ZIF40 XPROG adapter described
+  in [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md)
   (VCC=1, CLK=2, DATA=3, RESET=4, GND=40; TPI tinyAVRs accept shield 5 V
-  VCC; XMEGA VCC is external 3.3 V and must never be driven by the shield).
+  VCC; XMEGA VCC is external 3.3 V and must never be driven by the shield.
+  UPDI uses DATA=3 only with external target VCC and an external pull-up;
+  logical VCC=1 is kept input/high-Z, CLK/RESET are unused).
 
 ## Bare direct-wire fixture (`bare_atmega64a`)
 
@@ -99,7 +108,7 @@ for the host harness and test layers.
 | RESET-low sink enable | D40 | PG1, active HIGH (Q3 IRLZ44N N-MOSFET low-side sink via R7 1 kΩ / R8 10 kΩ pulldown) | — |
 
 Target VDD is **not** driven by the Mega in this frontend: an **external
-target VDD supply** (5.00 V for classic AVR/HVSP/TPI; 3.30 V for XMEGA)
+target VDD supply** (5.00 V for classic AVR/HVSP/TPI and many UPDI parts; 3.30 V for XMEGA and 3.3 V-class UPDI parts)
 supplies it, and `VCC` writes are no-ops. GND is common.
 
 ### Extended bare pins (all protocols)
@@ -110,9 +119,9 @@ preserve unrelated port bits and the D39/D40 reset-driver state.
 
 | Logical ID | Mega pin | AVR port | Signal / use |
 |---:|---|---|---|
-| 21 | D41 | PG0 | XPROG_CLK (TPICLK / PDI_CLK) |
-| 22 | D42 | PL7 | XPROG_DATA (TPIDATA / PDI_DATA, half-duplex) |
-| 23 | D43 | PL6 | XPROG_RESET (TPI target RESET; unused for PDI) |
+| 21 | D41 | PG0 | XPROG_CLK (TPICLK / PDI_CLK; unused by UPDI) |
+| 22 | D42 | PL7 | XPROG_DATA (TPIDATA / PDI_DATA / UPDI DATA, half-duplex) |
+| 23 | D43 | PL6 | XPROG_RESET (TPI target RESET; unused for PDI/UPDI) |
 | 24 | D53 | PB0 | `IDC06_PIN_RESET` (ISP target RESET) |
 | 25 | D51 | PB2 | `IDC06_PIN_MOSI` (hardware SPI MOSI) |
 | 26 | D50 | PB3 | `IDC06_PIN_MISO` (hardware SPI MISO) |
@@ -127,7 +136,8 @@ preserve unrelated port bits and the D39/D40 reset-driver state.
 | 38 | A9 / D63 | PK1 | HVSP_PEN3 (reserved/future) |
 
 XPROG adapter macros on bare: `XPROG_PIN_VCC=19`, `XPROG_PIN_CLK=21`,
-`XPROG_PIN_DATA=22`, `XPROG_PIN_RESET=23`, `XPROG_PIN_GND=20` (VCC/GND are
+`XPROG_PIN_DATA=22`, `XPROG_PIN_RESET=23`, `XPROG_PIN_GND=20` (UPDI uses only
+DATA 22/D42; VCC/GND are
 no-op placeholders; external supply required). Shield keeps its own
 1/2/3/4/40 macros unchanged.
 
@@ -223,7 +233,7 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   ATtiny84 `1e930c`.
 - Never connect the original chip; follow
   [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
-- **Stock avrdude 8.3 cannot use XPROG/PDI/TPI over the serial STK500_2
+- **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI over the serial STK500_2
   identity** (`stk500v2_getsync` maps `"STK500_2"` to `PGMTYPE_STK500`;
   `stk500v2_use_xprog()` only enables XPROG for `PGMTYPE_STK600`/
   `PGMTYPE_AVRISP_MKII`/`PGMTYPE_JTAGICE_MKII`, which are USB programmer

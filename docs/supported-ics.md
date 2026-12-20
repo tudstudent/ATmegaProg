@@ -4,7 +4,7 @@ This document is the authoritative list of what the firmware tables and protocol
 
 - `src/targets/device_db.cpp` — active `signatureTable[]` entries (145 total; matches signature bytes 2 and 3, the first byte is implicitly `0x1E` for all AVR entries and is used as printed in avrdude listings).
 - `src/targets/package_db.cpp` — `packageTable[]` (package pin map, ISP pins, VCC/GND) and `HVxPpinsTable[]` (HVPP control/data pins or HVSP pins; index-matched by profile number).
-- `src/targets/isp.cpp`, `hvpp.cpp`, `hvsp.cpp`, `tpi.cpp`, `pdi.cpp`, `xmega_nvm.cpp` and `src/protocol/cmd_*.cpp` for engine/command behaviour.
+- `src/targets/isp.cpp`, `hvpp.cpp`, `hvsp.cpp`, `tpi.cpp`, `pdi.cpp`, `xmega_nvm.cpp`, `updi.cpp`, `updi_nvm.cpp` and `src/protocol/cmd_*.cpp` for engine/command behaviour.
 
 > **Status:** all verification in this fork is host-side (unit tests, fake HAL/targets, simulator, golden vectors, size/symbol gate). No real-chip hardware bring-up has been performed yet. "Supported" means implemented in the firmware tables/engines; it is not a claim of hardware validation. See [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md).
 
@@ -14,7 +14,7 @@ A device name in `signatureTable` is only an identification/UI label. Actual pro
 
 1. **Package profile** (`packageTable[n]` / `HVxPpinsTable[n]`, number `n`): defines pin numbers, VCC/GND, ISP pins, and either an HVPP control/data bus (`HVxPpinsTable[n].DATA[0] != 0`) or HVSP pins (`DATA` all zero, fields reused as PEN/SCI/SDI/SII/SDO). A signature entry with profile `0` has **no** package profile.
 2. **Frontend** (`shield` or bare `bare_atmega64a`): maps logical ZIF/fixture pins to Mega 2560 pins and supplies HV/reset/VCC hooks. The shield exposes ZIF40 + IDC06 + XPROG adapter; the bare frontend exposes direct-wire HVPP, ISP, HVSP and XPROG headers. **Target VCC is always external on the bare frontend.**
-3. **Protocol engine**: ISP, HVPP, HVSP (+ STK600 aliases `0x3D`/`0x3E`), XPROG/TPI, XPROG/PDI-XMEGA. The host (avrdude or a custom STK500v2 client) supplies device parameters (memory sizes, page sizes, timings, control stack, XPROG `NVMBASE`/`EEPPAGESIZE`).
+3. **Protocol engine**: ISP, HVPP, HVSP (+ STK600 aliases `0x3D`/`0x3E`), XPROG/TPI, XPROG/PDI-XMEGA and XPROG/UPDI. The host (avrdude or a custom STK500v2 client) supplies device parameters (memory sizes, page sizes, timings, control stack, XPROG `NVMBASE`/`EEPPAGESIZE` for PDI; `NVMCMD_ADDRX`/`FLPAGESIZE`/`EEPPAGESIZE` for UPDI).
 
 ### Protocol support at a glance
 
@@ -25,7 +25,7 @@ A device name in `signatureTable` is only an identification/UI label. Actual pro
 | **HVSP** (STK500v2 `0x30`–`0x3C` + STK600 aliases `0x3D`/`0x3E`) | 8/14-pin tinyAVRs: ATtiny25/45/85/13 (profile 5) and ATtiny24/44/84 (profile 4); see legacy tiny caveats below | Yes: ZIF40 profiles 4 and 5, HV via 4053 | Yes: direct headers for **ATtiny25/45/85** (bare profile **12**, default) and **ATtiny24/44/84** (bare profile **13** via `-DATMEGAPROG_BARE_HVSP_PACKAGE=13`), using D44–D49/A8 + `HVPP_Reset` driver; external VCC | Page/word/byte modes, bounded SDO polling. ATtiny15 needs a special SCI (pin 3, 16 pulses/clock) not implemented by the generic HVSP engine; old tiny11/12/15/22 entries are legacy/unverified. |
 | **TPI via XPROG** (`CMD_XPROG_SETMODE`, `CMD_XPROG`) | Reduced-core tinyAVR: ATtiny4, 5, 9, 10, 20, 40, 102, 104 | Yes: XPROG adapter logical pins 1 VCC / 2 CLK / 3 DATA / 4 RESET / 40 GND (drives 5 V VCC; TPI range 1.8–5.5 V) | Yes: XPROG header **D41 = CLK, D42 = DATA, D43 = TPI RESET** + external VCC | Bit-bang ~333 kbit/s nominal; enter/leave, chip/section erase, word write/read (≤256 B, even write length), NVM polling; no CRC; `SET_PARAM` can relocate NVMCMD/NVMCSR. |
 | **PDI / XMEGA via XPROG** (`CMD_XPROG_SETMODE`, `CMD_XPROG`) | XMEGA devices with PDI (XMEGA A/B/C/D/E family level; **no per-device table**) | Yes: XPROG adapter pins 2 (CLK), 3 (DATA), 40 (GND); **pin 1 kept high-Z, never drives XMEGA VCC** | Yes: XPROG header D41–D43 + **external 3.3 V** XMEGA VCC and level-safe adapter | Software bit-bang PDI ~500 kHz nominal; no hardware-USART fast path. Generic NVM engine: app/boot flash, EEPROM, fuses, lockbits, user signature, factory-calibration read; erase modes; CRC. Host supplies `NVMBASE`/`EEPPAGESIZE` via `XPROG_SET_PARAM`. Mega I/O is 5 V: use series resistors/level shifting. |
-| **UPDI** | tinyAVR 0/1/2-series, megaAVR 0-series, AVR-Dx, etc. | No | No | No UPDI engine or commands. |
+| **UPDI via XPROG** (`CMD_XPROG_SETMODE`, `CMD_XPROG`) | tinyAVR 0/1/2-series, megaAVR 0-series, AVR-Dx and related UPDI parts (SIB NVM versions 0, 2, 3, 4, 5, 6; family-level, **no per-device table**) | Yes: XPROG adapter **DATA pin 3 only** (+ GND 40); external target VDD supply required (5 V or 3.3 V per part); pin 1 never driven | Yes: XPROG header **D42 DATA only** (+ GND); external target VDD supply required (5 V or 3.3 V per part; level-safe adapter for 3.3 V parts) and external DATA pull-up | Open-drain bit-bang ~100 kbaud nominal (10 µs bit, 8E2, SYNCH 0x55 auto-baud); enter/leave, SIB, flash/EEPROM/userrow/fuse/lock/data read+write, chip/page/EEPROM/userrow erase, locked -> `XPRG_ERR_LOCKED`, chip-erase-key unlock with `CHIP_ERASE_TO_ENTER`; no CRC (`FAILED`), no 12 V HV-UPDI activation (`ILLEGAL_PARAM`), no APP/BOOT section erase; **host-tested only, hardware bring-up pending**. |
 | **JTAG / debugWIRE** | AVR with JTAG/debugWIRE | No | No | `CMD_XPROG_SETMODE` rejects JTAG; debugWIRE not implemented. |
 
 ---
@@ -195,22 +195,39 @@ Electrical/physical constraints:
 
 ---
 
+### UPDI family-level support (`src/targets/updi.*`, `updi_nvm.*`)
+
+UPDI is reached through the XPROG protocol (`CMD_XPROG_SETMODE` `XPRG_MODE_UPDI = 3`, then `CMD_XPROG`). It is a **family-level engine with no per-device table**: the host supplies absolute memory-map addresses and page sizes (`FLPAGESIZE` 0x05, `EEPPAGESIZE` 0x02, `NVMCMD_ADDRX` 0x06); the firmware detects the NVMCTRL generation from the target's 32-byte SIB (NVM field at bytes 8..10, version character after `':'`: `'0'`, `'2'`, `'3'`, `'4'`, `'5'`, `'6'`; `'0'` uses the 16-bit datalink, `'2'`..`'6'` use 24-bit addressing). Family coverage is therefore: **tinyAVR 0/1/2-series, megaAVR 0-series, AVR-Dx (DA/DB/DD and related AVR8X UPDI devices)**, and any other UPDI part reporting one of those SIB NVM versions. It is not an individually validated device list and signed-off hardware bring-up is still pending.
+
+| Operation / area | Implementation |
+|---|---|
+| Physical / Data Link | Single-wire half-duplex open-drain UPDI on XPROG DATA (shield logical pin 3 / bare D42); 8E2 frames, SYNCH `0x55`, ACK `0x40`, BREAK >= 12 low bits / double-BREAK recovery, ~100 kbaud nominal (10 µs bit), 5 ms bounded RX timeout, parity/stop checks; VCC/CLK/RESET never driven for UPDI. |
+| Enter / leave | ENTER: pins safe + BREAK + link init (`STCS CTRLB=0x08`, `CTRLA=0x80`, `LDCS STATUSA != 0`, double-BREAK fallback), SIB read, lock check, optional `NVMErase` chip-erase unlock when `CHIP_ERASE_TO_ENTER=1`, then `NVMProg ` key + reset pulse and bounded unlock/NVMPROG polling. LEAVE: reset pulse, `CTRLB=0x0C` (UPDIDIS|CCDETDIS), pins released; idempotent/pin-silent when inactive. |
+| Read / write | `READ_MEM` supports `DATA (0)` direct data-space and `SIB (8)`; `WRITE_MEM` supports `DATA`, flash `APPL`/`BOOT` (even length, <= `FLPAGESIZE`, >256-byte pages handled as 256-byte chunks), `EEPROM`, `FUSE`, `LOCKBITS` and `USERSIG` (user row); XPROG `READ_MEM`/`WRITE_MEM` max 256 bytes per transfer. |
+| Erase | `CHIP`, `APP_PAGE`, `BOOT_PAGE`, `EEPROM`, `EEPROM_PAGE`, `USERSIG`; UPDI has no section erase so `APP`, `BOOT`, `CONFIG` and unknown erase types return `XPRG_ERR_FAILED`. NVMCTRL command differences for v0/v2/v3/v4/v5/v6 follow avrdude/Microchip primary references (see [`protocol-reference.md`](protocol-reference.md)). |
+| CRC / HV / locked | UPDI NVMCTRL has no CRC command -> `XPRG_CMD_CRC` returns `XPRG_ERR_FAILED`. 12 V HV-UPDI activation is not wired to the XPROG header -> `XPRG_PARAM_12V_UPDI_ACTIVATION=1` returns `XPRG_ERR_ILLEGAL_PARAM`; never apply 12 V to DATA, use software chip-erase-to-enter unlock for locked parts. Locked ENTER without that option returns `XPRG_ERR_LOCKED`. |
+| Power / level safety | External target VDD supply is always required (5 V or 3.3 V as appropriate for the exact part; the Mega never drives target VCC), common ground, external DATA pull-up to target VDD, and a level-safe bidirectional adapter for 3.3 V-class targets because Mega 2560 I/O is 5 V. |
+
+Primary references for UPDI are avrdude git `cd9a696bde5cefac6a64f1e8f47edfd5ec6506ea` (`src/stk500v2.c`, `src/serialupdi.c`, `src/updi_*.c/.h`, `src/jtag3_private.h`) and Microchip UPDI documentation (tinyAVR 2 family data sheet section 31; *AVR Programming Adapter User Guide* section 2.4; AVR-DA/DB/DD, tinyAVR 0/1/2 and megaAVR 0 family data sheets). Host tests: `test/host/fake_updi_target.h`, `test_updi_xprog.cpp`, `test_updi_enter.cpp`, `test_updi_mem.cpp`, `test_updi_erase.cpp` on both frontends.
+
+> **Host tooling note for UPDI:** stock avrdude 8.3 cannot select XPROG over this firmware's serial `STK500_2` identity (same limitation as TPI/PDI), and no dedicated read-only UPDI smoke helper is included yet; UPDI hardware checks currently require a custom/generic STK500v2/XPROG client. Exact protocol/parameters are in [`protocol-reference.md`](protocol-reference.md) and wiring in [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md) / [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
+
 ## 4. Bare Mega 2560 fixture specifics (`bare_atmega64a`)
 
-The bare frontend has no ZIF40, no 4053, no OLED and **never generates target VCC**; every interface requires an external target VDD supply (5.00 V for classic AVR/HVSP/TPI; 3.30 V for XMEGA) and a common ground. See [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md), [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md) and [`../FRONTENDS.md`](../FRONTENDS.md).
+The bare frontend has no ZIF40, no 4053, no OLED and **never generates target VCC**; every interface requires an external target VDD supply (5.00 V for classic AVR/HVSP/TPI and many UPDI parts; 3.30 V for XMEGA and 3.3 V-class UPDI parts) and a common ground. See [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md), [`hardware/bare_reset_driver.md`](hardware/bare_reset_driver.md) and [`../FRONTENDS.md`](../FRONTENDS.md).
 
 | Interface | Mega pins | Targets | Profile / selection | Power / notes |
 |---|---|---|---|---|
 | HVPP (ATmega64A fixture) | DATA0–7 D22–D29, PAGEL D36, XA1 D35, XA0 D34, BS1 D33, BS2 D37, OE D31, WR D32, RDY D30, XTAL1 D38, D39 12 V enable, D40 reset-low sink | **ATmega64A** only | Fixed fixture profile **10** (`config.h`) | External target VDD + external +12 V reset-driver supply via all-MOSFET reset driver (Q1 IRF9540N/IRF4905 high-side, Q2/Q3 IRLZ44N driver/sink); target RESET 12 V via D39/D40 non-overlap; no current-sense feedback |
 | ISP direct header | **D50–D53** (hardware SPI MISO, MOSI, SCK, RESET) | Classic 5 V AVRs with ISP wired externally (e.g. ATmega328P, ATmega644/1284, ATtiny2313/4313, etc.) | Generic ISP engine; no ZIF profile | External target VCC; 5 V logic |
 | HVSP direct headers | **D44–D49/A8** + `HVPP_Reset` driver | **ATtiny25/45/85** (profile **12**, default) or **ATtiny24/44/84** (profile **13**, build with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13`) | Profile 12 default; profile 13 compile flag | External target VCC; shared `HVPP_Reset` 12 V driver path |
-| XPROG header | **D41 = CLK, D42 = DATA, D43 = TPI RESET** | TPI: ATtiny4/5/9/10/20/40/102/104. PDI: XMEGA with PDI | Fixed XPROG pins; no adapter profile needed | TPI: external VCC (1.8–5.5 V); PDI/XMEGA: **external 3.3 V** + level-safe adapter (Mega is 5 V) |
+| XPROG header | **D41 = CLK, D42 = DATA, D43 = TPI RESET** | TPI: ATtiny4/5/9/10/20/40/102/104. PDI: XMEGA with PDI. UPDI: **D42 DATA only** | Fixed XPROG pins; no adapter profile needed | TPI: external VCC (1.8–5.5 V); PDI/XMEGA: **external 3.3 V** + level-safe adapter (Mega is 5 V); UPDI: external VCC (5 V or 3.3 V per part), external DATA pull-up and level-safe adapter for 3.3 V parts |
 
 Bare profile notes:
 
 - Package profiles **12** (ATtiny25/45/85) and **13** (ATtiny24/44/84) are the bare direct-wire HVSP profiles; profile 12 is the default and profile 13 is selected at build time. The signature entries for these devices remain profiles 5 and 4 for shield ZIF use.
 - Bare HVPP supports only the fixed ATmega64A fixture profile 10; other HVPP-capable packages (DIP20/28/40) require the shield ZIF40 frontend.
-- Bare ISP/XPROG headers are generic direct-wire interfaces: they do not auto-detect package size and do not use ZIF pin routing; the host still must supply correct device memory/page parameters.
+- Bare ISP/XPROG headers are generic direct-wire interfaces: they do not auto-detect package size and do not use ZIF pin routing; the host still must supply correct device memory/page parameters. UPDI on bare uses D42 DATA only with external target VCC (never Mega-driven) and an external pull-up; D41/D43 are unused.
 - ATmega64/64A has one signature entry `1E 96 02` and profile `0` in `signatureTable` (it shares the signature with ATmega64). The bare frontend sets the fixed fixture profile 10 at boot; the shield has no 64-pin profile.
 
 ---
@@ -306,7 +323,6 @@ Also present in upstream source as **commented-out** (not active in `signatureTa
 
 ## 6. Not supported
 
-- **UPDI** — no engine, commands, or package profiles (tinyAVR 0/1/2-series, megaAVR 0-series, AVR-Dx, etc.).
 - **JTAG** — not implemented (AVR JTAG / AVR32 JTAG constants exist only for protocol completeness; `CMD_XPROG_SETMODE` rejects JTAG).
 - **debugWIRE** — not implemented.
 - **XMEGA hardware-USART PDI fast path** — PDI is software bit-bang only (~500 kHz nominal).
@@ -316,7 +332,7 @@ Also present in upstream source as **commented-out** (not active in `signatureTa
 - **Bare HVPP for packages other than the fixed ATmega64A fixture profile** — DIP20/28/40 HVPP devices require the shield frontend.
 - **Shield ZIF/HVPP profile for 64-pin ATmega64A** — ATmega64A is supported on the bare fixture; on the shield only generic external ISP wiring exists.
 - **Signature-only devices without a package profile** — no ZIF/HVPP/HVSP support. Large TQFP/QFN parts (ATmega2560, ATmega32U4, AT90USB, and TQFP/QFN variants of parts whose DIP version has a profile, e.g. ATmega1284) need external wiring to IDC06/bare ISP header for generic ISP and are not in the DIP ZIF profiles; they are not supported via HVPP/HVSP. (DIP variants that do have a profile are listed in section 1.)
-- **Devices absent from the tables** — any AVR family not listed above (AVR-Dx, tinyAVR 0/1/2, megaAVR 0, AVR32/SAM, etc.) is not supported.
+- **Devices absent from the tables** — any AVR family not listed above (AVR32/SAM, etc.) is not supported by the signature/package tables. UPDI families (AVR-Dx, tinyAVR 0/1/2, megaAVR 0, etc.) are supported at **family level** through the UPDI engine above without per-device signature/profile entries; device-specific page sizes/NVM base/addresses must be supplied by the host. JTAG/debugWIRE and UPDI-specific limitations are listed in the UPDI section above.
 
 ---
 
@@ -327,7 +343,7 @@ Also present in upstream source as **commented-out** (not active in `signatureTa
 - ATmega64/64A is profile `0` in `signatureTable`; it works on the bare fixture only because the bare frontend forces package profile 10 at boot.
 - The upstream README's "currently supported microprocessors" list mixed tested/untested parts and included commented-out entries (ATtiny43U, ATtiny87, ATtiny167, ATtiny441, ATtiny841, ATtiny828, ATtiny1634). Those are not active table entries in this fork.
 - `packageTable` profiles 8 and 9 (ATtiny102/104) are identification entries; the XPROG engines use fixed adapter logical pins, not the packageTable GND/VCC pins.
-- Bare profile numbers 12/13 and bare all-protocol pins (ISP D50–D53, XPROG D41–D43, HVSP D44–D49/A8) are implemented in the bare all-protocols frontend and covered by host tests; see [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md). Hardware validation is still pending for all interfaces.
+- Bare profile numbers 12/13 and bare all-protocol pins (ISP D50–D53, XPROG D41–D43 including UPDI D42, HVSP D44–D49/A8) are implemented in the bare all-protocols frontend and covered by host tests; see [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md). Hardware validation is still pending for all interfaces.
 
 ---
 

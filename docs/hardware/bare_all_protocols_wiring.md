@@ -12,6 +12,9 @@ validate **every protocol engine on real chips**:
   the existing reset-driver output (`HVPP_Reset`)
 - Optional ATtiny4/5/9/10/20/40/102/104 (5 V): TPI via the same XPROG header
   D41/D42/D43
+- Optional UPDI parts (tinyAVR 0/1/2, megaAVR 0, AVR-Dx, etc.): UPDI via the
+  same XPROG header **D42 DATA only** with external target VCC (5 V or 3.3 V
+  per part; level-safe adapter for 3.3 V parts) and an external DATA pull-up
 
 All safety rules in
 [`bringup_checklist.md`](bringup_checklist.md) apply. Use **spare targets
@@ -41,9 +44,9 @@ input/low state by `frontendInit()` and `frontendDisconnect()`.
 | D38 | PD7 | 17 | XTAL1 (clock out) | HVPP | Existing fixture |
 | D39 | PG2 | — | RESET 12 V switch enable | Reset driver | Active HIGH: Q2 IRLZ44N drives Q1 IRF9540N/IRF4905 high-side P-MOSFET |
 | D40 | PG1 | — | RESET-low sink enable | Reset driver | Active HIGH: Q3 IRLZ44N low-side N-MOSFET sink |
-| D41 | PG0 | 21 | XPROG_CLK | TPI / PDI | TPICLK / PDI_CLK (level shift for XMEGA) |
-| D42 | PL7 | 22 | XPROG_DATA | TPI / PDI | TPIDATA / PDI_DATA half-duplex |
-| D43 | PL6 | 23 | XPROG_RESET | TPI only | TPI target RESET; unused for PDI |
+| D41 | PG0 | 21 | XPROG_CLK | TPI / PDI | TPICLK / PDI_CLK (level shift for XMEGA); unused by UPDI |
+| D42 | PL7 | 22 | XPROG_DATA | TPI / PDI / UPDI | TPIDATA / PDI_DATA / UPDI_DATA half-duplex (UPDI single-wire open-drain) |
+| D43 | PL6 | 23 | XPROG_RESET | TPI only | TPI target RESET; unused for PDI/UPDI |
 | D44 | PL5 | 31 | HVSP_SCI | HVSP | Also TPI/PDI uses separate pins |
 | D45 | PL4 | 32 | HVSP_SDI | HVSP | Profile 12: PEN0/SDI; profile 13: SDI |
 | D46 | PL3 | 33 | HVSP_SII | HVSP | Profile 12: PEN1/SII; profile 13: SII |
@@ -65,8 +68,9 @@ shield's existing IDC06 constants are unchanged.
 ### Bench power and grounding
 
 - **External target VDD supply**: set per target (5.00 V for classic AVR /
-  TPI tiny / HVSP; **3.30 V for XMEGA**), current limit start **0.10 A**.
-  Common ground with Mega 2560 and target.
+  TPI tiny / HVSP and many UPDI parts; **3.30 V for XMEGA and 3.3 V-class
+  UPDI parts**), current limit start **0.10 A**. Common ground with Mega 2560
+  and target.
 - **External +12 V reset-driver supply**: +12.00 V, current limit start
   **0.10 A**; connect only to the all-MOSFET reset driver described in
   [`bare_reset_driver.md`](bare_reset_driver.md) (Q1 IRF9540N/IRF4905
@@ -124,24 +128,24 @@ Place a 100 nF ceramic decoupling capacitor close to pins 10 and 30 to GND.
 The target must be a spare; never connect a 3.3 V-only part to this 5 V
 header without checking its absolute maximum ratings.
 
-## 3. XPROG header (TPI and PDI/XMEGA)
+## 3. XPROG header (TPI, PDI/XMEGA and UPDI)
 
 ### Header/wiring table
 
-| Mega pin | Logical ID | Signal | TPI target | PDI/XMEGA target |
-|---|---:|---|---|---|
-| D41 | 21 | XPROG_CLK | TPICLK | PDI_CLK through level shifter |
-| D42 | 22 | XPROG_DATA | TPIDATA (half-duplex) | PDI_DATA through bidirectional level shifter |
-| D43 | 23 | XPROG_RESET | Target RESET | Not used |
-| GND | — | Common ground | Target GND | Target GND |
-| external | — | VCC | External 5 V target VDD supply | **External 3.3 V target VDD supply only** |
+| Mega pin | Logical ID | Signal | TPI target | PDI/XMEGA target | UPDI target |
+|---|---:|---|---|---|---|
+| D41 | 21 | XPROG_CLK | TPICLK | PDI_CLK through level shifter | Not used (input) |
+| D42 | 22 | XPROG_DATA | TPIDATA (half-duplex) | PDI_DATA through bidirectional level shifter | **UPDI_DATA** single-wire open-drain (external pull-up to target VDD) |
+| D43 | 23 | XPROG_RESET | Target RESET | Not used | Not used (input) |
+| GND | — | Common ground | Target GND | Target GND | Target GND |
+| external | — | VCC | External 5 V target VDD supply | **External 3.3 V target VDD supply only** | External target VDD supply at the part's voltage (5 V or 3.3 V per part) |
 
 Logical `XPROG_PIN_VCC` (19) and `XPROG_PIN_GND` (20) are placeholders and
 no-ops in `frontend_bare.h`: firmware never drives target VCC or GND on this
-frontend. **Turn on the external target supply before TPI `ENTER`** (TPI
-entry only emits its VCC/GND writes as no-ops and waits its normal 150 ms
-delays). PDI entry explicitly keeps the VCC placeholder high-Z and never
-drives a 5 V pin 1.
+frontend. **Turn on the external target supply before TPI/PDI/UPDI `ENTER`**
+(TPI entry only emits its VCC/GND writes as no-ops and waits its normal
+150 ms delays). PDI and UPDI entries explicitly keep the VCC placeholder
+high-Z and never drive a 5 V pin 1.
 
 ### TPI tinyAVR direct wiring (external 5 V)
 
@@ -204,6 +208,41 @@ maximum). Never connect Mega D41/D42 directly to an XMEGA.** Use an external
   [`bringup_checklist.md`](bringup_checklist.md)); use
   `python tools/xprog_pdi_smoke.py --port COMx --allow-pdi-read` for a
   read-only PDI ENTER + READ_MEM + LEAVE check.
+
+### UPDI direct wiring (external target VCC, DATA D42 only)
+
+Supported UPDI families are handled at family level (no per-device table):
+tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related UPDI parts whose SIB reports NVM
+version 0, 2, 3, 4, 5 or 6. **Status: host-tested only; hardware bring-up
+pending.**
+
+| XPROG header signal | Mega pin | Target UPDI pin | Notes |
+|---|---|---|---|
+| DATA | D42 | UPDI (often shared with RESET) | Single-wire open-drain UPDI; add an external pull-up (e.g. 4.7 kΩ) to target VDD |
+| GND | GND | Target GND | Common ground |
+| VCC | External target VDD supply | Target VCC/AVCC | **Never Mega-driven**; 5 V or 3.3 V per part |
+| CLK, RESET | D41, D43 | Not connected | Firmware sets them to inputs for UPDI |
+
+- The UPDI line is open-drain: the Mega drives low for 0 and releases to the
+  pull-up for 1; the target drives responses/ACK on the same wire. Use short
+  leads and the external pull-up to target VDD.
+- **3.3 V-class UPDI parts:** Mega 2560 I/O is 5 V, so use a level-safe
+  bidirectional adapter (for example a BSS138-style pass-MOSFET shifter with
+  pull-ups to the target 3.3 V rail, or an equivalent open-drain-compatible
+  shifter). Use an external 3.3 V target supply; never connect target VCC to
+  a Mega pin or to the 5 V shield VCC pin.
+- **No 12 V HV-UPDI activation:** `XPRG_PARAM_12V_UPDI_ACTIVATION=1` is
+  rejected with `XPRG_ERR_ILLEGAL_PARAM`; never connect the +12 V reset rail
+  or a 12 V supply to D42 or the target UPDI pin. A locked UPDI device can be
+  unlocked in software by setting `CHIP_ERASE_TO_ENTER=1` before `ENTER`
+  (uses the `NVMErase` key and erases the chip, clearing the lock); a part
+  whose UPDI fuse has been disabled needs a separate HV-UPDI programmer.
+- **Read-only validation path:** stock avrdude 8.3 cannot select XPROG over
+  this firmware's serial `STK500_2` identity (same limitation as TPI/PDI), and
+  `tools/xprog_pdi_smoke.py` is PDI-only. There is no dedicated read-only UPDI
+  smoke helper yet; hardware checks require a custom/generic STK500v2/XPROG
+  client (or the host simulator/tests). Exact UPDI commands/parameters are in
+  [`../protocol-reference.md`](../protocol-reference.md).
 
 ## 4. HVSP direct header (profile 12 / 13)
 
