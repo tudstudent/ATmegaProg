@@ -2,7 +2,7 @@
 
 This is the condensed, current test plan for the fork. All code-level
 branches are implemented (parser/general hardening, HVPP, ISP, HVSP,
-XPROG/TPI, PDI-XMEGA, UPDI, frontends, bare all-protocols enablement, size gate).
+XPROG/TPI, PDI-XMEGA, UPDI, debugWIRE, frontends, bare all-protocols enablement, size gate).
 Hardware bring-up is still pending; see
 [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md) and
 [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
@@ -70,11 +70,13 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **211 tests, 0 failed**; shield **204 tests, 0
+- **C++ host tests:** bare **219 tests, 0 failed**; shield **212 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`). Bare now runs all ISP,
-  TPI, PDI, UPDI, XPROG-wrapper and HVSP memory/poll/validation suites on its
-  real frontend pin map, plus bare-specific pin/ISP/HVSP and ATtiny15L tests.
-  The UPDI suites add 17 test cases per frontend.
+  TPI, PDI, UPDI, debugWIRE, XPROG-wrapper and HVSP memory/poll/validation
+  suites on its real frontend pin map, plus bare-specific pin/ISP/HVSP and
+  ATtiny15L tests. The UPDI suites add 17 test cases per frontend; the
+  debugWIRE suites add 8 test cases per frontend (`test_debugwire_enter.cpp`,
+  `test_debugwire_mem.cpp`).
 - **Python `test/py`:** **30 tests, 0 failed, 0 skipped**, including the
   golden vector suite and UPDI SETMODE/SET_PARAM simulator checks.
 - **Tools unit tests:** **17 tests, 0 failed** (8 `test_serial_smoke.py` +
@@ -89,11 +91,11 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **45,940 B flash / 1,902 B RAM**
-  (limit 48,237 / 1,997; baseline updated from 40,410 / 1,825 via the
-  ATtiny15/HVPP and UPDI branches); bare **26,246 B flash / 639 B RAM**
-  (limit 27,558 / 670; baseline updated from 20,748 / 617). All baseline
-  updates, including the combined integration baseline, are documented in
+- **Firmware size/symbol gate:** shield **50,288 B flash / 1,911 B RAM**
+  (limit 52,802 / 2,006; baseline updated from 45,940 / 1,902 for the
+  debugWIRE engine); bare **30,608 B flash / 648 B RAM** (limit 32,138 / 680;
+  baseline updated from 26,246 / 639). All baseline updates, including the
+  combined integration baseline and `feature/debugwire`, are documented in
   `BASELINE_HISTORY` in `tools/check_size.py`.
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
 
@@ -222,6 +224,23 @@ erase/write/program commands exist in the tool).
   errors and CRC failure. All suites run on shield and bare through the
   frontend-agnostic XPROG pin helpers; `fake_updi_target.h` asserts VCC is
   never driven and checks D41/D43 stay unused.
+- **debugWIRE (`test_debugwire_enter.cpp`, `test_debugwire_mem.cpp`, both
+  frontends):** `test_debugwire_enter.cpp` covers `hasDebugWire` and pin
+  maps (shield IDC06 RESET logical 41, bare dedicated D2/PE4 logical 39 and
+  safe release), `XPRG_MODE_DEBUGWIRE=4` acceptance/JTAG/unknown rejection,
+  the four debugWIRE `SET_PARAM` registers (storage, lengths, illegal I/O
+  addresses/SPM PC, no mutation/no pin activity), ENTER auto-baud BREAK/0x55
+  at 8/16/128 µs bit times, open-drain never-drive-high and VCC-never-driven
+  checks, LEAVE `0x06` disable plus two-stage DWEN power-cycle behavior,
+  idempotent pin-silent LEAVE, pre-ENTER data gating/malformed validation,
+  never-respond timeout, wrong-sync failure, held-low collision, stop-bit
+  framing failure and dropped-response timeout. `test_debugwire_mem.cpp`
+  covers signature/ID `0xF3` slicing and bit corruption, CPU register
+  r0–r31 read/write via `C2 05`/`C2 01`, SRAM read/write via `C2 00`/`C2 04`,
+  flash page erase/program/readback via SPM/LPM/DWDR (APPL and BOOT types,
+  page-size/alignment/range validation), EEPROM byte read/write with
+  EEAR/EECR/EEDR and EEMPE/EEPE handshake, unsupported fuse/lock/usersig/
+  erase/CRC paths with no pin activity, and parameter-clear rejection.
 - Package/signature profiles: TPI adapter profile index 11 for ATtiny
   4/5/9/10/20/40; ATtiny102/104 profiles 8/9; bare fixture index 10; bare
   HVSP direct-header wiring presets 12 (default 8-pin positions) / 13 (14-pin
@@ -244,9 +263,10 @@ erase/write/program commands exist in the tool).
 - Size/symbol gate (`tools/check_size.py`): both PlatformIO envs build
   offline; bare ELF forbidden symbols exclude only truly absent UI/U8g2/
   Wire/signature-table/Timer2 symbols (all protocol engines including UPDI
-  are linked on bare) while retaining `packageTable`/`HVxPpinsTable`; shield
-  retains UI/signature/Timer2 symbols; both flash/RAM baselines were updated
-  explicitly for UPDI.
+  and debugWIRE are linked on bare) while retaining `packageTable`/
+  `HVxPpinsTable`; shield retains UI/signature/Timer2 symbols; both
+  flash/RAM baselines were updated explicitly for UPDI and again for
+  debugWIRE (50,288/1,911 shield, 30,608/648 bare).
 
 ## Fake target models
 
@@ -272,6 +292,16 @@ frontends:
   repeat/RSD streams, NVMCTRL v0/v2/v3/v4/v5/v6 registers/page buffers/memory,
   locked/unlock keys, busy/error/parity/stop/drop/ACK-error injection and VCC
   never-driven observation.
+- `test/host/fake_debugwire_target.h`: virtual-time bit-level classic-AVR
+  debugWIRE target on shield IDC06 RESET logical 41 / bare D2/PE4 logical 39:
+  open-drain line model (target only sinks low/releases high via host HAL
+  external input), configurable target clock/128 bit time, BREAK/0x55 sync,
+  0x06 disable and two-stage DWEN/power-cycle/RESET/ISP state, 0xF3 signature,
+  D0/D1/D2 and 0x23/0x33 single-step execution, C2 register/SRAM modes, CPU
+  r0–r31, SRAM/flash/EEPROM maps with page buffer/SPM erase+write+readback,
+  DWDR IN/OUT byte exchange, LPM/ADIW/SPM/EEPROM register instruction model
+  and wrong-sync/never-respond/held-low collision/stop/bit corruption/drop
+  injection plus host-drive-high and VCC-never-driven violation flags.
 - HVPP and ISP tests use `host_hal` virtual ports/pin events with scripted
   external drives (`driveExternal`, `queuePinReads`) and fake SPI responses;
   full signal-level HVPP/ISP model details and event trace conventions are in
@@ -295,7 +325,10 @@ frontends:
 
 ## Out-of-scope / intentionally not tested here
 
-- JTAG and debugWIRE (not implemented). UPDI is implemented and host-tested
+- JTAG (not implemented). debugWIRE is implemented and host-tested only;
+  real-chip debugWIRE bring-up (DWEN fuse parts, external 10–20 kΩ pull-up,
+  target clock/128 auto-baud, page/EEPROM timing) and recovery to ISP/fuses
+  need manual bench work. UPDI is implemented and host-tested
   only; real-chip UPDI hardware validation, 12 V HV-UPDI activation (not
   available) and fuse-disabled UPDI recovery need manual bench work / external
   HV equipment.
@@ -303,7 +336,8 @@ frontends:
 - Real hardware electrical timing, HV current limits, XMEGA/UPDI level-shifter
   behavior and avrdude/Python end-to-end programming are manual hardware
   checklist items, not host tests. Stock avrdude 8.3 cannot use XPROG over
-  the serial STK500_2 identity (TPI/PDI/UPDI); the documented read-only PDI
-  path is `tools/xprog_pdi_smoke.py --allow-pdi-read`. There is no dedicated
-  UPDI smoke helper yet; UPDI hardware validation requires a custom/generic
-  STK500v2/XPROG client and is pending.
+  the serial STK500_2 identity (TPI/PDI/UPDI/debugWIRE); the documented
+  read-only PDI path is `tools/xprog_pdi_smoke.py --allow-pdi-read`. There is
+  no dedicated UPDI or debugWIRE smoke helper yet; UPDI/debugWIRE hardware
+  validation requires a custom/generic STK500v2/XPROG client and is pending
+  (stock avrdude has no serial STK500v2 debugWIRE programmer type).

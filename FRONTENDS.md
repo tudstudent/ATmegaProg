@@ -31,18 +31,30 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | XPROG/TPI (reduced-core tinyAVR) | yes via ZIF XPROG adapter | yes via direct D41/D42/D43 header, external VCC |
 | XPROG/PDI (XMEGA NVM) | yes via ZIF XPROG adapter | yes via D41/D42 + external 3.3 V + level-safe adapter |
 | XPROG/UPDI (tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related) | yes via ZIF XPROG adapter DATA pin 3 only, external target VCC | yes via D42 DATA only + external target VCC (+ external DATA pull-up; level-safe adapter for 3.3 V parts) |
+| XPROG/debugWIRE (classic AVR with DWEN fuse programmed) | yes via IDC06 connector RESET logical pin 41 as open-drain dW/RESET, external target VCC | yes via dedicated D2/PE4 logical pin 39, external target VCC |
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
 | Target VCC switching | yes | no (target VDD always from an external target VDD supply) |
 | HV fault sense (`VPP_CSENSE`) / clock-out | yes | no (fault sense always false; no clock-out) |
 
-Not supported on either frontend: JTAG, debugWIRE, the XMEGA PDI
+Not supported on either frontend: JTAG, the XMEGA PDI
 hardware-USART fast path (PDI is software bit-bang), and MCS-51/AT89
 programming. UPDI is implemented on both frontends (host-tested only; hardware
 bring-up pending) with no NVMCTRL CRC (`XPRG_CMD_CRC` returns FAILED), no APP/BOOT
 section erase, and no 12 V HV-UPDI activation (`XPRG_PARAM_12V_UPDI_ACTIVATION=1`
 returns `XPRG_ERR_ILLEGAL_PARAM`; locked parts use software
 chip-erase-to-enter unlock, while fuse-disabled UPDI needs an external HV-UPDI
-programmer). Hardware/electrical requirements for the bare direct-wire setup:
+programmer). debugWIRE is implemented on both frontends as XPROG mode `4`
+(host-tested only; hardware bring-up pending) with signature/ID, CPU
+register/SRAM access, flash page erase/program/read and EEPROM read/write;
+it requires the DWEN fuse programmed and lock bits clear, an external
+10–20 kΩ pull-up on the target RESET/dW pin to target VDD with no capacitor
+or external reset source, and external target VCC (the firmware never drives
+VCC and never drives the dW pin high). debugWIRE cannot program fuses/lock
+bits directly and has no chip-erase command; `LEAVE` sends `0x06` to restore
+RESET/ISP (the DWEN fuse remains programmed until cleared over ISP and the
+target power-cycled). Flash access uses the 16-bit Z address space (≤64 KiB)
+and page writes require a full `FLPAGESIZE` page (2..256 bytes, even).
+Hardware/electrical requirements for the bare direct-wire setup:
 
 - Classic AVR ISP/HVPP/HVSP targets require **external target VCC** on bare
   (5 V for classic AVR/HVSP parts; XMEGA is 3.3 V only). The bare `VCC`/`GND`
@@ -50,6 +62,15 @@ programmer). Hardware/electrical requirements for the bare direct-wire setup:
 - UPDI requires an external target VCC supply (5 V or 3.3 V per part), an
   external pull-up on the single-wire DATA line to target VDD, and level-safe
   wiring for 3.3 V-class parts because Mega I/O is 5 V.
+- debugWIRE uses a single-wire open-drain RESET/dW line with an external
+  10–20 kΩ pull-up to target VDD (no capacitor, no external reset source) and
+  external target VCC. On shield it is the IDC06 connector RESET logical pin
+  41; on bare it is the dedicated D2/PE4 logical pin 39. The engine uses
+  open-drain signalling only (drive low / release input, no internal pull-up)
+  and never drives VCC, so it is level-safe for 3.3 V targets with an external
+  pull-up to the target rail. Do not connect ISP/HVSP/XPROG adapters to the
+  same target simultaneously; LEAVE releases the debugWIRE pin before another
+  engine is used.
 - XMEGA PDI on bare requires an external 3.3 V target supply and a level-safe
   adapter on PDI_CLK/PDI_DATA because Mega outputs 5 V and XMEGA is a 3.3 V
   part; see [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
@@ -89,6 +110,11 @@ for the host harness and test layers.
   VCC; XMEGA VCC is external 3.3 V and must never be driven by the shield;
   UPDI uses DATA=3 only with external target VCC and an external pull-up,
   keeping logical VCC=1 input/high-Z and CLK/RESET unused).
+- debugWIRE via the IDC06 connector RESET line (logical pin 41) as a
+  single-wire open-drain dW/RESET pin: external 10–20 kΩ pull-up to target
+  VDD, external target VCC, common ground, no capacitor/external reset source;
+  the engine sets XPROG VCC logical pin 1 to input/high-Z and never drives
+  any pin high.
 
 ## Bare direct-wire fixture (`bare_atmega64a`)
 
@@ -140,11 +166,15 @@ preserve unrelated port bits and the D39/D40 reset-driver state.
 | 36 | D49 | PL0 | HVSP_PEN1 (profile 13) |
 | 37 | A8 / D62 | PK0 | HVSP_PEN2 (profile 13) |
 | 38 | A9 / D63 | PK1 | HVSP_PEN3 (reserved/future) |
+| 39 | D2 | PE4 | DEBUGWIRE dW/RESET (single-wire open-drain, dedicated) |
 
 XPROG adapter macros on bare: `XPROG_PIN_VCC=19`, `XPROG_PIN_CLK=21`,
 `XPROG_PIN_DATA=22`, `XPROG_PIN_RESET=23`, `XPROG_PIN_GND=20` (UPDI uses only
 DATA 22/D42; VCC/GND are no-op placeholders; external supply required).
-Shield keeps its own 1/2/3/4/40 macros unchanged.
+Shield keeps its own 1/2/3/4/40 macros unchanged. The debugWIRE pin macro
+`DEBUGWIRE_PIN_DATA` is logical 39 (dedicated D2/PE4) on bare and logical 41
+(`IDC06_PIN_RESET`) on shield; `frontendInit()`/`frontendDisconnect()`/
+`releaseExtendedPins()` keep D2/PE4 released input low.
 
 ### ISP on bare
 
@@ -245,13 +275,14 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   ATtiny84 `1e930c`.
 - Never connect the original chip; follow
   [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
-- **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI over the serial STK500_2
-  identity** (`stk500v2_getsync` maps `"STK500_2"` to `PGMTYPE_STK500`;
+- **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/debugWIRE over the serial
+  STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to `PGMTYPE_STK500`;
   `stk500v2_use_xprog()` only enables XPROG for `PGMTYPE_STK600`/
   `PGMTYPE_AVRISP_MKII`/`PGMTYPE_JTAGICE_MKII`, which are USB programmer
-  types). Use the Python read-only `tools/xprog_pdi_smoke.py` path for PDI;
-  UPDI hardware checks need a custom STK500v2/XPROG client until a UPDI helper
-  is added. Details and the source references are in
+  types, and stock avrdude has no serial STK500v2 debugWIRE programmer type).
+  Use the Python read-only `tools/xprog_pdi_smoke.py` path for PDI; UPDI and
+  debugWIRE hardware checks need a custom STK500v2/XPROG client until
+  dedicated helpers are added. Details and the source references are in
   [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md)
   and [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
 

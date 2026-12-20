@@ -1,9 +1,10 @@
-# XPROG adapter wiring (TPI, PDI/XMEGA and UPDI)
+# XPROG adapter wiring (TPI, PDI/XMEGA, UPDI and debugWIRE)
 
 The firmware exposes the STK500v2 XPROG family (`CMD_XPROG_SETMODE` 0x51,
 `CMD_XPROG` 0x50) on **both** frontends; both the TPI engine (reduced-core
-tinyAVRs), the PDI/XMEGA engine and the UPDI engine (tinyAVR 0/1/2, megaAVR 0,
-AVR-Dx and related parts) are implemented and compiled for shield and bare.
+tinyAVRs), the PDI/XMEGA engine, the UPDI engine (tinyAVR 0/1/2, megaAVR 0,
+AVR-Dx and related parts) and the classic-AVR debugWIRE engine (mode `4`) are
+implemented and compiled for shield and bare.
 
 - **Shield** (`shield` env, this document): XPROG adapter wired to fixed
   logical ZIF40 positions (`src/frontends/frontend_shield.h` `XPROG_PIN_*`:
@@ -15,10 +16,10 @@ AVR-Dx and related parts) are implemented and compiled for shield and bare.
   requires a level-safe adapter (Mega outputs 5 V, XMEGA is 3.3 V)** — see
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
 
-Capabilities in `FrontendCaps` are `hasTpi = true`, `hasPdi = true` and
-`hasUpdi = true` on both frontends. Engine sources: `src/targets/tpi.*`,
-`src/targets/pdi.*`, `src/targets/xmega_nvm.*`, `src/targets/updi.*`,
-`src/targets/updi_nvm.*`.
+Capabilities in `FrontendCaps` are `hasTpi = true`, `hasPdi = true`,
+`hasUpdi = true` and `hasDebugWire = true` on both frontends. Engine sources:
+`src/targets/tpi.*`, `src/targets/pdi.*`, `src/targets/xmega_nvm.*`,
+`src/targets/updi.*`, `src/targets/updi_nvm.*`, `src/targets/debugwire.*`.
 
 ## Pin mapping
 
@@ -206,25 +207,43 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
   [`../protocol-reference.md`](../protocol-reference.md) for the exact frame
   sequence.
 
+## debugWIRE direct-wire pin and wiring
+
+debugWIRE is a separate dedicated single-wire pin, not one of the XPROG adapter pins: **shield** uses the IDC06 connector RESET line (logical ID 41, `DEBUGWIRE_PIN_DATA = IDC06_PIN_RESET`); **bare** uses D2/PE4 (logical ID 39, `DEBUGWIRE_PIN_DATA = BARE_LP_DEBUGWIRE`). `frontendInit()`/`frontendDisconnect()`/`releaseExtendedPins()` leave the bare debugWIRE pin released input low. The engine only touches this pin in `XPRG_MODE_DEBUGWIRE` (plus forcing `XPROG_PIN_VCC` input/high-Z) and releases it on `LEAVE`; ISP/HVSP/XPROG/HVPP are not active at the same time and must not be wired to the same target simultaneously.
+
+Wiring checklist for a spare classic AVR with the DWEN fuse programmed and lock bits clear (Microchip ATmega48A/PA/88A/PA/168A/PA/328/P datasheet DS40002061B §25.3):
+
+- Connect target RESET/dW to shield IDC06 RESET (pin 1, logical 41) or bare D2 (logical 39); connect target GND and Mega GND common; supply target VDD externally at the part's voltage (3.3 V or 5 V). The Mega never drives target VCC in debugWIRE mode. On shield also keep target VCC off the shield’s switched supply or verify it is not driven; the debugWIRE engine forces `XPROG_PIN_VCC` input.
+- Add an external **10–20 kΩ pull-up from RESET/dW to target VDD** (datasheet requires ≥10 kΩ; the internal pull-up is not relied on and the firmware uses no internal pull-up so it is safe for 3.3 V targets). Do **not** fit a reset capacitor and disconnect external reset sources/drivers; never tie RESET directly to VCC. The line is open-drain: the Mega only sinks low or releases input.
+- The target clock must be running from the CKSEL fuse selection; default debugWIRE baud is target clock/128 and the engine auto-bauds from the BREAK/`0x55` response (supports bit times ~4–200 µs; 16 MHz = 8 µs, 8 MHz = 16 µs, 1 MHz = 128 µs).
+- `LEAVE` sends `0x06`, which disables debugWIRE and restores RESET/ISP until the next power cycle while the DWEN fuse remains programmed; use ISP (or HVPP/HVSP) after `LEAVE` to clear the DWEN fuse, then power-cycle to stay out of debugWIRE. debugWIRE cannot program fuses/lock bits/user signature and has no chip erase.
+
+DebugWIRE host protocol (XPROG mode 4, vendor `SET_PARAM` IDs, memory types and verified/derived source breakdown) is in [`../protocol-reference.md`](../protocol-reference.md). Host tests use `test/host/fake_debugwire_target.h` and `test_debugwire_enter.cpp`/`test_debugwire_mem.cpp`; stock avrdude has no serial STK500v2 debugWIRE programmer type, so hardware checks need a custom/generic STK500v2/XPROG client. Hardware bring-up is pending.
+
 ## Frontend scope
 
-* **Shield** (`shield` env): `hasTpi = true`, `hasPdi = true`, `hasUpdi = true`;
-  XPROG/TPI, PDI/XMEGA and UPDI commands are handled through the ZIF adapter
-  pins described above (UPDI uses pin 3 DATA only, external VCC, never drives
-  pin 1).
+* **Shield** (`shield` env): `hasTpi = true`, `hasPdi = true`, `hasUpdi = true`,
+  `hasDebugWire = true`; XPROG/TPI, PDI/XMEGA and UPDI commands are handled
+  through the ZIF adapter pins described above (UPDI uses pin 3 DATA only,
+  external VCC, never drives pin 1); debugWIRE uses the IDC06 RESET logical
+  pin 41 with external pull-up/target VCC and never drives VCC or the dW pin
+  high.
 * **Bare Mega 2560** (`bare_atmega64a` env): `hasTpi = true`, `hasPdi = true`,
-  `hasUpdi = true`; XPROG/TPI, PDI/XMEGA and UPDI commands are handled through
-  direct D41 (CLK/PG0), D42 (DATA/PL7), D43 (TPI RESET/PL6); UPDI uses D42
-  only, D41/D43 stay inputs. VCC/GND logical pins 19/20 are no-op
-  placeholders (external target supply, hardwired GND). TPI tinyAVRs accept
-  external 5 V; XMEGA PDI requires external 3.3 V plus level shifting on
-  PDI_CLK/PDI_DATA; UPDI requires external target VCC (5 V or 3.3 V per part)
-  plus an external DATA pull-up and level shifting for 3.3 V parts (see
+  `hasUpdi = true`, `hasDebugWire = true`; XPROG/TPI, PDI/XMEGA and UPDI
+  commands are handled through direct D41 (CLK/PG0), D42 (DATA/PL7), D43 (TPI
+  RESET/PL6); UPDI uses D42 only, D41/D43 stay inputs; debugWIRE uses the
+  dedicated D2/PE4 logical pin 39 with external 10–20 kΩ pull-up and external
+  target VCC. VCC/GND logical pins 19/20 are no-op placeholders (external
+  target supply, hardwired GND). TPI tinyAVRs accept external 5 V; XMEGA PDI
+  requires external 3.3 V plus level shifting on PDI_CLK/PDI_DATA; UPDI
+  requires external target VCC (5 V or 3.3 V per part) plus an external DATA
+  pull-up and level shifting for 3.3 V parts (see
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)). Stock
-  avrdude 8.3 cannot use XPROG over the serial STK500_2 identity (TPI/PDI/UPDI);
-  use `tools/xprog_pdi_smoke.py --allow-pdi-read` for read-only PDI validation
-  (see [`bringup_checklist.md`](bringup_checklist.md)); no UPDI smoke helper
-  is included yet.
+  avrdude 8.3 cannot use XPROG over the serial STK500_2 identity
+  (TPI/PDI/UPDI/debugWIRE); use `tools/xprog_pdi_smoke.py --allow-pdi-read`
+  for read-only PDI validation (see
+  [`bringup_checklist.md`](bringup_checklist.md)); no UPDI or debugWIRE smoke
+  helper is included yet.
 
 ## References
 
@@ -239,6 +258,10 @@ verified against primary sources only: avrdude git
 `src/updi_readwrite.c`, `src/updi_nvm_v0.c`..`updi_nvm_v6.c`,
 `src/jtag3_private.h`) and Microchip UPDI documentation (tinyAVR 2 family
 data sheet section 31 and *AVR Programming Adapter User Guide* section 2.4,
-plus AVR-DA/DB/DD, tinyAVR 0/1/2 and megaAVR 0 datasheets). The
+plus AVR-DA/DB/DD, tinyAVR 0/1/2 and megaAVR 0 datasheets). debugWIRE facts
+are verified against the Microchip ATmega48A/PA/88A/PA/168A/PA/328/P
+datasheet DS40002061B section 25 and avrdude git
+`cd9a696bde5cefac6a64f1e8f47edfd5ec6506ea` (`src/pickit5_lut_dw.c`,
+`src/pickit5.c` debugWIRE ID branch, `src/jtag3.c` no-chip-erase note). The
 implementations are independent HAL bit-bang/command engines; third-party
 attribution and notices are in [`../../THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md).

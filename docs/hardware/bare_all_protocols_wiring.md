@@ -15,6 +15,10 @@ validate **every protocol engine on real chips**:
 - Optional UPDI parts (tinyAVR 0/1/2, megaAVR 0, AVR-Dx, etc.): UPDI via the
   same XPROG header **D42 DATA only** with external target VCC (5 V or 3.3 V
   per part; level-safe adapter for 3.3 V parts) and an external DATA pull-up
+- Optional classic AVR with debugWIRE (DWEN fuse programmed, lock bits clear):
+  debugWIRE via the dedicated **D2/PE4** direct-wire pin (logical 39) with
+  external target VCC and an external 10–20 kΩ pull-up from RESET/dW to target
+  VDD (no RESET capacitor or external reset source)
 
 All safety rules in
 [`bringup_checklist.md`](bringup_checklist.md) apply. Use **spare targets
@@ -47,6 +51,7 @@ input/low state by `frontendInit()` and `frontendDisconnect()`.
 | D41 | PG0 | 21 | XPROG_CLK | TPI / PDI | TPICLK / PDI_CLK (level shift for XMEGA); unused by UPDI |
 | D42 | PL7 | 22 | XPROG_DATA | TPI / PDI / UPDI | TPIDATA / PDI_DATA / UPDI_DATA half-duplex (UPDI single-wire open-drain) |
 | D43 | PL6 | 23 | XPROG_RESET | TPI only | TPI target RESET; unused for PDI/UPDI |
+| D2 | PE4 | 39 | DEBUGWIRE_DATA | debugWIRE | Dedicated single-wire open-drain dW/RESET; external 10–20 kΩ pull-up to target VDD, external target VCC; released input low at init/disconnect |
 | D44 | PL5 | 31 | HVSP_SCI | HVSP | Also TPI/PDI uses separate pins |
 | D45 | PL4 | 32 | HVSP_SDI | HVSP | Profile 12: PEN0/SDI; profile 13: SDI |
 | D46 | PL3 | 33 | HVSP_SII | HVSP | Profile 12: PEN1/SII; profile 13: SII |
@@ -405,6 +410,34 @@ pending.**
   `tools/xprog_pdi_smoke.py` is PDI-only. There is no dedicated read-only UPDI
   smoke helper yet; hardware checks require a custom/generic STK500v2/XPROG
   client (or the host simulator/tests). Exact UPDI commands/parameters are in
+  [`../protocol-reference.md`](../protocol-reference.md).
+
+### debugWIRE direct wiring (D2/PE4, external pull-up + external target VCC)
+
+**Status: host-tested only; hardware bring-up pending.** Uses the dedicated
+logical pin 39 = D2/PE4 (not shared with ISP D50-D53, XPROG D41-D43 or HVSP
+D44-D49/A8), selected with XPROG `XPRG_MODE_DEBUGWIRE = 4`.
+
+| Signal | Mega pin | Target debugWIRE pin | Notes |
+|---|---|---|---|
+| DEBUGWIRE_DATA | D2 (PE4, logical 39) | RESET/dW | Single-wire open-drain 8N1; add external **10–20 kΩ pull-up to target VDD**; remove RESET capacitor; disconnect external reset sources |
+| GND | GND | Target GND | Common ground |
+| VCC | External target VDD supply | Target VCC/AVCC | **Never Mega-driven**; 5 V or 3.3 V per part; the debugWIRE engine uses no internal pull-up on D2 so it is level-safe for 3.3 V targets |
+
+- The target must have the **DWEN fuse programmed and lock bits clear**; the
+  target clock (CKSEL) runs and debugWIRE auto-bauds from the BREAK/`0x55`
+  response at target clock/128. The Mega only sinks D2 low or releases it to
+  input; it never drives D2 high, never drives VCC, and keeps other protocol
+  pins released.
+- `LEAVE` sends `0x06` to restore RESET/ISP (the DWEN fuse remains programmed
+  until cleared over ISP and the part power-cycled). debugWIRE itself cannot
+  program fuses/lock bits/user signature and has no chip erase. Flash access is
+  limited to the 16-bit Z byte space (≤64 KiB) and full page-aligned
+  `FLPAGESIZE` writes (≤256 bytes); the host supplies `FLPAGESIZE` and the
+  `DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/`DW_EEPROM_REGS`/`DW_SPM_PC` SET_PARAM
+  values. Host tests: `test/host/fake_debugwire_target.h`, `test_debugwire_*.cpp`.
+  Stock avrdude has no serial STK500v2 debugWIRE programmer type; use a
+  custom/generic STK500v2/XPROG client. Exact protocol/parameters are in
   [`../protocol-reference.md`](../protocol-reference.md).
 
 ## 4. HVSP direct header (wiring presets 12 / 13)

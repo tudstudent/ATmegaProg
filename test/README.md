@@ -7,13 +7,14 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **211** C++ tests in `host_tests_bare` and **204** in
+Current host results: **219** C++ tests in `host_tests_bare` and **212** in
 `host_tests_shield` (0 failed); **30** Python tests in `test/py` (including
 the golden vector suite and UPDI SETMODE/SET_PARAM simulator checks, 0
 skipped); **17** tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke;
-no dedicated UPDI smoke helper yet); all PlatformIO size/symbol checks pass.
-The bare frontend now enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
-XPROG), so the protocol suites run on both frontends. Hardware bring-up is still pending
+no dedicated UPDI/debugWIRE smoke helper yet); all PlatformIO size/symbol
+checks pass. The bare frontend now enables all protocol engines
+(ISP/HVPP/HVSP/TPI/PDI/UPDI/debugWIRE/XPROG), so the protocol suites run on
+both frontends. Hardware bring-up is still pending
 (see [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
 
 No source files under `src/` are modified or mocked in place: the AVR-only
@@ -116,6 +117,11 @@ test/
 │   ├── test_updi_enter.cpp          UPDI pins/VCC safety/BREAK/double-BREAK/SIB/key/enter/leave, locked/unlock, timeouts/errors
 │   ├── test_updi_mem.cpp            UPDI DATA/SIB reads, flash/EEPROM/userrow/fuse/lock writes, page-size/bounds, PHY errors, >256-byte pages
 │   ├── test_updi_erase.cpp          UPDI NVMCTRL v0/v2/v3/v4/v5/v6 command matrix + all erase types/page-size validation/CRC
+│   ├── debugwire_test_utils.h       debugWIRE/XPROG request builders, SET_PARAM config, ENTER helpers, pin-safety checks
+│   ├── fake_debugwire_target.h      virtual-time bit-level fake debugWIRE target (open-drain 8N1/BREAK/0x55, 0x06/D0-D2/C2/DWDR/LPM/SPM/EEPROM,
+│   │                                registers/SRAM/flash/EEPROM, DWEN power-cycle, collision/stop/bit/drop injection, VCC/drive-high checks)
+│   ├── test_debugwire_enter.cpp     debugWIRE capability/mode/SET_PARAM/gating, auto-baud 8/16/128 us, LEAVE 0x06/two-stage DWEN, timeout/wrong-sync/collision/error injection, pins
+│   ├── test_debugwire_mem.cpp       debugWIRE ID/bit corruption, registers, SRAM, flash page erase/program/readback, EEPROM read/write, unsupported fuse/erase/CRC, validation
 │   ├── hvsp_test_utils.h            shield package-4 / bare wiring preset 12/13 HVSP pin/event helpers, ENTER helper
 │   ├── fake_hvsp_target.h           bit-level fake HVSP target (11-clock + ATtiny15 16-pulse frames, SDO response/poll timing, memory/page buffers)
 │   ├── test_hvsp_validation.cpp     HVSP gating, ENTER/malformed validation; bare auto-preset + shield no-package TOUT
@@ -149,7 +155,7 @@ test binary / simulator twice:
 
 | Variant | Compile flag | Frontend under test |
 |---|---|---|
-| `bare` | `-DATMEGAPROG_FRONTEND=2` | `frontend_bare` (all protocols: target-independent fixed-signal HVPP fixture D22-D40 + reset driver, ISP D50-D53, XPROG D41-D43, HVSP D44-D49/A8 wiring presets 12/13) |
+| `bare` | `-DATMEGAPROG_FRONTEND=2` | `frontend_bare` (all protocols: target-independent fixed-signal HVPP fixture D22-D40 + reset driver, ISP D50-D53, XPROG D41-D43, debugWIRE D2/PE4, HVSP D44-D49/A8 wiring presets 12/13) |
 | `shield` | `-DATMEGAPROG_FRONTEND=1` | `frontend_shield` (ZIF40/4053, IDC06, Timer2 clock-out, fake UI sink) |
 
 Common sources compiled into every host binary: `programmer/session.cpp`,
@@ -313,28 +319,36 @@ general/device/package/session tests and Python sim tests):**
   `xprogEepPageSize` default `32`, `xprogNvmCmdReg` default `0x33`,
   `xprogNvmCsrReg` default `0x32`, `xprogFlashPageSize` default `64`,
   `xprogUpdiNvmBase` default `0x1000`, `xprogUpdiNvmVer` default `0xFF`,
-  `xprogUpdiFlags` default `0` (all restored by `sessionInitDefaults`).
-  Capabilities: `hasTpi`/`hasPdi`/`hasUpdi` true on both frontends. Shield adapter
-  logical pins `XPROG_PIN_VCC=1`, `CLK=2`, `DATA=3`, `RESET=4`, `GND=40`;
+  `xprogUpdiFlags` default `0`; debugWIRE fields `dwBitUs=0`, `dwDwdrAddr=0`,
+  `dwSpmcsrAddr=0`, `dwEepRegs[4]=0`, `dwSpmPc=0` (all restored by
+  `sessionInitDefaults`).
+  Capabilities: `hasTpi`/`hasPdi`/`hasUpdi`/`hasDebugWire` true on both
+  frontends. Shield adapter logical pins `XPROG_PIN_VCC=1`, `CLK=2`, `DATA=3`,
+  `RESET=4`, `GND=40`; debugWIRE pin `DEBUGWIRE_PIN_DATA=IDC06_PIN_RESET=41`.
   bare uses `VCC=19`/`GND=20` no-op placeholders, `CLK=21` (D41/PG0),
-  `DATA=22` (D42/PL7), `RESET=23` (D43/PL6) with external VCC (UPDI uses
-  DATA/PL7 only; VCC/CLK/RESET stay inputs).
+  `DATA=22` (D42/PL7), `RESET=23` (D43/PL6), debugWIRE `DEBUGWIRE_PIN_DATA=39`
+  (D2/PE4) with external VCC (UPDI uses DATA/PL7 only; VCC/CLK/RESET stay
+  inputs; debugWIRE uses no internal pull-up and never drives high/VCC).
 * `CMD_XPROG` (0x50) framing on both frontends: request `[0x50, subcmd, ...]`,
   response `[0x50, subcmd, xprog_status, data...]` with `msgLength =
   3 + dataLen` and `XPRG_ERR_OK=0/FAILED=1/TIMEOUT=3/ILLEGAL_PARAM=4/
   LOCKED=5/CRC=6`. Length < 2 echoes subcmd `0` with `XPRG_ERR_FAILED`.
   Unknown subcommands and JTAG/unsupported modes return `[0x50, subcmd,
-  XPRG_ERR_FAILED]` without pin activity; TPI, PDI and UPDI dispatch by
-  `xprogMode` (`XPRG_MODE_TPI`/`XPRG_MODE_PDI`/`XPRG_MODE_UPDI`).
-  `XPRG_CMD_CRC` returns `XPRG_ERR_FAILED` on TPI and UPDI and is implemented
-  on PDI. XPROG error responses do not change `STKError`.
+  XPRG_ERR_FAILED]` without pin activity; TPI, PDI, UPDI and DEBUGWIRE
+  (mode `4`) dispatch by `xprogMode` (`XPRG_MODE_TPI`/`XPRG_MODE_PDI`/
+  `XPRG_MODE_UPDI`/`XPRG_MODE_DEBUGWIRE`). `XPRG_CMD_CRC` returns
+  `XPRG_ERR_FAILED` on TPI, UPDI and debugWIRE and is implemented on PDI.
+  XPROG error responses do not change `STKError`.
 * `XPRG_CMD_SET_PARAM` (0x07) is shared across modes and validates exact
   body length before storing anything: `NVMBASE` 4 bytes BE (body len 7),
   `EEPPAGESIZE` 2 bytes BE (5), `NVMCMD_ADDR`/`NVMCSR_ADDR` 1 byte (4),
   `FLPAGESIZE` 2 bytes BE (5; legacy `UNKNOWN_1` id 0x05),
   `NVMCMD_ADDRX` 2 bytes BE UPDI NVM base (5), `12V_UPDI_ACTIVATION` 1 byte
   (4; 0 OK, 1 -> `XPRG_ERR_ILLEGAL_PARAM`), `CHIP_ERASE_TO_ENTER` 1 byte
-  (4; 0/1 one-shot unlock flag). Truncated, oversized or unknown params ->
+  (4; 0/1 one-shot unlock flag), and debugWIRE `DW_DWDR_ADDR` 0x09 / 
+  `DW_SPMCSR_ADDR` 0x0A 1-byte I/O addresses <=0x3F (4),
+  `DW_EEPROM_REGS` 0x0B four I/O addresses <=0x3F (7) and `DW_SPM_PC` 0x0C
+  2-byte BE word PC <=0x7FFF (5). Truncated, oversized or unknown params ->
   `XPRG_ERR_FAILED` with no partial writes.
 * TPI only when `xprogMode == XPRG_MODE_TPI`: `ENTER`/`LEAVE` dispatch
   without an active-session gate; `ERASE`/`WRITE_MEM`/`READ_MEM` validate the
@@ -441,6 +455,20 @@ general/device/package/session tests and Python sim tests):**
   EEPROM page/userrow; `CRC` returns FAILED. 12 V UPDI activation returns
   `XPRG_ERR_ILLEGAL_PARAM`; no pin is ever driven 12 V. NVM polling is
   bounded (500 reads/200 ms) and ASI status polls bounded (1200 read cap).
+* debugWIRE (`targets/debugwire.cpp`, selected by `XPRG_MODE_DEBUGWIRE=4`,
+  `STK_PROGMODE_DEBUGWIRE`): dedicated open-drain pin `DEBUGWIRE_PIN_DATA`
+  (shield IDC06 RESET logical 41 / bare D2/PE4 logical 39), VCC/CLK unused
+  inputs (never drive VCC/high), 3 ms BREAK + bounded 0x55 auto-baud
+  (4..200 us bit time, 2 attempts), 8N1 TX/RX with collision-on-release and
+  stop validation; ENTER/LEAVE (active LEAVE sends 0x06 and restores
+  RESET/ISP; inactive LEAVE idempotent/pin-silent); `READ_MEM`/`WRITE_MEM`
+  for vendor `DEBUGWIRE_ID (0x09)` signature via 0xF3, `DEBUGWIRE_REGS (0x0A)`
+  r0..r31 via C2 05/01, DATA SRAM via C2 00/04, APPL/BOOT flash LPM/SPM
+  pages (D0 boot PC, SPMCSR PGERS/SPMWRT/RWWSRE, D2 0x23/0x33 sync) and
+  EEPROM EEAR/EECR/EEDR instruction sequences; ERASE/CRC/FUSE/LOCK/USERSIG
+  return FAILED without pin activity. Tests cover auto-baud at 8/16/128 us,
+  two-stage DWEN power-cycle, ID/registers/SRAM/flash/EEPROM, corruption/
+  collision/timeout/drop, both frontend pin maps, no drive-high/VCC drive.
 * Profiles/signatures: package index 11 is the XPROG adapter profile
   (`size=40,GND1=40,VCC1=1,HVPP/RESET=4,MOSI=0,MISO/DATA=3,SCK/CLK=2,XTAL=0`),
   bare fixture stays index 10, existing TPI profiles 8/9 stay. New signature
@@ -818,26 +846,25 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 45,940 B (was 32,158 B at `b12558f`; updated in `feature/isp-limp-mode-and-sck` to 34,062 B, in `feature/xprog-tpi` to 37,470 B, in `fix/hvsp-completeness` to 40,410 B, in `feature/hvsp-attiny15-bare-hvpp-adapters` to 40,636 B and in `integration/complete` to 45,940 B; see `BASELINE_HISTORY`) | 1,902 B (1,825 B at `b12558f`; updated for UPDI in `feature/updi-xprog`; see `BASELINE_HISTORY`) |
-| `bare_atmega64a` | 26,246 B (was 11,216 B after `fix/hvpp-command-correctness`; updated in `feature/bare-all-protocols` to 20,748 B, in `feature/hvsp-attiny15-bare-hvpp-adapters` to 20,942 B, in `feature/updi-xprog` to 26,052 B and in `integration/complete` to 26,246 B; see `BASELINE_HISTORY`) | 639 B (607 B after `fix/general-params-and-compat`, 617 B in `feature/bare-all-protocols`, 639 B in `feature/updi-xprog`; see `BASELINE_HISTORY`) |
+| `shield` | 50,288 B (was 32,158 B at `b12558f`; updated through `integration/complete` to 45,940 B and in `feature/debugwire` to 50,288 B; see `BASELINE_HISTORY`) | 1,911 B (1,825 B at `b12558f`; updated for UPDI to 1,902 B and debugWIRE to 1,911 B; see `BASELINE_HISTORY`) |
+| `bare_atmega64a` | 30,608 B (was 11,216 B after `fix/hvpp-command-correctness`; updated through `integration/complete` to 26,246 B and in `feature/debugwire` to 30,608 B; see `BASELINE_HISTORY`) | 648 B (607 B after `fix/general-params-and-compat`, 617 B in `feature/bare-all-protocols`, 639 B in `feature/updi-xprog`, 648 B in `feature/debugwire`; see `BASELINE_HISTORY`) |
 
-Current sizes after `integration/complete` (within limits; **explicit
-shield+bare flash/RAM baseline update** for the combined ATtiny15/bare-HVPP/
-UPDI state — see `BASELINE_HISTORY`):
+Current sizes after `feature/debugwire` (within limits; **explicit
+shield+bare flash/RAM baseline update** for the debugWIRE engine — see
+`BASELINE_HISTORY`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 45,940 B (limit 48,237) | 1,902 B (limit 1,997) |
-| `bare_atmega64a` | 26,246 B (limit 27,558) | 639 B (limit 670) |
+| `shield` | 50,288 B (limit 52,802) | 1,911 B (limit 2,006) |
+| `bare_atmega64a` | 30,608 B (limit 32,138) | 648 B (limit 680) |
 
 Both frontends compile/link ISP, HVPP (shield/bare fixture), HVSP (*including*
-ATtiny15L 16-pulse SCI mode), XPROG wrapper, TPI, PDI/XMEGA and UPDI engines
-plus the bare pin map, generic bare HVPP selector and HVSP wiring presets
-12/13. The UPDI addition grew flash by 5,304 B and RAM by 22 B on both
-frontends over the previous actual sizes before the HVSP/bare-HVPP branch was
-merged; the combined baseline adds the +226 B shield / +194 B bare flash from
-the ATtiny15L/HVPP branch, giving new +5% limits of 48,237 B flash / 1,997 B
-RAM (shield) and 27,558 B flash / 670 B RAM (bare).
+ATtiny15L 16-pulse SCI mode), XPROG wrapper, TPI, PDI/XMEGA, UPDI and
+debugWIRE engines plus the bare pin map, generic bare HVPP selector and HVSP
+wiring presets 12/13. debugWIRE adds +4,348 B shield / +4,362 B bare flash
+and +9 B RAM on both frontends (Session `dwBitUs`, `dwDwdrAddr`,
+`dwSpmcsrAddr`, `dwEepRegs[4]`, `dwSpmPc`), giving new +5% limits of
+52,802 B flash / 2,006 B RAM (shield) and 32,138 B flash / 680 B RAM (bare).
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
