@@ -3,15 +3,14 @@
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
   Shared XPROG wrapper: CMD_XPROG_SETMODE (0x51), CMD_XPROG (0x50) framing,
-  protocol-level SET_PARAM, and dispatch to the TPI engine (targets/tpi.cpp).
+  protocol-level SET_PARAM, and dispatch to the TPI engine (targets/tpi.cpp)
+  and PDI/XMEGA engine (targets/xmega_nvm.cpp + targets/pdi.cpp).
   Compiled for the shield frontend only; the bare HVPP-only build rejects
-  0x50/0x51 in commands.cpp without linking any XPROG/TPI code.
+  0x50/0x51 in commands.cpp without linking any XPROG code.
 
   Responses use STK500v2 XPROG framing:
     [0x50, subcmd, xprog_status, data...]
   where xprog_status is XPRG_ERR_OK/FAILED/TIMEOUT (V2commands.h).
-  PDI mode is accepted by SETMODE, but the PDI engine arrives in the next
-  branch: all PDI subcommands except shared SET_PARAM return XPRG_ERR_FAILED.
 */
 
 #include "../config.h"
@@ -22,6 +21,7 @@
 #include "../frontends/frontend.h"
 #include "../programmer/session.h"
 #include "../targets/tpi.h"
+#include "../targets/xmega_nvm.h"
 #include "commands_internal.h"
 #include "respond.h"
 
@@ -131,8 +131,89 @@ uint8_t handleTpiSubcmd(Session& s, uint8_t subcmd) {
   }
 }
 
-}  // namespace
+// PDI/XMEGA subcommands. Same validation-before-activity / active-session
+// gating convention as TPI; XPROG errors never touch STKError.
+uint8_t handlePdiSubcmd(Session& s, uint8_t subcmd) {
+  switch (subcmd) {
+    case XPRG_CMD_ENTER_PROGMODE:
+      return xmegaEnter(s);
 
+    case XPRG_CMD_LEAVE_PROGMODE:
+      if (s.progMode != STK_PROGMODE_PDI) return XPRG_ERR_FAILED;
+      return xmegaLeave(s);
+
+    case XPRG_CMD_ERASE: {
+      if (s.msgLength < 7) return XPRG_ERR_FAILED;
+      const uint8_t eraseType = s.msgBuffer[2];
+      const uint32_t address = readBe32(&s.msgBuffer[3]);
+      if (eraseType < XPRG_ERASE_CHIP || eraseType > XPRG_ERASE_USERSIG) {
+        return XPRG_ERR_FAILED;  // CONFIG is TPI only; unknown rejected
+      }
+      if (s.progMode != STK_PROGMODE_PDI) return XPRG_ERR_FAILED;
+      return xmegaErase(s, eraseType, address);
+    }
+
+    case XPRG_CMD_WRITE_MEM: {
+      // [0x50, 0x04, memType, writeMode, addr4, len2, data[len]]
+      if (s.msgLength < 10) return XPRG_ERR_FAILED;
+      const uint8_t memType = s.msgBuffer[2];
+      const uint8_t writeMode = s.msgBuffer[3];
+      const uint32_t address = readBe32(&s.msgBuffer[4]);
+      const uint16_t len = readBe16(&s.msgBuffer[8]);
+      if (len > 256) return XPRG_ERR_FAILED;
+      if ((uint16_t)(10 + len) > s.msgLength) return XPRG_ERR_FAILED;
+      if (memType < XPRG_MEM_TYPE_APPL || memType > XPRG_MEM_TYPE_USERSIG) {
+        return XPRG_ERR_FAILED;  // FACTORY_CALIBRATION is read-only / unknown
+      }
+      if ((memType == XPRG_MEM_TYPE_FUSE ||
+           memType == XPRG_MEM_TYPE_LOCKBITS) && len == 0) {
+        return XPRG_ERR_FAILED;
+      }
+      if (s.progMode != STK_PROGMODE_PDI) return XPRG_ERR_FAILED;
+      return xmegaWriteMemory(s, memType, writeMode, address,
+                              &s.msgBuffer[10], len);
+    }
+
+    case XPRG_CMD_READ_MEM: {
+      // [0x50, 0x05, memType, addr4, len2]
+      if (s.msgLength < 9) return XPRG_ERR_FAILED;
+      const uint32_t address = readBe32(&s.msgBuffer[3]);
+      const uint16_t len = readBe16(&s.msgBuffer[7]);
+      if (len > 256) return XPRG_ERR_FAILED;
+      if (s.progMode != STK_PROGMODE_PDI) return XPRG_ERR_FAILED;
+      const uint8_t err = xmegaReadMemory(s, address, &s.msgBuffer[3], len);
+      if (err != XPRG_ERR_OK) return err;
+      s.msgBuffer[0] = CMD_XPROG;
+      s.msgBuffer[1] = subcmd;
+      s.msgBuffer[2] = XPRG_ERR_OK;
+      s.msgLength = (uint16_t)(3 + len);
+      return XPRG_ERR_OK;
+    }
+
+    case XPRG_CMD_CRC: {
+      // [0x50, 0x06, crcType]; response [0x50, 0x06, status, 3 CRC bytes]
+      if (s.msgLength < 3) return XPRG_ERR_FAILED;
+      const uint8_t crcType = s.msgBuffer[2];
+      if (s.progMode != STK_PROGMODE_PDI) return XPRG_ERR_FAILED;
+      uint8_t crc[3] = {0, 0, 0};
+      const uint8_t err = xmegaCrc(s, crcType, crc);
+      if (err != XPRG_ERR_OK) return err;
+      s.msgBuffer[0] = CMD_XPROG;
+      s.msgBuffer[1] = subcmd;
+      s.msgBuffer[2] = XPRG_ERR_OK;
+      s.msgBuffer[3] = crc[0];
+      s.msgBuffer[4] = crc[1];
+      s.msgBuffer[5] = crc[2];
+      s.msgLength = 6;
+      return XPRG_ERR_OK;
+    }
+
+    default:
+      return XPRG_ERR_FAILED;
+  }
+}
+
+}  // namespace
 void handleXprogSetMode(Session& s) {
   // Body: [0x51, mode, ...]. Accepts PDI (0) and TPI (2); JTAG and others
   // are rejected with STATUS_CMD_FAILED + STKError, mode unchanged.
@@ -160,14 +241,23 @@ void handleXprog(Session& s) {
     respondXprog(s, subcmd, handleXprogSetParam(s));
     return;
   }
-  if (s.xprogMode != XPRG_MODE_TPI) {
-    // PDI engine next branch; JTAG/other modes unsupported.
-    respondXprog(s, subcmd, XPRG_ERR_FAILED);
+  if (s.xprogMode == XPRG_MODE_TPI) {
+    const uint8_t status = handleTpiSubcmd(s, subcmd);
+    if (subcmd == XPRG_CMD_READ_MEM && status == XPRG_ERR_OK) return;
+    respondXprog(s, subcmd, status);
     return;
   }
-  const uint8_t status = handleTpiSubcmd(s, subcmd);
-  if (subcmd == XPRG_CMD_READ_MEM && status == XPRG_ERR_OK) return;  // framed
-  respondXprog(s, subcmd, status);
+  if (s.xprogMode == XPRG_MODE_PDI) {
+    const uint8_t status = handlePdiSubcmd(s, subcmd);
+    if ((subcmd == XPRG_CMD_READ_MEM || subcmd == XPRG_CMD_CRC) &&
+        status == XPRG_ERR_OK) {
+      return;  // handler already framed the response
+    }
+    respondXprog(s, subcmd, status);
+    return;
+  }
+  // JTAG/other modes unsupported.
+  respondXprog(s, subcmd, XPRG_ERR_FAILED);
 }
 
 #endif /* ATMEGAPROG_FRONTEND_SHIELD */

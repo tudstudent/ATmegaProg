@@ -44,6 +44,8 @@ CORE_FILES := \
 	targets/isp.cpp \
 	targets/bitbang_spi.cpp \
 	targets/tpi.cpp \
+	targets/pdi.cpp \
+	targets/xmega_nvm.cpp \
 	frontends/frontend_bare.cpp \
 	frontends/frontend_shield.cpp
 

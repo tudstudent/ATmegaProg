@@ -92,6 +92,14 @@ ENVS = {
             "tpiWriteMemory", "tpiReadMemory", "tpiSendBit", "tpiReadBit",
             "tpiSendByte", "tpiReadByte", "tpiPollNvmReady", "tpiSetPointer",
             "tpiSetNvmCommand", "kTpiNvmKey",
+            # PDI physical layer and XMEGA NVM engine are compiled for the
+            # shield frontend only; the bare HVPP-only build must not link
+            # them (names verified with avr-nm -C on the shield ELF, absent
+            # from the bare ELF).
+            "pdiEnablePhysical", "pdiDisablePins", "pdiSendByte",
+            "pdiReceiveByte", "pdiTxBit", "pdiRxBit", "waitPdiNvmBusReady",
+            "xmegaEnter", "xmegaLeave", "xmegaErase", "xmegaWriteMemory",
+            "xmegaReadMemory", "xmegaCrc",
         ],
         "required_symbols": ["packageTable", "HVxPpinsTable"],
     },

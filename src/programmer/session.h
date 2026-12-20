@@ -51,7 +51,7 @@ struct Session {
 
   uint32_t STKP_address;          // Flashing address
 
-  /* ---- XPROG shared state (TPI now; PDI next branch) ---- */
+  /* ---- XPROG shared state (TPI and PDI/XMEGA) ---- */
   uint32_t xprogNvmBase;          // default 0x010001C0 (LUFA default; PDI)
   uint16_t xprogEepPageSize;      // default 32 (PDI EEPROM page size)
   uint8_t xprogNvmCmdReg;         // default 0x33 (TPI NVMCMD I/O register)
