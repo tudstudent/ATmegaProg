@@ -5,6 +5,10 @@
   Bit-banged SPI implementation, moved verbatim from zif_io.h.
 */
 
+#include "../config.h"
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+
 #include "../hal/hal.h"
 #include "../frontends/frontend.h"
 #include "bitbang_spi.h"
@@ -49,3 +53,5 @@ static BitBangedSPI g_virtualSpi;
 BitBangedSPI& virtualSpi() {
   return g_virtualSpi;
 }
+
+#endif /* ATMEGAPROG_FRONTEND_SHIELD */

@@ -13,6 +13,7 @@
 #include "../programmer/session.h"
 #include "commands.h"
 #include "commands_internal.h"
+#include "respond.h"
 
 bool stk500v2Commands(Session& s) {
   uint8_t cmd = s.msgBuffer[0];
@@ -32,7 +33,10 @@ bool stk500v2Commands(Session& s) {
     // XPROG commands (CMD_XPROG 0x50 stays unknown until the TPI branch)
     case CMD_XPROG_SETMODE:           handleXprogSetMode(s); return true;
 
-    // ISP commands
+    // ISP commands 0x10-0x1D. Implemented only on the shield frontend; the
+    // bare HVPP-only build rejects all of them cleanly without linking ISP or
+    // bit-banged SPI code.
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
     case CMD_ENTER_PROGMODE_ISP:      handleEnterProgmodeIsp(s); return true;
     case CMD_LEAVE_PROGMODE_ISP:      handleLeaveProgmodeIsp(s); return true;
     case CMD_CHIP_ERASE_ISP:          handleChipEraseIsp(s); return true;
@@ -47,6 +51,24 @@ bool stk500v2Commands(Session& s) {
     case CMD_READ_SIGNATURE_ISP:      handleReadSignatureIsp(s); return true;
     case CMD_READ_OSCCAL_ISP:         handleReadOsccalIsp(s); return true;
     case CMD_SPI_MULTI:               handleSpiMulti(s); return true;
+#else
+    case CMD_ENTER_PROGMODE_ISP:
+    case CMD_LEAVE_PROGMODE_ISP:
+    case CMD_CHIP_ERASE_ISP:
+    case CMD_PROGRAM_FLASH_ISP:
+    case CMD_READ_FLASH_ISP:
+    case CMD_PROGRAM_EEPROM_ISP:
+    case CMD_READ_EEPROM_ISP:
+    case CMD_PROGRAM_FUSE_ISP:
+    case CMD_READ_FUSE_ISP:
+    case CMD_PROGRAM_LOCK_ISP:
+    case CMD_READ_LOCK_ISP:
+    case CMD_READ_SIGNATURE_ISP:
+    case CMD_READ_OSCCAL_ISP:
+    case CMD_SPI_MULTI:
+      respondFailed(s);
+      return true;
+#endif
 
     // HVPP commands
     case CMD_ENTER_PROGMODE_PP:       handleEnterProgmodePp(s); return true;

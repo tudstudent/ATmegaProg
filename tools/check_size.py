@@ -65,6 +65,11 @@ ENVS = {
             "u8g2", "U8G2", "u8x8", r"\bdisplay\b", r"\bWire\b", "TwoWire", r"\btwi_",
             "signatureTable", "TIMER2_COMPA_vect", "__vector_39", r"\bfindDevice\b",
             r"\bdetectMCUsize\b",
+            # ISP and bit-banged SPI are compiled for the shield frontend only;
+            # the bare HVPP-only build must not link them (names verified with
+            # avr-nm -C on the shield ELF, absent from the bare ELF).
+            "spi_transaction", "spi_transfer", "ispLoadExtendedAddress",
+            "ispPollReady", "BitBangedSPI", "virtualSpi",
         ],
         "required_symbols": ["packageTable", "HVxPpinsTable"],
     },
