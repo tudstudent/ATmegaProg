@@ -1,0 +1,77 @@
+/*
+  hal.h
+  part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
+
+  Portable hardware abstraction boundary. This header and everything that
+  includes it (programmer/, protocol/, targets/, frontends/) must stay free
+  of Arduino headers so the same code can be compiled on a host with a fake
+  HAL for automated tests.
+
+  On AVR the implementation is inline in hal_avr.h / hal_avr.cpp.
+  On a host build (no __AVR__) the functions are provided by a host HAL.
+*/
+
+#pragma once
+
+#include <stdint.h>
+#include "../config.h"
+
+/* Portable level/mode constants (numeric values match Arduino HIGH/LOW/INPUT/OUTPUT/INPUT_PULLUP) */
+#define HAL_LOW           0
+#define HAL_HIGH          1
+#define HAL_INPUT         0
+#define HAL_OUTPUT        1
+#define HAL_INPUT_PULLUP  2
+
+/* AVR port identifiers used by the port-bank API (ATmega2560 ports A..L). */
+enum {
+  HAL_PORTA = 0,
+  HAL_PORTB,
+  HAL_PORTC,
+  HAL_PORTD,
+  HAL_PORTE,
+  HAL_PORTF,
+  HAL_PORTG,
+  HAL_PORTH,
+  HAL_PORTJ,
+  HAL_PORTK,
+  HAL_PORTL,
+  HAL_PORT_COUNT
+};
+
+/* ---- time ---- */
+uint32_t halMillis(void);
+void     halDelayMs(uint32_t ms);
+void     halDelayUs(uint16_t us);
+
+/* ---- raw port bank (register-level access used by frontends) ---- */
+uint8_t halPortGet(uint8_t port);
+void    halPortSet(uint8_t port, uint8_t value);
+uint8_t halDdrGet(uint8_t port);
+void    halDdrSet(uint8_t port, uint8_t value);
+uint8_t halPinGet(uint8_t port);
+
+/* ---- Arduino-numbered pins (shield 4053/LEDs/keys/hooks) ---- */
+void    halPinMode(uint8_t pin, uint8_t mode);
+void    halDigitalWrite(uint8_t pin, uint8_t level);
+uint8_t halDigitalRead(uint8_t pin);
+
+/* ---- serial byte stream ---- */
+void    halSerialBegin(uint32_t baud);
+bool    halSerialAvailable(void);
+uint8_t halSerialRead(void);
+void    halSerialWrite(uint8_t b);
+
+/* ---- hardware SPI (shield IDC06 path) ---- */
+void    halSpiBegin(void);
+void    halSpiBeginTransaction(void);
+void    halSpiEnd(void);
+uint8_t halSpiTransfer(uint8_t b);
+
+/* ---- clock output (shield Timer2 ISR); port/bitMask identify the pin ---- */
+void    halClockOutStart(uint8_t port, uint8_t bitMask);
+void    halClockOutStop(void);
+
+#if defined(__AVR__)
+#include "hal_avr.h"
+#endif

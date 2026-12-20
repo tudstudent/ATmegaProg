@@ -1,0 +1,46 @@
+/*
+  app.cpp
+  part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
+
+  Application glue: owns the single static Session (never on the stack),
+  initializes serial/frontend and pumps the STK500v2 parser.
+  setup()/loop() bodies from ATmegaProg.ino, split by frontend.
+*/
+
+#include "../config.h"
+#include "../hal/hal.h"
+#include "../frontends/frontend.h"
+#include "../programmer/session.h"
+#include "../protocol/parser.h"
+#include "app.h"
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+#include "app_shield.h"
+#endif
+
+/* Consolidated mutable state (was scattered globals). Static => .bss, never on the stack. */
+static Session g_session;
+
+void appInit() {
+  sessionInitDefaults(g_session);
+  halSerialBegin(BAUDRATE);
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+  appShieldInit(g_session);
+#else
+  frontendInit();
+  g_session.currentMCUpackage = ATMEGAPROG_BARE_FIXTURE_PACKAGE;
+  g_session.progMode = STK_PROGMODE_NONE;
+  g_session.STKError = 0;
+#endif
+}
+
+void appPoll() {
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+  appShieldPoll(g_session);
+#else
+  if (halSerialAvailable()) {
+    stk500v2Process(g_session, halSerialRead());
+  }
+#endif
+}

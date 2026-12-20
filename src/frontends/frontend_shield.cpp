@@ -1,0 +1,111 @@
+/*
+  frontend_shield.cpp
+  part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
+
+  Stock ATmegaProg shield frontend: 4053 HV routing, clock-out setup and
+  reset/HV hooks (moved from frontend_shield.h). Uses HAL only.
+*/
+
+#include "../config.h"
+#include "../hal/hal.h"
+#include "frontend.h"
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+
+volatile uint8_t xtalPin = 0;
+
+const FrontendCaps g_frontendCaps = {
+  true,   // hasIsp
+  true,   // hasHvsp
+  true,   // hasHvpp
+  true,   // hasZif
+  true,   // hasIdc06
+  true,   // drivesVcc
+  true,   // hasHvFaultSense
+  true,   // hasUi
+  true    // hasClockOut
+};
+
+// Route the 4053 to the requested ZIF socket pin while HV is disabled.
+// Preserved from upstream avr_setup.h.
+void HV_apply(uint8_t p) {
+  halDigitalWrite(HVxP_ON_12V, HAL_HIGH);  // disable HV output
+
+  if (p == 9) {
+    halDigitalWrite(SELA, HAL_LOW);
+    halDigitalWrite(SELB, HAL_LOW);
+    halDigitalWrite(SELC, HAL_LOW);
+  } else if (p == 31) {
+    halDigitalWrite(SELA, HAL_HIGH);
+    halDigitalWrite(SELB, HAL_LOW);
+    halDigitalWrite(SELC, HAL_LOW);
+  } else if (p == 10) {
+    halDigitalWrite(SELA, HAL_LOW);
+    halDigitalWrite(SELB, HAL_HIGH);
+    halDigitalWrite(SELC, HAL_LOW);
+  } else if (p == 1) {
+    halDigitalWrite(SELA, HAL_HIGH);
+    halDigitalWrite(SELB, HAL_HIGH);
+    halDigitalWrite(SELC, HAL_LOW);
+  } else if (p == 41) {       // used for IDC06 Connector
+    halDigitalWrite(SELA, HAL_LOW);
+    halDigitalWrite(SELB, HAL_LOW);
+    halDigitalWrite(SELC, HAL_HIGH);
+  } else if (p == 4) {
+    halDigitalWrite(SELA, HAL_HIGH);
+    halDigitalWrite(SELB, HAL_LOW);
+    halDigitalWrite(SELC, HAL_HIGH);
+  } else {
+    halDigitalWrite(SELA, HAL_HIGH);
+    halDigitalWrite(SELB, HAL_HIGH);
+    halDigitalWrite(SELC, HAL_HIGH);
+  }
+}
+
+/*
+  Enable/disable the ~100 kHz clock output on ZIF logical pin p.
+  Original implementation: Timer2 CTC, prescaler 1, OCR2A=80, ISR toggling
+  the pin; register-level part now lives in hal_avr.cpp.
+*/
+void xtalSetup(uint8_t p) {
+  if (!p || p > 48) { // ZERO disable timer
+    halClockOutStop();
+    zifMode(xtalPin, HAL_INPUT);
+    xtalPin = 0;
+    return;
+  }
+  zifMode(p, HAL_OUTPUT);       // Enable output clock
+  xtalPin = p;
+  halClockOutStart(shieldPort(p), (uint8_t)(1 << (p & 7)));
+}
+
+// --- frontend hooks ---------------------------------------------------------
+
+void frontendInit() {
+  // Shield pin setup is done in the main setup() UI block, as upstream.
+}
+
+// active=true => pull target RESET low through the selected ZIF pin (4053 default path)
+void frontendResetLow(uint8_t resetPin, bool active) {
+  zifMode(resetPin, HAL_OUTPUT);
+  zifWrite(resetPin, active ? false : true);
+}
+
+void frontendHvOn(uint8_t hvppPin) {
+  HV_apply(hvppPin);
+  halDigitalWrite(HVxP_ON_12V, HAL_LOW);   // LOW value power switch ON 12V
+}
+
+void frontendHvOff() {
+  halDigitalWrite(HVxP_ON_12V, HAL_HIGH);  // HIGH value power switch OFF 12V
+}
+
+bool frontendHvFault() {
+  return halDigitalRead(VPP_CSENSE) != 0;
+}
+
+void frontendDisconnect() {
+  // Stock shield releases all ZIF pins via setupHVxP(false).
+}
+
+#endif /* ATMEGAPROG_FRONTEND_SHIELD */

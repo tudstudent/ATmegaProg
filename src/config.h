@@ -29,3 +29,7 @@
 
 #define ATMEGAPROG_BAUDRATE     115200
 #define ATMEGAPROG_SPI_CLOCK    (1000000UL/6)
+
+/* Legacy aliases (previously defined in frontend.h) */
+#define BAUDRATE   ATMEGAPROG_BAUDRATE
+#define SPI_CLOCK  ATMEGAPROG_SPI_CLOCK

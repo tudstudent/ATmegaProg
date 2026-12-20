@@ -1,5 +1,7 @@
-﻿/*
+/*
   frontend_bare.h
+  part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
+
   Bare Arduino Mega 2560 frontend for the direct-wired ATmega64A HVPP fixture
   (Phase B / Phase C rig schematic, Mega labels Mega_HVPP_* on D22-D39).
 
@@ -28,11 +30,16 @@
       remove 12 V    : D39=0, short dead time, D40=1
 
   No 4053, no ZIF socket, no OLED/keys, no HV current sense on this frontend.
+  Register access now goes through the portable HAL port bank so this file
+  is Arduino-independent.
 */
 
 #pragma once
 
-#ifndef ARDUINO_AVR_MEGA2560
+#include "../config.h"
+#include "../hal/hal.h"
+
+#if defined(__AVR__) && !defined(ARDUINO_AVR_MEGA2560)
 #error "Bare fixture frontend requires ATmega2560"
 #endif
 
@@ -64,17 +71,31 @@
 #define BARE_PIN_RESET_LOW  40   // PG1
 #define BARE_PIN_XTAL       38   // PD7
 
+// AVR port bit positions used by the bare fixture (same values as the AVR
+// header macros PG1/PG2/PD7/PCx, defined here without Arduino headers).
+#define BARE_BIT_PC0  0
+#define BARE_BIT_PC1  1
+#define BARE_BIT_PC2  2
+#define BARE_BIT_PC3  3
+#define BARE_BIT_PC4  4
+#define BARE_BIT_PC5  5
+#define BARE_BIT_PC6  6
+#define BARE_BIT_PC7  7
+#define BARE_BIT_PD7  7
+#define BARE_BIT_PG1  1
+#define BARE_BIT_PG2  2
+
 // PORTC bit map for logical control pins
 inline uint8_t bareCtrlMask(uint8_t pinIdx) {
   switch (pinIdx) {
-    case BARE_LP_PAGEL: return (1 << PC1);  // D36
-    case BARE_LP_XA1:   return (1 << PC2);  // D35
-    case BARE_LP_XA0:   return (1 << PC3);  // D34
-    case BARE_LP_BS1:   return (1 << PC4);  // D33
-    case BARE_LP_BS2:   return (1 << PC0);  // D37
-    case BARE_LP_OE:    return (1 << PC6);  // D31
-    case BARE_LP_WR:    return (1 << PC5);  // D32
-    case BARE_LP_RDY:   return (1 << PC7);  // D30
+    case BARE_LP_PAGEL: return (1 << BARE_BIT_PC1);  // D36
+    case BARE_LP_XA1:   return (1 << BARE_BIT_PC2);  // D35
+    case BARE_LP_XA0:   return (1 << BARE_BIT_PC3);  // D34
+    case BARE_LP_BS1:   return (1 << BARE_BIT_PC4);  // D33
+    case BARE_LP_BS2:   return (1 << BARE_BIT_PC0);  // D37
+    case BARE_LP_OE:    return (1 << BARE_BIT_PC6);  // D31
+    case BARE_LP_WR:    return (1 << BARE_BIT_PC5);  // D32
+    case BARE_LP_RDY:   return (1 << BARE_BIT_PC7);  // D30
     default:            return 0;
   }
 }
@@ -82,24 +103,24 @@ inline uint8_t bareCtrlMask(uint8_t pinIdx) {
 inline void zifMode(uint8_t pinIdx, uint8_t mode) {
   if (pinIdx >= BARE_LP_DATA0 && pinIdx <= BARE_LP_DATA7) {
     uint8_t mask = 1 << (pinIdx - BARE_LP_DATA0);
-    if (mode == OUTPUT) {
-      DDRA |= mask;
+    if (mode == HAL_OUTPUT) {
+      halDdrSet(HAL_PORTA, halDdrGet(HAL_PORTA) | mask);
     } else {
-      DDRA &= ~mask;
-      if (mode == INPUT_PULLUP) PORTA |= mask;
-      else                      PORTA &= ~mask;
+      halDdrSet(HAL_PORTA, halDdrGet(HAL_PORTA) & ~mask);
+      if (mode == HAL_INPUT_PULLUP) halPortSet(HAL_PORTA, halPortGet(HAL_PORTA) | mask);
+      else                          halPortSet(HAL_PORTA, halPortGet(HAL_PORTA) & ~mask);
     }
     return;
   }
 
   if (pinIdx == BARE_LP_XTAL) {
-    uint8_t mask = (1 << PD7);
-    if (mode == OUTPUT) {
-      DDRD |= mask;
+    uint8_t mask = (1 << BARE_BIT_PD7);
+    if (mode == HAL_OUTPUT) {
+      halDdrSet(HAL_PORTD, halDdrGet(HAL_PORTD) | mask);
     } else {
-      DDRD &= ~mask;
-      if (mode == INPUT_PULLUP) PORTD |= mask;
-      else                      PORTD &= ~mask;
+      halDdrSet(HAL_PORTD, halDdrGet(HAL_PORTD) & ~mask);
+      if (mode == HAL_INPUT_PULLUP) halPortSet(HAL_PORTD, halPortGet(HAL_PORTD) | mask);
+      else                          halPortSet(HAL_PORTD, halPortGet(HAL_PORTD) & ~mask);
     }
     return;
   }
@@ -109,106 +130,54 @@ inline void zifMode(uint8_t pinIdx, uint8_t mode) {
 
   // RDY (PC7) is always an input; ignore attempts to drive it.
   if (pinIdx == BARE_LP_RDY) {
-    DDRC &= ~mask;
-    PORTC &= ~mask;
+    halDdrSet(HAL_PORTC, halDdrGet(HAL_PORTC) & ~mask);
+    halPortSet(HAL_PORTC, halPortGet(HAL_PORTC) & ~mask);
     return;
   }
 
-  if (mode == OUTPUT) {
-    DDRC |= mask;
+  if (mode == HAL_OUTPUT) {
+    halDdrSet(HAL_PORTC, halDdrGet(HAL_PORTC) | mask);
   } else {
-    DDRC &= ~mask;
-    if (mode == INPUT_PULLUP) PORTC |= mask;
-    else                      PORTC &= ~mask;
+    halDdrSet(HAL_PORTC, halDdrGet(HAL_PORTC) & ~mask);
+    if (mode == HAL_INPUT_PULLUP) halPortSet(HAL_PORTC, halPortGet(HAL_PORTC) | mask);
+    else                          halPortSet(HAL_PORTC, halPortGet(HAL_PORTC) & ~mask);
   }
 }
 
 inline void zifWrite(uint8_t pinIdx, bool state) {
   if (pinIdx >= BARE_LP_DATA0 && pinIdx <= BARE_LP_DATA7) {
     uint8_t mask = 1 << (pinIdx - BARE_LP_DATA0);
-    if (state) PORTA |= mask;
-    else       PORTA &= ~mask;
+    if (state) halPortSet(HAL_PORTA, halPortGet(HAL_PORTA) | mask);
+    else       halPortSet(HAL_PORTA, halPortGet(HAL_PORTA) & ~mask);
     return;
   }
 
   if (pinIdx == BARE_LP_XTAL) {
-    if (state) PORTD |= (1 << PD7);
-    else       PORTD &= ~(1 << PD7);
+    if (state) halPortSet(HAL_PORTD, halPortGet(HAL_PORTD) | (1 << BARE_BIT_PD7));
+    else       halPortSet(HAL_PORTD, halPortGet(HAL_PORTD) & ~(1 << BARE_BIT_PD7));
     return;
   }
 
   uint8_t mask = bareCtrlMask(pinIdx);
   if (!mask || pinIdx == BARE_LP_RDY) return;
 
-  if (state) PORTC |= mask;
-  else       PORTC &= ~mask;
+  if (state) halPortSet(HAL_PORTC, halPortGet(HAL_PORTC) | mask);
+  else       halPortSet(HAL_PORTC, halPortGet(HAL_PORTC) & ~mask);
 }
 
 inline bool zifRead(uint8_t pinIdx) {
   if (pinIdx >= BARE_LP_DATA0 && pinIdx <= BARE_LP_DATA7) {
     uint8_t mask = 1 << (pinIdx - BARE_LP_DATA0);
-    return (PINA & mask) != 0;
+    return (halPinGet(HAL_PORTA) & mask) != 0;
   }
 
   if (pinIdx == BARE_LP_RDY) {
-    return (PINC & (1 << PC7)) != 0;
+    return (halPinGet(HAL_PORTC) & (1 << BARE_BIT_PC7)) != 0;
   }
 
   if (pinIdx == BARE_LP_XTAL) {
-    return (PIND & (1 << PD7)) != 0;
+    return (halPinGet(HAL_PORTD) & (1 << BARE_BIT_PD7)) != 0;
   }
 
   return false;
-}
-
-// --- frontend hooks ---------------------------------------------------------
-
-inline void frontendInit() {
-  // Safe idle state first: 12 V OFF, low-side sink ON (target held in reset).
-  PORTG &= ~(1 << PG2);   // D39 = 0, 12 V off
-  DDRG  |=  (1 << PG2);
-
-  PORTG |=  (1 << PG1);   // D40 = 1, RESET pulled low
-  DDRG  |=  (1 << PG1);
-
-  // Bus/control/XTAL start as inputs, low (no drive into target).
-  DDRA = 0x00; PORTA = 0x00;
-  DDRC = 0x00; PORTC = 0x00;
-  DDRD &= ~(1 << PD7); PORTD &= ~(1 << PD7);
-}
-
-inline void frontendResetLow(uint8_t /*resetPin*/, bool active) {
-  DDRG |= (1 << PG1);
-  if (active) PORTG |=  (1 << PG1);   // sink ON  -> target RESET low
-  else        PORTG &= ~(1 << PG1);   // sink OFF
-}
-
-inline void frontendHvOn(uint8_t /*hvppPin*/) {
-  // Release RESET-low sink first, wait dead time, then apply 12 V.
-  PORTG &= ~(1 << PG1);   // low-side sink off
-  delayMicroseconds(2);
-  PORTG |=  (1 << PG2);   // 12 V high-side switch on
-}
-
-inline void frontendHvOff() {
-  PORTG &= ~(1 << PG2);   // 12 V switch off
-  delayMicroseconds(2);
-  PORTG |=  (1 << PG1);   // hold RESET low again
-}
-
-inline bool frontendHvFault() {
-  // No 12 V current-sense divider is wired on the bare fixture.
-  return false;
-}
-
-inline void frontendDisconnect() {
-  // Keep 12 V off and RESET held low while GPP target VDD remains present.
-  PORTG &= ~(1 << PG2);
-  PORTG |=  (1 << PG1);
-  DDRG  |=  (1 << PG2) | (1 << PG1);
-
-  // Release programming bus/control/XTAL lines.
-  DDRA = 0x00; PORTA = 0x00;
-  DDRC = 0x00; PORTC = 0x00;
-  DDRD &= ~(1 << PD7); PORTD &= ~(1 << PD7);
 }

@@ -1,0 +1,90 @@
+/*
+  frontend_shield.h
+  part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
+
+  Stock ATmegaProg Mega 2560 shield frontend (ZIF40 + 4053 + OLED/keys).
+  Pin mapping and hardware behaviour preserved from upstream rocob/ATmegaProg;
+  register access now goes through the portable HAL port bank so this file
+  is Arduino-independent.
+*/
+
+#pragma once
+
+#include "../config.h"
+#include "../hal/hal.h"
+
+#if defined(__AVR__) && !defined(ARDUINO_AVR_MEGA2560)
+  #error "Shield frontend requires ATmega2560"
+#endif
+
+#define SELA        6
+#define SELB        7
+#define SELC        8
+#define HVxP_ON_12V 9
+#define VPP_CSENSE  2
+#define LED_RUN     5
+#define LED_ERR     4
+#define LED_PROG    3
+#define KEY_UP      12  // PB6 / 47
+#define KEY_DOWN    11  // PB5 / 46
+#define KEY_OK      10  // PB4 / 45
+#define VTG_PIN     54  // A0
+#define VTG_REF     INTERNAL2V56 // DEFAULT
+
+// PROGMODE_ISP External IDC6 Connector
+#define IDC06_PIN_RESET 41  // 53; // PB0
+#define IDC06_PIN_MOSI  43  // 51; // PB2
+#define IDC06_PIN_MISO  44  // 50; // PB3
+#define IDC06_PIN_SCK   42  // 52; // PB1
+
+/*
+  ZIF logical pin index -> HAL port id.
+  Original mapping (index pinIdx>>3): DDR_REGS[] = { &DDRF, &DDRK, &DDRL, &DDRC, &DDRA, &DDRB }
+*/
+inline uint8_t shieldPort(uint8_t pinIdx) {
+  uint8_t p = pinIdx >> 3;
+  if (p == 0) return HAL_PORTF;
+  if (p == 1) return HAL_PORTK;
+  if (p == 2) return HAL_PORTL;
+  if (p == 3) return HAL_PORTC;
+  if (p == 4) return HAL_PORTA;
+  return HAL_PORTB;
+}
+
+// Direction setup (mode: HAL_OUTPUT / HAL_INPUT / HAL_INPUT_PULLUP)
+inline void zifMode(uint8_t pinIdx, uint8_t mode) {
+  uint8_t port = shieldPort(pinIdx);
+  uint8_t mask = (1 << (pinIdx & 7));
+
+  if (mode == HAL_OUTPUT)
+    halDdrSet(port, halDdrGet(port) | mask);
+  else {
+    halDdrSet(port, halDdrGet(port) & ~mask);
+
+    if (mode == HAL_INPUT_PULLUP)
+      halPortSet(port, halPortGet(port) | mask);
+    else
+      halPortSet(port, halPortGet(port) & ~mask);
+  }
+}
+
+// Write HIGH/LOW
+inline void zifWrite(uint8_t pinIdx, bool state) {
+  uint8_t port = shieldPort(pinIdx);
+  uint8_t mask = (1 << (pinIdx & 7));
+
+  if (state) halPortSet(port, halPortGet(port) | mask);
+  else       halPortSet(port, halPortGet(port) & ~mask);
+}
+
+// Read state of pin
+inline bool zifRead(uint8_t pinIdx) {
+  uint8_t port = shieldPort(pinIdx);
+  uint8_t mask = (1 << (pinIdx & 7));
+
+  return (halPinGet(port) & mask) != 0;
+}
+
+/* Clock output on a ZIF logical pin (Timer2 ISR, implemented in hal_avr.cpp). */
+void xtalSetup(uint8_t p);
+extern volatile uint8_t xtalPin;
