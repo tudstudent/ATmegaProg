@@ -67,7 +67,9 @@ test/
 │   ├── test_frontend_shield.cpp  ZIF map, 4053 HV_apply table, hooks, xtalSetup
 │   ├── test_commands_baseline.cpp   general commands golden responses + UI trace hooks
 │   ├── test_commands_general.cpp    parameter compat (1/2-byte), validation, control stack, XPROG_SETMODE, LED hook
-│   ├── test_hvpp_correctness.cpp    HVPP validation/gating, poll timeout, flash/EEPROM sequencing, fuse/lock BS tables
+│   ├── hvpp_test_utils.h            shared HVPP trace/decode helpers for the two suites below
+│   ├── test_hvpp_correctness.cpp    HVPP validation/gating, poll timeout, chip erase
+│   ├── test_hvpp_program_sequences.cpp  flash/EEPROM sequencing, fuse/lock BS tables, signature/OSCCAL
 │   ├── test_hvpp_hardware_baseline.cpp  HVPP enter/leave/read-sig/program-flash traces,
 │   │                                    bare ISP/HVSP rejection, shield ISP enter/leave, fault
 │   └── sim_main.cpp          raw-stdin/stdout host firmware simulator
