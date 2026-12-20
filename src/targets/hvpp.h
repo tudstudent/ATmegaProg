@@ -29,3 +29,18 @@ uint8_t dataRead(const Session& s);
 
 void toggleXTAL(Session& s);
 void commitWrite(Session& s, uint8_t pulseWidth = 0);
+
+/*
+  Wait for the target RDY/BSY pin after a programming operation.
+
+  pollTimeoutMs == 0: polling disabled -> return true immediately (no delay,
+  STATUS_CMD_OK response).
+  Otherwise poll every 10 us until RDY reads high (return true) or the
+  accumulated poll time reaches pollTimeoutMs * 1000 us (return false).
+
+  The timeout is accumulated in microseconds from the fixed 10 us poll step,
+  so virtual-time tests time out after exactly pollTimeoutMs, real hardware
+  never times out early because loop overhead only adds to the wait, and the
+  maximum (255 ms) is far below 32-bit millisecond rollover.
+*/
+bool ppWaitReady(Session& s, uint8_t pollTimeoutMs);

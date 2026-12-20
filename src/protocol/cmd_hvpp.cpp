@@ -2,7 +2,17 @@
   cmd_hvpp.cpp
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
-  HVPP commands 0x20-0x2C. Split mechanically from the former command chain.
+  HVPP commands 0x20-0x2C.
+
+  Hardened rules:
+  - Every PP data/control command (0x22-0x2C) and LEAVE_PP require an active
+    HVPP session (Session::progMode == STK_PROGMODE_HVPP, set by ENTER_PP);
+    otherwise they fail with STATUS_CMD_FAILED and no pin activity. ENTER_PP
+    itself only validates its body length (>= 8) before the package check.
+  - Body lengths are validated before any field is read; malformed/truncated
+    requests fail with STATUS_CMD_FAILED, STKError = cmd and no pin activity.
+  - RDY/BSY polling goes through ppWaitReady() (pollTimeout 0 disables polling
+    and succeeds; otherwise exact millisecond timeout -> STATUS_RDY_BSY_TOUT).
 */
 
 #include "../V2commands.h"
@@ -13,13 +23,44 @@
 #include "../targets/package_db.h"
 #include "../targets/hvpp.h"
 #include "commands_internal.h"
+#include "parser.h"
+#include "respond.h"
+
+namespace {
+
+// Maximum read payload: cmd + data + trailing status must fit the 275-byte
+// STK500v2 response body limit -> 272 data bytes.
+const uint16_t kPpMaxReadSize = STK_MAX_REQUEST_BODY - 3;
+
+uint16_t readBe16(uint8_t hi, uint8_t lo) {
+  return (uint16_t)(((uint16_t)hi << 8) | lo);
+}
+
+bool requireLength(Session& s, uint16_t minLength) {
+  if (s.msgLength < minLength) {
+    respondFailed(s);
+    return false;
+  }
+  return true;
+}
+
+// PP data/control commands only run inside an entered HVPP session.
+bool validatePp(Session& s, uint16_t minLength) {
+  if (s.progMode != STK_PROGMODE_HVPP) {
+    respondFailed(s);
+    return false;
+  }
+  return requireLength(s, minLength);
+}
+
+}  // namespace
 
 void handleEnterProgmodePp(Session& s) {
+  if (!requireLength(s, 8)) return;
+
   // If current MCU package is none, disable progmode and answer timeout
   if (!s.currentMCUpackage) {
-    s.STKError = s.msgBuffer[0];
-    s.msgLength = 2;
-    s.msgBuffer[1] = STATUS_CMD_TOUT;
+    respondError(s, STATUS_CMD_TOUT);
     return;
   }
 
@@ -63,9 +104,7 @@ void handleEnterProgmodePp(Session& s) {
     frontendHvOff();
     setupHVxP(s, s.currentMCUpackage, false);
     frontendDisconnect();
-    s.STKError = s.msgBuffer[0];
-    s.msgLength = 2;
-    s.msgBuffer[1] = STATUS_CMD_FAILED;
+    respondFailed(s);
     return;
   }
 
@@ -84,8 +123,9 @@ void handleEnterProgmodePp(Session& s) {
   zifWrite(s.HVPP.OE, true);
 
   // 5. Počkáme, kým čip potvrdí pripravenosť (ak RDY pin existuje)
+  //    Entry keeps the legacy 50 ms (5000 x 10 us) wait unchanged.
   uint16_t timeout = 5000;  // 50 ms
-  while(zifRead(s.HVPP.RDY) == false && timeout > 0) {
+  while (zifRead(s.HVPP.RDY) == false && timeout > 0) {
     halDelayUs(10);
     timeout--;
   }
@@ -93,15 +133,15 @@ void handleEnterProgmodePp(Session& s) {
   s.progMode = STK_PROGMODE_HVPP;
 
   // Answer
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
   if (!timeout) {
-    s.msgBuffer[1] = STATUS_RDY_BSY_TOUT;
-    s.STKError = s.msgBuffer[0];
+    respondError(s, STATUS_RDY_BSY_TOUT);
+  } else {
+    respondOk(s);
   }
 }
 
 void handleLeaveProgmodePp(Session& s) {
+  if (!validatePp(s, 1)) return;
   uiTraceLine(s, "EndPP");
   frontendHvOff();
   setupHVxP(s, s.currentMCUpackage, false);
@@ -110,13 +150,13 @@ void handleLeaveProgmodePp(Session& s) {
   s.progMode = STK_PROGMODE_NONE;
 
   s.newClear = true;
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
+  respondOk(s);
 }
 
 void handleChipErasePp(Session& s) {
-  uint8_t  pulseWidth    = s.msgBuffer[1]; //  0 ms
-  uint16_t timeout = 100 * s.msgBuffer[2]; // 10 ms
+  if (!validatePp(s, 3)) return;
+  const uint8_t pulseWidth = s.msgBuffer[1];
+  const uint8_t pollTimeout = s.msgBuffer[2];  // ms
 
   loadCommand(s, 0x80);
   zifWrite(s.HVPP.WR, false);
@@ -124,84 +164,88 @@ void handleChipErasePp(Session& s) {
   else halDelayUs(1);
   zifWrite(s.HVPP.WR, true);
 
-  while(zifRead(s.HVPP.RDY) == false && timeout > 0) {
-    halDelayUs(10);
-    timeout--;
+  if (!ppWaitReady(s, pollTimeout)) {
+    respondError(s, STATUS_RDY_BSY_TOUT);
+    return;
   }
-
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  if (!timeout) {
-    s.msgBuffer[1] = STATUS_RDY_BSY_TOUT;
-    s.STKError = s.msgBuffer[0];
-  }
+  respondOk(s);
 }
 
 void handleProgramFlashPp(Session& s) {
-  uint16_t size = ((uint16_t)s.msgBuffer[1] << 8) | s.msgBuffer[2];
-  uint8_t  mode = s.msgBuffer[3]; // 0xCF
-  /*  Bit Function
-        0   0 = Word mode, 1 = Page mode
-        1-3 Page size Bit 3 2 1
-                          0 0 0   256
-                          0 0 1   2
-                          0 1 0   4
-                          0 1 1   8
-                          1 0 0   16
-                          1 0 1   32
-                          1 1 0   64
-                          1 1 1   128
-        4-5 no function
-        6   1 = Last page sent
-        7   0 = Don't write page, 1 = Write page
-    */
-  uint16_t timeout = 100 * s.msgBuffer[4]; // 20 ms
+  if (!validatePp(s, 5)) return;
+  const uint16_t size = readBe16(s.msgBuffer[1], s.msgBuffer[2]);
+  const uint8_t mode = s.msgBuffer[3];
+  /*
+    Mode bits (STK500v2 / AVR068):
+      0    0 = word mode (unsupported, rejected), 1 = page mode
+      1-3  page size (informational)
+      4-5  no function
+      6    last-page hint (accepted; loadCommand(0x00) is now always sent)
+      7    0 = don't write page, 1 = commit page with WR pulse
+  */
+  const uint8_t pollTimeout = s.msgBuffer[4];  // ms
+
+  // Validation before any pin activity: even size, data present, page mode.
+  if ((size & 0x01) != 0 || size > (uint16_t)(s.msgLength - 5)) {
+    respondFailed(s);
+    return;
+  }
+  if ((mode & 0x01) == 0) {
+    respondFailed(s);  // word mode is not supported
+    return;
+  }
+
+  const uint32_t startAddress = s.STKP_address;
+  bool ready = true;
   uint16_t p = 5;
 
-  if (mode & 0x01) {              // PAGE MODE
-    loadCommand(s, 0x10);
-    for (uint16_t i = 0; i < (size >> 1); i++) {
-      loadAddress(s, (s.STKP_address + i) & 0xFF, false);
-      loadData(s, s.msgBuffer[p++], false);
-      loadData(s, s.msgBuffer[p++], true);
-      zifWrite(s.HVPP.PAGEL, true); // LATCH Data
-      halDelayUs(1);
-      zifWrite(s.HVPP.PAGEL, false);
-    }
-
-    if (mode & 0x80) {           // WRITE PAGE
-      loadAddress(s, (s.STKP_address >> 8) & 0xFF, true);
-      commitWrite(s);                  // negative pulse WR starts programming
-
-      while(zifRead(s.HVPP.RDY) == false && timeout > 0) {
-        halDelayUs(10);
-        timeout--;
-      }
-    }
-
-    s.STKP_address += (size >> 1);
-
-    if (mode & 0x40) {               // Last page programmed
-      loadCommand(s, 0x00);
-    }
+  loadCommand(s, 0x10);
+  for (uint16_t i = 0; i < (size >> 1); i++) {
+    loadAddress(s, (uint8_t)((startAddress + i) & 0xFF), false);
+    loadData(s, s.msgBuffer[p++], false);
+    loadData(s, s.msgBuffer[p++], true);
+    zifWrite(s.HVPP.PAGEL, true); // LATCH Data
+    halDelayUs(1);
+    zifWrite(s.HVPP.PAGEL, false);
   }
 
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  if (!timeout) {
-    s.msgBuffer[1] = STATUS_RDY_BSY_TOUT;
-    s.STKError = s.msgBuffer[0];
+  if (mode & 0x80) {               // WRITE PAGE
+    // Explicit byte-select low before the high-address load / commit.
+    zifWrite(s.HVPP.BS2, false);
+    // Commit high address comes from the page's START address, not from the
+    // post-incremented STKP_address.
+    loadAddress(s, (uint8_t)((startAddress >> 8) & 0xFF), true);
+    commitWrite(s);                // negative WR pulse starts programming
+    ready = ppWaitReady(s, pollTimeout);
   }
+
+  s.STKP_address += (size >> 1);
+
+  // Always leave flash programming mode (ScratchMonkey behavior; the mode
+  // bit 0x40 last-page hint is accepted for compatibility but no longer
+  // gates this command).
+  loadCommand(s, 0x00);
+
+  if (!ready) {
+    respondError(s, STATUS_RDY_BSY_TOUT);
+    return;
+  }
+  respondOk(s);
 }
 
 void handleReadFlashPp(Session& s) {
-  uint16_t size = ((uint16_t)s.msgBuffer[1] << 8) | s.msgBuffer[2];
-  uint16_t p = 2;
+  if (!validatePp(s, 3)) return;
+  const uint16_t size = readBe16(s.msgBuffer[1], s.msgBuffer[2]);
+  if ((size & 0x01) != 0 || size > kPpMaxReadSize) {
+    respondFailed(s);
+    return;
+  }
 
+  uint16_t p = 2;
   for (uint16_t i = 0; i < (size >> 1); i++) {
     loadCommand(s, 0x02);
-    loadAddress(s, (s.STKP_address >> 8) & 0xFF, true);
-    loadAddress(s,  s.STKP_address       & 0xFF, false);
+    loadAddress(s, (uint8_t)((s.STKP_address >> 8) & 0xFF), true);
+    loadAddress(s, (uint8_t)(s.STKP_address & 0xFF), false);
     s.msgBuffer[p++] = readByte(s, false);
     s.msgBuffer[p++] = readByte(s, true);
     s.STKP_address++;
@@ -213,66 +257,67 @@ void handleReadFlashPp(Session& s) {
 }
 
 void handleProgramEepromPp(Session& s) {
-  uint16_t size = ((uint16_t)s.msgBuffer[1] << 8) | s.msgBuffer[2];
-  uint8_t  mode = s.msgBuffer[3]; // 0xC5
-                                                                // bug t26 sends 0xC0
-  /*  Bit Function
-        0   0 = Word mode, 1 = Page mode
-        1-3 Page size Bit 3 2 1
-                          0 0 0   256
-                          0 0 1   2
-                          0 1 0   4
-                          0 1 1   8
-                          1 0 0   16
-                          1 0 1   32
-                          1 1 0   64
-                          1 1 1   128
-        4-5 no function
-        6   1 = Last page sent
-        7   0 = Don't write page, 1 = Write page
-    */
+  if (!validatePp(s, 5)) return;
+  const uint16_t size = readBe16(s.msgBuffer[1], s.msgBuffer[2]);
+  // Mode bits as for flash, but hosts (buggy t26) may send 0xC0: commit bit
+  // set with page-load bit clear. Requiring (page | commit) accepts 0xC0.
+  const uint8_t mode = s.msgBuffer[3];
+  const uint8_t pollTimeout = s.msgBuffer[4];  // ms
 
-  uint16_t timeout = 100 * s.msgBuffer[4]; // 20 ms
+  if (size > (uint16_t)(s.msgLength - 5)) {
+    respondFailed(s);
+    return;
+  }
+  if ((mode & (0x01 | 0x80)) == 0) {
+    respondFailed(s);  // neither page-load nor commit: word mode unsupported
+    return;
+  }
+
+  bool ready = true;
   uint16_t p = 5;
 
-  if (mode & 0x01 || mode & 0x80) {              // PAGE MODE
-    loadCommand(s, 0x11);
-    loadAddress(s, (s.STKP_address >> 8) & 0xFF, true);
-    for (uint16_t i = 0; i < size; i++) {
-      loadAddress(s,  s.STKP_address & 0xFF, false);
-      loadData(s, s.msgBuffer[p++]);
-      zifWrite(s.HVPP.PAGEL, true); // LATCH Data
-      halDelayUs(1);
-      zifWrite(s.HVPP.PAGEL, false);
-      s.STKP_address++;
-    }
-    if (mode & 0x80) {           // WRITE PAGE
-      zifWrite(s.HVPP.BS1, false);
-      commitWrite(s);                  // negative pulse WR starts programming
-
-      while(zifRead(s.HVPP.RDY) == false && timeout > 0) {
-        halDelayUs(10);
-        timeout--;
-      }
-    }
+  loadCommand(s, 0x11);
+  loadAddress(s, (uint8_t)((s.STKP_address >> 8) & 0xFF), true);
+  for (uint16_t i = 0; i < size; i++) {
+    loadAddress(s, (uint8_t)(s.STKP_address & 0xFF), false);
+    loadData(s, s.msgBuffer[p++]);
+    zifWrite(s.HVPP.PAGEL, true); // LATCH Data
+    halDelayUs(1);
+    zifWrite(s.HVPP.PAGEL, false);
+    s.STKP_address++;
   }
 
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  if (!timeout) {
-    s.msgBuffer[1] = STATUS_RDY_BSY_TOUT;
-    s.STKError = s.msgBuffer[0];
+  if (mode & 0x80) {               // WRITE PAGE
+    // Explicit byte-select low before the WR commit pulse.
+    zifWrite(s.HVPP.BS1, false);
+    zifWrite(s.HVPP.BS2, false);
+    commitWrite(s);                // negative WR pulse starts programming
+    ready = ppWaitReady(s, pollTimeout);
   }
+
+  // Always leave EEPROM programming mode.
+  loadCommand(s, 0x00);
+
+  if (!ready) {
+    respondError(s, STATUS_RDY_BSY_TOUT);
+    return;
+  }
+  respondOk(s);
 }
 
 void handleReadEepromPp(Session& s) {
-  uint16_t size = ((uint16_t)s.msgBuffer[1] << 8) | s.msgBuffer[2];
-  uint16_t p = 2;
+  if (!validatePp(s, 3)) return;
+  const uint16_t size = readBe16(s.msgBuffer[1], s.msgBuffer[2]);
+  if (size > kPpMaxReadSize) {
+    respondFailed(s);
+    return;
+  }
 
+  uint16_t p = 2;
   for (uint16_t i = 0; i < size; i++) {
     loadCommand(s, 0x03);
-    loadAddress(s, (s.STKP_address >> 8) & 0xFF, true);
-    loadAddress(s,  s.STKP_address       & 0xFF, false);
+    loadAddress(s, (uint8_t)((s.STKP_address >> 8) & 0xFF), true);
+    loadAddress(s, (uint8_t)(s.STKP_address & 0xFF), false);
     s.msgBuffer[p++] = readByte(s, false);
     s.STKP_address++;
   }
@@ -283,44 +328,59 @@ void handleReadEepromPp(Session& s) {
 }
 
 void handleProgramFusePp(Session& s) {
-  uint8_t fuse           = s.msgBuffer[1];
-  // BS1=0, BS2=0 - low
-  // BS1=1, BS2=0 - high
-  // BS1=0, BS2=1 - extended
-  uint8_t  pulseWidth    = s.msgBuffer[3]; // 0 ms
-  uint16_t timeout = 100 * s.msgBuffer[4]; // 5 ms
+  if (!validatePp(s, 5)) return;
+  const uint8_t fuse = s.msgBuffer[1];  // 0 = low, 1 = high, 2 = extended
+  if (fuse > 2) {
+    respondFailed(s);
+    return;
+  }
+  const uint8_t data = s.msgBuffer[2];
+  const uint8_t pulseWidth = s.msgBuffer[3];
+  const uint8_t pollTimeout = s.msgBuffer[4];  // ms
 
+  /*
+    Write Fuse byte-select (ATmega64A datasheet, BS2/BS1):
+      index 0, Fuse Low  : BS2=0, BS1=0
+      index 1, Fuse High : BS2=0, BS1=1
+      index 2, Fuse Ext  : BS2=1, BS1=0
+    (The read fuse/lock table is different, see handleReadFusePp.)
+  */
   loadCommand(s, 0x40);
-  loadData(s, s.msgBuffer[2]);
+  loadData(s, data);
   zifWrite(s.HVPP.BS1, (fuse & 0x01) == 1);
   zifWrite(s.HVPP.BS2, (fuse & 0x02) == 2);
   commitWrite(s, pulseWidth);
 
-  while(zifRead(s.HVPP.RDY) == false && timeout > 0) {
-    halDelayUs(10);
-    timeout--;
-  }
+  // Datasheet: after a fuse write restore BS1=0 and BS2=0 (explicit writes;
+  // required after high/extended fuse writes, harmless for low).
+  zifWrite(s.HVPP.BS1, false);
+  zifWrite(s.HVPP.BS2, false);
 
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  if (!timeout) {
-    s.msgBuffer[1] = STATUS_RDY_BSY_TOUT;
-    s.STKError = s.msgBuffer[0];
+  if (!ppWaitReady(s, pollTimeout)) {
+    respondError(s, STATUS_RDY_BSY_TOUT);
+    return;
   }
+  respondOk(s);
 }
 
 void handleReadFusePp(Session& s) {
-  uint8_t val = 0;
-  uint8_t fuse = s.msgBuffer[1];    // Address of fuse byte (low, high, ext, ext2)
-  // BS1=0, BS2=0 - low
-  // BS1=1, BS2=1 - high
-  // BS1=0, BS2=1 - extended
-  // BS1=1, BS2=0 - lock
-  // else
+  if (!validatePp(s, 2)) return;
+  const uint8_t fuse = s.msgBuffer[1];  // 0 = low, 1 = high, 2 = extended
+  if (fuse > 2) {
+    respondFailed(s);
+    return;
+  }
 
+  /*
+    Read Fuse / Lock byte-select (ATmega64A datasheet, BS2/BS1):
+      index 0, Fuse Low  : BS2=0, BS1=0
+      index 1, Fuse High : BS2=1, BS1=1
+      index 2, Fuse Ext  : BS2=1, BS1=0
+      Lock bits          : BS2=0, BS1=1 (handleReadLockPp)
+  */
   loadCommand(s, 0x04);
   zifWrite(s.HVPP.BS2, fuse >= 1);
-  val = readByte(s, (fuse & 0x01) == 1);
+  const uint8_t val = readByte(s, (fuse & 0x01) == 1);
 
   s.msgLength = 3;
   s.msgBuffer[1] = STATUS_CMD_OK;
@@ -328,33 +388,31 @@ void handleReadFusePp(Session& s) {
 }
 
 void handleProgramLockPp(Session& s) {
-  uint8_t  pulseWidth    = s.msgBuffer[3]; // 0 ms
-  uint16_t timeout = 100 * s.msgBuffer[4]; // 5 ms
+  if (!validatePp(s, 5)) return;
+  const uint8_t data = s.msgBuffer[2];
+  const uint8_t pulseWidth = s.msgBuffer[3];
+  const uint8_t pollTimeout = s.msgBuffer[4];  // ms
 
   loadCommand(s, 0x20);
-  loadData(s, s.msgBuffer[2]);
+  loadData(s, data);
+  // Explicit byte-select low before the WR commit pulse.
+  zifWrite(s.HVPP.BS1, false);
+  zifWrite(s.HVPP.BS2, false);
   commitWrite(s, pulseWidth);
 
-  while(zifRead(s.HVPP.RDY) == false && timeout > 0) {
-    halDelayUs(10);
-    timeout--;
+  if (!ppWaitReady(s, pollTimeout)) {
+    respondError(s, STATUS_RDY_BSY_TOUT);
+    return;
   }
-
-  s.msgLength = 2;
-  s.msgBuffer[1] = STATUS_CMD_OK;
-  if (!timeout) {
-    s.msgBuffer[1] = STATUS_RDY_BSY_TOUT;
-    s.STKError = s.msgBuffer[0];
-  }
+  respondOk(s);
 }
 
 void handleReadLockPp(Session& s) {
-  uint8_t val = 0;
-  uint8_t fuse = s.msgBuffer[1];    // Address of fuse byte (low, high, ext, ext2)
+  if (!validatePp(s, 2)) return;
 
   loadCommand(s, 0x04);
-  zifWrite(s.HVPP.BS2, false);    // requered if XA1/BS2 same pin
-  val = readByte(s, true);
+  zifWrite(s.HVPP.BS2, false);    // required if XA1/BS2 share a pin
+  const uint8_t val = readByte(s, true);  // BS2=0, BS1=1 selects lock bits
 
   s.msgLength = 3;
   s.msgBuffer[1] = STATUS_CMD_OK;
@@ -362,13 +420,15 @@ void handleReadLockPp(Session& s) {
 }
 
 void handleReadSignaturePp(Session& s) {
-  uint8_t val = 0;
-  loadCommand(s, 0x08);
-  loadAddress(s, s.msgBuffer[1]);
-  val = readByte(s, false);
+  if (!validatePp(s, 2)) return;
+  const uint8_t addr = s.msgBuffer[1];
 
-  if (s.msgBuffer[1] <= 2) {
-    s.signature[s.msgBuffer[1]] = val;      // Store signature
+  loadCommand(s, 0x08);
+  loadAddress(s, addr);
+  const uint8_t val = readByte(s, false);
+
+  if (addr <= 2) {
+    s.signature[addr] = val;      // Store signature
   }
 
   s.msgLength = 3;
@@ -377,10 +437,12 @@ void handleReadSignaturePp(Session& s) {
 }
 
 void handleReadOsccalPp(Session& s) {
-  uint8_t val = 0;
+  if (!validatePp(s, 2)) return;
+  const uint8_t addr = s.msgBuffer[1];
+
   loadCommand(s, 0x08);
-  loadAddress(s, s.msgBuffer[1]);
-  val = readByte(s, true);
+  loadAddress(s, addr);
+  const uint8_t val = readByte(s, true);
 
   s.msgLength = 3;
   s.msgBuffer[1] = STATUS_CMD_OK;

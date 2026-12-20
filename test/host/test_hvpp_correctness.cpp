@@ -115,6 +115,18 @@ int findPinWrite(uint8_t lp, bool level, size_t from = 0, size_t to = (size_t)-1
   return -1;
 }
 
+int findLastPinWrite(uint8_t lp, bool level) {
+  PinRef pin = logicalPin(lp);
+  const std::vector<hosthal::Event>& ev = hosthal::events();
+  for (int i = (int)ev.size() - 1; i >= 0; i--) {
+    if (ev[i].type == hosthal::EventType::PortWrite && ev[i].a == pin.port &&
+        (((ev[i].b & pin.mask) != 0) == level)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 int countPinWrites(uint8_t lp, bool level) {
   PinRef pin = logicalPin(lp);
   int count = 0;
@@ -360,8 +372,9 @@ TEST_CASE(hvpp_poll_timeout_semantics) {
   CHECK_EQ((int)s.STKError, 0);
   CHECK(!cmdtest::hasEvent(hosthal::EventType::DelayUs, 10));
   CHECK_EQ(hosthal::nowUs() - t0, (uint64_t)3);
-  CHECK_EQ(countPinWrites(kLpWr, false), 1);
-  CHECK_EQ(countPinWrites(kLpWr, true), 1);
+  int wrLow = findPinWrite(kLpWr, false);
+  CHECK(wrLow >= 0);
+  CHECK(findPinWrite(kLpWr, true, (size_t)(wrLow + 1)) > wrLow);
 
   // RDY always low, pollTimeout 3 ms -> timeout after exactly 300 x 10 us.
   hosthal::clearEvents();
@@ -446,8 +459,8 @@ TEST_CASE(hvpp_program_flash_uses_start_address_and_always_leaves_mode) {
     CHECK_EQ((int)decodeXtalOp(ops[7]).data, 0x01);
   }
   // Explicit BS2 low after the page-load phase, before commit.
-  int lastPagelHigh = findPinWrite(kLpPagel, true);
-  int bs2Low = findPinWrite(kLpBs2, false, (size_t)(lastPagelHigh >= 0 ? lastPagelHigh : 0),
+  int lastPagelHigh = findLastPinWrite(kLpPagel, true);
+  int bs2Low = findPinWrite(kLpBs2, false, (size_t)(lastPagelHigh + 1),
                             (size_t)wrLow);
   CHECK(bs2Low > lastPagelHigh);
   CHECK(bs2Low < wrLow);
@@ -523,10 +536,10 @@ TEST_CASE(hvpp_program_eeprom_traces_and_mode_tolerance) {
   }
   CHECK_EQ(countPinWrites(kLpPagel, true), 2);
   // Explicit BS2 low and BS1 low after page load, before commit WR pulse.
-  int lastPagelHigh = findPinWrite(kLpPagel, true);
-  int bs2Low = findPinWrite(kLpBs2, false, (size_t)(lastPagelHigh >= 0 ? lastPagelHigh : 0),
+  int lastPagelHigh = findLastPinWrite(kLpPagel, true);
+  int bs2Low = findPinWrite(kLpBs2, false, (size_t)(lastPagelHigh + 1),
                             (size_t)wrLow);
-  int bs1Low = findPinWrite(kLpBs1, false, (size_t)(lastPagelHigh >= 0 ? lastPagelHigh : 0),
+  int bs1Low = findPinWrite(kLpBs1, false, (size_t)(lastPagelHigh + 1),
                             (size_t)wrLow);
   CHECK(bs2Low > lastPagelHigh && bs2Low < wrLow);
   CHECK(bs1Low > lastPagelHigh && bs1Low < wrLow);

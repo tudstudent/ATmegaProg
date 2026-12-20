@@ -2,7 +2,9 @@
   hvpp.cpp
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
-  HVPP low-level bus helpers, moved verbatim from stk500v2.h / avr_setup.h.
+  HVPP low-level bus helpers, moved from stk500v2.h / avr_setup.h.
+  Hardened: readByte waits 1 us after OE low before sampling the data bus,
+  and ppWaitReady() implements the exact-timeout RDY/BSY poll helper.
 */
 
 #include "../hal/hal.h"
@@ -44,6 +46,7 @@ uint8_t readByte(Session& s, bool BS1) {
   dataMode(s, HAL_INPUT);
   zifWrite(s.HVPP.BS1, BS1);
   zifWrite(s.HVPP.OE,  false);
+  halDelayUs(1);          // OE access time: let the target drive the data bus
   uint8_t val = dataRead(s);
   zifWrite(s.HVPP.OE,  true);
   return val;
@@ -81,6 +84,16 @@ void commitWrite(Session& s, uint8_t pulseWidth) {
   if (pulseWidth) halDelayMs(pulseWidth);
   else halDelayUs(1);
   zifWrite(s.HVPP.WR, true);
-  // Wait for RDY pin until the chip finishes writing
-  //while(zifRead(HVPP.RDY) == LOW);
+}
+
+bool ppWaitReady(Session& s, uint8_t pollTimeoutMs) {
+  if (pollTimeoutMs == 0) return true;  // host asked not to poll
+  const uint32_t timeoutUs = (uint32_t)pollTimeoutMs * 1000UL;
+  uint32_t waitedUs = 0;
+  for (;;) {
+    if (zifRead(s.HVPP.RDY)) return true;
+    if (waitedUs >= timeoutUs) return false;
+    halDelayUs(10);
+    waitedUs += 10;
+  }
 }

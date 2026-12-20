@@ -22,22 +22,7 @@
 #include "../hal/ui.h"
 #include "../programmer/session.h"
 #include "commands_internal.h"
-
-namespace {
-
-// Reply [cmd, status] for the current command, keeping msgBuffer[0] as-is.
-void respondStatus(Session& s, uint8_t status) {
-  s.msgLength = 2;
-  s.msgBuffer[1] = status;
-}
-
-// Command failed: latch STKError to the command byte and reply STATUS_CMD_FAILED.
-void respondFailed(Session& s) {
-  s.STKError = s.msgBuffer[0];
-  respondStatus(s, STATUS_CMD_FAILED);
-}
-
-}  // namespace
+#include "respond.h"
 
 void handleSignOn(Session& s) {
   s.STKError = 0;
