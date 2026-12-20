@@ -5,7 +5,7 @@
     1 = ATMEGAPROG_FRONTEND_SHIELD       stock ATmegaProg Mega 2560 shield/ZIF40/4053
     2 = ATMEGAPROG_FRONTEND_BARE_MEGA2560 bare Mega 2560 direct-wired fixture with
                                           HVPP/ISP/HVSP/TPI/PDI headers and external
-                                          target VCC from GPP CH2
+                                          target VCC from external supply
 
   Override with -DATMEGAPROG_FRONTEND=1 or -DATMEGAPROG_FRONTEND=2
   (PlatformIO does this per environment; Arduino IDE users can edit the default below).

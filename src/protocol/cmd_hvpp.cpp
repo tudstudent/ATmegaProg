@@ -19,7 +19,7 @@
     on entry.
   - ENTER_PP timing: powerOffDelay ms is honored only on frontends that
     switch target VCC (g_frontendCaps.drivesVcc: VCC explicitly low, delay,
-    VCC high; skipped on bare where GPP supplies VCC permanently); stabDelay
+    VCC high; skipped on bare where external supply provides VCC permanently); stabDelay
     ms is added after the always-kept 100 us stabilization. progModeDelay and
     toggleVtg are parsed/stored only (unused, as in ScratchMonkey).
   - LEAVE_PP honors resetDelayMs (body byte 2) when msgLength >= 3; short
@@ -113,7 +113,7 @@ void handleEnterProgmodePp(Session& s) {
   // 2. Target power sequencing with RESET held low first.
   //    Shield (drivesVcc): explicitly drive VCC pins low, wait powerOffDelay
   //    (ms) if nonzero, then turn VCC on.
-  //    Bare fixture: VCC is supplied permanently by GPP CH2 and cannot be
+  //    Bare fixture: VCC is supplied permanently by the external target supply and cannot be
   //    switched off, so both the VCC writes and the powerOffDelay are skipped;
   //    frontendResetLow() drives D40 high to sink RESET.
   frontendResetLow(s.currentMCU.RESET, true);

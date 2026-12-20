@@ -6,7 +6,7 @@
   Available on both frontends: shield uses ZIF HVSP packages (e.g. package 4),
   bare uses its direct HVSP header profiles (ATMEGAPROG_BARE_HVSP_PACKAGE:
   12 = 8-pin ATtiny25/45/85 default, 13 = 14-pin ATtiny24/44/84) with external
-  target VCC from GPP CH2 and RESET via the D39/D40 reset-driver output.
+  target VCC from external supply and RESET via the D39/D40 reset-driver output.
 
   Hardened rules:
   - ENTER (0x30/0x3D) is not session-gated; it validates length >= 9 before

@@ -92,7 +92,7 @@ TEST_CASE(hvpp_enter_timing_bare_skips_poweroff_honors_stab) {
   CHECK_EQ((int)s.STKP_resetDelayUs, 5);
 
   const std::vector<hosthal::Event>& ev = hosthal::events();
-  // Bare cannot switch VCC (GPP CH2): powerOffDelay is skipped, no VCC
+  // Bare cannot switch VCC (external supply): powerOffDelay is skipped, no VCC
   // toggle; progModeDelay/toggleVtg are parsed but unused.
   CHECK_EQ(findDelayMs(7), -1);
   CHECK_EQ(findDelayMs(9), -1);

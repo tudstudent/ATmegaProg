@@ -5,7 +5,7 @@
   Bare Mega 2560 direct-wired frontend: capability descriptor and frontend
   hooks (reset-low sink D40/PG1, 12 V switch D39/PG2, non-overlapping dead
   time). All protocol engines (ISP, HVPP, HVSP, TPI, PDI/XPROG) are compiled
-  and dispatched; target VCC is always external (GPP CH2) and never driven by
+  and dispatched; target VCC is always external and never driven by
   the Mega. Uses HAL only.
 */
 
@@ -21,7 +21,7 @@ const FrontendCaps g_frontendCaps = {
   true,   // hasHvpp         ATmega64A fixture D22-D40
   false,  // hasZif          no ZIF socket / no package power switching
   true,   // hasIdc06        direct D50-D53 ISP header uses IDC06 path
-  false,  // drivesVcc       GPP CH2 supplies target VDD; VCC logical 19 is no-op
+  false,  // drivesVcc       external supply provides target VDD; VCC logical 19 is no-op
   false,  // hasHvFaultSense no VPP_CSENSE divider on bare fixture
   false,  // hasUi
   false,  // hasClockOut

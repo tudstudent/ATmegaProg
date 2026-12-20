@@ -279,7 +279,7 @@ TEST_CASE(package_db_bare_hvsp_profiles_12_and_13) {
     CHECK_EQ((int)s.currentMCU.size, 40);
     CHECK_EQ((int)s.currentMCU.GND1, 20);   // placeholder (hardwired)
     CHECK_EQ((int)s.currentMCU.GND2, 0);
-    CHECK_EQ((int)s.currentMCU.VCC1, 19);   // placeholder (external GPP)
+    CHECK_EQ((int)s.currentMCU.VCC1, 19);   // placeholder (external supply)
     CHECK_EQ((int)s.currentMCU.VCC2, 0);
     CHECK_EQ((int)s.currentMCU.HVPP, 18);
     CHECK_EQ((int)s.currentMCU.RESET, 18);

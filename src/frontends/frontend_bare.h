@@ -5,7 +5,7 @@
   Bare Arduino Mega 2560 direct-wired frontend for all protocol engines:
   HVPP (ATmega64A fixture), ISP (direct header), XPROG/TPI, XPROG/PDI/XMEGA
   and HVSP (direct headers). No ZIF socket, 4053, OLED or keys are needed;
-  target VCC is ALWAYS supplied externally (GPP CH2, per-target voltage) and
+  target VCC is ALWAYS supplied externally (per-target voltage) and
   never driven by the Mega.
 
   Logical pin map (1..40 are the IDs used by packageTable/HVxPpinsTable and
@@ -22,7 +22,7 @@
     16     RDY/BSY         -> D30      = PC7 (input)       HVPP
     17     XTAL1           -> D38      = PD7               HVPP
     18     RESET (HVPP/HVSP placeholder; actual reset goes through D39/D40)
-    19     VCC placeholder (no-op; external GPP CH2 target VDD; XPROG VCC)
+    19     VCC placeholder (no-op; external target VDD supply; XPROG VCC)
     20     GND placeholder (no-op; common ground hardwired; XPROG GND)
     21     XPROG_CLK       -> D41      = PG0               TPI/PDI (TPICLK/PDI_CLK)
     22     XPROG_DATA      -> D42      = PL7               TPI/PDI (TPIDATA/PDI_DATA, half-duplex)

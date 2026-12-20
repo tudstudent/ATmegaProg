@@ -41,7 +41,7 @@ static const AVRPackage packageTable[] PROGMEM = {
 // Bare Mega 2560 direct-wired fixture profile (frontend_bare.h logical pins)
 // size=40 so getOffsetPin() leaves logical pin IDs unchanged.
 // GND1=20, VCC1=19 are logical placeholders ignored by frontend_bare.h
-// (VDD is supplied by GPP CH2; GND is hardwired).
+// (VDD is supplied externally; GND is hardwired).
 // HVPP=18/RESET=18 logical placeholder, XTAL=17.
   { 40,   20,   0 ,   19,   0 ,   18,   18,   0 ,   0 ,   0 ,   17,   0 },  // 10 ATmega64A bare fixture (Phase B/C)
 
@@ -55,7 +55,7 @@ static const AVRPackage packageTable[] PROGMEM = {
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
 // Bare HVSP direct-header profiles (frontend_bare.h logical pins). size=40
 // keeps logical IDs unchanged. VCC1=19 and GND1=20 are no-op placeholders
-// (target VCC comes from external GPP CH2; GND is hardwired); HVPP=18/RESET=18
+// (target VCC comes from external supply; GND is hardwired); HVPP=18/RESET=18
 // are placeholders because the actual HV/reset is the external D39/D40 reset
 // driver on HVPP_Reset, which must be jumpered to the HVSP target RESET pin.
 // Profile selected at compile time by ATMEGAPROG_BARE_HVSP_PACKAGE (config.h).
