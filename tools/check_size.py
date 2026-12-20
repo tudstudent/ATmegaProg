@@ -8,11 +8,13 @@ executed first. Offline, standard library only.
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
     shield         40,410 B flash / 1,825 B RAM (see BASELINE_HISTORY)
-    bare_atmega64a 11,216 B flash /   607 B RAM (see BASELINE_HISTORY)
+    bare_atmega64a 20,748 B flash /   617 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
-shield ELF keeps its U8g2 UI, signature table and Timer2 ISR.
+shield ELF keeps its U8g2 UI, signature table and Timer2 ISR. The bare
+frontend now enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/XPROG), so
+only truly absent UI/menu symbols remain forbidden there.
 
 Exit codes: 0 = pass, 1 = budget/symbol violation, 2 = build/tool error.
 """
@@ -70,6 +72,16 @@ TOLERANCE_DEFAULT = 0.05
 #     (new limit int(40410*1.05) = 42430 B). Shield RAM 1880 <= 1916 unchanged.
 #     Bare flash drops 9356 -> 7322 (-2034 B, HVSP compiled out) and bare RAM
 #     608 <= 637, both still within old baselines.
+#   feature/bare-all-protocols:     bare flash baseline 11216 -> 20748 (+9532 B
+#     over the old baseline; +13426 B over the previous actual 7322 B) and bare
+#     RAM baseline 607 -> 617 (+10 B). The bare direct-wired frontend now
+#     compiles/links all protocol engines (ISP, HVSP, XPROG wrapper, TPI,
+#     PDI/XMEGA) and dispatches them, adds the bare pin map and the bare HVSP
+#     package/HVxP profiles 12/13, and no longer compiles those engines out.
+#     Old +5% limits were 11776 B flash / 637 B RAM; new limits are
+#     int(20748*1.05) = 21785 B flash and int(617*1.05) = 647 B RAM. Shield is
+#     unchanged at 40410 B flash / 1880 B RAM (bare-only profiles are
+#     conditionally compiled for the bare frontend).
 ENVS = {
     "shield": {
         "baseline_flash": 40410,  # updated from 37470 in fix/hvsp-completeness (see BASELINE_HISTORY)
@@ -80,46 +92,17 @@ ENVS = {
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 11216,  # updated from 10338 in fix/hvpp-command-correctness (see BASELINE_HISTORY)
-        "baseline_ram": 607,  # updated from 570 in fix/general-params-and-compat (see BASELINE_HISTORY)
+        "baseline_flash": 20748,  # updated from 11216 in feature/bare-all-protocols (see BASELINE_HISTORY)
+        "baseline_ram": 617,  # updated from 607 in feature/bare-all-protocols (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [
+            # Bare has no OLED/keys/LED UI, ZIF signature detection or Timer2
+            # clock output; all protocol engines (ISP/HVPP/HVSP/TPI/PDI/XPROG)
+            # are now linked on bare and are therefore NOT forbidden.
             "u8g2", "U8G2", "u8x8", r"\bdisplay\b", r"\bWire\b", "TwoWire", r"\btwi_",
             "signatureTable", "TIMER2_COMPA_vect", "__vector_39", r"\bfindDevice\b",
             r"\bdetectMCUsize\b",
-            # ISP and bit-banged SPI are compiled for the shield frontend only;
-            # the bare HVPP-only build must not link them (names verified with
-            # avr-nm -C on the shield ELF, absent from the bare ELF).
-            "spi_transaction", "spi_transfer", "ispLoadExtendedAddress",
-            "ispPollReady", "BitBangedSPI", "virtualSpi",
-            # XPROG wrapper and TPI engine are compiled for the shield
-            # frontend only; the bare HVPP-only build must not link them
-            # (names verified with avr-nm -C on the shield ELF, absent from
-            # the bare ELF).
-            "handleXprog", "cmd_xprog", "tpiEnter", "tpiLeave", "tpiErase",
-            "tpiWriteMemory", "tpiReadMemory", "tpiSendBit", "tpiReadBit",
-            "tpiSendByte", "tpiReadByte", "tpiPollNvmReady", "tpiSetPointer",
-            "tpiSetNvmCommand", "kTpiNvmKey",
-            # PDI physical layer and XMEGA NVM engine are compiled for the
-            # shield frontend only; the bare HVPP-only build must not link
-            # them (names verified with avr-nm -C on the shield ELF, absent
-            # from the bare ELF).
-            "pdiEnablePhysical", "pdiDisablePins", "pdiSendByte",
-            "pdiReceiveByte", "pdiTxBit", "pdiRxBit", "waitPdiNvmBusReady",
-            "xmegaEnter", "xmegaLeave", "xmegaErase", "xmegaWriteMemory",
-            "xmegaReadMemory", "xmegaCrc",
-            # HVSP helpers/handlers are compiled for the shield frontend
-            # only; the bare HVPP-only build must not link them (names
-            # verified with avr-nm -C on the shield ELF, absent from bare).
-            "doubleTransfer", "toggleSCI", "hvspWaitReady", "validateHvsp",
-            "handleEnterProgmodeHvsp", "handleLeaveProgmodeHvsp",
-            "handleChipEraseHvsp", "handleProgramFlashHvsp",
-            "handleReadFlashHvsp", "handleProgramEepromHvsp",
-            "handleReadEepromHvsp", "handleProgramFuseHvsp",
-            "handleReadFuseHvsp", "handleProgramLockHvsp",
-            "handleReadLockHvsp", "handleReadSignatureHvsp",
-            "handleReadOsccalHvsp",
         ],
         "required_symbols": ["packageTable", "HVxPpinsTable"],
     },
