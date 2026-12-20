@@ -46,6 +46,20 @@
 #define XPROG_PIN_RESET 4
 #define XPROG_PIN_GND   40
 
+/*
+  Passive JTAG header mapped to fixed logical ZIF40 positions (see
+  docs/hardware/jtag_adapter.md): ZIF pin 5 = TCK (PF5), 6 = TMS (PF6),
+  7 = TDI (PF7), 8 = TDO (PK0, input), 40 = GND (PB0). ZIF pin 1 (VCC) is
+  forced to input/high-Z by the JTAG engine and is NEVER driven: supply the
+  target from an external supply at its own voltage (3.3 V for XMEGA).
+*/
+#define JTAG_PIN_TCK 5
+#define JTAG_PIN_TMS 6
+#define JTAG_PIN_TDI 7
+#define JTAG_PIN_TDO 8
+#define JTAG_PIN_GND 40
+#define JTAG_PIN_VCC 1
+
 // PROGMODE_ISP External IDC6 Connector
 #define IDC06_PIN_RESET 41  // 53; // PB0
 #define IDC06_PIN_MOSI  43  // 51; // PB2

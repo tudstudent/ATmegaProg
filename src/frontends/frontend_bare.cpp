@@ -27,7 +27,8 @@ const FrontendCaps g_frontendCaps = {
   false,  // hasClockOut
   true,   // hasTpi          XPROG header D41/D42/D43, external VCC
   true,   // hasPdi          XPROG header D41/D42, external 3.3 V + level shift
-  true    // hasUpdi         XPROG header DATA D42 only, external target VCC
+  true,   // hasUpdi         XPROG header DATA D42 only, external target VCC
+  true    // hasJtag         direct header D4/D5/D6/D7 = TCK/TMS/TDI/TDO, external VCC
 };
 
 // Release all extended protocol pins (D41-D53 and A8/A9) to inputs low,
@@ -49,6 +50,17 @@ static void releaseExtendedPins() {
                                    (1u << BARE_BIT_PB2) | (1u << BARE_BIT_PB3));
   halDdrSet(HAL_PORTB, halDdrGet(HAL_PORTB) & ~pbMask);
   halPortSet(HAL_PORTB, halPortGet(HAL_PORTB) & ~pbMask);
+
+  // Direct-wire JTAG header D4/D5/D6/D7: TCK=PG5, TMS=PE3, TDI=PH3, TDO=PH4.
+  const uint8_t pgMask = (uint8_t)(1u << BARE_BIT_PG5);
+  halDdrSet(HAL_PORTG, halDdrGet(HAL_PORTG) & ~pgMask);
+  halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) & ~pgMask);
+  const uint8_t peMask = (uint8_t)(1u << BARE_BIT_PE3);
+  halDdrSet(HAL_PORTE, halDdrGet(HAL_PORTE) & ~peMask);
+  halPortSet(HAL_PORTE, halPortGet(HAL_PORTE) & ~peMask);
+  const uint8_t phMask = (uint8_t)((1u << BARE_BIT_PH3) | (1u << BARE_BIT_PH4));
+  halDdrSet(HAL_PORTH, halDdrGet(HAL_PORTH) & ~phMask);
+  halPortSet(HAL_PORTH, halPortGet(HAL_PORTH) & ~phMask);
 }
 
 // --- frontend hooks ---------------------------------------------------------

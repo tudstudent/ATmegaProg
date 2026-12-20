@@ -40,14 +40,20 @@
     36     HVSP_PEN1       -> D49      = PL0               HVSP direct header (14-pin profile 13)
     37     HVSP_PEN2       -> A8/D62   = PK0               HVSP direct header (14-pin profile 13)
     38     HVSP_PEN3       -> A9/D63   = PK1 (reserved/future)
+    41     JTAG_TCK        -> D4       = PG5               direct JTAG header
+    42     JTAG_TMS        -> D5       = PE3               direct JTAG header
+    43     JTAG_TDI        -> D6       = PH3               direct JTAG header
+    44     JTAG_TDO        -> D7       = PH4 (input)       direct JTAG header
 
   XPROG adapter macros (same names as frontend_shield.h):
     XPROG_PIN_VCC=19, XPROG_PIN_GND=20 are no-op placeholders: the bare board
-    never switches XMEGA/TPI/UPDI VCC or grounds the target; both are hardwired
-    to the external supply/common ground. XPROG_PIN_CLK=21, DATA=22, RESET=23
-    map to D41/D42/D43. UPDI uses only DATA D42 with external target VCC; TPI
-    targets accept external 5 V; XMEGA PDI targets require external 3.3 V and
-    a level-safe adapter (see docs/hardware/bare_all_protocols_wiring.md).
+    never switches XMEGA/TPI/UPDI/JTAG VCC or grounds the target; both are
+    hardwired to the external supply/common ground. XPROG_PIN_CLK=21, DATA=22,
+    RESET=23 map to D41/D42/D43. UPDI uses only DATA D42 with external target
+    VCC; TPI targets accept external 5 V; XMEGA PDI targets require external
+    3.3 V and a level-safe adapter (see docs/hardware/bare_all_protocols_wiring.md
+    and docs/hardware/jtag_adapter.md). JTAG uses direct D4-D7 (logical 41-44)
+    with JTAG_PIN_VCC/GND mapped to the same no-op placeholders.
 
   Reset frontend (external circuit, shared by HVPP and HVSP targets):
     D39 = PG2 : 12 V high-side switch enable, active HIGH (Q2 IRLZ44N drives
@@ -92,6 +98,21 @@
 #define XPROG_PIN_DATA  22
 #define XPROG_PIN_RESET 23
 #define XPROG_PIN_GND   20
+
+// Direct-wire JTAG header on spare Mega 2560 pins D4-D7:
+//   TCK=D4 (PG5), TMS=D5 (PE3), TDI=D6 (PH3), TDO=D7 (PH4, input).
+// GND/VCC are placeholders (common ground hardwired; target VCC external and
+// never driven by the Mega), so JTAG uses the same pin-safety model as PDI.
+#define BARE_LP_JTAG_TCK 41
+#define BARE_LP_JTAG_TMS 42
+#define BARE_LP_JTAG_TDI 43
+#define BARE_LP_JTAG_TDO 44
+#define JTAG_PIN_TCK BARE_LP_JTAG_TCK
+#define JTAG_PIN_TMS BARE_LP_JTAG_TMS
+#define JTAG_PIN_TDI BARE_LP_JTAG_TDI
+#define JTAG_PIN_TDO BARE_LP_JTAG_TDO
+#define JTAG_PIN_GND XPROG_PIN_GND
+#define JTAG_PIN_VCC XPROG_PIN_VCC
 
 // Logical pin IDs
 #define BARE_LP_DATA0   1
@@ -141,9 +162,13 @@
 #define BARE_BIT_PC6  6
 #define BARE_BIT_PC7  7
 #define BARE_BIT_PD7  7
+#define BARE_BIT_PE3  3
 #define BARE_BIT_PG0  0
 #define BARE_BIT_PG1  1
 #define BARE_BIT_PG2  2
+#define BARE_BIT_PG5  5
+#define BARE_BIT_PH3  3
+#define BARE_BIT_PH4  4
 #define BARE_BIT_PK0  0
 #define BARE_BIT_PK1  1
 #define BARE_BIT_PB0  0
@@ -197,6 +222,11 @@ inline bool barePinMap(uint8_t pinIdx, uint8_t& port, uint8_t& mask) {
     case BARE_LP_HVSP_PEN1: port = HAL_PORTL; mask = (1u << BARE_BIT_PL0); return true;
     case BARE_LP_HVSP_PEN2: port = HAL_PORTK; mask = (1u << BARE_BIT_PK0); return true;
     case BARE_LP_HVSP_PEN3: port = HAL_PORTK; mask = (1u << BARE_BIT_PK1); return true;
+
+    case BARE_LP_JTAG_TCK: port = HAL_PORTG; mask = (1u << BARE_BIT_PG5); return true;
+    case BARE_LP_JTAG_TMS: port = HAL_PORTE; mask = (1u << BARE_BIT_PE3); return true;
+    case BARE_LP_JTAG_TDI: port = HAL_PORTH; mask = (1u << BARE_BIT_PH3); return true;
+    case BARE_LP_JTAG_TDO: port = HAL_PORTH; mask = (1u << BARE_BIT_PH4); return true;
     default: return false;
   }
 }
