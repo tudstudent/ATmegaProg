@@ -303,12 +303,14 @@ const AVRDevice signatureTable[] PROGMEM = {
   // ATtiny 102 / 104 (TPI)
   {0x90, 0x0C, 8 , 0 , "ATtiny102"      },  // SO8 - is being prepared
   {0x90, 0x0B, 9 , 0 , "ATtiny104"      },  // SO14
-  // 0x1E 0x8F 0x0A ATtiny4   // SOT23-6
-  // 0x1E 0x8F 0x09 ATtiny5 
-  // 0x1E 0x90 0x08 ATtiny9 
-  // 0x1E 0x90 0x03 ATtiny10 
-  // 0x1E 0x91 0x0F ATtiny20  // SO14, TSSOP14
-  // 0x1E 0x92 0x0E ATtiny40  // SO20, TSSOP20
+
+  // ATtiny 4 / 5 / 9 / 10 / 20 / 40 (TPI, XPROG adapter profile 11)
+  {0x8F, 0x0A, 11, 0 , "ATtiny4"        },  // SOT23-6
+  {0x8F, 0x09, 11, 0 , "ATtiny5"        },  // SOT23-6
+  {0x90, 0x08, 11, 0 , "ATtiny9"        },  // SOT23-6
+  {0x90, 0x03, 11, 0 , "ATtiny10"       },  // SOT23-6
+  {0x91, 0x0F, 11, 0 , "ATtiny20"       },  // SO14, TSSOP14
+  {0x92, 0x0E, 11, 0 , "ATtiny40"       },  // SO20, TSSOP20
   
   // Logic Green parts
   {0x93, 0x0F, 1 , 0 , "LGT8F88P"       },  // same as ATmega88P

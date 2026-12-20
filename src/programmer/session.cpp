@@ -14,7 +14,9 @@
     PARAM_OSC_CMATCH_VAL = 80, PARAM_SCK_DURATION_VAL = 4,
     PARAM_RESET_POLARITY_VAL = 1, PARAM_CONTROLLER_INIT_VAL = 0,
     PARAM_DISCHARGEDELAY_VAL = 0, statusLedMask = 0,
-    controlStack = {0}, controlStackLoaded = false, xprogMode = 0
+    controlStack = {0}, controlStackLoaded = false, xprogMode = 0,
+    xprogNvmBase = 0x010001C0, xprogEepPageSize = 32,
+    xprogNvmCmdReg = 0x33, xprogNvmCsrReg = 0x32,
     ZIF40_PIN_* = 0, targetISP = false (ZIF40), ispLimpStep = 0, STKError = 0,
     progMode = STK_PROGMODE_NONE, signature = {0,0,0}, newClear = true,
     STKdump = false, viewMode = 0, currentMCU = {0}, currentMCUpackage = 0,
@@ -31,4 +33,8 @@ void sessionInitDefaults(Session& s) {
   s.PARAM_CONTROLLER_INIT_VAL = 0;
   s.targetISP = false;   // ZIF40
   s.newClear = true;
+  s.xprogNvmBase = 0x010001C0;
+  s.xprogEepPageSize = 32;
+  s.xprogNvmCmdReg = 0x33;
+  s.xprogNvmCsrReg = 0x32;
 }

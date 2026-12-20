@@ -33,6 +33,7 @@ CORE_FILES := \
 	protocol/parser.cpp \
 	protocol/commands.cpp \
 	protocol/cmd_general.cpp \
+	protocol/cmd_xprog.cpp \
 	protocol/cmd_isp.cpp \
 	protocol/cmd_hvpp.cpp \
 	protocol/cmd_hvsp.cpp \
@@ -42,6 +43,7 @@ CORE_FILES := \
 	targets/hvsp.cpp \
 	targets/isp.cpp \
 	targets/bitbang_spi.cpp \
+	targets/tpi.cpp \
 	frontends/frontend_bare.cpp \
 	frontends/frontend_shield.cpp
 

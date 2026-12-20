@@ -1,0 +1,173 @@
+/*
+  cmd_xprog.cpp
+  part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
+
+  Shared XPROG wrapper: CMD_XPROG_SETMODE (0x51), CMD_XPROG (0x50) framing,
+  protocol-level SET_PARAM, and dispatch to the TPI engine (targets/tpi.cpp).
+  Compiled for the shield frontend only; the bare HVPP-only build rejects
+  0x50/0x51 in commands.cpp without linking any XPROG/TPI code.
+
+  Responses use STK500v2 XPROG framing:
+    [0x50, subcmd, xprog_status, data...]
+  where xprog_status is XPRG_ERR_OK/FAILED/TIMEOUT (V2commands.h).
+  PDI mode is accepted by SETMODE, but the PDI engine arrives in the next
+  branch: all PDI subcommands except shared SET_PARAM return XPRG_ERR_FAILED.
+*/
+
+#include "../config.h"
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+
+#include "../V2commands.h"
+#include "../frontends/frontend.h"
+#include "../programmer/session.h"
+#include "../targets/tpi.h"
+#include "commands_internal.h"
+#include "respond.h"
+
+namespace {
+
+void respondXprog(Session& s, uint8_t subcmd, uint8_t status,
+                  uint16_t dataLen = 0) {
+  s.msgBuffer[0] = CMD_XPROG;
+  s.msgBuffer[1] = subcmd;
+  s.msgBuffer[2] = status;
+  s.msgLength = (uint16_t)(3 + dataLen);
+}
+
+uint32_t readBe32(const uint8_t* p) {
+  return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+         ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+uint16_t readBe16(const uint8_t* p) {
+  return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
+}
+
+// XPRG_CMD_SET_PARAM (shared protocol-level, any mode). Validates the full
+// parameter length before storing anything; unknown/truncated -> FAILED.
+uint8_t handleXprogSetParam(Session& s) {
+  if (s.msgLength < 3) return XPRG_ERR_FAILED;
+  const uint8_t param = s.msgBuffer[2];
+  // Exact XPROG body length per parameter: cmd, subcmd, param, value bytes.
+  switch (param) {
+    case XPRG_PARAM_NVMBASE:
+      if (s.msgLength != 7) return XPRG_ERR_FAILED;
+      s.xprogNvmBase = readBe32(&s.msgBuffer[3]);
+      return XPRG_ERR_OK;
+    case XPRG_PARAM_EEPPAGESIZE:
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      s.xprogEepPageSize = readBe16(&s.msgBuffer[3]);
+      return XPRG_ERR_OK;
+    case XPRG_PARAM_NVMCMD_ADDR:
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      s.xprogNvmCmdReg = s.msgBuffer[3];
+      return XPRG_ERR_OK;
+    case XPRG_PARAM_NVMCSR_ADDR:
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      s.xprogNvmCsrReg = s.msgBuffer[3];
+      return XPRG_ERR_OK;
+    case XPRG_PARAM_UNKNOWN_1:
+      // AVR Studio sends 2 bytes; accepted and ignored.
+      return s.msgLength == 5 ? XPRG_ERR_OK : XPRG_ERR_FAILED;
+    default:
+      return XPRG_ERR_FAILED;
+  }
+}
+
+// TPI subcommands. Fixed-length requests validate before any pin activity;
+// ERASE/WRITE_MEM/READ_MEM additionally require an active TPI session.
+uint8_t handleTpiSubcmd(Session& s, uint8_t subcmd) {
+  switch (subcmd) {
+    case XPRG_CMD_ENTER_PROGMODE:
+      return tpiEnter(s);
+
+    case XPRG_CMD_LEAVE_PROGMODE:
+      tpiLeave(s);
+      return XPRG_ERR_OK;
+
+    case XPRG_CMD_CRC:
+      return XPRG_ERR_FAILED;  // TPI has no CRC command
+
+    case XPRG_CMD_ERASE: {
+      if (s.msgLength < 7) return XPRG_ERR_FAILED;
+      const uint8_t eraseType = s.msgBuffer[2];
+      const uint32_t address = readBe32(&s.msgBuffer[3]);
+      if (s.progMode != STK_PROGMODE_TPI) return XPRG_ERR_FAILED;
+      return tpiErase(s, eraseType, address);
+    }
+
+    case XPRG_CMD_WRITE_MEM: {
+      // [0x50, 0x04, memType, writeMode, addr4, len2, data[len]]
+      if (s.msgLength < 10) return XPRG_ERR_FAILED;
+      const uint32_t address = readBe32(&s.msgBuffer[4]);
+      const uint16_t len = readBe16(&s.msgBuffer[8]);
+      if (len > 256 || (len & 1) != 0) return XPRG_ERR_FAILED;
+      if ((uint16_t)(10 + len) > s.msgLength) return XPRG_ERR_FAILED;
+      if (s.progMode != STK_PROGMODE_TPI) return XPRG_ERR_FAILED;
+      return tpiWriteMemory(s, address, &s.msgBuffer[10], len);
+    }
+
+    case XPRG_CMD_READ_MEM: {
+      // [0x50, 0x05, memType, addr4, len2]
+      if (s.msgLength < 9) return XPRG_ERR_FAILED;
+      const uint32_t address = readBe32(&s.msgBuffer[3]);
+      const uint16_t len = readBe16(&s.msgBuffer[7]);
+      if (len > 256) return XPRG_ERR_FAILED;
+      if (s.progMode != STK_PROGMODE_TPI) return XPRG_ERR_FAILED;
+      // Response data overwrites the request in place after all fields were
+      // read; tpiReadMemory no longer touches msgBuffer.
+      const uint8_t err = tpiReadMemory(s, address, &s.msgBuffer[3], len);
+      if (err != XPRG_ERR_OK) return err;
+      s.msgBuffer[0] = CMD_XPROG;
+      s.msgBuffer[1] = subcmd;
+      s.msgBuffer[2] = XPRG_ERR_OK;
+      s.msgLength = (uint16_t)(3 + len);
+      return XPRG_ERR_OK;
+    }
+
+    default:
+      return XPRG_ERR_FAILED;
+  }
+}
+
+}  // namespace
+
+void handleXprogSetMode(Session& s) {
+  // Body: [0x51, mode, ...]. Accepts PDI (0) and TPI (2); JTAG and others
+  // are rejected with STATUS_CMD_FAILED + STKError, mode unchanged.
+  if (s.msgLength < 2) {
+    respondFailed(s);
+    return;
+  }
+  const uint8_t mode = s.msgBuffer[1];
+  if (mode != XPRG_MODE_PDI && mode != XPRG_MODE_TPI) {
+    respondFailed(s);
+    return;
+  }
+  s.xprogMode = mode;
+  respondStatus(s, STATUS_CMD_OK);
+}
+
+void handleXprog(Session& s) {
+  // Body: [0x50, subcmd, ...]. Missing subcommand echoes 0 with FAILED.
+  if (s.msgLength < 2) {
+    respondXprog(s, 0, XPRG_ERR_FAILED);
+    return;
+  }
+  const uint8_t subcmd = s.msgBuffer[1];
+  if (subcmd == XPRG_CMD_SET_PARAM) {
+    respondXprog(s, subcmd, handleXprogSetParam(s));
+    return;
+  }
+  if (s.xprogMode != XPRG_MODE_TPI) {
+    // PDI engine next branch; JTAG/other modes unsupported.
+    respondXprog(s, subcmd, XPRG_ERR_FAILED);
+    return;
+  }
+  const uint8_t status = handleTpiSubcmd(s, subcmd);
+  if (subcmd == XPRG_CMD_READ_MEM && status == XPRG_ERR_OK) return;  // framed
+  respondXprog(s, subcmd, status);
+}
+
+#endif /* ATMEGAPROG_FRONTEND_SHIELD */

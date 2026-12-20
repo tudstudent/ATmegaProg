@@ -30,8 +30,17 @@ bool stk500v2Commands(Session& s) {
     case CMD_FIRMWARE_UPGRADE:        handleFirmwareUpgrade(s); return true;
     case CMD_SET_CONTROL_STACK:       handleSetControlStack(s); return true;
 
-    // XPROG commands (CMD_XPROG 0x50 stays unknown until the TPI branch)
+    // XPROG commands (0x50/0x51): shield frontend only; the bare HVPP-only
+    // build rejects them cleanly without linking any XPROG/TPI code.
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+    case CMD_XPROG:                   handleXprog(s); return true;
     case CMD_XPROG_SETMODE:           handleXprogSetMode(s); return true;
+#else
+    case CMD_XPROG:
+    case CMD_XPROG_SETMODE:
+      respondFailed(s);
+      return true;
+#endif
 
     // ISP commands 0x10-0x1D. Implemented only on the shield frontend; the
     // bare HVPP-only build rejects all of them cleanly without linking ISP or

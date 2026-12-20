@@ -43,7 +43,13 @@ static const AVRPackage packageTable[] PROGMEM = {
 // GND1=20, VCC1=19 are logical placeholders ignored by frontend_bare.h
 // (VDD is supplied by GPP CH2; GND is hardwired).
 // HVPP=18/RESET=18 logical placeholder, XTAL=17.
-  { 40,   20,   0 ,   19,   0 ,   18,   18,   0 ,   0 ,   0 ,   17,   0 }   // 10 ATmega64A bare fixture (Phase B/C)
+  { 40,   20,   0 ,   19,   0 ,   18,   18,   0 ,   0 ,   0 ,   17,   0 },  // 10 ATmega64A bare fixture (Phase B/C)
+
+// XPROG adapter profile (shared by TPI now and PDI next branch): logical ZIF40
+// pins VCC=1, CLK=2 (SCK), DATA=3 (MISO), RESET=4, GND=40; size=40 keeps the
+// pin numbers unchanged. The TPI/PDI engines use the fixed frontend_shield.h
+// XPROG_PIN_* mapping; this profile is for UI/signature identification.
+  { 40,   40,   0 ,   1 ,   0 ,   4 ,   4 ,   0 ,   3 ,   2 ,   0 ,   0 }   // 11 ATtiny4/5/9/10/20/40 TPI adapter
 };
 
 static const int packageCount = sizeof(packageTable) / sizeof(AVRPackage);

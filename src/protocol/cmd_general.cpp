@@ -3,8 +3,8 @@
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
   General STK500v2 commands: SIGN_ON, SET/GET_PARAMETER,
-  SET_DEVICE_PARAMETERS, OSCCAL, LOAD_ADDRESS, FIRMWARE_UPGRADE,
-  SET_CONTROL_STACK and XPROG_SETMODE.
+  SET_DEVICE_PARAMETERS, OSCCAL, LOAD_ADDRESS, FIRMWARE_UPGRADE and
+  SET_CONTROL_STACK.
 
   Parameter compatibility notes:
   - SCRATCHMONKEY_STATUS_LEDS (0x2A), DISCHARGEDELAY (0xA4) and
@@ -258,12 +258,3 @@ void handleSetControlStack(Session& s) {
   respondStatus(s, STATUS_CMD_OK);
 }
 
-void handleXprogSetMode(Session& s) {
-  // Body: cmd, xprog mode. CMD_XPROG (0x50) itself is still unknown.
-  if (s.msgLength < 2) {
-    respondFailed(s);
-    return;
-  }
-  s.xprogMode = s.msgBuffer[1];
-  respondStatus(s, STATUS_CMD_OK);
-}
