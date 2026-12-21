@@ -28,21 +28,32 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | ISP | ZIF40 bit-bang or IDC06 hardware SPI | direct D50-D53 header (hardware SPI + software limp fallback) |
 | HVPP | yes (ZIF package profiles 1/2/3/6/7) | yes (target-independent fixed-signal fixture D22-D40 + D39/D40 reset driver; any HVPP target via passive adapter and host control stack) |
 | HVSP (+ STK600 aliases 0x3D/0x3E) | yes (ZIF packages 4/5) | yes (direct header D44-D49/A8 + reset driver; wiring presets 12/13; any HVSP part via passive adapter, including ATtiny15L 16-pulse SCI mode) |
-| XPROG/TPI (reduced-core tinyAVR) | yes via ZIF XPROG adapter | yes via direct D41/D42/D43 header, external VCC |
-| XPROG/PDI (XMEGA NVM) | yes via ZIF XPROG adapter (software bit-bang; optional USART3 fast path on D14/D15 + XCK3 TQFP pin 65) | yes via D41/D42 + external 3.3 V + level-safe adapter (software bit-bang; same optional USART3 fast path on D14/D15 + XCK3 TQFP pin 65) |
-| XPROG/UPDI (tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related) | yes via ZIF XPROG adapter DATA pin 3 only, external target VCC | yes via D42 DATA only + external target VCC (+ external DATA pull-up; level-safe adapter for 3.3 V parts) |
+| XPROG/TPI (reduced-core tinyAVR) | yes via ZIF XPROG adapter (bit-bang default; optional USART3 fast path on D14/D15 + XCK3, RESET stays on ZIF pin 4) | yes via D41/D42/D43 header (bit-bang default; optional USART3 fast path on D14/D15 + XCK3, RESET stays on D43), external VCC |
+| XPROG/PDI (XMEGA NVM) | yes via ZIF XPROG adapter (software bit-bang default; optional USART3 fast path 50..8000 kHz on D14/D15 + XCK3 TQFP pin 65) | yes via D41/D42 + external 3.3 V + level-safe adapter (software bit-bang default; same optional USART3 fast path on D14/D15 + XCK3 TQFP pin 65) |
+| XPROG/UPDI (tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related) | yes via ZIF XPROG adapter DATA pin 3 + external target VCC; 12 V HV-UPDI pulse via 4053 route to ZIF pin 4 and external protection adapter | yes via D42 DATA + external target VCC; 12 V HV-UPDI pulse reuses D39/D40 reset-driver output with external protection adapter; external DATA pull-up; level-safe adapter (e.g. TXS0108E) for 3.3 V parts |
 | XPROG/JTAG (classic AVR variant 1, XMEGA default variant 2) | yes via passive JTAG header on ZIF pins 5/6/7/8 = TCK/TMS/TDI/TDO, GND=40; VCC pin 1 input-only, external target VCC | yes via direct D4/D5/D6/D7 = TCK/TMS/TDI/TDO header; external target VCC only |
 | XPROG/debugWIRE (classic AVR with DWEN fuse programmed) | yes via IDC06 connector RESET logical pin 41 as open-drain dW/RESET, external target VCC | yes via dedicated D2/PE4 logical pin 39, external target VCC |
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
 | Target VCC switching | yes (ZIF VCC pins, `drivesVcc`) | no by default (external target VDD supply); optional external high-side load switch on free D3/PE5 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, `hasVccSwitch`) honors HVPP/HVSP `toggleVtg`/`powerOffDelay` without the Mega driving VCC directly |
+| Bare aux circuits (`+12 V` reset/HV-UPDI, VCC switch) | n/a | user-supplied external circuits per `docs/hardware/schematics/` (`bare_reset_driver`, `bare_vcc_switch`, `updi_hv_wiring`); Mega never drives target VCC or 3.3 V logic |
 | HV fault sense (`VPP_CSENSE`) / clock-out | yes | no (fault sense always false; no clock-out) |
 
 UPDI, JTAG and debugWIRE are implemented on both frontends. UPDI is
-host-tested only (hardware bring-up pending); its NVMCTRL has no CRC or
-APP/BOOT section erase, and 12 V HV-UPDI activation requires external hardware
-not provided by the default wiring (locked parts use software
-chip-erase-to-enter unlock; a fuse-disabled UPDI part needs external HV
-programming). JTAG is supported for XMEGA (default variant 2, PDICOM/9-bit
+host-tested only (hardware bring-up pending); native UPDI NVMCTRL has no
+CRC/section-erase instruction, so CRC and APP/BOOT section erase are
+firmware-emulated over real UPDI reads/page erases with host-supplied geometry
+(0x18..0x1D), and CONFIG erase is not applicable to UPDI (TPI-only). 12 V
+HV-UPDI activation is implemented via the one-shot
+`XPRG_PARAM_12V_UPDI_ACTIVATION` (0x07) flag and `UPDI_HV_PULSE_US` (0x1E,
+100..1000 us, default 500): shield routes the built-in 12 V switch through the
+4053 to ZIF logical pin 4 (`XPROG_PIN_RESET`) with `VPP_CSENSE` fault abort;
+bare reuses the shared D39/D40 all-MOSFET reset-driver output (sink off, pulse,
+high-Z release). Both need the external HV-UPDI protection adapter (R_HV 100
+ohm, R_DATA 1 kohm, 5.1 V clamp, 4.7-10 kohm pull-up); never apply 12 V
+directly to the UPDI DATA pin. Locked parts also support software
+chip-erase-to-enter unlock. 3.3 V-class targets need a user-supplied level-safe
+adapter because Mega 2560 I/O is 5 V only (e.g. TXS0108E auto-direction
+translator or BSS138 shifter) ? wiring, not a protocol limitation. JTAG is supported for XMEGA (default variant 2, PDICOM/9-bit
 frames carrying the PDI byte protocol) and classic AVR (variant 1,
 ATmega128-style virtual page registers); see
 [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md). debugWIRE is

@@ -99,8 +99,9 @@ erase/write/program commands exist in the tool).
   (baseline 60,856 / 2,239, limit 63,898 / 2,350); bare **42,214 B flash /
   980 B RAM** (baseline 41,726 / 978, limit 43,812 / 1,026). The combined
   integration tree includes the STK500v2 general-command/entry-timing code,
-  debugWIRE >64 KiB/partial-page support, optional TPI USART3 fast path and
-  UPDI CRC/section-erase emulation; the final combined baseline update is
+  debugWIRE >64 KiB/partial-page support, optional TPI USART3 fast path,
+  UPDI CRC/section-erase emulation and 12 V HV-UPDI pulse support; the final
+  combined baseline update is
   documented in `BASELINE_HISTORY` in `tools/check_size.py`. All PlatformIO
   size/symbol checks pass.
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
@@ -266,7 +267,7 @@ erase/write/program commands exist in the tool).
 - **UPDI (`test_updi_xprog/enter/mem/erase/geometry_crc.cpp`, both frontends):**
   `test_updi_xprog.cpp` covers `hasUpdi`, SETMODE UPDI acceptance/unknown
   rejection (JTAG is covered by the JTAG suites), UPDI SET_PARAM storage/
-  one-shot flag/12 V activation rejection, active
+  one-shot chip-erase flag and 12 V activation flag/arming, HV pulse-width parameter, active
   gating, malformed requests and CRC rejection with unset geometry/no pin
   activity.
   `test_updi_enter.cpp` covers open-drain 8E2 ENTER/LEAVE timing, initial
@@ -491,8 +492,8 @@ frontends:
    need manual bench work / external HV equipment (native UPDI NVMCTRL has no
    CRC or section-erase command, so the firmware emulates them over real UPDI
    reads/page erases with host-supplied geometry; `CONFIG` erase remains
-   unsupported because UPDI has no CONFIG section; 12 V HV-UPDI activation
-   requires the external HV pulse circuit). Classic AVR JTAG tests cover both
+  unsupported because UPDI has no CONFIG section; 12 V HV-UPDI activation is
+  firmware-supported via one-shot flag/pulse width and requires the external HV pulse/protection circuit and target POR release).
    the ATmega128-style virtual page register protocol (`JTAG_PAGE_MODE=1`) and
    the ATmega16U4/32U4/AT90USB-class 8-bit Flash Data Byte Register protocol
    (`JTAG_PAGE_MODE=2`), plus multi-device scan chains and runtime

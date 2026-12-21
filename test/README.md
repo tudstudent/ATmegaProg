@@ -119,7 +119,7 @@ test/
 │   ├── updi_test_utils.h            UPDI/XPROG request builders, SET_PARAM/ENTER helpers, read assertion helper
 │   ├── fake_updi_target.h           virtual-time bit-level fake UPDI target on XPROG DATA (8E2/ACK/BREAK/SIB/keys/CS/ASI,
 │   │                                NVMCTRL v0/v2..v6 registers/page buffers/memory, lock/unlock, error injection)
-│   ├── test_updi_xprog.cpp          UPDI capability/SETMODE/SET_PARAM/12V rejection/one-shot flag/gating/malformed/CRC
+│   ├── test_updi_xprog.cpp          UPDI capability/SETMODE/SET_PARAM/12V HV activation flag+width/gating/malformed/CRC
 │   ├── test_updi_enter.cpp          UPDI pins/VCC safety/BREAK/double-BREAK/SIB/key/enter/leave, locked/unlock, timeouts/errors
 │   ├── test_updi_mem.cpp            UPDI DATA/SIB reads, flash/EEPROM/userrow/fuse/lock writes, page-size/bounds, PHY errors, >256-byte pages
 │   ├── test_updi_erase.cpp          UPDI NVMCTRL v0/v2/v3/v4/v5/v6 command matrix + erase types/page-size validation/unset-geometry CRC
@@ -535,8 +535,8 @@ updated general/device/package/session tests and Python sim tests):**
   FAILED), polls NVM ready, reads the section via `updiReadData` in chunks
   <=256 bytes, computes CRC-16/CCITT-FALSE (0x1021/0xFFFF/no reflection/
   xorout 0, check 0x29B1) read-only and returns `[0x50,0x06,OK,0x00,lo,hi]`.
-  12 V UPDI activation returns `XPRG_ERR_ILLEGAL_PARAM`; no pin is ever driven
-  12 V. NVM polling is bounded (500 reads/200 ms) and ASI status polls
+ 12 V UPDI activation is a one-shot `XPRG_PARAM_12V_UPDI_ACTIVATION` (0x07)
+ flag with `UPDI_HV_PULSE_US` (0x1E, 100..1000 us, default 500); ENTER pulses the documented external HV-UPDI adapter path (shield 4053 pin 4 route or bare D39/D40 reset-driver output) and never applies 12 V directly to DATA. NVM polling is bounded (500 reads/200 ms) and ASI status polls bounded (1200 read cap).
   bounded (1200 read cap).
 * TPI hardware-USART fast path (`test_tpi_usart.cpp`): vendor XPROG SET_PARAM
   `TPI_USART (0xE5)` accepts 0 (default bit-bang) / 1 (USART3 sync 8E2
