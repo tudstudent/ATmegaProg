@@ -17,12 +17,35 @@ struct Session;
 #define ZIF40 false
 #define IDC06 true
 
-// ISP SCK rate mapping (ScratchMonkey SetupHardwareSPI semantics):
-//   PARAM_SCK_DURATION_VAL == 0 -> 2,000,000 Hz (16 MHz / 8)
-//   PARAM_SCK_DURATION_VAL == 1 ->   500,000 Hz (16 MHz / 32)
-//   anything else (default 4)   ->   125,000 Hz (16 MHz / 128)
-// Nominal target clock; AVR SPISettings may quantize to the nearest divider.
+/*
+  ISP SCK duration mapping: full AVR068 section 5.7.10 (STK500) and AVR079
+  section 11.6 (STK600 PARAM2_SCK_DURATION) algorithms.
+
+  AVR068 1-byte PARAM_SCK_DURATION (0...254, STK500, sysclk 7.3728 MHz):
+    0 -> 1,843,200 Hz (period 4/fsys)
+    1 ->   460,800 Hz (period 16/fsys)
+    2 ->   115,200 Hz (period 64/fsys)
+    3 ->    57,600 Hz (period 128/fsys)
+    4..254 -> 7,372,800 / (24*duration + 20) Hz
+  STK600 2-byte PARAM2_SCK_DURATION (0...65535):
+    period = (duration + 1) / 8 us -> 8,000,000 / (duration + 1) Hz
+    (AVR079 CalcSckDur: duration = ceil(16e6/(2*freq)) - 1; 1953 Hz..8 MHz
+    documented range, all 16-bit values accepted and monotonic/slower).
+
+  ispSckClockHz() returns this requested nominal frequency (an upper bound).
+  ispSckHardwareClockHz() returns the largest ATmega2560 hardware SPI divider
+  clock <= requested (8/4/2/1 MHz, 500/250/125 kHz) or 0 when the request is
+  below the 125 kHz hardware minimum (then the GPIO software path is used).
+  Software paths round the quarter/half period UP so the actual SCK is always
+  <= the requested frequency (never silently faster).
+*/
 uint32_t ispSckClockHz(const Session& s);
+uint32_t ispSckHardwareClockHz(uint32_t requestedHz);
+uint16_t ispSckSoftwareQuarterUs(uint32_t requestedHz);
+// Reconfigure the active ISP session's SCK path after a live PARAM_SCK_DURATION
+// / PARAM2_SCK_DURATION change (hardware divider, GPIO software delay,
+// virtualSPI settings, or leave limp mode; reset state stays intact).
+void ispApplySckLive(Session& s);
 
 void resetTarget(Session& s, bool val = true);
 // Send one byte over the active ISP SPI path: software-SPI limp mode when
@@ -34,8 +57,10 @@ uint8_t spi_transfer(Session& s, uint8_t b);
 //   logical pins (IDC06 or ZIF40) to software SPI (MOSI/SCK output, MISO
 //   input) and sets Session::ispLimpStep = 1.
 // - ispSlowdownSoftwareSpi pre-increments the step and returns false once it
-//   reaches 8; retries therefore run at steps 2..7 with quarter-cycle delays
-//   1<<step us = 4, 8, 16, 32, 64, 128 us (bounded).
+//   reaches 8; retries therefore run at steps 2..7. The first retry quarter
+//   delay is max(4 us, normal SCK quarter delay) and doubles per retry
+//   (hardware/high-rate SCK: 4, 8, 16, 32, 64, 128 us; slow SCK never runs
+//   faster than requested; delays are saturated/bounded).
 // - ispLimpResetPulse performs the ScratchMonkey retry reset sequence:
 //   RESET high (inactive), SCK low, 50 ms, RESET low (active), 50 ms.
 void ispEnterSoftwareSpi(Session& s);

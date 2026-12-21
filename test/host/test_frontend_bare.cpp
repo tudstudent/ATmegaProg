@@ -596,4 +596,53 @@ TEST_CASE(frontend_bare_vcc_switch_disabled_is_noop) {
   }
 }
 
+TEST_CASE(frontend_bare_discharge_sink_pin_and_safe_idle) {
+  hosthal::reset();
+  frontendInit();
+  // D17/PH0 discharge sink control starts input/low (safe off).
+  CHECK_EQ((int)DISCHARGE_PIN, (int)BARE_PIN_DISCHARGE);
+  CHECK_EQ((int)(hosthal::ddrReg(DISCHARGE_PORT) & DISCHARGE_MASK), 0);
+  CHECK_EQ((int)(hosthal::portReg(DISCHARGE_PORT) & DISCHARGE_MASK), 0);
+  // D17/PH0 is free of every logical protocol pin mapping.
+  for (uint8_t lp = 0; lp <= 63; lp++) {
+    uint8_t port = 0, mask = 0;
+    if (frontendLogicalPin(lp, port, mask)) {
+      CHECK(!(port == DISCHARGE_PORT && mask == DISCHARGE_MASK));
+    }
+  }
+  hosthal::clearEvents();
+  frontendDischarge(true);
+  CHECK_EQ((int)(hosthal::ddrReg(DISCHARGE_PORT) & DISCHARGE_MASK),
+           (int)DISCHARGE_MASK);
+  CHECK_EQ((int)(hosthal::portReg(DISCHARGE_PORT) & DISCHARGE_MASK),
+           (int)DISCHARGE_MASK);
+  const std::vector<hosthal::Event>& onEv = hosthal::events();
+  CHECK_EQ(onEv.size(), (size_t)3);
+  if (onEv.size() == 3) {
+    CHECK(onEv[0].type == hosthal::EventType::PortWrite);
+    CHECK_EQ((int)(onEv[0].b & DISCHARGE_MASK), 0);
+    CHECK(onEv[1].type == hosthal::EventType::DdrWrite);
+    CHECK_EQ((int)(onEv[1].b & DISCHARGE_MASK), (int)DISCHARGE_MASK);
+    CHECK(onEv[2].type == hosthal::EventType::PortWrite);
+    CHECK_EQ((int)(onEv[2].b & DISCHARGE_MASK), (int)DISCHARGE_MASK);
+  }
+  frontendDischarge(false);
+  CHECK_EQ((int)(hosthal::ddrReg(DISCHARGE_PORT) & DISCHARGE_MASK), 0);
+  CHECK_EQ((int)(hosthal::portReg(DISCHARGE_PORT) & DISCHARGE_MASK), 0);
+  // frontendDisconnect() also releases the sink.
+  frontendDischarge(true);
+  frontendDisconnect();
+  CHECK_EQ((int)(hosthal::ddrReg(DISCHARGE_PORT) & DISCHARGE_MASK), 0);
+  CHECK_EQ((int)(hosthal::portReg(DISCHARGE_PORT) & DISCHARGE_MASK), 0);
+}
+
+TEST_CASE(frontend_bare_vtarget_read_is_configured_emulation) {
+  hosthal::reset();
+  CHECK_EQ((int)frontendReadVTarget(50), 50);
+  CHECK_EQ((int)frontendReadVTarget(15), 15);
+  hosthal::setAnalogValue(54, 0);  // A0/VTG_PIN shield pin: no ADC on bare
+
+  CHECK_EQ((int)frontendReadVTarget(33), 33);
+}
+
 #endif /* ATMEGAPROG_FRONTEND_BARE_MEGA2560 */

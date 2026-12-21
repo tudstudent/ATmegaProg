@@ -138,15 +138,59 @@ TEST_CASE(frontend_shield_hv_apply_4053_truth_table) {
   }
 }
 
-TEST_CASE(frontend_shield_init_is_noop) {
+TEST_CASE(frontend_shield_init_is_noop_and_discharge_safe) {
   hosthal::reset();
   hosthal::clearEvents();
   frontendInit();
-  CHECK(hosthal::events().empty());
+  // frontendInit now only forces the D17/PH0 discharge sink control to
+  // input/low (safe off); no other pin/port changes.
+  CHECK_EQ(hosthal::events().size(), (size_t)2);
+  if (hosthal::events().size() == 2) {
+    CHECK(hosthal::events()[0].type == hosthal::EventType::PortWrite);
+    CHECK_EQ((int)hosthal::events()[0].a, (int)HAL_PORTH);
+    CHECK(hosthal::events()[1].type == hosthal::EventType::DdrWrite);
+    CHECK_EQ((int)hosthal::events()[1].a, (int)HAL_PORTH);
+  }
   for (uint8_t p = 0; p < HAL_PORT_COUNT; p++) {
     CHECK_EQ((int)hosthal::ddrReg(p), 0);
     CHECK_EQ((int)hosthal::portReg(p), 0);
   }
+}
+
+TEST_CASE(frontend_shield_discharge_hook_pin_timing) {
+  hosthal::reset();
+  hosthal::clearEvents();
+  frontendDischarge(true);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTH) & DISCHARGE_MASK,
+           (int)DISCHARGE_MASK);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTH) & DISCHARGE_MASK,
+           (int)DISCHARGE_MASK);
+  // Latch low before DDR output, then drive high (glitch-free on sequence).
+  const std::vector<hosthal::Event>& onEv = hosthal::events();
+  CHECK_EQ(onEv.size(), (size_t)3);
+  if (onEv.size() == 3) {
+    CHECK(onEv[0].type == hosthal::EventType::PortWrite);
+    CHECK_EQ((int)(onEv[0].b & DISCHARGE_MASK), 0);
+    CHECK(onEv[1].type == hosthal::EventType::DdrWrite);
+    CHECK_EQ((int)(onEv[1].b & DISCHARGE_MASK), (int)DISCHARGE_MASK);
+    CHECK(onEv[2].type == hosthal::EventType::PortWrite);
+    CHECK_EQ((int)(onEv[2].b & DISCHARGE_MASK), (int)DISCHARGE_MASK);
+  }
+  hosthal::clearEvents();
+  frontendDischarge(false);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTH) & DISCHARGE_MASK, 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTH) & DISCHARGE_MASK, 0);
+  CHECK_EQ(hosthal::events().size(), (size_t)2);
+}
+
+TEST_CASE(frontend_shield_vtarget_read_uses_vtg_adc) {
+  hosthal::reset();
+  hosthal::setAnalogValue(VTG_PIN, 1023);
+  CHECK_EQ((int)frontendReadVTarget(10), 51);  // 1023/20 = 51 -> 5.1 V
+  hosthal::setAnalogValue(VTG_PIN, 800);
+  CHECK_EQ((int)frontendReadVTarget(10), 40);  // 4.0 V
+  hosthal::setAnalogValue(VTG_PIN, 0);
+  CHECK_EQ((int)frontendReadVTarget(50), 0);   // 0 V (target absent)
 }
 
 TEST_CASE(frontend_shield_reset_low_hook_drives_zif_pin) {
@@ -215,15 +259,21 @@ TEST_CASE(frontend_shield_hv_fault_reads_vpp_csense_pin2) {
   CHECK_EQ(frontendHvFault(), false);
 }
 
-TEST_CASE(frontend_shield_disconnect_is_noop) {
+TEST_CASE(frontend_shield_disconnect_releases_discharge_only) {
   hosthal::reset();
   hosthal::setPortReg(HAL_PORTF, 0xA5);
   hosthal::setDdrReg(HAL_PORTF, 0x5A);
+  hosthal::setPortReg(DISCHARGE_PORT, DISCHARGE_MASK);
+  hosthal::setDdrReg(DISCHARGE_PORT, DISCHARGE_MASK);
   hosthal::clearEvents();
   frontendDisconnect();
-  CHECK(hosthal::events().empty());
+  // Only the D17/PH0 discharge sink control is released; ZIF port F and
+  // other state remain untouched.
+  CHECK_EQ(hosthal::events().size(), (size_t)2);
   CHECK_EQ((int)hosthal::portReg(HAL_PORTF), 0xA5);
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTF), 0x5A);
+  CHECK_EQ((int)hosthal::portReg(DISCHARGE_PORT) & DISCHARGE_MASK, 0);
+  CHECK_EQ((int)hosthal::ddrReg(DISCHARGE_PORT) & DISCHARGE_MASK, 0);
 }
 
 TEST_CASE(frontend_shield_xtal_setup_maps_pin_and_controls_clock_out) {

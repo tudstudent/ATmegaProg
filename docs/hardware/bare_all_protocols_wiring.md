@@ -72,6 +72,7 @@ input/low state by `frontendInit()` and `frontendDisconnect()`.
 | D43 | PL6 | 23 | XPROG_RESET | TPI only | TPI target RESET; unused for PDI/UPDI |
 | D2 | PE4 | 39 | DEBUGWIRE_DATA | debugWIRE | Dedicated single-wire open-drain dW/RESET; external 10–20 kΩ pull-up to target VDD, external target VCC; released input low at init/disconnect |
 | D3 | PE5 | — | VCC_SWITCH_EN (optional) | HVPP/HVSP toggleVtg | Optional external high-side target-VDD load-switch control (build `-DATMEGAPROG_BARE_VCC_SWITCH=1`, see §1.2); default build leaves it untouched; not a logical protocol pin |
+| D17 | PH0 | — | DISCHARGE_EN (`frontendDischarge`) | STK600 PARAM_DISCHARGEDELAY | Input/low at init (sink OFF); drives external NPN/MOSFET + 510 Ω reset-line discharge sink (see §1.4 and `schematics/discharge_sink.svg`); not a logical protocol pin; same pin on shield |
 | D44 | PL5 | 31 | HVSP_SCI | HVSP | Also TPI/PDI uses separate pins |
 | D45 | PL4 | 32 | HVSP_SDI | HVSP | Profile 12: PEN0/SDI; profile 13: SDI |
 | D46 | PL3 | 33 | HVSP_SII | HVSP | Profile 12: PEN1/SII; profile 13: SII |
@@ -341,6 +342,50 @@ output on PB7.
   target VDD, or only use the clock output on 5 V targets. Never drive a
   3.3 V XTAL1/CLKI pin directly from a 5 V Mega pin.
 
+### 1.4 Optional reset discharge sink (D17/PH0, `PARAM_DISCHARGEDELAY`)
+
+AVR079 §11.8 `PARAM_DISCHARGEDELAY` (`0xA4`, ms): "When the reset is toggled a
+resistor of 510ohm will be switched in" to limit reset-capacitor discharge/
+recharge current; the delay should satisfy `t > 510 Ω × C_reset`. The firmware
+implements this with a real switched external sink on free pin **D17/PH0**
+(the same pin on the shield and bare frontends; `frontendDischarge(bool)` in
+`src/frontends/`):
+
+| Ref | Part / value | Connection |
+|---|---|---|
+| Q1 | 2N3904 / BC547 NPN **or** logic-level N-MOSFET BSS138 / 2N7002 | NPN: base ← R1, collector → R2, emitter → GND; NMOS: gate ← R1, drain → R2, source → GND |
+| R1 | 1 kΩ series base (or 100 Ω gate) | D17/PH0 → Q1 base/gate |
+| R2 | 510 Ω 0.5 W | Q1 collector/drain → target RESET / TPI RESET line |
+| R3 | 100 kΩ pull-down | D17/PH0 → GND (Q1 OFF while D17 is input/Hi-Z) |
+| R4 | optional reset capacitor (the C being discharged) | target RESET → GND |
+
+Wiring: D17 → R1 → Q1 base/gate; Q1 emitter/source → GND; Q1 collector/drain →
+R2 510 Ω → target RESET/TPI RESET node (shield: selected ZIF package RESET or
+IDC06 RESET; bare TPI: D43 logical 23; never the 12 V `HVPP_Reset` node).
+`frontendInit()`/`frontendDisconnect()` leave D17 input/low (switch off). On
+each TPI RESET toggle with `PARAM_DISCHARGEDELAY != 0` the firmware releases the
+RESET drive, drives D17 high (glitch-free: latch low, DDR output, then high)
+for the programmed milliseconds via `halDelayMs`, releases D17 (latch low, DDR
+input; Q1 off), then drives the new RESET level. With delay 0 the sink is
+never asserted and no delay is inserted. Schematic:
+[`schematics/discharge_sink.svg`](schematics/discharge_sink.svg) (PNG/PDF
+alongside). Never connect D17 directly to the target RESET line or to 12 V;
+R2 is required.
+
+**Target-voltage / connection sensing limit on bare:** the shield has
+`VTG_PIN` (A0/ADC) sensing (`raw / 20` = volts x10, same as `uiShowVTarget()`)
+used by `PARAM_STATUS` / `PARAM_STATUS_TGT_CONN` / `CMD_CHECK_TARGET_CONNECTION`.
+The bare Mega 2560 has **no VTG ADC divider circuit** wired; firmware therefore
+uses a documented deterministic emulation: sensed target voltage = the
+host-configured `PARAM_VTARGET_VAL` (volts x10), connection status is
+`STATUS_ISP_READY (0x00)` when `PARAM_VTARGET_VAL >= 20` (2.0 V) else
+`STATUS_TGT_NOT_DETECTED (0x10)`. This is a board/wiring sensing limit (not a
+target/XPROG protocol limit); `PARAM_VTARGET` itself remains the host-commanded
+compatibility value. Short-circuit/reverse-insertion sensors are absent on both
+frontends and read 0. To add real bare sensing, wire a divider from target
+VDD to A0 with a 4.7–10 kΩ/10 kΩ network and implement the read in
+`frontendReadVTarget()`.
+
 ## 2. ISP direct header (ATmega644 / 5 V classic AVR)
 
 ### Header/wiring table
@@ -357,11 +402,17 @@ output on PB7.
 The bare firmware always forces `targetISP = IDC06`, never calls the ZIF
 package/setupISP table for ISP, and uses the Mega hardware SPI pins D50-D53
 with a separate software bit-bang limp-mode fallback on the same pins.
-Default SCK is 125 kHz (`PARAM_SCK_DURATION`: 0 = 2 MHz, 1 = 500 kHz, other
-= 125 kHz; this fixed three-rate mapping is a firmware simplification, not an
-ATmega2560 limit — AVR068 defines a full 4 kHz..1.8 MHz algorithm and hardware
-SPI has other dividers). Leave/reset releases D50-D53 to inputs/low without touching
-other ports or external VCC.
+ISP SCK follows the full AVR068 §5.7.10 1-byte duration algorithm (`0` =
+1.8432 MHz requested -> 1 MHz hardware divider, `1` = 460.8 kHz requested ->
+250 kHz divider, `2`/`3` and `4..254` = 7.3728 MHz/(24·d+20), default 4 =
+63,558 Hz) and the STK600 AVR079 §11.6 2-byte `PARAM2_SCK_DURATION`
+(`8 MHz/(d+1)`). Hardware SPI uses the largest ATmega2560 divider <=
+requested (8 MHz..125 kHz, never faster); requests below 125 kHz (including
+the default 4 = 63.558 kHz) use the GPIO software-SPI path on D50-D53 with
+quarter delay rounded up (`ceil(250000/requestedHz)` us), and ZIF40 virtual
+SPI uses rounded-up half-period bit-bang on the shield. Limp retries never
+run faster than requested. Leave/reset releases D50-D53 to inputs/low without
+touching other ports or external VCC.
 
 ### ATmega644 DIP40 target wiring (verified against ATmega644 datasheet)
 

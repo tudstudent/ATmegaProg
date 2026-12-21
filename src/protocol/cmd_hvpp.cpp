@@ -99,6 +99,12 @@ void loadReadPageIfChanged(Session& s, uint16_t& prevPage) {
 
 void handleEnterProgmodePp(Session& s) {
   if (!requireLength(s, 8)) return;
+  // Legacy CMD_SET_DEVICE_PARAMETERS parMode=0 means pseudo-parallel/serial
+  // only; the HVPP engine implements full parallel entry (parMode=1).
+  if (!legacyParallelAllowed(s)) {
+    respondFailed(s);
+    return;
+  }
 
   const uint8_t profile = hvppProfile(s);
   // On the shield, no ZIF package selected -> timeout. On the bare frontend
@@ -267,6 +273,16 @@ void handleProgramFlashPp(Session& s) {
     respondFailed(s);
     return;
   }
+  if (s.deviceParamsLoaded) {
+    if (!legacyFlashRangeOk(s, s.STKP_address, size)) {
+      respondFailed(s);
+      return;
+    }
+    if ((mode & 0x01) != 0 && !legacyFlashPageSizeOk(s, size)) {
+      respondFailed(s);
+      return;
+    }
+  }
 
   const uint32_t startAddress = s.STKP_address;
   bool ready = true;
@@ -348,6 +364,10 @@ void handleReadFlashPp(Session& s) {
     respondFailed(s);
     return;
   }
+  if (s.deviceParamsLoaded && !legacyFlashRangeOk(s, s.STKP_address, size)) {
+    respondFailed(s);
+    return;
+  }
 
   uint16_t p = 2;
   uint16_t prevPage = 0x100;
@@ -374,6 +394,11 @@ void handleProgramEepromPp(Session& s) {
   const uint8_t pollTimeout = s.msgBuffer[4];  // ms
 
   if (size > (uint16_t)(s.msgLength - 5)) {
+    respondFailed(s);
+    return;
+  }
+  if (s.deviceParamsLoaded &&
+      !legacyEepromRangeOk(s, s.STKP_address, size)) {
     respondFailed(s);
     return;
   }
@@ -417,6 +442,11 @@ void handleReadEepromPp(Session& s) {
     respondFailed(s);
     return;
   }
+  if (s.deviceParamsLoaded &&
+      !legacyEepromRangeOk(s, s.STKP_address, size)) {
+    respondFailed(s);
+    return;
+  }
 
   uint16_t p = 2;
   uint16_t prevPage = 0x100;
@@ -436,7 +466,7 @@ void handleReadEepromPp(Session& s) {
 void handleProgramFusePp(Session& s) {
   if (!validatePp(s, 5)) return;
   const uint8_t fuse = s.msgBuffer[1];  // 0 = low, 1 = high, 2 = extended
-  if (fuse > 2) {
+  if (fuse > 2 || !legacyFuseAllowed(s, fuse)) {
     respondFailed(s);
     return;
   }
@@ -472,7 +502,7 @@ void handleProgramFusePp(Session& s) {
 void handleReadFusePp(Session& s) {
   if (!validatePp(s, 2)) return;
   const uint8_t fuse = s.msgBuffer[1];  // 0 = low, 1 = high, 2 = extended
-  if (fuse > 2) {
+  if (fuse > 2 || !legacyFuseAllowed(s, fuse)) {
     respondFailed(s);
     return;
   }
@@ -498,6 +528,10 @@ void handleReadFusePp(Session& s) {
 
 void handleProgramLockPp(Session& s) {
   if (!validatePp(s, 5)) return;
+  if (s.deviceParamsLoaded && !legacyLockAllowed(s)) {
+    respondFailed(s);
+    return;
+  }
   const uint8_t data = s.msgBuffer[2];
   const uint8_t pulseWidth = s.msgBuffer[3];
   const uint8_t pollTimeout = s.msgBuffer[4];  // ms
@@ -516,6 +550,10 @@ void handleProgramLockPp(Session& s) {
 
 void handleReadLockPp(Session& s) {
   if (!validatePp(s, 2)) return;
+  if (s.deviceParamsLoaded && !legacyLockAllowed(s)) {
+    respondFailed(s);
+    return;
+  }
 
   loadCommand(s, 0x04);
   // byteSel high selects the lock bits: BS2=0, BS1=1 (0x7a with OE low).

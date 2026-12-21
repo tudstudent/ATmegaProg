@@ -206,6 +206,7 @@ TEST_CASE(isp_leave_and_ui_signature_helpers) {
   hosthal::reset();
   Session s1;
   sessionInitDefaults(s1);
+  s1.PARAM_SCK_DURATION_VAL = 0;  // hardware-capable 1 MHz SPI divider
   hosthal::setSpiFixedResponse(0x53);
   signatureReadISP(s1);
   CHECK_EQ((int)s1.progMode, (int)STK_PROGMODE_NONE);
@@ -217,6 +218,7 @@ TEST_CASE(isp_leave_and_ui_signature_helpers) {
   hosthal::reset();
   Session s2;
   sessionInitDefaults(s2);
+  s2.PARAM_SCK_DURATION_VAL = 0;  // hardware-capable 1 MHz SPI divider
   hosthal::setSpiFixedResponse(0x53);
   signatureReadOLD(s2);
   CHECK_EQ((int)s2.progMode, (int)STK_PROGMODE_NONE);

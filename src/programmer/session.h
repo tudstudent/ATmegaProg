@@ -121,10 +121,17 @@ struct Session {
   uint8_t PARAM_OSC_CMATCH_VAL;       // default 80
   uint8_t PARAM_RESET_POLARITY_VAL;   // default 1
   uint8_t PARAM_CONTROLLER_INIT_VAL;  // default 0
-  uint8_t PARAM_DISCHARGEDELAY_VAL;   // default 0 (STK600 TPI param, stored only)
+  uint8_t PARAM_DISCHARGEDELAY_VAL;   // default 0 (STK600 510 ohm reset discharge ms)
   uint8_t statusLedMask;              // default 0 (PARAM_SCRATCHMONKEY_STATUS_LEDS latch)
   uint16_t PARAM_SCK_DURATION_VAL;    // default 4; SET 0x98 = 1 byte (zero-extended),
                                       // SET 0xC0 = 2 bytes (hi,lo); GET 0x98 returns low byte
+  bool sckDurationStk600;             // true when last SCK SET used PARAM2 0xC0 (STK600 formula)
+  uint16_t PARAM_AREF0_VAL;           // STK600 PARAM2_AREF0, volts x100, default 500 (5.00 V)
+  uint16_t PARAM_AREF1_VAL;           // STK600 PARAM2_AREF1, volts x100, default 500 (5.00 V)
+  uint16_t PARAM_CLOCK_CONF_VAL;      // STK600 PARAM2_CLOCK_CONF OCT/DAC register, default 0
+  uint16_t rcIdTableRev;              // STK600 virtual RC board-ID table revision, default 1
+  uint16_t ecIdTableRev;              // STK600 virtual EC board-ID table revision, default 1
+  uint8_t paramResetLevel;            // STK600 PARAM_RESET latched level (default 1 high)
 
   /* ---- STK500/STK600 control stack (CMD_SET_CONTROL_STACK, 32 bytes) ----
      HVPP control stack (ScratchMonkey/AVR068 format: 8 operation groups x 4
@@ -166,8 +173,11 @@ struct Session {
   uint8_t ZIF40_PIN_SCK;
 
   bool targetISP;                 // false = ZIF40, true = IDC06
-  uint8_t ispLimpStep;            // default 0; 0 = normal ISP SPI path (hardware/virtualSPI),
-                                  // 1..7 = software-SPI limp mode step (quarter-cycle 1<<step us)
+  uint8_t ispLimpStep;            // default 0; 0 = normal ISP SPI path (hardware/software/virtualSPI),
+                                  // 1..7 = software-SPI limp mode retry step (bounded)
+  bool    ispSckSoft;             // true when IDC06 direct path uses normal low-speed GPIO SPI
+  uint16_t ispSckQuarterUs;       // normal GPIO SPI quarter-cycle delay us (ceil(250000/SCK))
+  uint16_t ispLimpQuarterUs;      // limp-mode quarter-cycle delay us (starts >= normal, doubles)
   uint8_t STKError;
   uint8_t progMode;
   uint8_t signature[3];
@@ -183,3 +193,49 @@ struct Session {
 
 /* Restores the exact initial values the former globals had at startup. */
 void sessionInitDefaults(Session& s);
+
+/*
+  Legacy CMD_SET_DEVICE_PARAMETERS (AVR061/AVR068 0x04) active-field helpers.
+  When deviceParamsLoaded is false (normal STK500v2 session) every helper
+  returns true / no-op so standard per-command behavior is unchanged.
+  AVR061 field semantics (avrdude stk500.c stk500_initialize):
+    progType (byte 2): 0 = serial+parallel, 1 = parallel only
+    parMode  (byte 3): 0 = pseudo-parallel/serial only, 1 = full parallel
+    lockBytes(byte 6): number of lock bytes (0 = no lock byte)
+    fuseBytes(byte 7): number of fuse bytes (index 0..fuseBytes-1)
+    flashSize(bytes 16-19), eepromSize(bytes 14-15), pageSize(bytes 12-13)
+*/
+inline bool legacySerialAllowed(const Session& s) {
+  return !s.deviceParamsLoaded || s.deviceProgType == 0;
+}
+inline bool legacyParallelAllowed(const Session& s) {
+  return !s.deviceParamsLoaded || s.deviceParMode != 0;
+}
+inline bool legacyFuseAllowed(const Session& s, uint8_t index) {
+  return !s.deviceParamsLoaded ||
+         (s.deviceFuseBytes != 0 && index < s.deviceFuseBytes);
+}
+inline bool legacyLockAllowed(const Session& s) {
+  return !s.deviceParamsLoaded || s.deviceLockBytes != 0;
+}
+inline bool legacyFlashRangeOk(const Session& s, uint32_t wordAddr,
+                               uint32_t bytes) {
+  if (!s.deviceParamsLoaded || s.deviceFlashSize == 0) return true;
+  if (wordAddr > 0x7FFFFFFFUL) return false;
+  const uint32_t byteAddr = wordAddr * 2UL;
+  if (byteAddr > s.deviceFlashSize) return false;
+  return bytes <= (s.deviceFlashSize - byteAddr);
+}
+inline bool legacyEepromRangeOk(const Session& s, uint32_t byteAddr,
+                                uint32_t bytes) {
+  if (!s.deviceParamsLoaded || s.deviceEepromSize == 0) return true;
+  if (byteAddr > s.deviceEepromSize) return false;
+  return bytes <= (uint32_t)(s.deviceEepromSize - byteAddr);
+}
+inline bool legacyFlashPageSizeOk(const Session& s, uint32_t bytes) {
+  return !s.deviceParamsLoaded || s.devicePageSize == 0 ||
+         bytes <= (uint32_t)s.devicePageSize;
+}
+inline bool legacyPollingSupported(const Session& s) {
+  return !s.deviceParamsLoaded || s.devicePolling != 0;
+}

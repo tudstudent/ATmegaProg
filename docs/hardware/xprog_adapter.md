@@ -88,7 +88,14 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
   adapter for 3.3 V targets, as detailed in
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
 * Do not insert or remove a target while the adapter VCC pin is driven HIGH.
-* TPI `LEAVE_PROGMODE` sets RESET high and releases DATA/CLK to inputs, but
+* TPI `PARAM_DISCHARGEDELAY` (`0xA4`, ms): if the optional external switched
+  510 Ω discharge sink is fitted on D17/PH0 (see
+  [`schematics/discharge_sink.svg`](schematics/discharge_sink.svg) and
+  [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md) §1.4), the
+  firmware releases the RESET drive, asserts D17/PH0 for the programmed time,
+  releases it and then drives the new RESET level on each TPI RESET toggle
+  (delay 0 bypasses the sink); never wire D17 directly to RESET or 12 V.
+* TPI `LEAVE_PROGMODE` sets RESET high (after the optional discharge pulse) and releases DATA/CLK to inputs, but
   leaves VCC and GND as set (AVR068 stop-state parity).
 * PDI `LEAVE_PROGMODE` waits briefly for the NVM bus, clears the RESET key
   (`STCS RESET 0x00` + `LDCS RESET` until 0, up to 10 writes for the XMEGA

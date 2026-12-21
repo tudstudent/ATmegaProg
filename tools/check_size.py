@@ -246,18 +246,39 @@ TOLERANCE_DEFAULT = 0.05
 #     int(46138*1.05)=48444 B flash / int(992*1.05)=1041 B RAM (bare). The GDB
 #     RSP stub is host-side Python (tools/avr_dw_gdbstub.py) and adds no
 #     firmware size.
+#   feature/full-stk500-protocol (rebased onto integration/complete @ 0b88a96,
+#     combining the debugWIRE OCD/GDB/EEPROM work with the STK500/STK600 work):
+#     adds full AVR068/STK600 ISP SCK durations (hardware divider <= requested
+#     + GPIO software SPI for lower rates, ZIF virtual SPI, live SET
+#     reconfiguration, slow-SCK-safe limp retries), active legacy
+#     CMD_SET_DEVICE_PARAMETERS fields (entry gates, poll/self-timed/page/
+#     size/fuse/lock fallbacks and bounds across ISP/HVPP/HVSP), AVR053
+#     CMD_OSCCAL on the classic AVR JTAG TDI/TDO path, STK600 status/card/
+#     AREF/CLOCK_CONF/RESET/table-revision emulation (+
+#     CMD_CHECK_TARGET_CONNECTION, LOAD_RC/EC_ID_TABLE), and external switched
+#     510 ohm PARAM_DISCHARGEDELAY discharge sink control on D17/PH0 with analog
+#     VTG sensing HAL hook. Combined actual sizes: shield 71,104 B flash /
+#     2,342 B RAM / 70,702 text / 402 data / 1,940 bss; bare 51,470 B flash /
+#     1,035 B RAM / 51,400 text / 70 data / 965 bss. Over the debugWIRE-ocd-full
+#     baseline (65,568/2,255 and 46,138/992) this is +5,536/+87 shield and
+#     +5,332/+43 bare; over the pre-debugwire clock-out actual (62,210/2,244
+#     and 42,780/981) it is +8,894/+98 shield and +8,690/+54 bare. Explicit
+#     combined baseline update: baselines set to 71,104/2,342 (shield) and
+#     51,470/1,035 (bare); new +5% limits int(71104*1.05)=74659 B flash /
+#     int(2342*1.05)=2459 B RAM (shield), int(51470*1.05)=54043 B flash /
+#     int(1035*1.05)=1086 B RAM (bare). Bare still has no Timer2 symbols.
 ENVS = {
     "shield": {
-        "baseline_flash": 65568,  # feature/debugwire-ocd-full (see BASELINE_HISTORY)
-        "baseline_ram": 2255,  # feature/debugwire-ocd-full (see BASELINE_HISTORY)
+        "baseline_flash": 71104,  # feature/full-stk500-protocol combined (see BASELINE_HISTORY)
+        "baseline_ram": 2342,  # feature/full-stk500-protocol combined (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 46138,  # feature/debugwire-ocd-full (see BASELINE_HISTORY)
-        "baseline_ram": 992,  # feature/debugwire-ocd-full (see BASELINE_HISTORY)
+        "baseline_flash": 51470,  # feature/full-stk500-protocol combined (see BASELINE_HISTORY)
+        "baseline_ram": 1035,  # feature/full-stk500-protocol combined (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [

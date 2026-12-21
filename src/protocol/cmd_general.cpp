@@ -7,15 +7,21 @@
   SET_CONTROL_STACK.
 
   Parameter compatibility notes:
-  - SCRATCHMONKEY_STATUS_LEDS (0x2A), DISCHARGEDELAY (0xA4) and
-    STATUS_TGT_CONN (0xA1) are STK600/ScratchMonkey vendor extensions.
-  - Parameters >= 0xC0 are 2-byte parameters (big-endian hi, lo). Only
-    PARAM2_SCK_DURATION is implemented here; other 2-byte IDs fail.
-  - Unknown parameters now return STATUS_CMD_FAILED (0xC0), not the old
-    STATUS_SET_PARAM_MISSING (0x82) / silent OK-0 behavior.
-  - PARAM_DATA (0x9D) returns the live HVPP data-bus pin levels when an HVPP
-    pin profile is loaded (0 otherwise); other read-only STK500/STK600
-    parameters that depend on absent sensors/cards return 0.
+  - All AVR068 parameters and the AVR079 STK600 set used by avrdude are
+    handled: SCK_DURATION / PARAM2_SCK_DURATION (full AVR068 5.7.10 and
+    STK600 8 MHz/(duration+1) algorithms), OSC_PSCALE/CMATCH, PARAM2_CLOCK_CONF
+    (STK600 OCT/DAC register mapped to the D13/PB7 Timer1 clock output),
+    PARAM2_AREF0/1 (validated <= 550), virtual card IDs/periphery versions,
+    PARAM2_RC/EC_ID_TABLE_REV, PARAM_STATUS, PARAM_STATUS_TGT_CONN and
+    CMD_CHECK_TARGET_CONNECTION (shield VTG_PIN ADC; bare documented
+    PARAM_VTARGET emulation), PARAM_RESET, PARAM_DATA live HVPP bus,
+    DISCHARGEDELAY (switched 510 ohm TPI reset discharge) and the ScratchMonkey
+    status LED vendor parameter.
+  - Parameters >= 0xC0 are 2-byte parameters (big-endian hi, lo). Unknown
+    parameters return STATUS_CMD_FAILED (0xC0).
+  - PARAM_TOPCARD_DETECT reads 0 (no STK500 expansion top card exists); the
+    STK600 routing/socket/expansion IDs are deterministic virtual values
+    derived from the active package profile (0xFF = not present).
 */
 
 #include <string.h>
@@ -29,6 +35,8 @@
 #include "../targets/bitbang_spi.h"
 #include "../targets/hvpp.h"
 #include "../targets/isp.h"
+#include "../targets/jtag.h"
+#include "../targets/jtag_tap.h"
 #include "../targets/package_db.h"
 #include "commands_internal.h"
 #include "respond.h"
@@ -57,13 +65,120 @@ uint32_t readBe32(const uint8_t* p) {
          ((uint32_t)p[2] << 8) | (uint32_t)p[3];
 }
 
+// Target-powered threshold for PARAM_STATUS_TGT_CONN / PARAM_STATUS: target
+// voltage sense volts x10 >= 20 (2.0 V) is treated as powered/connected.
+const uint8_t kTargetPoweredMinX10 = 20;
+
+uint8_t sensedVTarget(const Session& s) {
+  return frontendReadVTarget(s.PARAM_VTARGET_VAL);
+}
+
+// STK600 CMD_CHECK_TARGET_CONNECTION / PARAM_STATUS_TGT_CONN (AVR079 3.9,
+// avrdude stk500v2_private.h status bits): 0x00 = STATUS_ISP_READY,
+// 0x10 = STATUS_TGT_NOT_DETECTED. No MOSI/RST/SCK short-circuit sensor or
+// reverse-insertion detector exists on the shield/bare hardware, so bits
+// 0..2 and 5 are always 0 (documented board limit). Powered state comes from
+// the shield VTG_PIN ADC (frontendReadVTarget) or the bare deterministic
+// emulation of PARAM_VTARGET.
+uint8_t targetConnectionStatus(const Session& s) {
+  return sensedVTarget(s) >= kTargetPoweredMinX10 ? 0x00 : 0x10;
+}
+
+// AVR068 hw_status / AVR079 PARAM_STATUS bits (avrdude stk500v2_private.h):
+// bit0 AREF error (no short sensor), bit4 VTG error, bit5 RC card error (no
+// physical board-id change sensor), bit6 PROGMODE, bit7 power surge.
+// VTG_ERROR is reported when the host expects a non-zero target voltage but
+// the shield VTG_PIN ADC measures 0 V (bare has no ADC and its emulated value
+// equals PARAM_VTARGET, so bare never flags an ADC-derived VTG error).
+uint8_t hwStatus(const Session& s) {
+  uint8_t status = 0;
+  if (s.PARAM_VTARGET_VAL != 0 && sensedVTarget(s) == 0) {
+    status |= (uint8_t)(1u << 4);  // STATUS_VTG_ERROR
+  }
+  if (s.progMode != STK_PROGMODE_NONE) {
+    status |= (uint8_t)(1u << 6);  // STATUS_PROGMODE
+  }
+  return status;
+}
+
+struct VirtualCards {
+  uint8_t routing;
+  uint8_t socket;
+  uint8_t expansion;
+};
+
+// Deterministic virtual STK600 card identities derived from the active
+// package/profile (no physical STK600 routing/socket card exists). IDs are
+// chosen from avrdude's targetboard table so hosts print a known card name:
+// RC040M-5=0x05, RC020T-8=0x08, RC008T-2=0x0C, RC028M-6=0x0D, RC014T-12=0x1C,
+// socket card STK600-DIP=0xF1; 0xFF = not present (AVR079/avrdude).
+VirtualCards virtualCards(const Session& s) {
+  VirtualCards v;
+  v.expansion = 0xFF;
+  switch (s.currentMCUpackage) {
+    case 1:            // 28-pin DIP shield profile
+      v.routing = 0x0D; v.socket = 0xF1; break;
+    case 2: case 3:    // 20-pin DIP shield profiles
+      v.routing = 0x08; v.socket = 0xF1; break;
+    case 4: case 9:    // 14-pin DIP / TPI profiles
+      v.routing = 0x1C; v.socket = 0xF1; break;
+    case 5: case 8:    // 8-pin DIP / TPI profiles
+      v.routing = 0x0C; v.socket = 0xF1; break;
+    case 6: case 7: case 10: case 11: case 12: case 13:
+      v.routing = 0x05; v.socket = 0xF1; break;
+    default:           // no package / IDC06 or bare direct headers
+      v.routing = 0xFF; v.socket = 0xFF; break;
+  }
+  return v;
+}
+
+// Apply STK600 PARAM2_CLOCK_CONF (AVR079 11.11): OCT = bits 15:12,
+// DAC = bits 11:2, bits 1:0 ignored; f = 2078 * 2^OCT / (2 - DAC/1024).
+// The STK600 DAC/octave oscillator circuit is not present; the firmware
+// programs the closest achievable Timer1 OC1C clock-out setting on D13/PB7
+// (frontendClockOutSet) with f_hw <= f_target:
+//   f_hw = 16 MHz / (2 * prescaler * (cmatch + 1))
+// Rearranged with F_CPU/1024 = 15625:
+//   prescaler*(cmatch+1) >= 15625*(2048-DAC) / (4156*2^OCT).
+void applyStk600ClockConf(Session& s) {
+  const uint16_t conf = s.PARAM_CLOCK_CONF_VAL;
+  const uint8_t oct = (uint8_t)((conf >> 12) & 0x0F);
+  const uint16_t dac = (uint16_t)((conf >> 2) & 0x03FF);
+  const uint32_t num = 15625UL * (2048UL - dac);
+  const uint32_t denom = 4156UL << oct;
+  static const uint16_t kPrescaler[7] = {1, 8, 32, 64, 128, 256, 1024};
+  uint32_t bestPsn = 0;
+  uint8_t bestPs = 0;
+  uint8_t bestCmatch = 0;
+  for (uint8_t i = 0; i < 7; i++) {
+    const uint32_t ps = kPrescaler[i];
+    uint32_t d;
+    if (denom > 0xFFFFFFFFUL / ps) d = 0xFFFFFFFFUL;
+    else d = denom * ps;
+    uint32_t n = num / d + ((num % d) != 0 ? 1UL : 0UL);  // ceil = cmatch + 1
+    if (n == 0) n = 1;
+    if (n > 256UL) continue;
+    const uint32_t psn = ps * n;
+    if (bestPsn == 0 || psn < bestPsn) {
+      bestPsn = psn;
+      bestPs = (uint8_t)(i + 1);  // AVR068 pscale 1..7
+      bestCmatch = (uint8_t)(n - 1UL);
+    }
+  }
+  if (bestPsn == 0) {
+    frontendClockOutSet(0, 0);   // frequency below ~30.5 Hz achievable min
+    return;
+  }
+  frontendClockOutSet(bestPs, bestCmatch);
+}
+
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 // Release an active ISP session before OSCCAL configures the target for the
 // AVR053 calibration firmware (which must run with RESET released).
 void releaseIspForOscCal(Session& s) {
   resetTarget(s, false);
   if (s.targetISP == IDC06) {
-    if (s.ispLimpStep == 0) halSpiEnd();
+    if (s.ispLimpStep == 0 && !s.ispSckSoft) halSpiEnd();
     zifMode(IDC06_PIN_MOSI, HAL_INPUT);
     zifMode(IDC06_PIN_SCK, HAL_INPUT);
     zifMode(IDC06_PIN_RESET, HAL_INPUT);
@@ -73,21 +188,64 @@ void releaseIspForOscCal(Session& s) {
     zifMode(s.ZIF40_PIN_RESET, HAL_INPUT);
   }
   s.ispLimpStep = 0;
+  s.ispSckSoft = false;
+  s.ispSckQuarterUs = 0;
+  s.ispLimpQuarterUs = 0;
   s.progMode = STK_PROGMODE_NONE;
 }
 #else
 // Bare frontend: ISP always uses the direct IDC06-style D50-D53 header.
 void releaseIspForOscCal(Session& s) {
   resetTarget(s, false);
-  if (s.ispLimpStep == 0) halSpiEnd();
+  if (s.ispLimpStep == 0 && !s.ispSckSoft) halSpiEnd();
   zifMode(IDC06_PIN_MOSI, HAL_INPUT);
   zifMode(IDC06_PIN_SCK, HAL_INPUT);
   zifMode(IDC06_PIN_RESET, HAL_INPUT);
   zifMode(IDC06_PIN_MISO, HAL_INPUT);
   s.ispLimpStep = 0;
+  s.ispSckSoft = false;
+  s.ispSckQuarterUs = 0;
+  s.ispLimpQuarterUs = 0;
   s.progMode = STK_PROGMODE_NONE;
 }
 #endif
+
+// Shared AVR053 C-clock / OK-toggle handshake. The caller has configured
+// clockPin as the output carrying the 32.7869 kHz calibration clock
+// (MOSI for ISP or TDI for JTAG) and sensePin as a pulled-up input (MISO or
+// TDO). Returns true after 8 sense-line transitions (toggles 4 cycles),
+// false on timeout (1024 C-clock cycles ~31.25 ms, bounded at 32 ms) or
+// continuous-low failure (target drives MISO/TDO low: 32 samples = 160 us).
+bool runOscCalHandshake(uint8_t clockPin, uint8_t sensePin) {
+  const uint8_t clockPort = frontendPinPort(clockPin);
+  const uint8_t clockMask = frontendPinMask(clockPin);
+  if (clockMask == 0) return false;
+  halCalClockStart(clockPort, clockMask);
+  bool prev = zifRead(sensePin);
+  uint8_t transitions = 0;
+  uint16_t lowSamples = 0;
+  bool ok = false;
+  const uint32_t startMs = halMillis();
+  while ((uint32_t)(halMillis() - startMs) < kOscCalTimeoutMs) {
+    halDelayUs(kOscCalSampleGapUs);
+    const bool level = zifRead(sensePin);
+    if (level != prev) {
+      prev = level;
+      transitions++;
+      if (transitions >= kOscCalTimeoutTransitions) {
+        ok = true;
+        break;
+      }
+    }
+    if (!level) {
+      if (++lowSamples >= kOscCalLowFailSamples) break;  // held low = fail
+    } else {
+      lowSamples = 0;
+    }
+  }
+  halCalClockStop();
+  return ok;
+}
 
 }  // namespace
 
@@ -131,7 +289,15 @@ void handleSetParameter(Session& s) {
 
   switch (param) {
     case PARAM_VTARGET:
-      s.PARAM_VTARGET_VAL = (uint8_t)value;   // permissive; bare VCC is external
+      // AVR079 11.4: VTARGET cannot be changed while the board is in
+      // programming mode. Stored value is the host-commanded target voltage
+      // (volts x10); shield ADC sensing is reported through PARAM_STATUS /
+      // PARAM_STATUS_TGT_CONN (bare has no ADC and emulates from this value).
+      if (s.progMode != STK_PROGMODE_NONE) {
+        respondFailed(s);
+        return;
+      }
+      s.PARAM_VTARGET_VAL = (uint8_t)value;
       break;
     case PARAM_VADJUST:
       s.PARAM_VADJUST_VAL = (uint8_t)value;
@@ -146,12 +312,39 @@ void handleSetParameter(Session& s) {
       frontendClockOutSet(s.PARAM_OSC_PSCALE_VAL, s.PARAM_OSC_CMATCH_VAL);
       break;
     case PARAM_SCK_DURATION:
-      // 1-byte form: replace the value (zero-extended into the uint16 storage).
+      // 1-byte AVR068 form: replace the value (zero-extended into uint16).
       s.PARAM_SCK_DURATION_VAL = value;
+      s.sckDurationStk600 = false;
+      ispApplySckLive(s);
       break;
     case PARAM2_SCK_DURATION:
-      // STK600 2-byte form: full 16-bit SCK duration.
+      // STK600 2-byte form: full 16-bit SCK duration (AVR079 11.6).
       s.PARAM_SCK_DURATION_VAL = value;
+      s.sckDurationStk600 = true;
+      ispApplySckLive(s);
+      break;
+    case PARAM2_AREF0:
+      // AVR079 11.9: volts x100, maximum 550 (5.50 V). No programmable
+      // analog reference regulator exists on the shield/bare hardware; the
+      // validated value is read back coherently and documented as virtual.
+      if (value > 550) {
+        respondFailed(s);
+        return;
+      }
+      s.PARAM_AREF0_VAL = value;
+      break;
+    case PARAM2_AREF1:
+      if (value > 550) {
+        respondFailed(s);
+        return;
+      }
+      s.PARAM_AREF1_VAL = value;
+      break;
+    case PARAM2_CLOCK_CONF:
+      // STK600 programmable oscillator OCT/DAC register (AVR079 11.11):
+      // stored/read back and mapped live to the D13/PB7 Timer1 clock out.
+      s.PARAM_CLOCK_CONF_VAL = value;
+      applyStk600ClockConf(s);
       break;
     case PARAM_RESET_POLARITY:
       s.PARAM_RESET_POLARITY_VAL = (uint8_t)value;
@@ -160,10 +353,26 @@ void handleSetParameter(Session& s) {
       s.PARAM_CONTROLLER_INIT_VAL = (uint8_t)value;
       break;
     case PARAM_DISCHARGEDELAY:
-      // STK600/ScratchMonkey TPI parameter (ms): honored by the TPI engine on
-      // each RESET toggle (entry/leave) as a discharge wait approximating the
-      // STK600 high-resistance reset interval.
+      // STK600/ScratchMonkey TPI parameter (ms): the TPI engine switches the
+      // external 510 ohm discharge sink on for this time on each RESET toggle.
       s.PARAM_DISCHARGEDELAY_VAL = (uint8_t)value;
+      break;
+    case PARAM_RESET:
+      // AVR079 11.22: drive the reset line high/low only when idle; ignored
+      // while a programming mode is active.
+      if (value > 1) {
+        respondFailed(s);
+        return;
+      }
+      if (s.progMode == STK_PROGMODE_NONE) {
+        uint8_t pin = IDC06_PIN_RESET;
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+        if (s.currentMCUpackage && s.ZIF40_PIN_RESET) pin = s.ZIF40_PIN_RESET;
+#endif
+        zifMode(pin, HAL_OUTPUT);
+        zifWrite(pin, value != 0);
+        s.paramResetLevel = (uint8_t)value;
+      }
       break;
     case PARAM_SCRATCHMONKEY_STATUS_LEDS:
       // Vendor status LED mask; UI maps PGM/ERR/RDY/VFY onto the shield LEDs.
@@ -186,15 +395,45 @@ void handleGetParameter(Session& s) {
   const uint8_t param = s.msgBuffer[1];
   uiTraceParam(s, param);
 
-  // 2-byte parameter: 4-byte response body [cmd, OK, hi, lo].
-  if (param == PARAM2_SCK_DURATION) {
+  // 2-byte parameters: 4-byte response body [cmd, OK, hi, lo].
+  if (param >= 0xC0) {
+    uint16_t value16 = 0;
+    bool known = true;
+    switch (param) {
+      case PARAM2_SCK_DURATION:
+        value16 = s.PARAM_SCK_DURATION_VAL;
+        break;
+      case PARAM2_CLOCK_CONF:
+        value16 = s.PARAM_CLOCK_CONF_VAL;
+        break;
+      case PARAM2_AREF0:
+        value16 = s.PARAM_AREF0_VAL;
+        break;
+      case PARAM2_AREF1:
+        value16 = s.PARAM_AREF1_VAL;
+        break;
+      case PARAM2_RC_ID_TABLE_REV:
+        value16 = s.rcIdTableRev;
+        break;
+      case PARAM2_EC_ID_TABLE_REV:
+        value16 = s.ecIdTableRev;
+        break;
+      default:
+        known = false;
+        break;
+    }
+    if (!known) {
+      respondFailed(s);
+      return;
+    }
     s.msgLength = 4;
     s.msgBuffer[1] = STATUS_CMD_OK;
-    s.msgBuffer[2] = (uint8_t)(s.PARAM_SCK_DURATION_VAL >> 8);
-    s.msgBuffer[3] = (uint8_t)(s.PARAM_SCK_DURATION_VAL & 0xFF);
+    s.msgBuffer[2] = (uint8_t)(value16 >> 8);
+    s.msgBuffer[3] = (uint8_t)(value16 & 0xFF);
     return;
   }
 
+  const VirtualCards cards = virtualCards(s);
   uint8_t value = 0;
   switch (param) {
     case PARAM_BUILD_NUMBER_LOW:  // 0x80
@@ -213,10 +452,10 @@ void handleGetParameter(Session& s) {
       value = SWMINOR;
       break;
     case PARAM_VTARGET:           // 0x94
-      value = s.PARAM_VTARGET_VAL;    // target VCC voltage x100 mV
+      value = s.PARAM_VTARGET_VAL;    // target VCC voltage x10
       break;
     case PARAM_VADJUST:           // 0x95
-      value = s.PARAM_VADJUST_VAL;    // target AREF voltage x100 mV
+      value = s.PARAM_VADJUST_VAL;    // target AREF voltage x10
       break;
     case PARAM_OSC_PSCALE:        // 0x96
       value = s.PARAM_OSC_PSCALE_VAL;
@@ -227,11 +466,11 @@ void handleGetParameter(Session& s) {
     case PARAM_SCK_DURATION:      // 0x98: low byte of the 16-bit duration
       value = (uint8_t)(s.PARAM_SCK_DURATION_VAL & 0xFF);
       break;
-    case PARAM_TOPCARD_DETECT:    // 0x9A: no top-card ID hardware -> 0
+    case PARAM_TOPCARD_DETECT:    // 0x9A: no STK500 top-card -> 0 (none)
       value = 0;
       break;
-    case PARAM_STATUS:            // 0x9C: no STK600 status sensor -> 0
-      value = 0;
+    case PARAM_STATUS:            // 0x9C: modeled hw_status (progmode/VTG)
+      value = hwStatus(s);
       break;
     case PARAM_DATA:              // 0x9D: HVPP data pins (0 if no profile)
       value = s.HVPP.DATA[0] ? dataRead(s) : 0;
@@ -242,17 +481,40 @@ void handleGetParameter(Session& s) {
     case PARAM_CONTROLLER_INIT:   // 0x9F
       value = s.PARAM_CONTROLLER_INIT_VAL;
       break;
-    case PARAM_STATUS_TGT_CONN:   // 0xA1: no target-connection sense -> 0
-      value = 0;
+    case PARAM_STATUS_TGT_CONN:   // 0xA1: AVR079 3.9 connection status
+      value = targetConnectionStatus(s);
       break;
     case PARAM_DISCHARGEDELAY:    // 0xA4: STK600 TPI discharge delay (ms)
       value = s.PARAM_DISCHARGEDELAY_VAL;
+      break;
+    case PARAM_SOCKETCARD_ID:     // 0xA5: virtual STK600 socket card
+      value = cards.socket;
+      break;
+    case PARAM_ROUTINGCARD_ID:    // 0xA6: virtual STK600 routing card
+      value = cards.routing;
+      break;
+    case PARAM_EXPCARD_ID:        // 0xA7: no expansion card -> 0xFF
+      value = cards.expansion;
+      break;
+    case PARAM_SW_MAJOR_PERIPHERY1:  // 0xA8: virtual periphery 1 version
+    case PARAM_SW_MAJOR_PERIPHERY2:  // 0xAA
+      value = SWMAJOR;
+      break;
+    case PARAM_SW_MINOR_PERIPHERY1:  // 0xA9
+    case PARAM_SW_MINOR_PERIPHERY2:  // 0xAB
+      value = SWMINOR;
+      break;
+    case PARAM_BOARD_ID_STATUS:   // 0xAD: virtual RC/SC pair valid -> 0
+      value = 0;
+      break;
+    case PARAM_RESET:             // 0xB4: latched reset level
+      value = s.paramResetLevel;
       break;
     case PARAM_SCRATCHMONKEY_STATUS_LEDS:  // 0x2A: vendor write-only, read back latch
       value = s.statusLedMask;
       break;
     default:
-      // Unknown 1-byte or 2-byte parameter ID.
+      // Unknown 1-byte parameter ID.
       respondFailed(s);
       return;
   }
@@ -281,10 +543,16 @@ void handleSetDeviceParameters(Session& s) {
        bytes 16-19  flashSize (big-endian)
      Total command body = cmd byte + 20 parameter bytes = 21 bytes.
      Validate the exact length before touching any Session state; accept and
-     store all fields for STK500v1 compatibility. STK500v2 hosts (avrdude
-     stk500v2/stk500pp/stk500hvsp) never issue 0x04 and supply all per-command
-     timing/poll/page data directly, so ENTER is intentionally not gated on
-     deviceParamsLoaded and no per-command protocol override is applied. */
+     store all 20 fields. When loaded, the fields are applied as documented
+     legacy fallbacks/gates/bounds (Session inline helpers): progType and
+     parMode gate serial/full-parallel entry, flash/eeprom poll values and
+     polling/selfTimed provide termination fallbacks when STK500v2
+     per-command fields are absent/zero, flash/eeprom/page sizes bound memory
+     operations, and lock/fuse byte counts bound fuse/lock operations. When
+     0x04 was never sent every helper is a no-op, and explicit STK500v2
+     per-command values remain authoritative (standard avrdude stk500v2/
+     stk500pp/stk500hvsp behavior unchanged). deviceCode/revision are
+     retained identity metadata (no STK500v2 per-command equivalent). */
   if (s.msgLength != 21) {
     respondFailed(s);
     return;
@@ -312,24 +580,66 @@ void handleSetDeviceParameters(Session& s) {
 void handleOsccal(Session& s) {
   /* AVR068/AVR079 CMD_OSCCAL: request is exactly [0x05] (no parameters),
      response [0x05, STATUS_CMD_OK|FAILED]. Implements the AVR053 calibration
-     handshake: supply the calibration clock (C-clock) on MOSI and monitor
-     MISO. The target must already be running the AVR053 calibration firmware
-     (programmed via ISP) and have target VCC present. On success the target
-     toggles MISO 8 times (4 cycles) after storing the calibration byte in
-     EEPROM; on calibration failure it drives MISO low; timeout is 1024
-     C-clock cycles (~31.25 ms, bounded here at 32 ms).
-     Conflicts with an active non-ISP programming session are rejected without
-     pin activity. An active ISP session is released first (RESET high) so the
-     target firmware can run. */
+     handshake on the active programming interface:
+       - ISP / no active session: C-clock on MOSI, monitor MISO (pull-up).
+       - active classic AVR JTAG (XPROG mode JTAG variant 1): release the JTAG
+         programming session/pins, apply the C-clock on TDI, monitor TDO
+         (pull-up). AVR053 section 2.6: "Two pins are used for the calibration:
+         MOSI and MISO on the ISP interface, or TDI and TDO on the JTAG
+         interface"; the JTAG disable bit must be set by the calibration
+         firmware so TDI/TDO act as GPIO.
+     On success the target toggles MISO/TDO 8 times (4 cycles) after storing
+     the calibration byte in EEPROM; on failure it drives the line low;
+     timeout is 1024 C-clock cycles (~31.25 ms, bounded here at 32 ms).
+     Unsupported active modes (HVPP/HVSP/TPI/PDI/UPDI/debugWIRE and XMEGA JTAG,
+     for which AVR053 defines no calibration procedure) are rejected without
+     pin activity. */
   if (s.msgLength != 1) {
     respondFailed(s);
     return;
   }
   if (s.progMode != STK_PROGMODE_NONE &&
-      s.progMode != STK_PROGMODE_ISP) {
+      s.progMode != STK_PROGMODE_ISP &&
+      s.progMode != STK_PROGMODE_JTAG) {
     respondFailed(s);
     return;
   }
+
+  if (s.progMode == STK_PROGMODE_JTAG) {
+    // AVR053 JTAG calibration requires a classic AVR JTAG target (the XMEGA
+    // JTAG/PDI architecture has no AVR053 RC calibration interface).
+    if (s.jtagActiveVariant != XPRG_JTAG_VARIANT_CLASSIC) {
+      respondFailed(s);
+      return;
+    }
+    // Leave JTAG programming mode cleanly and release TCK/TMS/VCC etc.;
+    // TAP AVR_RESET/PROG_ENABLE are cleared and pins become inputs.
+    if (jtagLeave(s) != XPRG_ERR_OK) {
+      respondFailed(s);
+      return;
+    }
+    const uint8_t tdiPin = JTAG_PIN_TDI;
+    const uint8_t tdoPin = JTAG_PIN_TDO;
+    zifMode(tdiPin, HAL_OUTPUT);
+    zifWrite(tdiPin, false);            // TDI idle low before C-clock
+    zifMode(tdoPin, HAL_INPUT_PULLUP);  // programmer enables TDO pull-up
+    const bool ok = runOscCalHandshake(tdiPin, tdoPin);
+    // Release calibration pins and leave all JTAG pins safe (GND low,
+    // TCK/TMS/TDI/TDO inputs, target VCC never driven).
+    zifWrite(tdiPin, false);
+    zifMode(tdiPin, HAL_INPUT);
+    zifMode(tdoPin, HAL_INPUT);
+    jtagPinsLeave();
+    s.progMode = STK_PROGMODE_NONE;
+    s.jtagActiveVariant = 0;
+    if (ok) {
+      respondStatus(s, STATUS_CMD_OK);
+    } else {
+      respondFailed(s);
+    }
+    return;
+  }
+
   if (s.progMode == STK_PROGMODE_ISP) releaseIspForOscCal(s);
 
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
@@ -371,37 +681,13 @@ void handleOsccal(Session& s) {
   zifMode(mosiPin, HAL_OUTPUT);
   zifWrite(mosiPin, false);
 
-  const uint8_t mosiPort = frontendPinPort(mosiPin);
   const uint8_t mosiMask = frontendPinMask(mosiPin);
   if (mosiMask == 0) {
     respondFailed(s);
     return;
   }
 
-  halCalClockStart(mosiPort, mosiMask);
-  bool prev = zifRead(misoPin);
-  uint8_t transitions = 0;
-  uint16_t lowSamples = 0;
-  bool ok = false;
-  const uint32_t startMs = halMillis();
-  while ((uint32_t)(halMillis() - startMs) < kOscCalTimeoutMs) {
-    halDelayUs(kOscCalSampleGapUs);
-    const bool level = zifRead(misoPin);
-    if (level != prev) {
-      prev = level;
-      transitions++;
-      if (transitions >= kOscCalTimeoutTransitions) {
-        ok = true;
-        break;
-      }
-    }
-    if (!level) {
-      if (++lowSamples >= kOscCalLowFailSamples) break;  // MISO held low = fail
-    } else {
-      lowSamples = 0;
-    }
-  }
-  halCalClockStop();
+  const bool ok = runOscCalHandshake(mosiPin, misoPin);
 
   // Leave programmer pins released/safe (shield ZIF VCC off; bare external VCC
   // untouched). Calibration value is already in the target EEPROM.
@@ -416,6 +702,9 @@ void handleOsccal(Session& s) {
 #endif
   s.progMode = STK_PROGMODE_NONE;
   s.ispLimpStep = 0;
+  s.ispSckSoft = false;
+  s.ispSckQuarterUs = 0;
+  s.ispLimpQuarterUs = 0;
 
   if (ok) {
     respondStatus(s, STATUS_CMD_OK);
@@ -454,6 +743,63 @@ void handleFirmwareUpgrade(Session& s) {
     return;
   }
   respondFailed(s);
+}
+
+void handleCheckTargetConnection(Session& s) {
+  // AVR079 3.9 CMD_CHECK_TARGET_CONNECTION: answer [cmd, status_byte, OK].
+  if (s.msgLength != 1) {
+    respondFailed(s);
+    return;
+  }
+  const uint8_t conn = targetConnectionStatus(s);
+  s.msgLength = 3;
+  s.msgBuffer[1] = conn;
+  s.msgBuffer[2] = STATUS_CMD_OK;
+  s.msgBuffer[0] = CMD_CHECK_TARGET_CONNECTION;
+}
+
+void handleLoadRcIdTable(Session& s) {
+  // AVR079 3.7: [cmd, num_hi, num_lo, table...] where num includes the two
+  // revision bytes and each row is RC_ID, SC_ID, MAX_VTG (3 bytes). The
+  // virtual firmware stores the table revision exposed by
+  // PARAM2_RC_ID_TABLE_REV and validates the row structure.
+  if (s.msgLength < 5) {
+    respondFailed(s);
+    return;
+  }
+  const uint16_t num = (uint16_t)(((uint16_t)s.msgBuffer[1] << 8) |
+                                   s.msgBuffer[2]);
+  if (num < 2 || (uint16_t)(3u + num) != s.msgLength) {
+    respondFailed(s);
+    return;
+  }
+  if ((uint16_t)((num - 2u) % 3u) != 0) {
+    respondFailed(s);
+    return;
+  }
+  s.rcIdTableRev = readBe16(&s.msgBuffer[3]);
+  respondStatus(s, STATUS_CMD_OK);
+}
+
+void handleLoadEcIdTable(Session& s) {
+  // AVR079 3.8: [cmd, num_hi, num_lo, table...] where num includes the two
+  // revision bytes and each row is EC_ID, MAX_VTG (2 bytes).
+  if (s.msgLength < 5) {
+    respondFailed(s);
+    return;
+  }
+  const uint16_t num = (uint16_t)(((uint16_t)s.msgBuffer[1] << 8) |
+                                   s.msgBuffer[2]);
+  if (num < 2 || (uint16_t)(3u + num) != s.msgLength) {
+    respondFailed(s);
+    return;
+  }
+  if ((uint16_t)((num - 2u) & 1u) != 0) {
+    respondFailed(s);
+    return;
+  }
+  s.ecIdTableRev = readBe16(&s.msgBuffer[3]);
+  respondStatus(s, STATUS_CMD_OK);
 }
 
 void handleSetControlStack(Session& s) {

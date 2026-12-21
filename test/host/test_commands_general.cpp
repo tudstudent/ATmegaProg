@@ -203,13 +203,13 @@ TEST_CASE(general_set_parameter_unknown_and_malformed) {
 
   // Unknown 1-byte and 2-byte parameter IDs -> STATUS_CMD_FAILED (0xC0).
   expectFailed(s, 0x72, {CMD_SET_PARAMETER, 0x77, 0x12}, CMD_SET_PARAMETER);
-  expectFailed(s, 0x73, {CMD_SET_PARAMETER, 0xC1, 0x12, 0x34}, CMD_SET_PARAMETER);
+  expectFailed(s, 0x73, {CMD_SET_PARAMETER, 0xCF, 0x12, 0x34}, CMD_SET_PARAMETER);
 
   // Truncated bodies: validation happens before reading value bytes.
   expectFailed(s, 0x74, {CMD_SET_PARAMETER}, CMD_SET_PARAMETER);
   expectFailed(s, 0x75, {CMD_SET_PARAMETER, PARAM_VTARGET}, CMD_SET_PARAMETER);
   expectFailed(s, 0x76, {CMD_SET_PARAMETER, PARAM2_SCK_DURATION, 0x56}, CMD_SET_PARAMETER);
-  expectFailed(s, 0x77, {CMD_SET_PARAMETER, 0xC1, 0x56}, CMD_SET_PARAMETER);  // unknown 2-byte, truncated
+  expectFailed(s, 0x77, {CMD_SET_PARAMETER, 0xCF, 0x56}, CMD_SET_PARAMETER);  // unknown 2-byte, truncated
   expectFailed(s, 0x79, {CMD_SET_PARAMETER, PARAM_OSC_PSCALE}, CMD_SET_PARAMETER);
   expectFailed(s, 0x7A, {CMD_SET_PARAMETER, PARAM_OSC_CMATCH}, CMD_SET_PARAMETER);
   CHECK_EQ((int)s.PARAM_VTARGET_VAL, 45);            // untouched by malformed/unknown SET
@@ -324,7 +324,7 @@ TEST_CASE(general_get_parameter_unknown_and_malformed) {
   expectSimpleResponse(out, 0x80, CMD_GET_PARAMETER, STATUS_CMD_FAILED);
   CHECK_EQ((int)s.STKError, CMD_GET_PARAMETER);
 
-  out = testutil::send(s, 0x81, {CMD_GET_PARAMETER, 0xC1});  // unknown 2-byte ID
+  out = testutil::send(s, 0x81, {CMD_GET_PARAMETER, 0xCF});  // unknown 2-byte ID
   expectSimpleResponse(out, 0x81, CMD_GET_PARAMETER, STATUS_CMD_FAILED);
   CHECK_EQ((int)s.STKError, CMD_GET_PARAMETER);
 

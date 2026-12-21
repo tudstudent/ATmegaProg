@@ -107,8 +107,13 @@ inline void expectIspFailedNoActivity(Session& s, uint8_t seq,
 inline Session preparedIsp(uint8_t timeoutMs = 200) {
   Session s = cmdtest::fresh();
   s.currentMCUpackage = 0;
-  hosthal::setSpiFixedResponse(0x53);
+  // Select AVR068 duration 0 (1.8432 MHz requested -> 1 MHz hardware SPI
+  // divider) so the direct IDC06/bare path uses halSpiTransfer() in tests.
   std::vector<uint8_t> out = testutil::send(
+      s, 0x0F, {CMD_SET_PARAMETER, PARAM_SCK_DURATION, 0});
+  cmdtest::expectSimpleResponse(out, 0x0F, CMD_SET_PARAMETER, STATUS_CMD_OK);
+  hosthal::setSpiFixedResponse(0x53);
+  out = testutil::send(
       s, 0x10,
       {CMD_ENTER_PROGMODE_ISP, timeoutMs, 0, 0, 2, 0, 0x53, 3,
        0xAC, 0x53, 0x00, 0x00});

@@ -36,6 +36,7 @@ struct State {
   uint8_t pinDir[kPinCount];
   uint8_t pinOut[kPinCount];
   uint8_t pinIn[kPinCount];
+  uint16_t pinAnalog[kPinCount] = {};
 
   std::deque<uint8_t> serialIn;
   std::vector<uint8_t> serialOut;
@@ -151,6 +152,7 @@ void reset() {
   s = detail::State();
   s.logEnabled = logEnabled;
   s.wallStart = std::chrono::steady_clock::now();
+  for (size_t i = 0; i < detail::kPinCount; i++) s.pinAnalog[i] = 1023;
 }
 
 void setEventLog(bool enabled) { detail::st().logEnabled = enabled; }
@@ -222,6 +224,12 @@ uint8_t pinDir(uint8_t pin) { return pin < detail::kPinCount ? detail::st().pinD
 uint8_t pinOut(uint8_t pin) { return pin < detail::kPinCount ? detail::st().pinOut[pin] : 0; }
 void setPinInput(uint8_t pin, bool high) {
   if (pin < detail::kPinCount) detail::st().pinIn[pin] = high ? 1 : 0;
+}
+void setAnalogValue(uint8_t pin, uint16_t value) {
+  if (pin < detail::kPinCount) detail::st().pinAnalog[pin] = value > 1023 ? 1023 : value;
+}
+uint16_t analogValue(uint8_t pin) {
+  return pin < detail::kPinCount ? detail::st().pinAnalog[pin] : 0;
 }
 
 void feedSerial(const uint8_t* data, size_t len) {
@@ -364,6 +372,9 @@ void halDigitalWrite(uint8_t pin, uint8_t level) {
 uint8_t halDigitalRead(uint8_t pin) {
   if (pin >= hosthal::detail::kPinCount) return HAL_LOW;
   return hosthal::detail::st().pinIn[pin] ? HAL_HIGH : HAL_LOW;
+}
+uint16_t halAnalogRead(uint8_t pin) {
+  return hosthal::analogValue(pin);
 }
 
 void halSerialBegin(uint32_t baud) {

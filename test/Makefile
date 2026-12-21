@@ -74,6 +74,9 @@ TEST_FILES := \
 	test_commands_baseline.cpp \
 	test_commands_general.cpp \
 	test_stk500v2_completeness.cpp \
+	test_legacy_device_params.cpp \
+	test_osccal_jtag.cpp \
+	test_stk600_status.cpp \
 	test_hvpp_hardware_baseline.cpp \
 	test_hvpp_correctness.cpp \
 	test_hvpp_program_sequences.cpp \

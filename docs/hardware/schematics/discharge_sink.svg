@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180">
+<style>text{font-family:Arial,Helvetica,sans-serif}</style>
+<rect x="0" y="0" width="1600" height="1180" rx="6" fill="#ffffff" stroke="#335" stroke-width="1.6"/>
+<rect x="14" y="14" width="1572" height="1152" rx="10" fill="none" stroke="#333333" stroke-width="2"/>
+<text x="36" y="52" font-size="22" font-weight="bold" text-anchor="start" fill="#111111">PARAM_DISCHARGEDELAY external switched 510 Ω reset discharge sink — D17/PH0</text>
+<text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">AVR079 11.8: switch 510 Ω from target RESET/TPI RESET to GND for PARAM_DISCHARGEDELAY ms on each RESET toggle (same D17/PH0 on shield and bare)</text>
+<line x1="36" y1="94" x2="1564" y2="94" stroke="#999999" stroke-width="1" stroke-linecap="round"/>
+<rect x="45" y="140" width="520" height="151" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="45" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="57" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">MEGA 2560 — DISCHARGE CONTROL</text>
+<rect x="46" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="53" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Mega pin</text>
+<text x="198.60000000000002" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Signal / net</text>
+<line x1="190.60000000000002" y1="176" x2="190.60000000000002" y2="290" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="323.40000000000003" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Notes</text>
+<line x1="315.40000000000003" y1="176" x2="315.40000000000003" y2="290" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="221" font-size="9.235087719298248" font-weight="normal" text-anchor="start" fill="#111111">D17 (PH0, both frontends)</text>
+<text x="198.60000000000002" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">DISCHARGE_EN</text>
+<text x="323.40000000000003" y="221" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">Free pin (not ZIF/IDC06/4053/keys/LED/D13/PB7/VTG/I2C/XPROG/JTAG/ISP/HVSP); init input low = sink OFF</text>
+<line x1="46" y1="229" x2="564" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<text x="198.60000000000002" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<text x="323.40000000000003" y="248" font-size="10.5982905982906" font-weight="normal" text-anchor="start" fill="#111111">Mega GND, Q1 emitter/source, target GND</text>
+<line x1="46" y1="256" x2="564" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">—</text>
+<text x="198.60000000000002" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">RESET_TGT</text>
+<text x="323.40000000000003" y="275" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">Target RESET / TPI RESET line (shield ZIF RESET or IDC06 RESET; bare D43 XPROG RESET for TPI)</text>
+<line x1="46" y1="283" x2="564" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1035" y="140" width="520" height="205" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="1035" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="1047" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">EXTERNAL SWITCH — REFDES / CONNECTIONS</text>
+<rect x="1036" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="1043" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Ref</text>
+<text x="1110.6" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Part / value</text>
+<line x1="1102.6" y1="176" x2="1102.6" y2="344" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1303.0" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Connections</text>
+<line x1="1295.0" y1="176" x2="1295.0" y2="344" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">Q1</text>
+<text x="1110.6" y="221" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">2N3904 / BC547 NPN or BSS138/2N7002 N-MOSFET</text>
+<text x="1303.0" y="221" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">NPN: B ← R1, C → R2, E → GND; NMOS: G ← R1, D → R2, S → GND</text>
+<line x1="1036" y1="229" x2="1554" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">R1</text>
+<text x="1110.6" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">1 kΩ (series base/gate)</text>
+<text x="1303.0" y="248" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">D17/PH0 → Q1 base (or 100 Ω gate for logic-level NMOS if fitted)</text>
+<line x1="1036" y1="256" x2="1554" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">R2</text>
+<text x="1110.6" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">510 Ω 0.5 W</text>
+<text x="1303.0" y="275" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">Q1 collector/drain → target RESET/TPI RESET line</text>
+<line x1="1036" y1="283" x2="1554" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="283" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">R3</text>
+<text x="1110.6" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">100 kΩ pull-down</text>
+<text x="1303.0" y="302" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">D17/PH0 → GND (keeps Q1 OFF while D17 is input/Hi-Z)</text>
+<line x1="1036" y1="310" x2="1554" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">R4</text>
+<text x="1110.6" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">optional 100 nF</text>
+<text x="1303.0" y="329" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">Reset capacitor to ground (the C the 510 Ω discharges; t &gt; 510 Ω × C)</text>
+<line x1="1036" y1="337" x2="1554" y2="337" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="610" y="145" width="380" height="222" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
+<text x="622" y="168" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">OPERATION (FIRMWARE + HARDWARE)</text>
+<text x="622" y="189" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">frontendInit()/Disconnect(): D17 input LOW -&gt; Q1 OFF.</text>
+<text x="622" y="207" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">TPI RESET toggle (PARAM_DISCHARGEDELAY != 0):</text>
+<text x="622" y="225" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  1. release RESET pin drive (input high-Z)</text>
+<text x="622" y="243" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  2. frontendDischarge(true): D17 output HIGH,</text>
+<text x="622" y="261" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">     Q1 ON -&gt; 510 Ω pulls RESET line toward GND</text>
+<text x="622" y="279" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  3. halDelayMs(PARAM_DISCHARGEDELAY)</text>
+<text x="622" y="297" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  4. frontendDischarge(false): D17 input low, Q1 OFF</text>
+<text x="622" y="315" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  5. drive new RESET level (OUTPUT high/low)</text>
+<text x="622" y="333" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">PARAM_DISCHARGEDELAY = 0: sink never turned on, no delay.</text>
+<text x="622" y="351" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Use t &gt; 510 Ω × C_reset (AVR079 11.8).</text>
+<rect x="610" y="405" width="380" height="204" rx="6" fill="#fff7f0" stroke="#8a4a1a" stroke-width="2.0"/>
+<text x="622" y="428" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">SAFETY / WIRING LIMITS</text>
+<text x="622" y="449" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D17 is a 5 V logic output only; never connect D17</text>
+<text x="622" y="467" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">directly to target RESET or to 12 V HVPP_Reset.</text>
+<text x="622" y="485" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">The 510 Ω resistor is in the target line to GND</text>
+<text x="622" y="503" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">through Q1 (current limited); do not omit R2.</text>
+<text x="622" y="521" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Shield: wire to ZIF/IDC06 RESET node of the target;</text>
+<text x="622" y="539" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">bare: wire to TPI RESET D43 (or the target RESET pin).</text>
+<text x="622" y="557" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">TPI target line must be high-Z when sink is on:</text>
+<text x="622" y="575" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">firmware releases its RESET drive first.</text>
+<text x="622" y="593" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Do not use the HVPP/HVSP 12 V reset driver node.</text>
+<line x1="700" y1="700" x2="700" y2="735" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<polyline points="700,735 709,740.8333333333334 691,752.5 709,764.1666666666666 691,775.8333333333334 709,787.5 691,799.1666666666666 700,805" fill="none" stroke="#8a3b12" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="700" y1="805" x2="700" y2="840" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<text x="716" y="768" font-size="11.5" font-weight="normal" text-anchor="start" fill="#8a3b12">R2 510 Ω</text>
+<text x="716" y="784" font-size="10.5" font-weight="normal" text-anchor="start" fill="#555555">1/4 W</text>
+<line x1="700" y1="840" x2="700" y2="858" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<line x1="684" y1="858" x2="716" y2="858" stroke="#111111" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="690" y1="865" x2="710" y2="865" stroke="#111111" stroke-width="2.2" stroke-linecap="round"/>
+<line x1="696" y1="872" x2="704" y2="872" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<text x="722" y="866" font-size="11.5" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<rect x="590" y="685" width="162" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="598" y="701" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">Q1 collector/drain</text>
+<rect x="815" y="685" width="306" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="823" y="701" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">RESET_TGT (target RESET / TPI RESET)</text>
+<rect x="40" y="815" width="1520" height="300" rx="6" fill="#fffdf5" stroke="#8a7a33" stroke-width="1.8"/>
+<text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
+<text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">AVR079 11.8 PARAM_DISCHARGEDELAY: when reset is toggled a 510 Ω resistor is switched in for the programmed time to limit discharge/recharge current of</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">a reset capacitor; set t &gt; 510 Ω × C. Firmware drives D17/PH0 via frontendDischarge() on both frontends; D17 is free of all protocol/UI pins and</text>
+<text x="74" y="899" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">starts input/low.</text>
+<text x="58" y="921" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Circuit: D17/PH0 -&gt; R1 1 kΩ -&gt; NPN base (2N3904/BC547) or logic-level N-MOSFET gate (BSS138/2N7002); emitter/source -&gt; GND; collector/drain -&gt; R2 510</text>
+<text x="74" y="939" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Ω 0.5 W -&gt; target RESET / TPI RESET line. R3 100 kΩ from D17 to GND keeps Q1 off when D17 is input/Hi-Z. Optional target reset capacitor C forms t ~</text>
+<text x="74" y="957" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">510 Ω × C.</text>
+<text x="58" y="979" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="979" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Sequence per TPI RESET toggle with PARAM_DISCHARGEDELAY != 0: release RESET drive, D17 high (Q1 on) for the programmed milliseconds, D17 released (Q1</text>
+<text x="74" y="997" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">off), then drive the new RESET level. Delay 0 bypasses the sink; frontendInit/frontendDisconnect leave D17 input low.</text>
+<text x="58" y="1019" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1019" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Shield target RESET: selected ZIF package RESET pin or IDC06 RESET (use the actual reset net of the target being programmed via TPI/ZIF; never 12 V</text>
+<text x="74" y="1037" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">HVPP_Reset). Bare TPI RESET is D43 (logical 23). This is an external add-on circuit; without it the firmware still toggles RESET normally and</text>
+<text x="74" y="1055" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">PARAM_DISCHARGEDELAY=0 does no delay.</text>
+<text x="58" y="1077" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1077" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host tests: test_frontend_shield.cpp / test_frontend_bare.cpp assert D17/PH0 init low, glitch-free on/off sequence and release;</text>
+<text x="74" y="1095" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">test_stk500v2_completeness.cpp asserts sink-on -&gt; DelayMs -&gt; sink-off -&gt; RESET write ordering for TPI ENTER/LEAVE and delay-0 bypass. Hardware</text>
+<text x="74" y="1113" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">bring-up pending.</text>
+<text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/discharge_sink.svg</text>
+<text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
+</svg>

@@ -113,6 +113,30 @@ void queueOscCalSuccess(uint8_t misoPin) {
   hosthal::queuePinReads(port, mask, {1, 0, 1, 0, 1, 0, 1, 0, 1});
 }
 
+int findDischargeWrite(bool on, size_t from = 0) {
+  const std::vector<hosthal::Event>& ev = hosthal::events();
+  for (size_t i = from; i < ev.size(); i++) {
+    const hosthal::Event& e = ev[i];
+    if (e.type == hosthal::EventType::PortWrite && e.a == DISCHARGE_PORT &&
+        (((e.b & DISCHARGE_MASK) != 0) == on)) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+int findDischargeDdr(bool output, size_t from = 0) {
+  const std::vector<hosthal::Event>& ev = hosthal::events();
+  for (size_t i = from; i < ev.size(); i++) {
+    const hosthal::Event& e = ev[i];
+    if (e.type == hosthal::EventType::DdrWrite && e.a == DISCHARGE_PORT &&
+        (((e.b & DISCHARGE_MASK) != 0) == output)) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
 }  // namespace
 
 TEST_CASE(general_set_device_parameters_roundtrip_and_validation) {
@@ -386,6 +410,7 @@ TEST_CASE(general_get_parameter_data_reads_hvpp_bus) {
 
 TEST_CASE(isp_enter_timing_stab_cmdexe_byte_delay) {
   Session s = fresh();
+  s.PARAM_SCK_DURATION_VAL = 0;  // hardware-capable 1 MHz SPI divider
   hosthal::setSpiFixedResponse(0x53);
   hosthal::clearEvents();
   std::vector<uint8_t> out = testutil::send(
@@ -427,6 +452,7 @@ TEST_CASE(isp_enter_timing_stab_cmdexe_byte_delay) {
 
 TEST_CASE(isp_enter_byte_delay_applied_per_synch_loop) {
   Session s = fresh();
+  s.PARAM_SCK_DURATION_VAL = 0;  // hardware-capable 1 MHz SPI divider
   hosthal::setSpiFixedResponse(0x00);
   // First sync loop fails (third response 0x00 != 0x53), second succeeds.
   hosthal::queueSpiResponse(
@@ -494,7 +520,8 @@ TEST_CASE(isp_chip_erase_rejects_invalid_poll_method) {
 
 TEST_CASE(tpi_discharge_delay_applied_on_reset_toggles) {
   // Host sets PARAM_DISCHARGEDELAY=232 after TPI ENTER (avrdude behavior);
-  // LEAVE toggles RESET high and must wait the programmed discharge time.
+  // LEAVE toggles RESET high: assert the switched 510 ohm discharge sink for
+  // 232 ms, release it, then drive RESET high.
   {
     Session s = fresh();
     FakeTpiTarget target;
@@ -511,12 +538,27 @@ TEST_CASE(tpi_discharge_delay_applied_on_reset_toggles) {
     CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
     CHECK_EQ(countDelayMs(232), 1);
     CHECK_EQ(elapsed, (uint64_t)232000);
-    const int resetHigh = xprogtest::findPinWrite(XPROG_PIN_RESET, true);
+    const int onWrite = findDischargeWrite(true);
+    const int onDdr = findDischargeDdr(true);
     const int d232 = findDelayMs(232);
-    CHECK(resetHigh >= 0);
-    CHECK(d232 > resetHigh);
+    const int offWrite = findDischargeWrite(false, (size_t)(d232 + 1));
+    const int offDdr = findDischargeDdr(false, (size_t)(d232 + 1));
+    const int resetHigh = xprogtest::findPinWrite(XPROG_PIN_RESET, true);
+    CHECK(onWrite >= 0);
+    CHECK(onDdr >= 0);
+    // Glitch-free assert: latch low, DDR output, then PORT high; delay;
+    // latch low, DDR input (released), then drive RESET high.
+    CHECK(onDdr < onWrite);
+    CHECK(d232 > onWrite);
+    CHECK(offWrite > d232);
+    CHECK(offDdr > offWrite);
+    CHECK(resetHigh > offDdr);
+    // Sink control pin was released (input/low) after the sequence.
+    CHECK_EQ((int)hosthal::ddrReg(DISCHARGE_PORT) & DISCHARGE_MASK, 0);
+    CHECK_EQ((int)hosthal::portReg(DISCHARGE_PORT) & DISCHARGE_MASK, 0);
   }
-  // Parameter preset before ENTER: both RESET toggles in TPI ENTER honor it.
+  // Parameter preset before ENTER: both RESET toggles in TPI ENTER switch
+  // the discharge sink on for 7 ms before driving the new RESET level.
   {
     Session s = fresh();
     FakeTpiTarget target;
@@ -527,10 +569,44 @@ TEST_CASE(tpi_discharge_delay_applied_on_reset_toggles) {
         s, 0x21, {CMD_SET_PARAMETER, PARAM_DISCHARGEDELAY, 7});
     expectSimpleResponse(out, 0x21, CMD_SET_PARAMETER, STATUS_CMD_OK);
     target.attach();
+    // The sink control starts safe: input/low (frontendInit resets it on
+    // bare; fresh fake HAL starts at zero input).
+    CHECK_EQ((int)hosthal::ddrReg(DISCHARGE_PORT) & DISCHARGE_MASK, 0);
+    CHECK_EQ((int)hosthal::portReg(DISCHARGE_PORT) & DISCHARGE_MASK, 0);
     hosthal::clearEvents();
     out = testutil::send(s, 0x22, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
     xprogtest::expectXprog(out, 0x22, XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
     CHECK_EQ(countDelayMs(7), 2);
+    CHECK_EQ(countDelayMs(150), 2);
+    CHECK_EQ(countDelayMs(10), 1);
+    // Two reset toggles -> two 7 ms discharge pulses (on/off each time).
+    int onCount = 0, offCount = 0;
+    for (const hosthal::Event& e : hosthal::events()) {
+      if (e.type == hosthal::EventType::PortWrite && e.a == DISCHARGE_PORT) {
+        if ((e.b & DISCHARGE_MASK) != 0) onCount++;
+        else offCount++;
+      }
+    }
+    // Each glitch-free assert starts with a low-latch write, so two pulses
+    // produce two high writes and four low writes (2 pre-latch + 2 releases).
+    CHECK_EQ(onCount, 2);
+    CHECK_EQ(offCount, 4);
+    CHECK_EQ((int)hosthal::ddrReg(DISCHARGE_PORT) & DISCHARGE_MASK, 0);
+  }
+  // PARAM_DISCHARGEDELAY=0 (default): no switched-sink assertion and no
+  // inserted delay on TPI RESET toggles.
+  {
+    Session s = fresh();
+    FakeTpiTarget target;
+    hosthal::clearEvents();
+    xprogtest::enterTpi(s, target, 0x30);
+    int onCount = 0;
+    for (const hosthal::Event& e : hosthal::events()) {
+      if (e.type == hosthal::EventType::PortWrite && e.a == DISCHARGE_PORT &&
+          (e.b & DISCHARGE_MASK) != 0) onCount++;
+      CHECK(!(e.type == hosthal::EventType::DelayUs && e.a > 100));
+    }
+    CHECK_EQ(onCount, 0);
     CHECK_EQ(countDelayMs(150), 2);
     CHECK_EQ(countDelayMs(10), 1);
   }

@@ -96,12 +96,41 @@ void programMemory(Session& s, bool wordBased) {
   const uint8_t cmd1 = s.msgBuffer[5];
   const uint8_t cmd2 = s.msgBuffer[6];
   const uint8_t cmd3 = s.msgBuffer[7];
-  const uint8_t pollVal1 = s.msgBuffer[8];
-  const uint8_t pollVal2 = s.msgBuffer[9];
+  uint8_t pollVal1 = s.msgBuffer[8];
+  uint8_t pollVal2 = s.msgBuffer[9];
+
+  // Legacy CMD_SET_DEVICE_PARAMETERS poll-value fallbacks: used only when
+  // the STK500v2 per-command poll byte is zero and legacy params are loaded.
+  // AVR061 provides flashPollVal1/2 and eepromPollVal1/2; AVR068 v2 uses
+  // poll1 for flash and poll2 for EEPROM. Polling capability (devicePolling
+  // == 0) suppresses legacy fallback polling (per-command supplied poll
+  // values stay authoritative).
+  if (s.deviceParamsLoaded) {
+    if (wordBased) {
+      if (pollVal1 == 0 && legacyPollingSupported(s)) {
+        pollVal1 = s.deviceFlashPollVal1 ? s.deviceFlashPollVal1
+                                         : s.deviceFlashPollVal2;
+      }
+      if (pollVal2 == 0) {
+        pollVal2 = s.deviceFlashPollVal2 ? s.deviceFlashPollVal2
+                                         : s.deviceFlashPollVal1;
+      }
+    } else {
+      if (pollVal2 == 0 && legacyPollingSupported(s)) {
+        pollVal2 = s.deviceEepromPollVal1 ? s.deviceEepromPollVal1
+                                          : s.deviceEepromPollVal2;
+      }
+      if (pollVal1 == 0) {
+        pollVal1 = s.deviceEepromPollVal1 ? s.deviceEepromPollVal1
+                                          : s.deviceEepromPollVal2;
+      }
+    }
+  }
 
   ispLoadExtendedAddress(s);
   const uint32_t startAddress = s.STKP_address;
   uint16_t p = 10;
+  bool wrote = false;
 
   if (wordBased) {
     for (uint16_t w = 0; w < (size >> 1); w++) {
@@ -110,12 +139,14 @@ void programMemory(Session& s, bool wordBased) {
       spi_transaction(s, cmd1, ahi, alo, s.msgBuffer[p++]);
       spi_transaction(s, (uint8_t)(cmd1 | 0x08), ahi, alo, s.msgBuffer[p++]);
       s.STKP_address++;
+      wrote = true;
     }
   } else {
     for (uint16_t i = 0; i < size; i++) {
       spi_transaction(s, cmd1, (uint8_t)((s.STKP_address >> 8) & 0xFF),
                       (uint8_t)(s.STKP_address & 0xFF), s.msgBuffer[p++]);
       s.STKP_address++;
+      wrote = true;
     }
   }
 
@@ -126,14 +157,34 @@ void programMemory(Session& s, bool wordBased) {
       spi_transaction(s, cmd2, (uint8_t)((startAddress >> 8) & 0xFF),
                       (uint8_t)(startAddress & 0xFF), 0x00);
       termMode = (uint8_t)(mode >> 3);
+      wrote = true;
     } else {
       termMode = 0;  // page load only: no commit/termination
     }
   }
+
+  // Legacy selfTimed fallback: when the STK500v2 mode byte omits all
+  // termination bits after a real write and the legacy device parameters
+  // declare self-timed programming, auto-select value polling (if legacy
+  // polling is supported and a poll value is available) or a timed delay.
+  if (wrote && s.deviceParamsLoaded && s.deviceSelfTimed != 0 &&
+      (termMode & 0x0E) == 0) {
+    const uint8_t legacyPoll = wordBased ? pollVal1 : pollVal2;
+    if (legacyPollingSupported(s) && legacyPoll != 0 && cmd3 != 0) {
+      termMode = (uint8_t)(termMode | 0x04);
+    } else {
+      termMode = (uint8_t)(termMode | 0x02);
+    }
+  }
+
   if (termMode & 0x02) halDelayMs(cmdDelay);
   if (termMode & 0x04) {
     const uint8_t pollVal = wordBased ? pollVal1 : pollVal2;
-    if (size != 0 && pollVal == s.msgBuffer[10]) {
+    if (pollVal == 0 && s.deviceParamsLoaded &&
+        !legacyPollingSupported(s)) {
+      // Legacy device declares polling unsupported: degrade to timed delay.
+      halDelayMs(cmdDelay);
+    } else if (size != 0 && pollVal == s.msgBuffer[10]) {
       // Values are identical - don't poll (ScratchMonkey special case).
       halDelayMs(cmdDelay);
     } else if (!ispPollValue(s, cmd3, startAddress, pollVal)) {
@@ -158,7 +209,9 @@ void programMemory(Session& s, bool wordBased) {
 void releaseIspPins(Session& s) {
   resetTarget(s, false);
   if (s.targetISP == IDC06) {
-    if (s.ispLimpStep == 0) halSpiEnd();
+    // Only end Arduino hardware SPI if it was actually begun: normal
+    // low-speed mode (ispSckSoft) and limp mode never called halSpiBegin().
+    if (s.ispLimpStep == 0 && !s.ispSckSoft) halSpiEnd();
     zifMode(IDC06_PIN_MOSI, HAL_INPUT);
     zifMode(IDC06_PIN_SCK, HAL_INPUT);
     zifMode(IDC06_PIN_RESET, HAL_INPUT);
@@ -175,6 +228,9 @@ void releaseIspPins(Session& s) {
   // pins 24-27 were released above and external target VCC stays untouched.
 #endif
   s.ispLimpStep = 0;
+  s.ispSckSoft = false;
+  s.ispSckQuarterUs = 0;
+  s.ispLimpQuarterUs = 0;
 }
 
 }  // namespace
@@ -184,10 +240,18 @@ void handleEnterProgmodeIsp(Session& s) {
     respondFailed(s);
     return;
   }
+  // Legacy CMD_SET_DEVICE_PARAMETERS progType=1 declares a parallel-only
+  // device; reject ISP entry before any pin activity when active.
+  if (!legacySerialAllowed(s)) {
+    respondFailed(s);
+    return;
+  }
   uint8_t ins = 0;
   uint8_t val = 0;
 
   s.ispLimpStep = 0;  // every ENTER starts in the normal SPI path
+  s.ispSckSoft = false;
+  s.ispLimpQuarterUs = 0;
 
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   // If MCU package not inserted to ZIF, change ISP target to IDC06 connector
@@ -214,6 +278,21 @@ void handleEnterProgmodeIsp(Session& s) {
   // msgBuffer[10]- cmd3 - eq 0x00
   // msgBuffer[11]- cmd4 - eq 0x00
 
+  // Legacy CMD_SET_DEVICE_PARAMETERS poll fallback: if the STK500v2 ENTER
+  // poll fields are zero and legacy params are loaded, use the legacy
+  // flashPollVal1/2 poll value and enable AVR polling (pollIndex 3) only if
+  // the legacy device declares polling support.
+  if (s.deviceParamsLoaded) {
+    if (s.STKP_pollValue == 0) {
+      s.STKP_pollValue = s.deviceFlashPollVal1 ? s.deviceFlashPollVal1
+                                               : s.deviceFlashPollVal2;
+    }
+    if (s.STKP_pollIndex == 0 && s.STKP_pollValue != 0 &&
+        s.devicePolling != 0) {
+      s.STKP_pollIndex = 3;
+    }
+  }
+
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   // Shield: load the ZIF package/VCC pins (or baseline package-0 state for
   // IDC06).
@@ -230,22 +309,37 @@ void handleEnterProgmodeIsp(Session& s) {
   // it explicitly on the dedicated D13/PB7 clock-out pin (logical 47) for
   // wiring to target XTAL1/CLKI; the shield UI manual xtalSetup() helper
   // remains available. D11/KEY_DOWN is no longer used for clock output.
+  const uint32_t sckRequested = ispSckClockHz(s);
+  s.ispSckQuarterUs = ispSckSoftwareQuarterUs(sckRequested);
   if (s.targetISP == IDC06) {
     zifMode(IDC06_PIN_RESET, HAL_OUTPUT);
+    const uint32_t sckHardware = ispSckHardwareClockHz(sckRequested);
+    if (sckHardware != 0) {
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
-    // Bare direct header: explicit pin directions matching hardware SPI on
-    // D50(MISO)/D51(MOSI)/D52(SCK)/D53(RESET) = PB3/PB2/PB1/PB0.
-    zifMode(IDC06_PIN_MOSI, HAL_OUTPUT);
-    zifMode(IDC06_PIN_MISO, HAL_INPUT);
-    zifMode(IDC06_PIN_SCK, HAL_OUTPUT);
+      // Bare direct header: explicit pin directions matching hardware SPI on
+      // D50(MISO)/D51(MOSI)/D52(SCK)/D53(RESET) = PB3/PB2/PB1/PB0.
+      zifMode(IDC06_PIN_MOSI, HAL_OUTPUT);
+      zifMode(IDC06_PIN_MISO, HAL_INPUT);
+      zifMode(IDC06_PIN_SCK, HAL_OUTPUT);
 #endif
-    halSpiBegin();
-    halSpiBeginTransaction(ispSckClockHz(s));
-    zifWrite(IDC06_PIN_SCK, false);
+      halSpiBegin();
+      // ATmega2560 divider clock <= requested SCK (never faster).
+      halSpiBeginTransaction(sckHardware);
+      zifWrite(IDC06_PIN_SCK, false);
+    } else {
+      // Requested SCK below the 125 kHz hardware minimum: use the GPIO
+      // software-SPI path (same pins) with quarter delay rounded up.
+      zifWrite(IDC06_PIN_SCK, false);
+      zifWrite(IDC06_PIN_MOSI, false);
+      zifMode(IDC06_PIN_SCK, HAL_OUTPUT);
+      zifMode(IDC06_PIN_MOSI, HAL_OUTPUT);
+      zifMode(IDC06_PIN_MISO, HAL_INPUT);
+      s.ispSckSoft = true;
+    }
   } else {
     zifMode(s.ZIF40_PIN_RESET, HAL_OUTPUT);
     virtualSpi().begin(s.ZIF40_PIN_MOSI, s.ZIF40_PIN_MISO, s.ZIF40_PIN_SCK); // ZIF40
-    virtualSpi().beginTransaction(vSPISettings(ispSckClockHz(s), BITBANG_MSBFIRST, BITBANG_SPI_MODE0));
+    virtualSpi().beginTransaction(vSPISettings(sckRequested, BITBANG_MSBFIRST, BITBANG_SPI_MODE0));
     zifWrite(s.ZIF40_PIN_SCK, false);
   }
 
@@ -374,6 +468,17 @@ void handleProgramFlashIsp(Session& s) {
     respondFailed(s);
     return;
   }
+  if (s.deviceParamsLoaded) {
+    const uint8_t mode = s.msgBuffer[3];
+    if (!legacyFlashRangeOk(s, s.STKP_address, size)) {
+      respondFailed(s);
+      return;
+    }
+    if ((mode & 0x01) != 0 && !legacyFlashPageSizeOk(s, size)) {
+      respondFailed(s);
+      return;
+    }
+  }
   programMemory(s, true);
 }
 
@@ -381,6 +486,10 @@ void handleReadFlashIsp(Session& s) {
   if (!validateIsp(s, 4)) return;
   const uint16_t size = readBe16(s.msgBuffer[1], s.msgBuffer[2]);
   if ((size & 0x01) != 0 || size > kIspMaxReadSize) {
+    respondFailed(s);
+    return;
+  }
+  if (s.deviceParamsLoaded && !legacyFlashRangeOk(s, s.STKP_address, size)) {
     respondFailed(s);
     return;
   }
@@ -409,6 +518,11 @@ void handleProgramEepromIsp(Session& s) {
     respondFailed(s);
     return;
   }
+  if (s.deviceParamsLoaded &&
+      !legacyEepromRangeOk(s, s.STKP_address, size)) {
+    respondFailed(s);
+    return;
+  }
   programMemory(s, false);
 }
 
@@ -416,6 +530,11 @@ void handleReadEepromIsp(Session& s) {
   if (!validateIsp(s, 4)) return;
   const uint16_t size = readBe16(s.msgBuffer[1], s.msgBuffer[2]);
   if (size > kIspMaxReadSize) {
+    respondFailed(s);
+    return;
+  }
+  if (s.deviceParamsLoaded &&
+      !legacyEepromRangeOk(s, s.STKP_address, size)) {
     respondFailed(s);
     return;
   }
@@ -437,6 +556,10 @@ void handleReadEepromIsp(Session& s) {
 
 void handleProgramFuseIsp(Session& s) {
   if (!validateIsp(s, 5)) return;
+  if (s.deviceParamsLoaded && !legacyFuseAllowed(s, 0)) {
+    respondFailed(s);
+    return;
+  }
   spi_transaction(s, &s.msgBuffer[1], 3);
   halDelayMs(20);
 
@@ -447,11 +570,19 @@ void handleProgramFuseIsp(Session& s) {
 
 void handleReadFuseIsp(Session& s) {
   if (!validateIspPollRead(s)) return;
+  if (s.deviceParamsLoaded && !legacyFuseAllowed(s, 0)) {
+    respondFailed(s);
+    return;
+  }
   respondIspReadValue(s, ispReadPollByte(s));
 }
 
 void handleProgramLockIsp(Session& s) {
   if (!validateIsp(s, 5)) return;
+  if (s.deviceParamsLoaded && !legacyLockAllowed(s)) {
+    respondFailed(s);
+    return;
+  }
   spi_transaction(s, &s.msgBuffer[1], 3);
   halDelayMs(20);
 
@@ -462,6 +593,10 @@ void handleProgramLockIsp(Session& s) {
 
 void handleReadLockIsp(Session& s) {
   if (!validateIspPollRead(s)) return;
+  if (s.deviceParamsLoaded && !legacyLockAllowed(s)) {
+    respondFailed(s);
+    return;
+  }
   respondIspReadValue(s, ispReadPollByte(s));
 }
 

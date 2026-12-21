@@ -859,6 +859,57 @@ def draw_bare_vcc_switch():
     ])
 
 
+def draw_discharge_sink():
+    svg = Svg("PARAM_DISCHARGEDELAY external switched 510 \u03a9 reset discharge sink \u2014 D17/PH0",
+              "AVR079 11.8: switch 510 \u03a9 from target RESET/TPI RESET to GND for PARAM_DISCHARGEDELAY ms on each RESET toggle (same D17/PH0 on shield and bare)")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 DISCHARGE CONTROL", ["Mega pin", "Signal / net", "Notes"], [
+        ("D17 (PH0, both frontends)", "DISCHARGE_EN", "Free pin (not ZIF/IDC06/4053/keys/LED/D13/PB7/VTG/I2C/XPROG/JTAG/ISP/HVSP); init input low = sink OFF"),
+        ("GND", "GND (common)", "Mega GND, Q1 emitter/source, target GND"),
+        ("\u2014", "RESET_TGT", "Target RESET / TPI RESET line (shield ZIF RESET or IDC06 RESET; bare D43 XPROG RESET for TPI)"),
+    ], [0.28, 0.24, 0.48])
+    connector(svg, 1035, 140, 520, "EXTERNAL SWITCH \u2014 REFDES / CONNECTIONS", ["Ref", "Part / value", "Connections"], [
+        ("Q1", "2N3904 / BC547 NPN or BSS138/2N7002 N-MOSFET", "NPN: B \u2190 R1, C \u2192 R2, E \u2192 GND; NMOS: G \u2190 R1, D \u2192 R2, S \u2192 GND"),
+        ("R1", "1 k\u03a9 (series base/gate)", "D17/PH0 \u2192 Q1 base (or 100 \u03a9 gate for logic-level NMOS if fitted)"),
+        ("R2", "510 \u03a9 0.5 W", "Q1 collector/drain \u2192 target RESET/TPI RESET line"),
+        ("R3", "100 k\u03a9 pull-down", "D17/PH0 \u2192 GND (keeps Q1 OFF while D17 is input/Hi-Z)"),
+        ("R4", "optional 100 nF", "Reset capacitor to ground (the C the 510 \u03a9 discharges; t > 510 \u03a9 \u00d7 C)"),
+    ], [0.13, 0.37, 0.50])
+    block(svg, 610, 145, 380, "OPERATION (FIRMWARE + HARDWARE)", [
+        "frontendInit()/Disconnect(): D17 input LOW -> Q1 OFF.",
+        "TPI RESET toggle (PARAM_DISCHARGEDELAY != 0):",
+        "  1. release RESET pin drive (input high-Z)",
+        "  2. frontendDischarge(true): D17 output HIGH,",
+        "     Q1 ON -> 510 \u03a9 pulls RESET line toward GND",
+        "  3. halDelayMs(PARAM_DISCHARGEDELAY)",
+        "  4. frontendDischarge(false): D17 input low, Q1 OFF",
+        "  5. drive new RESET level (OUTPUT high/low)",
+        "PARAM_DISCHARGEDELAY = 0: sink never turned on, no delay.",
+        "Use t > 510 \u03a9 \u00d7 C_reset (AVR079 11.8).",
+    ], line_h=18)
+    block(svg, 610, 405, 380, "SAFETY / WIRING LIMITS", [
+        "D17 is a 5 V logic output only; never connect D17",
+        "directly to target RESET or to 12 V HVPP_Reset.",
+        "The 510 \u03a9 resistor is in the target line to GND",
+        "through Q1 (current limited); do not omit R2.",
+        "Shield: wire to ZIF/IDC06 RESET node of the target;",
+        "bare: wire to TPI RESET D43 (or the target RESET pin).",
+        "TPI target line must be high-Z when sink is on:",
+        "firmware releases its RESET drive first.",
+        "Do not use the HVPP/HVSP 12 V reset driver node.",
+    ], fill="#fff7f0", stroke="#8a4a1a", line_h=18)
+    resistor(svg, 700, 700, 840, "R2 510 \u03a9")
+    ground(svg, 700, 840, "GND")
+    net_tag(svg, 590, 700, "Q1 collector/drain")
+    net_tag(svg, 815, 700, "RESET_TGT (target RESET / TPI RESET)")
+    finish("discharge_sink", svg, "RESET discharge sink (optional external circuit)", [
+        "AVR079 11.8 PARAM_DISCHARGEDELAY: when reset is toggled a 510 \u03a9 resistor is switched in for the programmed time to limit discharge/recharge current of a reset capacitor; set t > 510 \u03a9 \u00d7 C. Firmware drives D17/PH0 via frontendDischarge() on both frontends; D17 is free of all protocol/UI pins and starts input/low.",
+        "Circuit: D17/PH0 -> R1 1 k\u03a9 -> NPN base (2N3904/BC547) or logic-level N-MOSFET gate (BSS138/2N7002); emitter/source -> GND; collector/drain -> R2 510 \u03a9 0.5 W -> target RESET / TPI RESET line. R3 100 k\u03a9 from D17 to GND keeps Q1 off when D17 is input/Hi-Z. Optional target reset capacitor C forms t ~ 510 \u03a9 \u00d7 C.",
+        "Sequence per TPI RESET toggle with PARAM_DISCHARGEDELAY != 0: release RESET drive, D17 high (Q1 on) for the programmed milliseconds, D17 released (Q1 off), then drive the new RESET level. Delay 0 bypasses the sink; frontendInit/frontendDisconnect leave D17 input low.",
+        "Shield target RESET: selected ZIF package RESET pin or IDC06 RESET (use the actual reset net of the target being programmed via TPI/ZIF; never 12 V HVPP_Reset). Bare TPI RESET is D43 (logical 23). This is an external add-on circuit; without it the firmware still toggles RESET normally and PARAM_DISCHARGEDELAY=0 does no delay.",
+        "Host tests: test_frontend_shield.cpp / test_frontend_bare.cpp assert D17/PH0 init low, glitch-free on/off sequence and release; test_stk500v2_completeness.cpp asserts sink-on -> DelayMs -> sink-off -> RESET write ordering for TPI ENTER/LEAVE and delay-0 bypass. Hardware bring-up pending.",
+    ])
+
+
 def main():
     draws = [
         ("isp_wiring", draw_isp),
@@ -873,6 +924,7 @@ def main():
         ("updi_hv_wiring", draw_updi_hv),
         ("jtag_wiring", draw_jtag),
         ("debugwire_wiring", draw_debugwire),
+        ("discharge_sink", draw_discharge_sink),
     ]
     render_enabled = "--no-render" not in sys.argv
     for i, (name, fn) in enumerate(draws, 1):

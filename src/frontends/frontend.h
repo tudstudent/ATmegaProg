@@ -70,6 +70,26 @@ void frontendDisconnect();
 void frontendVccSwitch(bool on);
 
 /*
+  STK600 PARAM_DISCHARGEDELAY (0xA4, ms) switched 510 ohm reset line
+  discharge sink. on=true turns on the external NPN/MOSFET switch that
+  connects the target RESET/TPI RESET line to GND through 510 ohm;
+  on=false releases it (control pin input low -> switch off). The shield
+  uses D17/PH0 and bare uses D17/PH0 (both otherwise free; see wiring doc).
+  frontendInit() leaves the control pin input/low at reset.
+*/
+#define DISCHARGE_PIN 17
+#define DISCHARGE_PORT HAL_PORTH
+#define DISCHARGE_MASK 0x01
+void frontendDischarge(bool on);
+
+/*
+  Target VCC sense in volts x10. Shield: VTG_PIN (A0) ADC, raw/20 exactly
+  like uiShowVTarget(). Bare has no analog sensing circuit: returns the
+  host-configured PARAM_VTARGET value (documented firmware emulation).
+*/
+uint8_t frontendReadVTarget(uint8_t configuredX10);
+
+/*
   AVR068/STK500 programmable oscillator (PARAM_OSC_PSCALE 0x96 /
   PARAM_OSC_CMATCH 0x97). pscale is masked & 0x07; effective 0 stops and
   releases the clock-out pin, nonzero enables/updates the square wave on the
