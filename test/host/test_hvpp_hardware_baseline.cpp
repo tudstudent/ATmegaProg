@@ -80,24 +80,23 @@ TEST_CASE(commands_hvpp_program_flash_page_trace) {
   }
   CHECK_EQ(us1, 2);
 
-  // Hardened: word mode (mode bit0 == 0) is unsupported and cleanly
-  // rejected before any pin activity; address is unchanged.
+  // Word/byte mode (mode bit0 == 0, e.g. ATtiny28): accepted; mode bit7=0
+  // loads address/data bytes without WR pulses, pagel is not used.
   hosthal::clearEvents();
   out = testutil::send(s, 0x20,
                        {CMD_PROGRAM_FLASH_PP, 0x00, 0x04, 0x00, 0x05,
                         0x55, 0x66, 0x77, 0x88});
-  expectSimpleResponse(out, 0x20, CMD_PROGRAM_FLASH_PP, STATUS_CMD_FAILED);
-  CHECK_EQ((int)s.STKError, CMD_PROGRAM_FLASH_PP);
-  CHECK_EQ(s.STKP_address, (uint32_t)0x102);
+  expectSimpleResponse(out, 0x20, CMD_PROGRAM_FLASH_PP, STATUS_CMD_OK);
+  CHECK_EQ(s.STKP_address, (uint32_t)0x104);
   CHECK_EQ(countBitTransitions(pagelPort, pagelMask), 0);
   CHECK_EQ(countBitTransitions(wrPort, wrMask, 0, (size_t)-1, true), 0);
-  CHECK(!hasHardwareActivity());
+  CHECK(hasHardwareActivity());
 
   // Last-page flag (bit6) without commit: load + loadCommand(0x00), no WR pulse.
   hosthal::clearEvents();
   out = testutil::send(s, 0x21, {CMD_PROGRAM_FLASH_PP, 0x00, 0x02, 0x41, 0x05, 0xA1, 0xB2});
   expectSimpleResponse(out, 0x21, CMD_PROGRAM_FLASH_PP, STATUS_CMD_OK);
-  CHECK_EQ(s.STKP_address, (uint32_t)0x103);
+  CHECK_EQ(s.STKP_address, (uint32_t)0x105);
   CHECK_EQ(countBitTransitions(pagelPort, pagelMask), 2);
   CHECK_EQ(countBitTransitions(wrPort, wrMask, 0, (size_t)-1, true), 0);
 }

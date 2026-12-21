@@ -92,6 +92,81 @@ TEST_CASE(hvpp_program_flash_uses_start_address_and_always_leaves_mode) {
   }
 }
 
+TEST_CASE(hvpp_program_flash_word_mode_attiny28_sequence) {
+  // ATtiny28 (page_size 2, avrdude mode 0xC0: word mode + commit):
+  // CMD_PROGRAM_FLASH_PP bit0=0 uses byte/word programming: command 0x10,
+  // load address high once per 256-word page, then per word load low address,
+  // data low -> WR pulse BS=0, data high -> WR pulse BS=1 (ATtiny28 datasheet
+  // "Programming the Flash"). Start at 0x1FE with 3 words to cross the
+  // 256-word boundary and verify the high address is reloaded.
+  Session s = preparedPp(true);
+  CHECK(testutil::send(s, 0xD0, {CMD_LOAD_ADDRESS, 0x00, 0x00, 0x01, 0xFE}).size() > 0);
+  hosthal::clearEvents();
+
+  std::vector<uint8_t> out = testutil::send(
+      s, 0xD1,
+      {CMD_PROGRAM_FLASH_PP, 0x00, 0x06, 0xC0, 5,
+       0x11, 0x22, 0x33, 0x44, 0x55, 0x66});
+  expectSimpleResponse(out, 0xD1, CMD_PROGRAM_FLASH_PP, STATUS_CMD_OK);
+  CHECK_EQ(s.STKP_address, (uint32_t)0x201);  // += 3 words
+  // Three words x two byte writes = six WR pulses.
+  CHECK_EQ(countPinEdges(kLpWr, false, true), 6);
+  const std::vector<hosthal::Event>& ev = hosthal::events();
+  // Collect WR falling edges and check BS1 alternates low/high per word.
+  std::vector<int> wrFalls;
+  bool prevWr = true;
+  for (size_t i = 0; i < ev.size(); i++) {
+    if (ev[i].type == hosthal::EventType::PortWrite &&
+        ev[i].a == logicalPin(kLpWr).port) {
+      const bool cur = (ev[i].b & logicalPin(kLpWr).mask) != 0;
+      if (prevWr && !cur) wrFalls.push_back((int)i);
+      prevWr = cur;
+    }
+  }
+  CHECK_EQ((size_t)wrFalls.size(), (size_t)6);
+  if (wrFalls.size() == 6) {
+    CHECK(!levelAt(wrFalls[0], kLpBs1));  // word0 low byte, BS=0
+    CHECK(levelAt(wrFalls[1], kLpBs1));   // word0 high byte, BS=1
+    CHECK(!levelAt(wrFalls[2], kLpBs1));
+    CHECK(levelAt(wrFalls[3], kLpBs1));
+    CHECK(!levelAt(wrFalls[4], kLpBs1));
+    CHECK(levelAt(wrFalls[5], kLpBs1));
+  }
+  // XTAL bus ops: cmd 0x10, addr hi 0x01, then for each word addr lo +
+  // data lo + data hi, with addr hi 0x02 reloaded before word 0x200, and
+  // final cmd 0x00. Total 1 + 1 + 3*3 + 1 + 1 = 13.
+  std::vector<int> ops = xtalRises();
+  CHECK_EQ((size_t)ops.size(), (size_t)13);
+  if (ops.size() == 13) {
+    CHECK(isCommand(decodeXtalOp(ops[0]), 0x10));
+    CHECK(isAddress(decodeXtalOp(ops[1]), 0x01, true));
+    CHECK(isAddress(decodeXtalOp(ops[2]), 0xFE, false));
+    CHECK(isData(decodeXtalOp(ops[3]), 0x11, false));
+    CHECK(isData(decodeXtalOp(ops[4]), 0x22, true));
+    CHECK(isAddress(decodeXtalOp(ops[5]), 0xFF, false));
+    CHECK(isData(decodeXtalOp(ops[6]), 0x33, false));
+    CHECK(isData(decodeXtalOp(ops[7]), 0x44, true));
+    CHECK(isAddress(decodeXtalOp(ops[8]), 0x02, true));   // page boundary
+    CHECK(isAddress(decodeXtalOp(ops[9]), 0x00, false));
+    CHECK(isData(decodeXtalOp(ops[10]), 0x55, false));
+    CHECK(isData(decodeXtalOp(ops[11]), 0x66, true));
+    CHECK(isCommand(decodeXtalOp(ops[12]), 0x00));
+  }
+  // Word mode can also time out on RDY; it still exits flash mode.
+  Session s2 = preparedPp(true);
+  CHECK(testutil::send(s2, 0xD2, {CMD_LOAD_ADDRESS, 0x00, 0x00, 0x02, 0x00}).size() > 0);
+  driveRdy(false);
+  hosthal::clearEvents();
+  out = testutil::send(s2, 0xD3,
+                       {CMD_PROGRAM_FLASH_PP, 0x00, 0x02, 0xC0, 1, 0xAA, 0xBB});
+  expectSimpleResponse(out, 0xD3, CMD_PROGRAM_FLASH_PP, STATUS_RDY_BSY_TOUT);
+  CHECK_EQ((int)s2.STKError, CMD_PROGRAM_FLASH_PP);
+  CHECK_EQ(s2.STKP_address, (uint32_t)0x201);
+  std::vector<int> tOps = xtalRises();
+  CHECK(!tOps.empty());
+  if (!tOps.empty()) CHECK(isCommand(decodeXtalOp(tOps.back()), 0x00));
+}
+
 TEST_CASE(hvpp_program_flash_last_page_and_timeout_still_leave_mode) {
   Session s = preparedPp(true);
   CHECK(testutil::send(s, 0xB0, {CMD_LOAD_ADDRESS, 0x00, 0x00, 0x02, 0x00}).size() > 0);

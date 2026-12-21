@@ -114,13 +114,12 @@ TEST_CASE(hvpp_malformed_and_truncated_command_bodies_rejected) {
   expectFailedNoActivity(s, 0x60, {CMD_CHIP_ERASE_PP}, CMD_CHIP_ERASE_PP);
   expectFailedNoActivity(s, 0x61, {CMD_CHIP_ERASE_PP, 0}, CMD_CHIP_ERASE_PP);
 
-  // PROGRAM_FLASH_PP: >= 5, size even, 5+size <= msgLength, page mode only.
+  // PROGRAM_FLASH_PP: >= 5, size even, 5+size <= msgLength (both word/byte
+  // mode bit0=0 and page mode bit0=1 are valid AVR068 modes).
   expectFailedNoActivity(s, 0x62, {CMD_PROGRAM_FLASH_PP, 0, 2, 0x81}, CMD_PROGRAM_FLASH_PP);
   expectFailedNoActivity(s, 0x63, {CMD_PROGRAM_FLASH_PP, 0, 4, 0x81, 5, 1, 2, 3}, CMD_PROGRAM_FLASH_PP);
   expectFailedNoActivity(s, 0x64, {CMD_PROGRAM_FLASH_PP, 0, 3, 0x81, 5, 1, 2, 3}, CMD_PROGRAM_FLASH_PP);
-  expectFailedNoActivity(s, 0x65, {CMD_PROGRAM_FLASH_PP, 0, 2, 0x00, 5, 1, 2}, CMD_PROGRAM_FLASH_PP);
-  expectFailedNoActivity(s, 0x66, {CMD_PROGRAM_FLASH_PP, 0, 2, 0x80, 5, 1, 2}, CMD_PROGRAM_FLASH_PP);
-  expectFailedNoActivity(s, 0x67, {CMD_PROGRAM_FLASH_PP, 0, 2, 0x02, 5, 1, 2}, CMD_PROGRAM_FLASH_PP);
+  expectFailedNoActivity(s, 0x65, {CMD_PROGRAM_FLASH_PP, 0, 4, 0xC0, 5, 1, 2}, CMD_PROGRAM_FLASH_PP);
 
   // READ_FLASH_PP: >= 3, even, <= 272 (size + 3 <= 275 response body).
   expectFailedNoActivity(s, 0x68, {CMD_READ_FLASH_PP, 0}, CMD_READ_FLASH_PP);

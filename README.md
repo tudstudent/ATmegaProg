@@ -53,7 +53,7 @@ The bare HVSP header defaults to the 8-pin wiring preset (profile 12); for the 1
 .\test\run_host_tests.ps1
 ```
 
-This builds and runs the C++ host tests for both frontends (including the `ATMEGAPROG_BARE_VCC_SWITCH=1` variant), the simulator/Python protocol and golden-vector tests, the safe-tool tests and the firmware size/symbol gate. Current host results: **287** C++ tests bare / **281** shield / **3** bare VCC-switch variant, **31** Python, **17** tools, all passing. Manual commands and test layers are in [`test/README.md`](test/README.md) and [`docs/test-plan.md`](docs/test-plan.md).
+This builds and runs the C++ host tests for both frontends (including the `ATMEGAPROG_BARE_VCC_SWITCH=1` variant), the simulator/Python protocol and golden-vector tests, the safe-tool tests and the firmware size/symbol gate. Current host results: **288** C++ tests bare / **282** shield / **3** bare VCC-switch variant, **31** Python, **17** tools, all passing. Manual commands and test layers are in [`test/README.md`](test/README.md) and [`docs/test-plan.md`](docs/test-plan.md).
 
 4. **Program a target with avrdude.** Use programmer type `stk500v2` for ISP, `stk500pp` for HVPP and `stk500hvsp` for HVSP on port `COMx` at 115200 baud (examples assume a wired, externally powered target):
 
@@ -75,7 +75,7 @@ Before connecting real hardware, read [`docs/hardware/bringup_checklist.md`](doc
 
 The firmware implements every protocol engine and runtime parameter in full; the items below are what genuinely remains target-side, protocol-defined, or an external wiring/validation requirement — not false shortcuts.
 
-### Real target / protocol limits (cannot be changed by Mega 2560 firmware)
+### Target/protocol-defined limits (inherent to AVR silicon/XPROG ? not Mega 2560 limits)
 
 - **UPDI:** UPDI NVMCTRL has no native CRC or section-erase instruction; the firmware emulates CRC-16/CCITT-FALSE and APP/BOOT section erase using real UPDI data-space reads and normal per-version page erases, so the host must supply page sizes and section geometry (`UPDI_*_BASE/SIZE` 0x18–0x1D). `CONFIG` erase (type 9) is not applicable to UPDI (it has no CONFIG section; that erase type is TPI-only); fuses are written as `FUSE` memory. UPDI NVM programming requires 5 V on the target; locked parts require `CHIP_ERASE_TO_ENTER=1` (which erases the chip including lock) or external unlock; a part with UPDI disabled by fuse/reset configuration needs the 12 V HV-UPDI pulse. UPDI is a family-level engine: host must supply NVM base/page sizes/addresses. Native `PING`/clock-measurement/debug functions are outside XPROG programming scope.
 - **debugWIRE:** protocol is programming-only — there are no debugger functions (run/step/breakpoints/GDB). debugWIRE itself has no fuse/lock/user-signature/chip-erase commands; use `LEAVE` (`0x06`) then ISP/HVSP/HVPP for those. EEPROM is written byte-at-a-time (classic AVR EEPROM page-write/ready modes are part-specific and not universally exposed over debugWIRE). Requires DWEN fuse programmed, lock bits clear, running target clock, external 10–20 kΩ pull-up and no reset capacitor. The engine relies on host-supplied register addresses/SPM PC/page size/RAMPZ address; the 8N1 framing and some C2/DWDR details are derived from avrdude's generated LUT plus datasheets (documented in `docs/protocol-reference.md`), not a complete public wire specification. Classic debugWIRE flash coverage depends on the target's RAMPZ; up to 24-bit byte addresses are supported when configured.
@@ -97,7 +97,7 @@ The firmware implements every protocol engine and runtime parameter in full; the
 
 ### Validation status
 
-- **No real-chip hardware validation has been done yet.** All protocol behavior is verified against host fakes, golden vectors, simulator tests and size/symbol gates only. Electrical timing, level shifters, pull-ups, 12 V HV-UPDI pulse shape, TPI/PDI USART3 timing and HV sequencing still need bench/scope validation against the bring-up checklist. Current host results: 287 bare / 281 shield C++ tests, 3 bare VCC-switch tests, 31 Python tests, 17 tools tests, with the firmware size/symbol gate passing.
+- **No real-chip hardware validation has been done yet.** All protocol behavior is verified against host fakes, golden vectors, simulator tests and size/symbol gates only. Electrical timing, level shifters, pull-ups, 12 V HV-UPDI pulse shape, TPI/PDI USART3 timing and HV sequencing still need bench/scope validation against the bring-up checklist. Current host results: 288 bare / 282 shield C++ tests, 3 bare VCC-switch tests, 31 Python tests, 17 tools tests, with the firmware size/symbol gate passing (shield 61,656 B flash / 2,241 B RAM; bare 42,500 B flash / 980 B RAM).
 
 > **Project status and safety:** all automated verification is host-side only. **No real-chip hardware validation has been performed yet** — hardware bring-up is pending. Use spare/sacrificial targets only, never original or production chips, and stop immediately on an unexpected signature, overcurrent, heating, smoke or repeated timeout. Follow the bench setup, stop rules and sign-off record in [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
 

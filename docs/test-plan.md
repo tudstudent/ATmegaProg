@@ -70,7 +70,7 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **287 tests, 0 failed**; shield **281 tests, 0
+- **C++ host tests:** bare **288 tests, 0 failed**; shield **282 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`); plus **3 tests, 0 failed**
   in the focused `host_tests_bare_vcc` binary compiled with
   `-DATMEGAPROG_BARE_VCC_SWITCH=1` (optional D3/PE5 VCC load switch and
@@ -95,8 +95,8 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **61,436 B flash / 2,241 B RAM**
-  (baseline 60,856 / 2,239, limit 63,898 / 2,350); bare **42,214 B flash /
+- **Firmware size/symbol gate:** shield **61,656 B flash / 2,241 B RAM**
+  (baseline 60,856 / 2,239, limit 63,898 / 2,350); bare **42,500 B flash /
   980 B RAM** (baseline 41,726 / 978, limit 43,812 / 1,026). The combined
   integration tree includes the STK500v2 general-command/entry-timing code,
   debugWIRE >64 KiB/partial-page support, optional TPI USART3 fast path,
@@ -140,7 +140,9 @@ erase/write/program commands exist in the tool).
   overwriting `currentMCUpackage` (tested with packages 0/1/2 and an uploaded
   part-specific control stack), shield keeps no-package TOUT.
 - `test_hvpp_program_sequences.cpp`: flash/EEPROM sequencing, page cache,
-  command/load/page-load/commit traces, fuse/lock mapping and BS restore.
+  command/load/page-load/commit traces, HVPP flash word/byte mode (ATtiny28
+  mode 0xC0: high-address reload per 256-word boundary, per-byte WR pulses
+  with BS low/high, timeout cleanup), fuse/lock mapping and BS restore.
   **Verified ATmega64A fuse mapping:** write Low BS2=0/BS1=0, High 0/1,
   Extended 1/0 (index 3/ext2 rejected); read Low 0/0, Lock 0/1, Extended
   1/0, High 1/1; lock write BS2=0/BS1=0.

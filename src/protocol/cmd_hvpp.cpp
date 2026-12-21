@@ -253,22 +253,18 @@ void handleProgramFlashPp(Session& s) {
   const uint16_t size = readBe16(s.msgBuffer[1], s.msgBuffer[2]);
   const uint8_t mode = s.msgBuffer[3];
   /*
-    Mode bits (STK500v2 / AVR068):
-      0    0 = word mode (unsupported, rejected), 1 = page mode
+    Mode bits (STK500v2 / AVR068 5.3.4.1):
+      0    0 = byte/word mode (ATtiny28-style direct byte writes), 1 = page mode
       1-3  page size (informational)
       4-5  no function
       6    last-page hint (accepted; loadCommand(0x00) is now always sent)
-      7    0 = don't write page, 1 = commit page with WR pulse
+      7    0 = load only, 1 = write (per byte in word mode / commit page via WR)
   */
   const uint8_t pollTimeout = s.msgBuffer[4];  // ms
 
-  // Validation before any pin activity: even size, data present, page mode.
+  // Validation before any pin activity: even size, data present.
   if ((size & 0x01) != 0 || size > (uint16_t)(s.msgLength - 5)) {
     respondFailed(s);
-    return;
-  }
-  if ((mode & 0x01) == 0) {
-    respondFailed(s);  // word mode is not supported
     return;
   }
 
@@ -277,6 +273,44 @@ void handleProgramFlashPp(Session& s) {
   uint16_t p = 5;
 
   loadCommand(s, 0x10);
+  if ((mode & 0x01) == 0) {
+    // Byte/word mode (ATtiny28 datasheet "Programming the Flash"): load the
+    // address high byte initially and at each 256-word boundary, load the
+    // address low byte, latch each data byte and pulse WR with BS=0 then BS=1.
+    bool highLoaded = false;
+    uint8_t lastHigh = 0;
+    const uint16_t words = (uint16_t)(size >> 1);
+    for (uint16_t i = 0; i < words && ready; i++) {
+      const uint32_t wordAddr = startAddress + i;
+      const uint8_t hi = (uint8_t)((wordAddr >> 8) & 0xFF);
+      if (!highLoaded || hi != lastHigh) {
+        loadAddress(s, hi, HVPP_BS_HIGH);
+        lastHigh = hi;
+        highLoaded = true;
+      }
+      loadAddress(s, (uint8_t)(wordAddr & 0xFF), HVPP_BS_LOW);
+      loadData(s, s.msgBuffer[p++], HVPP_BS_LOW);
+      if (mode & 0x80) {
+        commitWrite(s, 0, HVPP_BS_LOW);
+        ready = ppWaitReady(s, pollTimeout);
+      }
+      if (!ready) break;
+      loadData(s, s.msgBuffer[p++], HVPP_BS_HIGH);
+      if (mode & 0x80) {
+        commitWrite(s, 0, HVPP_BS_HIGH);
+        ready = ppWaitReady(s, pollTimeout);
+      }
+    }
+    s.STKP_address += words;
+    loadCommand(s, 0x00);
+    if (!ready) {
+      respondError(s, STATUS_RDY_BSY_TOUT);
+      return;
+    }
+    respondOk(s);
+    return;
+  }
+
   for (uint16_t i = 0; i < (size >> 1); i++) {
     loadAddress(s, (uint8_t)((startAddress + i) & 0xFF), HVPP_BS_LOW);
     loadData(s, s.msgBuffer[p++], HVPP_BS_LOW);

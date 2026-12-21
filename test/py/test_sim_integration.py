@@ -369,10 +369,11 @@ class HvppSimTests(unittest.TestCase):
             # pollTimeout 1 ms with RDY low -> RDY/BSY timeout.
             client.transact(s.CMD_CHIP_ERASE_PP, bytes([0, 1]),
                             expect_status=s.STATUS_RDY_BSY_TOUT)
-            # Word mode / odd or oversized reads / bad fuse index / truncated data.
-            client.transact(s.CMD_PROGRAM_FLASH_PP,
-                            bytes([0, 2, 0x00, 5, 0xAA, 0x55]),
-                            expect_status=s.STATUS_CMD_FAILED)
+            # Word/byte mode (mode bit0=0) is accepted; truncated data and
+            # odd or oversized reads / bad fuse index remain rejected.
+            self.assertTrue(client.transact(
+                s.CMD_PROGRAM_FLASH_PP,
+                bytes([0, 2, 0x00, 5, 0xAA, 0x55])).is_ok())
             client.transact(s.CMD_PROGRAM_FLASH_PP,
                             bytes([0, 4, 0x81, 5, 0xAA, 0x55]),
                             expect_status=s.STATUS_CMD_FAILED)

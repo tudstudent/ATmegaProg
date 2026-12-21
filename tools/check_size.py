@@ -209,7 +209,10 @@ TOLERANCE_DEFAULT = 0.05
 #     high-Z pulse, docs/schematic/tests). Actual sizes: shield 61436 B flash /
 #     2241 B RAM, bare 42214 B flash / 980 B RAM (+580/+2 and +488/+2 over the
 #     final combined baseline); still within the existing +5% limits, so no
-#     baseline update is needed.
+#     baseline update is needed. HVPP flash word/byte mode (ATtiny28, AVR068
+#     mode bit0=0) later adds +220 B shield / +286 B bare flash: current sizes
+#     are shield 61656 B flash / 2241 B RAM and bare 42500 B flash / 980 B RAM,
+#     still within the +5% limits.
 ENVS = {
     "shield": {
         "baseline_flash": 60856,  # final combined baseline (see BASELINE_HISTORY)

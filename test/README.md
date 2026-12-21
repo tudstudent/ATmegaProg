@@ -7,7 +7,7 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **287** C++ tests in `host_tests_bare`, **281** in
+Current host results: **288** C++ tests in `host_tests_bare`, **282** in
 `host_tests_shield`, and **3** in the focused `host_tests_bare_vcc` build
 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), all 0 failed; **31** Python tests in
 `test/py` (including the golden vector suite and XPROG SETMODE simulator checks,
@@ -1009,8 +1009,8 @@ combined baseline update documented in `tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 61,436 B (limit 63,898; baseline 60,856) | 2,241 B (limit 2,350; baseline 2,239) |
-| `bare_atmega64a` | 42,214 B (limit 43,812; baseline 41,726) | 980 B (limit 1,026; baseline 978) |
+| `shield` | 61,656 B (limit 63,898; baseline 60,856) | 2,241 B (limit 2,350; baseline 2,239) |
+| `bare_atmega64a` | 42,500 B (limit 43,812; baseline 41,726) | 980 B (limit 1,026; baseline 978) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
