@@ -7,7 +7,7 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **241** C++ tests in `host_tests_bare` and **234** in
+Current host results: **250** C++ tests in `host_tests_bare` and **243** in
 `host_tests_shield` (0 failed); **31** Python tests in `test/py` (including
 the golden vector suite and XPROG SETMODE simulator checks, 0 skipped); **17**
 tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke; no dedicated UPDI,
@@ -119,14 +119,22 @@ test/
 │   ├── test_updi_mem.cpp            UPDI DATA/SIB reads, flash/EEPROM/userrow/fuse/lock writes, page-size/bounds, PHY errors, >256-byte pages
 │   ├── test_updi_erase.cpp          UPDI NVMCTRL v0/v2/v3/v4/v5/v6 command matrix + all erase types/page-size validation/CRC
 │   ├── jtag_test_utils.h            JTAG/XPROG request builders, variant/page-size/ENTER helpers, READ_MEM payload helper
-│   ├── fake_jtag_tap.h              bit-level IEEE 1149.1 TAP + classic AVR JTAG target (IDCODE, PROG_ENABLE 0xA370,
-│   │                                PROG_COMMANDS Table 130, virtual page load/read, memory/fuses/lock, busy injection)
+│   ├── fake_jtag_tap.h              bit-level IEEE 1149.1 TAP, FakeJtagChain multi-device series model (TDO-to-TDI
+│   │                                order, bypass offsets) and classic AVR JTAG target (IDCODE, PROG_ENABLE 0xA370,
+│   │                                PROG_COMMANDS Table 130, virtual page stream and 8-bit FDBR page mode,
+│   │                                memory/fuses/lock, busy injection)
 │   ├── fake_xmega_jtag_target.h     bit-level XMEGA JTAG target (IDCODE, PDICOM 9-bit parity frames, BREAK/DELAY/EMPTY,
-│   │                                PDI byte engine + NVM controller/memory/page buffers, delay/drop/key rejection)
+│   │                                PDI byte engine + NVM controller/memory/page buffers, delay/drop/key rejection;
+│   │                                usable as a chain member)
 │   ├── test_jtag_tap_classic.cpp    TAP primitives, classic JTAG ENTER/LEAVE/ERASE/flash/EEPROM/fuse/lock/signature/OSCCAL,
-│   │                                params/gating/malformed/timeout, JTAG pin-map and VCC-safety contract (both frontends)
+│   │                                NEW parameter validation (chain/page-mode/half-us), HALF_US delay timing, FDBR
+│   │                                page write/read/padding/ranges/timeout, params/gating/malformed/timeout,
+│   │                                JTAG pin-map and VCC-safety contract (both frontends)
+│   ├── test_jtag_chain.cpp          multi-device chain TAP/IDCODE/IR BYPASS/DR offsets for N=2,3 at all positions,
+│   │                                target-vs-filler IDCODE selection, classic mode-1/2 flash/fuse streaming
+│   │                                and XMEGA 9-bit PDICOM frames through chains (both frontends)
 │   ├── test_jtag_xmega.cpp          XMEGA JTAG IDCODE/PDICOM/ENTER/LEAVE, NVMBASE/EEPPAGESIZE, erase/read/write/CRC,
-│   │                                DELAY/EMPTY/timeout/key-rejection paths, gating/malformed/no-frame-activity
+│   │                                DELAY/EMPTY/timeout/key-rejection paths, HALF_US timing, gating/malformed/no-frame-activity
 │   ├── debugwire_test_utils.h       debugWIRE/XPROG request builders, SET_PARAM config, ENTER helpers, pin-safety checks
 │   ├── fake_debugwire_target.h      virtual-time bit-level fake debugWIRE target (open-drain 8N1/BREAK/0x55, 0x06/D0-D2/C2/DWDR/LPM/SPM/EEPROM,
 │   │                                registers/SRAM/flash/EEPROM, DWEN power-cycle, collision/stop/bit/drop injection, VCC/drive-high checks)
@@ -330,10 +338,12 @@ updated general/device/package/session tests and Python sim tests):**
   `xprogUpdiNvmBase` default `0x1000`, `xprogUpdiNvmVer` default `0xFF`,
   `xprogUpdiFlags` default `0`, `xprogJtagVariant` default `2` (XMEGA),
   `jtagActiveVariant` default `0`, `xprogJtagPageSize` default `256`,
-  `jtagIdcode` default `0`; debugWIRE fields `dwBitUs=0`, `dwDwdrAddr=0`,
-  `dwSpmcsrAddr=0`, `dwEepRegs[4]=0`, `dwSpmPc=0`, `dwSpmDelayMs=5`,
-  `dwEepromDelayMs=5`, `xprogPdiBitUs=1`, `xprogPdiUsartBaudKhz=2000`,
-  `xprogUpdiBitUs=10`, `xprogTpiDelayUs=1` (all restored by
+ `jtagIdcode` default `0`; debugWIRE fields `dwBitUs=0`, `dwDwdrAddr=0`,
+ `dwSpmcsrAddr=0`, `dwEepRegs[4]=0`, `dwSpmPc=0`, `dwSpmDelayMs=5`,
+ `dwEepromDelayMs=5`, `xprogPdiBitUs=1`, `xprogPdiUsartBaudKhz=2000`,
+ `xprogUpdiBitUs=10`, `xprogTpiDelayUs=1`, `xprogJtagPageMode` default `1`
+ (virtual page registers; `2` = FDBR), `xprogJtagChainLen` default `1`,
+ `xprogJtagChainPos` default `0`, `xprogJtagHalfUs` default `2` (all restored by
   `sessionInitDefaults`). Capabilities: `hasTpi`/`hasPdi`/`hasUpdi`/`hasJtag`/
   `hasDebugWire` true on both frontends. Shield adapter logical pins
   `XPROG_PIN_VCC=1`, `CLK=2`, `DATA=3`, `RESET=4`, `GND=40`; JTAG pins
@@ -361,17 +371,23 @@ updated general/device/package/session tests and Python sim tests):**
   (4; 0/1 one-shot unlock flag), `JTAG_VARIANT` 1 byte (4; 1 classic AVR,
   2 XMEGA default, other -> `ILLEGAL_PARAM`), `JTAG_PAGESIZE` 2 bytes BE
   (5; power of two 1..256, default 256, other -> `ILLEGAL_PARAM`),
-  `PDI_USART` 1 byte (4; 0 bit-bang / 1 USART3 fast path), vendor
-  `PDI_BIT_US` 0xE1 1-byte PDI half-bit delay 1..50 us (4, default 1),
-  `PDI_USART_BAUD_KHZ` 0xE2 2-byte BE 50..8000 kHz (5, default 2000),
-  `UPDI_BIT_US` 0xE3 1-byte UPDI 8E2 bit time 4..100 us (4, default 10),
-  `TPI_DELAY_US` 0xE4 1-byte TPI phase delay 1..20 us (4, default 1), and
-  debugWIRE `DW_DWDR_ADDR` 0x10 / `DW_SPMCSR_ADDR` 0x11 1-byte I/O addresses
-  <=0x3F (4), `DW_EEPROM_REGS` 0x12 four I/O addresses <=0x3F (7),
-  `DW_SPM_PC` 0x13 2-byte BE word PC <=0x7FFF (5), `DW_SPM_DELAY_MS` 0x15 and
-  `DW_EEPROM_DELAY_MS` 0x16 1-byte delays 0..50 ms (4, default 5). Truncated,
-  oversized or unknown params -> `XPRG_ERR_FAILED`; out-of-range values ->
-  `XPRG_ERR_ILLEGAL_PARAM` with no partial writes.
+ `JTAG_CHAIN_LEN` 1 byte (4; 1..16 default 1, 0/>16 or new length <=
+ current chainPos -> `ILLEGAL_PARAM`), `JTAG_CHAIN_POS` 1 byte (4;
+ 0..chainLen-1 default 0, from TDO, other -> `ILLEGAL_PARAM`),
+ `JTAG_PAGE_MODE` 1 byte (4; 1 virtual page registers default, 2 = 8-bit
+ FDBR, other -> `ILLEGAL_PARAM`), `JTAG_HALF_US` 1 byte (4; 1..50 ?s
+ default 2, 0/>50 -> `ILLEGAL_PARAM`), `PDI_USART` 1 byte (4; 0 bit-bang /
+ 1 USART3 fast path), vendor `PDI_BIT_US` 0xE1 1-byte PDI half-bit delay
+ 1..50 us (4, default 1), `PDI_USART_BAUD_KHZ` 0xE2 2-byte BE 50..8000 kHz
+ (5, default 2000), `UPDI_BIT_US` 0xE3 1-byte UPDI 8E2 bit time 4..100 us
+ (4, default 10), `TPI_DELAY_US` 0xE4 1-byte TPI phase delay 1..20 us
+ (4, default 1), and debugWIRE
+ `DW_DWDR_ADDR` 0x10 / `DW_SPMCSR_ADDR` 0x11 1-byte I/O addresses <=0x3F (4),
+ `DW_EEPROM_REGS` 0x12 four I/O addresses <=0x3F (7), `DW_SPM_PC` 0x13
+ 2-byte BE word PC <=0x7FFF (5), `DW_SPM_DELAY_MS` 0x15 and
+ `DW_EEPROM_DELAY_MS` 0x16 1-byte delays 0..50 ms (4, default 5). Truncated,
+ oversized or unknown params -> `XPRG_ERR_FAILED`; out-of-range values ->
+ `XPRG_ERR_ILLEGAL_PARAM` with no partial writes.
 * TPI only when `xprogMode == XPRG_MODE_TPI`: `ENTER`/`LEAVE` dispatch
   without an active-session gate; `ERASE`/`WRITE_MEM`/`READ_MEM` validate the
   request length/fields first and then require `progMode ==
@@ -495,21 +511,29 @@ updated general/device/package/session tests and Python sim tests):**
   `XPRG_MODE_JTAG=1`): shield logical pins 5 TCK/PF5, 6 TMS/PF6, 7 TDI/PF7,
   8 TDO/PK0, 40 GND/PB0; bare D4 TCK/PG5, D5 TMS/PE3, D6 TDI/PH3, D7
   TDO/PH4; VCC pin 1/placeholder 19 is input/no-op and never driven. TAP
-  bit-bang 2 us half-period (~250 kHz), 5+1 TMS clocks reset, default IDCODE
-  read (LSB=1, Atmel 0x01F) validated and stored; vendor GET_IDCODE subcmd
-  0x10 returns big-endian IDCODE while active. Variant 2 (default XMEGA):
-  IR PDICOM=7, 9-bit even-parity frames, two BREAK frames at ENTER and on
-  receive resync, DELAY retried (256 attempts/50 ms), EMPTY/parity ->
-  FAILED, shared `xmega_nvm` engine over JTAG transport (NVMBASE/
-  EEPAGESIZE, read/write/erase/CRC); variant 1 classic AVR: AVR_RESET=1,
-  PROG_ENABLE=0xA370, 15-bit PROG_COMMANDS (Table 130), chip erase only,
-  flash page PROG_PAGELOAD/PAGEREAD virtual page registers with 8-bit read
-  latency and `JTAG_PAGESIZE` page size, EEPROM page chunks with
-  `EEPPAGESIZE`, fuse 0/1/2, lock, FACTORY_CALIBRATION addresses 0..2
-  signature and 0x100 OSCCAL, poll result bit9 bounded 50 ms/1000 scans,
-  CRC -> FAILED. Gating/malformed/range errors rejected before pin activity;
-  LEAVE requires active JTAG session, clears programming state/reset and
-  releases pins (VCC never driven).
+  bit-bang half-period from `XPRG_PARAM_JTAG_HALF_US` (1..50 µs, default
+  2 µs ≈ 250 kHz), 5+1 TMS clocks reset, default IDCODE read (LSB=1, Atmel
+  0x01F) validated and stored; vendor GET_IDCODE subcmd 0x10 returns
+  big-endian IDCODE while active. Multi-device chain (`JTAG_CHAIN_LEN`
+  1..16, `JTAG_CHAIN_POS` from TDO): IR scans 4*N bits with BYPASS=0xF on
+  non-target devices, DR scans W+(N-1) bits with target data at offset pos,
+  streaming scans and 32*N post-reset IDCODE reads extract only the target at
+  offset pos. Variant 2 (default XMEGA): IR PDICOM=7, 9-bit even-parity
+  frames, two BREAK frames at ENTER and on receive resync, DELAY retried
+  (256 attempts/50 ms), EMPTY/parity -> FAILED, shared `xmega_nvm` engine
+  over JTAG transport (NVMBASE/EEPPAGESIZE, read/write/erase/CRC); variant 1
+  classic AVR: AVR_RESET=1, PROG_ENABLE=0xA370, 15-bit PROG_COMMANDS
+  (Table 130), chip erase only, flash page PROG_PAGELOAD/PAGEREAD with
+  `JTAG_PAGE_MODE=1` virtual page registers (continuous stream, 8-bit read
+  latency) or `JTAG_PAGE_MODE=2` 8-bit Flash Data Byte Register (one 8-bit
+  DR scan per byte, low/high alternation, 13 TCK cycles between Update-DRs,
+  immediate Capture-DR read, odd-offset/unaligned slice extraction) and
+  `JTAG_PAGESIZE` page size, EEPROM page chunks with `EEPPAGESIZE`, fuse
+  0/1/2, lock, FACTORY_CALIBRATION addresses 0..2 signature and 0x100
+  OSCCAL, poll result bit9 bounded 50 ms/1000 scans, CRC -> FAILED.
+  Gating/malformed/range errors rejected before pin activity; LEAVE requires
+  active JTAG session, clears programming state/reset and releases pins
+  (VCC never driven).
 * debugWIRE (`targets/debugwire.cpp`, selected by `XPRG_MODE_DEBUGWIRE=4`,
   `STK_PROGMODE_DEBUGWIRE`): dedicated open-drain pin `DEBUGWIRE_PIN_DATA`
   (shield IDC06 RESET logical 41 / bare D2/PE4 logical 39), VCC/CLK unused
@@ -902,17 +926,16 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 54,916 B (was 32,158 B at `b12558f`; updated through TPI/HVSP/UPDI/PDI-fast-path to 45,922 B, JTAG to 50,744 B, then debugWIRE merge to 54,916 B in `integration/complete`; see `BASELINE_HISTORY`) | 1,921 B (1,825 B at `b12558f`; 1,902 B UPDI, 1,904 B PDI fast path, 1,912 B JTAG, 1,921 B debugWIRE; see `BASELINE_HISTORY`) |
-| `bare_atmega64a` | 36,010 B (was 11,216 B after `fix/hvpp-command-correctness`; updated through bare-all-protocols/HVSP/UPDI to 26,246 B, PDI fast path to 26,928 B, JTAG to 31,822 B, debugWIRE merge to 36,010 B; see `BASELINE_HISTORY`) | 658 B (607 B after `fix/general-params-and-compat`, 617 B bare-all-protocols, 639 B UPDI, 641 B PDI fast path, 649 B JTAG, 658 B debugWIRE; see `BASELINE_HISTORY`) |
+| `shield` | 57,178 B (was 32,158 B at `b12558f`; updated through TPI/HVSP/UPDI/PDI-fast-path/JTAG/debugWIRE to 54,916 B in `integration/complete`, then timing+JTAG merge to 57,178 B; see `BASELINE_HISTORY`) | 1,932 B (1,825 B at `b12558f`; 1,902 B UPDI, 1,904 B PDI fast path, 1,912 B JTAG, 1,921 B debugWIRE, 1,932 B timing+JTAG merge; see `BASELINE_HISTORY`) |
+| `bare_atmega64a` | 38,272 B (was 11,216 B after `fix/hvpp-command-correctness`; updated through bare-all-protocols/HVSP/UPDI/PDI-fast-path/JTAG/debugWIRE to 36,010 B, then timing+JTAG merge to 38,272 B; see `BASELINE_HISTORY`) | 669 B (607 B after `fix/general-params-and-compat`, 617 B bare-all-protocols, 639 B UPDI, 641 B PDI fast path, 649 B JTAG, 658 B debugWIRE, 669 B timing+JTAG merge; see `BASELINE_HISTORY`) |
 
-Current sizes after `feature/xprog-speed-params` (within limits; baseline
-unchanged — the runtime timing parameters add +850 B flash / +7 B RAM, still
-inside the +5% gate over the combined integration baseline):
+Current sizes after the combined timing-parameter + JTAG merge (explicit
+combined baseline update documented in `tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 55,766 B (limit 57,661) | 1,928 B (limit 2,017) |
-| `bare_atmega64a` | 36,860 B (limit 37,810) | 665 B (limit 690) |
+| `shield` | 57,178 B (limit 60,036; baseline 57,178) | 1,932 B (limit 2,028; baseline 1,932) |
+| `bare_atmega64a` | 38,272 B (limit 40,185; baseline 38,272) | 669 B (limit 702; baseline 669) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

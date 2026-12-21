@@ -158,18 +158,25 @@ TOLERANCE_DEFAULT = 0.05
 #     new +5% limits int(54916*1.05)=57661 B flash / int(1921*1.05)=2017 B
 #     RAM (shield), int(36010*1.05)=37810 B flash / int(658*1.05)=690 B RAM
 #     (bare).
+#   integration/complete (merge of feature/xprog-speed-params and
+#     feature/jtag-full): combined actual sizes are shield 57178 B flash /
+#     1932 B RAM and bare 38272 B flash / 669 B RAM (+850/+7 timing params plus
+#     +1524/+4 JTAG speed/chain/FDBR over the prior integration baseline).
+#     Explicit combined baseline update: new +5% limits
+#     int(57178*1.05)=60036 B flash / int(1932*1.05)=2028 B RAM (shield) and
+#     int(38272*1.05)=40185 B flash / int(669*1.05)=702 B RAM (bare).
 ENVS = {
     "shield": {
-        "baseline_flash": 54916,  # corrected PDI USART parity/error handling baseline (see BASELINE_HISTORY)
-        "baseline_ram": 1921,  # combined integration baseline (see BASELINE_HISTORY)
+        "baseline_flash": 57178,  # combined timing + JTAG integration baseline (see BASELINE_HISTORY)
+        "baseline_ram": 1932,  # combined timing + JTAG integration baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 36010,  # corrected PDI USART parity/error handling baseline (see BASELINE_HISTORY)
-        "baseline_ram": 658,  # combined integration baseline (see BASELINE_HISTORY)
+        "baseline_flash": 38272,  # combined timing + JTAG integration baseline (see BASELINE_HISTORY)
+        "baseline_ram": 669,  # combined timing + JTAG integration baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [

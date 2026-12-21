@@ -97,6 +97,7 @@ TEST_FILES := \
 	test_updi_mem.cpp \
 	test_updi_erase.cpp \
 	test_jtag_tap_classic.cpp \
+	test_jtag_chain.cpp \
 	test_jtag_xmega.cpp \
 	test_hvsp_validation.cpp \
 	test_hvsp_enter_leave.cpp \

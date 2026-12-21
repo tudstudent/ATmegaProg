@@ -298,7 +298,7 @@ uint8_t xmegaEnter(Session& s) {
     xmegaTx(s, (uint8_t)(kPdiStcs | kPdiRegReset));
     xmegaTx(s, 0x00);
     if (jtag) {
-      jtagTapReset();
+      jtagTapReset(s);
       jtagPinsLeave();
     } else {
       pdiDisablePins(s);
@@ -328,7 +328,7 @@ uint8_t xmegaLeave(Session& s) {
   }
 
   if (s.xprogMode == XPRG_MODE_JTAG) {
-    jtagTapReset();
+    jtagTapReset(s);
     jtagPinsLeave();
   } else {
     pdiDisablePins(s);

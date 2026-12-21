@@ -108,6 +108,10 @@ TEST_CASE(jtag_capability_setmode_and_params) {
   CHECK_EQ((int)s.xprogMode, (int)XPRG_MODE_JTAG);
   CHECK_EQ((int)s.xprogJtagVariant, (int)XPRG_JTAG_VARIANT_XMEGA);
   CHECK_EQ((int)s.xprogJtagPageSize, 256);
+  CHECK_EQ((int)s.xprogJtagPageMode, (int)XPRG_JTAG_PAGE_MODE_VIRTUAL);
+  CHECK_EQ((int)s.xprogJtagChainLen, 1);
+  CHECK_EQ((int)s.xprogJtagChainPos, 0);
+  CHECK_EQ((int)s.xprogJtagHalfUs, 2);
 
   out = testutil::send(s, 0x11, {CMD_XPROG_SETMODE, 0x05});
   expectSimpleResponse(out, 0x11, CMD_XPROG_SETMODE, STATUS_CMD_FAILED);
@@ -140,29 +144,28 @@ TEST_CASE(jtag_capability_setmode_and_params) {
 
 TEST_CASE(jtag_tap_primitives_reset_idcode_ir_dr) {
   Session s = fresh();
-  (void)s;
   FakeClassicJtagTarget target;
   target.attach();
   jtagPinsEnter();
-  jtagTapReset();
+  jtagTapReset(s);
   CHECK_EQ((int)target.tapState(), (int)FakeJtagTap::RTI);
   uint32_t id = 0;
-  jtagDrScan(0, 32, &id);
+  jtagDrScan(s, 0, 32, &id);
   CHECK_EQ(id, kClassicId);
   CHECK(jtagIdcodeIsAtmel(id));
   CHECK(!jtagIdcodeIsAtmel(kBadId));
 
   // IR scan selects BYPASS (0xF): 1-bit register captures 0, then shifts
   // TDI through with one-bit delay.
-  jtagIrScan(0xF);
+  jtagIrScan(s, 0xF);
   CHECK_EQ((int)target.lastIr(), 0xF);
   uint32_t out = 0;
-  jtagDrScan(0xF, 4, &out);
+  jtagDrScan(s, 0xF, 4, &out);
   CHECK_EQ(out, 0xEu);
 
   // Reload IDCODE via IR=1 and read it again.
-  jtagIrScan(0x1);
-  jtagDrScan(0, 32, &out);
+  jtagIrScan(s, 0x1);
+  jtagDrScan(s, 0, 32, &out);
   CHECK_EQ(out, kClassicId);
   CHECK(target.tckRisingEdges() > 60);
   CHECK(!target.vccEverOutput());
@@ -423,4 +426,357 @@ TEST_CASE(jtag_classic_validation_malformed_timeout_gating) {
   xprogtest::expectXprog(out, 0x81, XPRG_CMD_LEAVE_PROGMODE, XPRG_ERR_OK);
   CHECK(!xprogtest::pinDdrBit(JTAG_PIN_TCK));
   CHECK(!target.vccEverOutput());
+}
+
+TEST_CASE(jtag_chain_pagemode_halfus_params_validation) {
+  Session s = fresh();
+  hosthal::clearEvents();
+  // Defaults from sessionInitDefaults.
+  CHECK_EQ((int)s.xprogJtagChainLen, 1);
+  CHECK_EQ((int)s.xprogJtagChainPos, 0);
+  CHECK_EQ((int)s.xprogJtagPageMode, (int)XPRG_JTAG_PAGE_MODE_VIRTUAL);
+  CHECK_EQ((int)s.xprogJtagHalfUs, 2);
+
+  uint8_t seq = 0x10;
+  std::vector<uint8_t> out =
+      testutil::send(s, seq++, param8Body(XPRG_PARAM_JTAG_CHAIN_LEN, 4));
+  xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                         XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogJtagChainLen, 4);
+  out = testutil::send(s, seq++, param8Body(XPRG_PARAM_JTAG_CHAIN_POS, 3));
+  xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                         XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogJtagChainPos, 3);
+  // New length must keep pos < len; len <= pos is rejected unchanged.
+  const uint8_t badReduction[] = {1, 2, 3};
+  for (uint8_t v : badReduction) {
+    out = testutil::send(s, seq++,
+                         param8Body(XPRG_PARAM_JTAG_CHAIN_LEN, v));
+    xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                           XPRG_ERR_ILLEGAL_PARAM);
+    CHECK_EQ((int)s.xprogJtagChainLen, 4);
+    CHECK_EQ((int)s.xprogJtagChainPos, 3);
+  }
+  // Same length is accepted (len > pos); pos outside range rejected.
+  out = testutil::send(s, seq++, param8Body(XPRG_PARAM_JTAG_CHAIN_LEN, 4));
+  xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                         XPRG_ERR_OK);
+  out = testutil::send(s, seq++, param8Body(XPRG_PARAM_JTAG_CHAIN_POS, 4));
+  xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                         XPRG_ERR_ILLEGAL_PARAM);
+  CHECK_EQ((int)s.xprogJtagChainPos, 3);
+
+  // Out of range chain sizes.
+  const uint8_t badLens[] = {0, 17, 0xFF};
+  for (uint8_t v : badLens) {
+    out = testutil::send(s, seq++, param8Body(XPRG_PARAM_JTAG_CHAIN_LEN, v));
+    xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                           XPRG_ERR_ILLEGAL_PARAM);
+  }
+  // Valid reduction once pos is moved down.
+  out = testutil::send(s, seq++, param8Body(XPRG_PARAM_JTAG_CHAIN_POS, 0));
+  xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                         XPRG_ERR_OK);
+  out = testutil::send(s, seq++, param8Body(XPRG_PARAM_JTAG_CHAIN_LEN, 1));
+  xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                         XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogJtagChainLen, 1);
+  out = testutil::send(s, seq++, param8Body(XPRG_PARAM_JTAG_CHAIN_LEN, 16));
+  xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                         XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogJtagChainLen, 16);
+  out = testutil::send(s, seq++, param8Body(XPRG_PARAM_JTAG_CHAIN_POS, 15));
+  xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                         XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogJtagChainPos, 15);
+
+  // PAGE_MODE 1/2 valid, others illegal.
+  out = testutil::send(s, seq++,
+                       param8Body(XPRG_PARAM_JTAG_PAGE_MODE, 2));
+  xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                         XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogJtagPageMode, (int)XPRG_JTAG_PAGE_MODE_FDBR);
+  const uint8_t badModes[] = {0, 3, 0xFF};
+  for (uint8_t v : badModes) {
+    out = testutil::send(s, seq++,
+                         param8Body(XPRG_PARAM_JTAG_PAGE_MODE, v));
+    xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                           XPRG_ERR_ILLEGAL_PARAM);
+  }
+  out = testutil::send(s, seq++,
+                       param8Body(XPRG_PARAM_JTAG_PAGE_MODE, 1));
+  xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                         XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogJtagPageMode, 1);
+
+  // HALF_US 1..50 valid, 0/>50 illegal.
+  out = testutil::send(s, seq++, param8Body(XPRG_PARAM_JTAG_HALF_US, 1));
+  xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                         XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogJtagHalfUs, 1);
+  out = testutil::send(s, seq++, param8Body(XPRG_PARAM_JTAG_HALF_US, 50));
+  xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                         XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogJtagHalfUs, 50);
+  const uint8_t badHalf[] = {0, 51, 0xFF};
+  for (uint8_t v : badHalf) {
+    out = testutil::send(s, seq++, param8Body(XPRG_PARAM_JTAG_HALF_US, v));
+    xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                           XPRG_ERR_ILLEGAL_PARAM);
+  }
+  CHECK_EQ((int)s.xprogJtagHalfUs, 50);
+
+  // Malformed lengths (truncated or extra byte) -> FAILED for all 4 params.
+  const uint8_t newParams[] = {
+      XPRG_PARAM_JTAG_CHAIN_LEN, XPRG_PARAM_JTAG_CHAIN_POS,
+      XPRG_PARAM_JTAG_PAGE_MODE, XPRG_PARAM_JTAG_HALF_US};
+  for (uint8_t p : newParams) {
+    xprogtest::expectXprogNoActivity(
+        s, seq++, {CMD_XPROG, XPRG_CMD_SET_PARAM, p}, XPRG_CMD_SET_PARAM,
+        XPRG_ERR_FAILED);
+    xprogtest::expectXprogNoActivity(
+        s, seq++, {CMD_XPROG, XPRG_CMD_SET_PARAM, p, 0x01, 0x02},
+        XPRG_CMD_SET_PARAM, XPRG_ERR_FAILED);
+  }
+  CHECK_EQ((int)s.xprogJtagChainLen, 16);
+  CHECK_EQ((int)s.xprogJtagChainPos, 15);
+  CHECK_EQ((int)s.xprogJtagPageMode, 1);
+  CHECK_EQ((int)s.xprogJtagHalfUs, 50);
+  CHECK(!hasHardwareActivity());
+}
+
+TEST_CASE(jtag_half_us_delay_timing) {
+  Session s = fresh();
+  FakeClassicJtagTarget target;
+  target.attach();
+  jtagPinsEnter();
+
+  // Default 2 us half period: every TCK edge delay is 2 us (2 per clock).
+  hosthal::clearEvents();
+  jtagTapReset(s);
+  CHECK(!hosthal::delayEvents().empty());
+  for (const hosthal::DelayEvent& d : hosthal::delayEvents()) {
+    CHECK_EQ(d.value, (uint32_t)2);
+  }
+  CHECK_EQ((int)hosthal::delayEvents().size(), 12);  // 6 clocks * 2 delays
+
+  // Configured half-period is used by TAP reset/IR/DR scans.
+  s.xprogJtagHalfUs = 7;
+  hosthal::clearEvents();
+  jtagTapReset(s);
+  jtagIrScan(s, 0xF);
+  uint32_t out = 0;
+  jtagDrScan(s, 0x5A, 8, &out);
+  CHECK(!hosthal::delayEvents().empty());
+  for (const hosthal::DelayEvent& d : hosthal::delayEvents()) {
+    CHECK_EQ(d.value, (uint32_t)7);
+  }
+
+  // Boundary value 1 us and 50 us reach the HAL.
+  s.xprogJtagHalfUs = 1;
+  hosthal::clearEvents();
+  jtagTapReset(s);
+  CHECK(!hosthal::delayEvents().empty());
+  for (const hosthal::DelayEvent& d : hosthal::delayEvents()) {
+    CHECK_EQ(d.value, (uint32_t)1);
+  }
+  s.xprogJtagHalfUs = 50;
+  hosthal::clearEvents();
+  jtagTapReset(s);
+  CHECK(!hosthal::delayEvents().empty());
+  for (const hosthal::DelayEvent& d : hosthal::delayEvents()) {
+    CHECK_EQ(d.value, (uint32_t)50);
+  }
+  jtagPinsLeave();
+
+  // End-to-end protocol SET_PARAM HALF_US affects ENTER TAP clocks.
+  Session s2 = fresh();
+  FakeClassicJtagTarget t2;
+  setModeJtag(s2, 0x20);
+  setVariant(s2, 0x21, XPRG_JTAG_VARIANT_CLASSIC);
+  std::vector<uint8_t> resp =
+      testutil::send(s2, 0x22,
+                     param8Body(XPRG_PARAM_JTAG_HALF_US, 5));
+  xprogtest::expectXprog(resp, 0x22, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  t2.attach();
+  hosthal::clearEvents();
+  resp = testutil::send(s2, 0x23, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
+  xprogtest::expectXprog(resp, 0x23, XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
+  CHECK(!hosthal::delayEvents().empty());
+  for (const hosthal::DelayEvent& d : hosthal::delayEvents()) {
+    CHECK_EQ(d.value, (uint32_t)5);
+  }
+  CHECK(t2.progEnabled());
+}
+
+TEST_CASE(jtag_classic_fdbr_page_write_read_padding_ranges_timeout) {
+  Session s = fresh();
+  FakeClassicJtagTarget target;
+  target.setFdbrMode(true);
+  setModeJtag(s, 0x30);
+  setVariant(s, 0x31, XPRG_JTAG_VARIANT_CLASSIC);
+  std::vector<uint8_t> out =
+      testutil::send(s, 0x32,
+                     param8Body(XPRG_PARAM_JTAG_PAGE_MODE,
+                                XPRG_JTAG_PAGE_MODE_FDBR));
+  xprogtest::expectXprog(out, 0x32, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogJtagPageMode, (int)XPRG_JTAG_PAGE_MODE_FDBR);
+  target.attach();
+  out = testutil::send(s, 0x33, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
+  xprogtest::expectXprog(out, 0x33, XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
+  out = testutil::send(s, 0x34, eraseBody(XPRG_ERASE_CHIP, 0));
+  xprogtest::expectXprog(out, 0x34, XPRG_CMD_ERASE, XPRG_ERR_OK);
+
+  // Full 256-byte FDBR page write: one 8-bit DR scan per byte, low/high
+  // alternation driven by Update-DR, 13 TCK cycles between Update-DRs.
+  std::vector<uint8_t> page(256);
+  for (int i = 0; i < 256; i++) page[i] = (uint8_t)(i ^ 0xA5);
+  target.setFuse(0, 0xFF);
+  out = testutil::send(s, 0x35,
+                       writeBody(XPRG_MEM_TYPE_APPL, XPRG_WRITE_MODE_WRITE,
+                                 0x0000, page));
+  xprogtest::expectXprog(out, 0x35, XPRG_CMD_WRITE_MEM, XPRG_ERR_OK);
+  CHECK_EQ(target.flashPageWriteCount(), 1);
+  CHECK_EQ(target.pageLoadBytes(), 256);
+  CHECK_EQ(target.fdbrLoadUpdates(), 256);
+  CHECK_EQ(target.fdbrLowUpdates(), 128);
+  CHECK_EQ(target.fdbrHighUpdates(), 128);
+  CHECK_EQ(target.pageLoadBits(), 256 * 8);
+  CHECK_EQ(target.fdbrBadWidthCount(), 0);
+  // Each 8-bit DR scan gives 13 TCK cycles between Update-DR states, which
+  // satisfies the FDBR page-load minimum of 11 TCK cycles.
+  CHECK_EQ(target.fdbrMinUpdateGap(), 13);
+  for (int i = 0; i < 256; i++) {
+    CHECK_EQ((int)target.pageLoadByteAt((uint16_t)i), (int)page[i]);
+    CHECK_EQ((int)target.flash(i), (int)page[i]);
+  }
+
+  // Full page FDBR read: Capture-DR captures byte immediately (no 8-bit
+  // latency), low byte first then high.
+  std::vector<uint8_t> got = readMem(s, 0x36, XPRG_MEM_TYPE_APPL, 0x0000,
+                                     256);
+  CHECK_BYTES_EQ(got, page);
+  CHECK_EQ(target.fdbrCaptures(), 256);
+  CHECK_EQ(target.fdbrReadUpdates(), 256);
+  CHECK_EQ(target.pageReadBits(), 256 * 8);
+  CHECK_EQ(target.fdbrBadWidthCount(), 0);
+
+  // Odd start offset and unaligned length: host scans from the page base
+  // through offset+len and extracts the requested slice.
+  const int capBefore = target.fdbrCaptures();
+  got = readMem(s, 0x37, XPRG_MEM_TYPE_APPL, 0x0041, 5);
+  std::vector<uint8_t> slice(page.begin() + 0x41, page.begin() + 0x46);
+  CHECK_BYTES_EQ(got, slice);
+  CHECK_EQ(target.fdbrCaptures() - capBefore, 0x41 + 5);
+  // Another odd start/length near the end of the page.
+  got = readMem(s, 0x38, XPRG_MEM_TYPE_APPL, 0x0081, 3);
+  std::vector<uint8_t> slice2(page.begin() + 0x81, page.begin() + 0x84);
+  CHECK_BYTES_EQ(got, slice2);
+  got = readMem(s, 0x39, XPRG_MEM_TYPE_APPL, 0x00FF, 1);
+  CHECK_BYTES_EQ(got, std::vector<uint8_t>({page[0xFF]}));
+
+  // Short aligned write is padded to the full page with 0xFF.
+  std::vector<uint8_t> shortPage = {0x11, 0x22, 0x33, 0x44, 0x55};
+  const int loadBytesBefore = target.pageLoadBytes();
+  const int lowBefore = target.fdbrLowUpdates();
+  out = testutil::send(s, 0x3A,
+                       writeBody(XPRG_MEM_TYPE_APPL, XPRG_WRITE_MODE_WRITE,
+                                 0x0100, shortPage));
+  xprogtest::expectXprog(out, 0x3A, XPRG_CMD_WRITE_MEM, XPRG_ERR_OK);
+  CHECK_EQ(target.pageLoadBytes() - loadBytesBefore, 256);
+  CHECK_EQ(target.fdbrLowUpdates() - lowBefore, 128);
+  for (int i = 0; i < 256; i++) {
+    const uint8_t expected = i < 5 ? shortPage[i] : 0xFF;
+    CHECK_EQ((int)target.pageLoadByteAt((uint16_t)i), (int)expected);
+    CHECK_EQ((int)target.flash(0x100 + i), (int)expected);
+  }
+  got = readMem(s, 0x3B, XPRG_MEM_TYPE_APPL, 0x0101, 3);
+  CHECK_BYTES_EQ(got, std::vector<uint8_t>({0x22, 0x33, 0x44}));
+
+  // Range/alignment rules are unchanged in FDBR mode and reject before
+  // any pin activity.
+  hosthal::clearEvents();
+  out = testutil::send(s, 0x3C,
+                       readBody(XPRG_MEM_TYPE_APPL, 0x00FF, 2));
+  xprogtest::expectXprog(out, 0x3C, XPRG_CMD_READ_MEM,
+                         XPRG_ERR_FAILED);
+  CHECK(!hasHardwareActivity());
+  hosthal::clearEvents();
+  out = testutil::send(s, 0x3D,
+                       writeBody(XPRG_MEM_TYPE_APPL, XPRG_WRITE_MODE_WRITE,
+                                 0x0041, {0x12}));
+  xprogtest::expectXprog(out, 0x3D, XPRG_CMD_WRITE_MEM,
+                         XPRG_ERR_FAILED);
+  CHECK(!hasHardwareActivity());
+  hosthal::clearEvents();
+  out = testutil::send(s, 0x3E, readBody(XPRG_MEM_TYPE_APPL, 0, 0));
+  xprogtest::expectXprog(out, 0x3E, XPRG_CMD_READ_MEM, XPRG_ERR_OK);
+  CHECK(!hasHardwareActivity());
+  out = testutil::send(s, 0x3F, {CMD_XPROG, XPRG_CMD_LEAVE_PROGMODE});
+  xprogtest::expectXprog(out, 0x3F, XPRG_CMD_LEAVE_PROGMODE, XPRG_ERR_OK);
+  CHECK(!target.vccEverOutput());
+
+  // Non-default page size 64 in FDBR mode.
+  Session s2 = fresh();
+  FakeClassicJtagTarget t2;
+  t2.setFdbrMode(true);
+  t2.setPageSize(64);
+  setModeJtag(s2, 0x40);
+  setVariant(s2, 0x41, XPRG_JTAG_VARIANT_CLASSIC);
+  setPageSizeParam(s2, 0x42, 64);
+  out = testutil::send(s2, 0x43,
+                       param8Body(XPRG_PARAM_JTAG_PAGE_MODE,
+                                  XPRG_JTAG_PAGE_MODE_FDBR));
+  xprogtest::expectXprog(out, 0x43, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  t2.attach();
+  out = testutil::send(s2, 0x44, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
+  xprogtest::expectXprog(out, 0x44, XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
+  out = testutil::send(s2, 0x45, eraseBody(XPRG_ERASE_CHIP, 0));
+  xprogtest::expectXprog(out, 0x45, XPRG_CMD_ERASE, XPRG_ERR_OK);
+  std::vector<uint8_t> p64(64);
+  for (int i = 0; i < 64; i++) p64[i] = (uint8_t)(0x80 + i);
+  out = testutil::send(s2, 0x46,
+                       writeBody(XPRG_MEM_TYPE_APPL, XPRG_WRITE_MODE_WRITE,
+                                 0x0040, p64));
+  xprogtest::expectXprog(out, 0x46, XPRG_CMD_WRITE_MEM, XPRG_ERR_OK);
+  CHECK_EQ(t2.pageLoadBytes(), 64);
+  CHECK_EQ(t2.fdbrLowUpdates(), 32);
+  CHECK_EQ(t2.fdbrHighUpdates(), 32);
+  CHECK_EQ(t2.fdbrBadWidthCount(), 0);
+  got = readMem(s2, 0x47, XPRG_MEM_TYPE_APPL, 0x0045, 3);
+  CHECK_BYTES_EQ(got, std::vector<uint8_t>({p64[5], p64[6], p64[7]}));
+  // Request crossing the 64-byte page boundary is rejected.
+  out = testutil::send(s2, 0x48, readBody(XPRG_MEM_TYPE_APPL, 0x007E, 3));
+  xprogtest::expectXprog(out, 0x48, XPRG_CMD_READ_MEM,
+                         XPRG_ERR_FAILED);
+  out = testutil::send(s2, 0x49, {CMD_XPROG, XPRG_CMD_LEAVE_PROGMODE});
+  xprogtest::expectXprog(out, 0x49, XPRG_CMD_LEAVE_PROGMODE, XPRG_ERR_OK);
+  CHECK(!t2.vccEverOutput());
+
+  // FDBR page write busy poll timeout is bounded and LEAVE recovers.
+  Session s3 = fresh();
+  FakeClassicJtagTarget t3;
+  t3.setFdbrMode(true);
+  t3.setPageSize(16);
+  t3.setBusyForever(true);
+  setModeJtag(s3, 0x50);
+  setVariant(s3, 0x51, XPRG_JTAG_VARIANT_CLASSIC);
+  setPageSizeParam(s3, 0x52, 16);
+  out = testutil::send(s3, 0x53,
+                       param8Body(XPRG_PARAM_JTAG_PAGE_MODE,
+                                  XPRG_JTAG_PAGE_MODE_FDBR));
+  xprogtest::expectXprog(out, 0x53, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  t3.attach();
+  out = testutil::send(s3, 0x54, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
+  xprogtest::expectXprog(out, 0x54, XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
+  out = testutil::send(s3, 0x55,
+                       writeBody(XPRG_MEM_TYPE_APPL, XPRG_WRITE_MODE_WRITE,
+                                 0x0000, std::vector<uint8_t>(16, 0x00)));
+  xprogtest::expectXprog(out, 0x55, XPRG_CMD_WRITE_MEM, XPRG_ERR_TIMEOUT);
+  CHECK(t3.pollScans() > 0);
+  CHECK_EQ(t3.fdbrLoadUpdates(), 16);
+  out = testutil::send(s3, 0x56, {CMD_XPROG, XPRG_CMD_LEAVE_PROGMODE});
+  xprogtest::expectXprog(out, 0x56, XPRG_CMD_LEAVE_PROGMODE, XPRG_ERR_OK);
+  CHECK(!xprogtest::pinDdrBit(JTAG_PIN_TCK));
+  CHECK(!t3.vccEverOutput());
 }

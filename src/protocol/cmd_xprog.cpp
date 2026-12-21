@@ -114,6 +114,40 @@ uint8_t handleXprogSetParam(Session& s) {
       s.xprogJtagPageSize = value;
       return XPRG_ERR_OK;
     }
+    case XPRG_PARAM_JTAG_CHAIN_LEN: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value < 1 || value > 16) return XPRG_ERR_ILLEGAL_PARAM;
+      // Keep 0 <= chainPos < chainLen: a new length that would leave the
+      // configured target position outside the chain is rejected.
+      if (value <= s.xprogJtagChainPos) return XPRG_ERR_ILLEGAL_PARAM;
+      s.xprogJtagChainLen = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_CHAIN_POS: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value >= s.xprogJtagChainLen) return XPRG_ERR_ILLEGAL_PARAM;
+      s.xprogJtagChainPos = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_PAGE_MODE: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value != XPRG_JTAG_PAGE_MODE_VIRTUAL &&
+          value != XPRG_JTAG_PAGE_MODE_FDBR) {
+        return XPRG_ERR_ILLEGAL_PARAM;
+      }
+      s.xprogJtagPageMode = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_HALF_US: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value < 1 || value > 50) return XPRG_ERR_ILLEGAL_PARAM;
+      s.xprogJtagHalfUs = value;
+      return XPRG_ERR_OK;
+    }
     case XPRG_PARAM_PDI_USART: {
       if (s.msgLength != 4) return XPRG_ERR_FAILED;
       const uint8_t value = s.msgBuffer[3];

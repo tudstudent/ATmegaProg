@@ -10,7 +10,7 @@ JTAG needs four signals plus ground:
 
 | Signal | Direction (programmer) | Notes |
 |---|---|---|
-| TCK | output | test clock, idles LOW; firmware bit-bang uses a 2 µs half period (~250 kHz) |
+| TCK | output | test clock, idles LOW; firmware bit-bang half period is set by `XPRG_PARAM_JTAG_HALF_US` (1..50 µs, default 2 µs ≈ 250 kHz) |
 | TMS | output | test mode select, idles HIGH; TAP reset = 5 TCK edges with TMS HIGH |
 | TDI | output | test data in, LSB first |
 | TDO | input | test data out; high-Z input on the Mega, target drives it on falling TCK |
@@ -66,6 +66,41 @@ D4–D7 are disjoint from the bare HVPP fixture (D22–D40), reset driver
 header (D50–D53), so all interfaces can stay wired. `frontendInit()` and
 `frontendDisconnect()` release D4–D7 to inputs/low along with the other
 extended pins. Target VCC is always external and never driven by the Mega.
+
+## Multi-device JTAG scan chains
+
+For a chain of `N` devices (1..16), daisy-chain the JTAG data path while
+sharing TCK, TMS and GND:
+
+```
+Mega TDI -> TDI of device N-1 -> ... -> TDO of device N-1
+         -> TDI of device N-2 -> ... -> TDO of device 1
+         -> TDI of device 0 (closest to TDO) -> TDO of device 0 -> Mega TDO
+```
+
+In other words programmer TDI goes to the TDI of the device farthest from
+the programmer's TDO, each device's TDO feeds the next device's TDI toward
+the programmer, and the last device's TDO returns to Mega TDO. Chain
+position is counted **from TDO**: position `0` is the device whose TDO drives
+Mega TDO (its data shifts out first); position `N-1` is the device whose TDI
+is driven by Mega TDI. Configure the chain before `ENTER_PROGMODE`:
+
+- `XPRG_PARAM_JTAG_CHAIN_LEN` (`0x0B`, default `1`): number of devices `N`
+  (1..16; out of range `XPRG_ERR_ILLEGAL_PARAM`).
+- `XPRG_PARAM_JTAG_CHAIN_POS` (`0x0C`, default `0`): selected target position
+  counted from TDO, `0..N-1`. Keep `pos < len`; setting a length `<=` the
+  current position or a position `>=` the current length is rejected with
+  `XPRG_ERR_ILLEGAL_PARAM`.
+
+The firmware clocks `4*N` IR bits (target instruction at offset `4*pos`, all
+other devices `BYPASS=0xF`), `W+(N-1)` bits for a `W`-bit target DR scan and
+`32*N` bits for the post-reset IDCODE read, extracting target data at the
+same TDO offset `pos` and validating only the selected target's Atmel
+IDCODE. Other chain devices only need standard IEEE 1149.1 BYPASS/IDCODE
+behaviour and must be level-compatible with the shared 3 V/5 V signalling
+rules below. Chain bypass adds `N-1` clocks per scan; timing and level
+safety are otherwise unchanged. See [`../protocol-reference.md`](../protocol-reference.md#jtag--classic-avr-and-xmega-through-xprog-mode-1)
+for the exact offset math.
 
 ## Level safety: 3.3 V XMEGA vs 5 V classic AVR
 
@@ -126,14 +161,31 @@ Both modes verify the 32-bit IDCODE read after TAP reset (LSB = 1 and Atmel
 manufacturer ID `0x01F` in bits 11:1); failure returns `XPRG_ERR_FAILED`,
 releases the pins and leaves `progMode` NONE. The captured IDCODE and the
 active variant are available to the host with the vendor subcommand
-`XPRG_CMD_JTAG_GET_IDCODE` (`0x10`) while a session is active. Classic AVR
-flash page size is configured with `XPRG_PARAM_JTAG_PAGESIZE` (`0x0A`,
-default 256 bytes; must be a power of two ≤ 256) and EEPROM page size with
-the existing `XPRG_PARAM_EEPPAGESIZE`. See
-[`../protocol-reference.md`](../protocol-reference.md) for the full classic
-AVR memory-type/address map (`APPL`, `EEPROM`, `FUSE` 0/1/2, `LOCKBITS`,
-`FACTORY_CALIBRATION` 0..2 signature and 0x100 OSCCAL) and vendor command
-semantics.
+`XPRG_CMD_JTAG_GET_IDCODE` (`0x10`) while a session is active. TCK speed
+is selected with `XPRG_PARAM_JTAG_HALF_US` (`0x0E`, 1..50 µs, default `2` µs
+≈ 250 kHz); every classic/XMEGA TAP operation honors it. Keep the default
+unless the target clock is slow (classic AVR requires TCK ≤ target clock/4;
+XMEGA has its own TCK low/high limits). Multi-device chains use
+`XPRG_PARAM_JTAG_CHAIN_LEN` (`0x0B`) and `XPRG_PARAM_JTAG_CHAIN_POS`
+(`0x0C`) as described in the multi-device chain section above.
+
+Classic AVR flash page size is configured with `XPRG_PARAM_JTAG_PAGESIZE`
+(`0x0A`, default 256 bytes; must be a power of two ≤ 256) and EEPROM page
+size with the existing `XPRG_PARAM_EEPPAGESIZE`. Classic AVR flash page
+transfer mode is selected with `XPRG_PARAM_JTAG_PAGE_MODE` (`0x0D`):
+
+- `1` (default): ATmega128/64/32/16/162-class virtual
+  `PROG_PAGELOAD`/`PROG_PAGEREAD` page registers (continuous scan stream,
+  8-bit read latency). Do not use this mode for FDBR parts.
+- `2`: ATmega16U4/32U4/AT90USB-class 8-bit Flash Data Byte Register
+  (one 8-bit DR scan per byte through Update-DR, low/high byte alternation,
+  ≥11 TCK cycles between Update-DR states, immediate Capture-DR reads with
+  no 8-bit latency). Do not use this mode for virtual-page-register parts.
+
+See [`../protocol-reference.md`](../protocol-reference.md) for the full
+classic AVR memory-type/address map (`APPL`, `EEPROM`, `FUSE` 0/1/2,
+`LOCKBITS`, `FACTORY_CALIBRATION` 0..2 signature and 0x100 OSCCAL) and
+vendor command semantics.
 
 Stock avrdude's serial `STK500_2` identity cannot select XPROG (same
 existing host-tooling caveat as TPI/PDI/UPDI); XMEGA JTAG uses the standard
@@ -155,7 +207,15 @@ pending per [`bringup_checklist.md`](bringup_checklist.md).
   Table 130 JTAG Programming Instruction Set (chip erase, flash/EEPROM
   write/read, fuse/lock/signature/calibration sequences, PROG_PAGELOAD/
   PROG_PAGEREAD virtual page registers with first 8 read bits ignored).
+- ATmega16U4/32U4 datasheet (doc7766F) §28.9.5 `PROG_PAGELOAD`,
+  §28.9.6 `PROG_PAGEREAD`, §28.9.11 "Flash Data Byte Register" and
+  §28.9.16/28.9.17 (8-bit Flash Data Byte Register, low/high alternation,
+  Capture-DR immediate read, Update-DR page load, 11 TCK cycles between
+  Update-DR states); AT90USB-class parts use the same scheme.
 - avrdude git (`stk500v2.c` `stk600_xprog_program_enable()` XPRG_MODE_JTAG
-  selection; `avrftdi.c` `avrftdi_jtag_*`; `avrftdi_private.h` JTAG IR/DR
+  selection; `avrftdi.c` `avrftdi_jtag_*` and
+  `avrftdi_jtag_paged_write`/`avrftdi_jtag_paged_read` 8-bit FDBR byte
+  loops, with lines 1331-1341 noting the FDBR sequence is not for older
+  ATmega128/64/32/16/162-style parts; `avrftdi_private.h` JTAG IR/DR
   opcodes and 15-bit command encodings). Independent implementation; no GPL
   code copied.

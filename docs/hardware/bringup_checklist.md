@@ -118,7 +118,7 @@ one ISP target (ATmega644) and one XMEGA PDI target.
 | 4 | ATtiny85/45/25, ATtiny15L, or ATtiny84/44/24 (5 V) | HVSP D44-D49/A8 + `HVPP_Reset`; wiring preset 12/13 | `avrdude -c stk500hvsp -p t85` / `-p t15` / `-p t84` read signature/fuse/lock | `t85`: `1e930b`; `t15`: `1e9006`; `t84`: `1e930c` (record fuses/lock) | erase/program/readback + scope HVSP (ATtiny15L exercises 16-pulse SCI mode) |
 | 5 | Optional ATtiny4/5/9/10/20/40/102/104 (5 V) | TPI D41/D42/D43, external 5 V before ENTER | no stock avrdude path; use Python read-only XPROG note below | read-only TPI ENTER/READ_MEM/LEAVE | optional custom TPI test |
 | 6 | Optional UPDI part (5 V or 3.3 V per part; e.g. tinyAVR 0/1/2, megaAVR 0, AVR-Dx) | UPDI DATA D42 only + external target VDD + external DATA pull-up; level-safe wiring for 3.3 V parts; no 12 V | no stock avrdude XPROG path and no dedicated UPDI helper yet; use a custom/generic STK500v2/XPROG client (host tests cover the protocol) | read-only UPDI ENTER/SIB or READ_MEM/LEAVE | optional custom UPDI test; hardware bring-up pending |
-| 7 | Optional JTAG target: classic 5 V AVR (e.g. ATmega128/16) or XMEGA (3.3 V) | JTAG D4 TCK / D5 TMS / D6 TDI / D7 TDO; external target VCC; XMEGA needs a level-safe 3.3 V adapter on TCK/TMS/TDI | no stock avrdude serial-XPROG path; use a custom STK500v2/XPROG client: SETMODE mode 1, XPROG ENTER, GET_IDCODE (0x10) read-only check | verify IDCODE manufacturer `0x01F` and LSB 1; classic send `JTAG_VARIANT=1`, XMEGA default variant 2 | optional custom JTAG read/verify; never drive target VCC or apply 12 V to JTAG pins; hardware bring-up pending |
+| 7 | Optional JTAG target: classic 5 V AVR (e.g. ATmega128/16 with `JTAG_PAGE_MODE=1`, or ATmega32U4/AT90USB-class with `JTAG_PAGE_MODE=2`) or XMEGA (3.3 V), optionally in a scan chain | JTAG D4 TCK / D5 TMS / D6 TDI / D7 TDO; external target VCC; XMEGA needs a level-safe 3.3 V adapter on TCK/TMS/TDI | no stock avrdude serial-XPROG path; use a custom STK500v2/XPROG client: SETMODE mode 1, XPROG ENTER, GET_IDCODE (0x10) read-only check | verify IDCODE manufacturer `0x01F` and LSB 1; classic send `JTAG_VARIANT=1` (and matching `JTAG_PAGE_MODE`), XMEGA default variant 2; optional `JTAG_CHAIN_LEN`/`JTAG_CHAIN_POS` and `JTAG_HALF_US` | optional custom JTAG read/verify; never drive target VCC or apply 12 V to JTAG pins; hardware bring-up pending |
 | 8 | Optional classic AVR with DWEN fuse programmed + lock bits clear (e.g. spare ATmega328P on adapter) | debugWIRE D2/PE4 (bare) or IDC06 RESET logical 41 (shield) + external 10–20 kΩ pull-up to target VDD + external target VCC; no RESET cap/external reset | no stock avrdude serial STK500v2 debugWIRE programmer type; use a custom/generic STK500v2/XPROG client (`SETMODE 4`, `SET_PARAM` page/register values, `ENTER`, `READ_MEM` ID etc.) | read-only debugWIRE ENTER + signature/ID READ_MEM + LEAVE (0x06 restores RESET/ISP) | optional custom flash-page/EEPROM test; leave with 0x06 then clear DWEN via ISP and power-cycle; hardware bring-up pending |
 
 ### 3.1 HVPP fixed-signal fixture (D22-D40 + reset driver; ATmega64A example)
@@ -335,8 +335,13 @@ JTAG pins and never drive target VCC from the Mega.
 - [ ] Use a custom STK500v2/XPROG client: SETMODE JTAG (`1`), ENTER, then
       GET_IDCODE (`0x50 0x10`) as the read-only identity check; verify the
       returned 32-bit IDCODE has LSB 1 and Atmel manufacturer `0x01F` in
-      bits 11:1. For classic AVR send `JTAG_VARIANT=1` before ENTER; XMEGA
-      uses the default variant `2`.
+      bits 11:1. For classic AVR send `JTAG_VARIANT=1` before ENTER and set
+      `JTAG_PAGE_MODE` to `1` (ATmega128/64/32/16/162-class virtual page
+      registers) or `2` (ATmega16U4/32U4/AT90USB-class 8-bit FDBR); XMEGA
+      uses the default variant `2`. For a multi-device chain wire
+      TDI->...->TDO per [`jtag_adapter.md`](jtag_adapter.md) and set
+      `JTAG_CHAIN_LEN`/`JTAG_CHAIN_POS` before ENTER; reduce TCK with
+      `JTAG_HALF_US` if the target clock is slow.
 - [ ] On an XMEGA spare, also read a few bytes/CRC read-only and LEAVE; on a
       classic AVR spare, read signature via `FACTORY_CALIBRATION` addresses
       0..2 and LEAVE. Any erase/write is an explicit custom test on a spare

@@ -41,38 +41,36 @@ bool evenParity(uint8_t data) {
   return parity == 0;
 }
 
-uint16_t pdicomScan(uint16_t outFrame) {
+uint16_t pdicomScan(Session& s, uint16_t outFrame) {
   uint32_t rx = 0;
-  jtagDrScan(outFrame, 9, &rx);
+  jtagDrScan(s, outFrame, 9, &rx);
   return (uint16_t)(rx & 0x1FFu);
 }
 
 // Two successive BREAK frames always resynchronize a PDI controller that was
 // left in TX, DELAY, or error state (XMEGA manual 29.5.4 / 29.5.5). Used only
 // on receive timeout/framing failure so the next command (e.g. LEAVE) works.
-void pdiSyncBreaks() {
-  (void)pdicomScan(kXmegaBreakFrame);
-  (void)pdicomScan(kXmegaBreakFrame);
+void pdiSyncBreaks(Session& s) {
+  (void)pdicomScan(s, kXmegaBreakFrame);
+  (void)pdicomScan(s, kXmegaBreakFrame);
 }
 
 }  // namespace
 
 void jtagXmegaSendByte(Session& s, uint8_t b) {
-  (void)s;
   // Full-duplex PDICOM: TDI carries the command/operand frame, TDO status
   // (EMPTY while RX) is ignored for write-only transfers.
-  (void)pdicomScan(pdiFrame9(b));
+  (void)pdicomScan(s, pdiFrame9(b));
 }
 
 uint8_t jtagXmegaRecvByte(Session& s, uint8_t& out) {
-  (void)s;
   const uint32_t start = halMillis();
   for (uint16_t i = 0; i < kXmegaRxAttempts; i++) {
     if ((uint32_t)(halMillis() - start) >= kXmegaRxTimeoutMs) {
-      pdiSyncBreaks();
+      pdiSyncBreaks(s);
       return XPRG_ERR_TIMEOUT;
     }
-    const uint16_t frame = pdicomScan(0x000);  // dummy 0x00 + even parity
+    const uint16_t frame = pdicomScan(s, 0x000);  // dummy 0x00 + even parity
     const uint8_t data = (uint8_t)(frame & 0xFFu);
     const bool parityGood = (((frame >> 8) & 1u) != 0) == !evenParity(data);
     if (parityGood) {
@@ -81,13 +79,13 @@ uint8_t jtagXmegaRecvByte(Session& s, uint8_t& out) {
     }
     if (frame == kXmegaDelayFrame) continue;  // repeat scan, do not retry LD
     if (frame == kXmegaEmptyFrame) {
-      pdiSyncBreaks();
+      pdiSyncBreaks(s);
       return XPRG_ERR_FAILED;
     }
-    pdiSyncBreaks();
+    pdiSyncBreaks(s);
     return XPRG_ERR_FAILED;  // parity error / BREAK / malformed frame
   }
-  pdiSyncBreaks();
+  pdiSyncBreaks(s);
   return XPRG_ERR_TIMEOUT;
 }
 
@@ -95,7 +93,7 @@ uint8_t jtagEnter(Session& s) {
   s.jtagActiveVariant = 0;
   jtagPinsEnter();
 
-  uint32_t idcode = jtagReadIdcode();
+  uint32_t idcode = jtagReadIdcode(s);
   if (!jtagIdcodeIsAtmel(idcode)) {
     jtagPinsLeave();
     s.progMode = STK_PROGMODE_NONE;
@@ -124,9 +122,9 @@ uint8_t jtagEnter(Session& s) {
   // XMEGA JTAG: select PDICOM (IR 4-bit 0x7), send two BREAK frames to
   // synchronize the PDI controller in RX mode, then run the normal PDI NVM
   // programming sequence through the 9-bit PDICOM frame channel.
-  jtagIrScan(kXmegaIrPdicomm);
-  (void)pdicomScan(kXmegaBreakFrame);
-  (void)pdicomScan(kXmegaBreakFrame);
+  jtagIrScan(s, kXmegaIrPdicomm);
+  (void)pdicomScan(s, kXmegaBreakFrame);
+  (void)pdicomScan(s, kXmegaBreakFrame);
 
   s.jtagActiveVariant = XPRG_JTAG_VARIANT_XMEGA;
   const uint8_t err = xmegaEnter(s);

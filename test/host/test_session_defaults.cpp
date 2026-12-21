@@ -34,6 +34,10 @@ TEST_CASE(session_defaults_parameter_values) {
   CHECK_EQ((int)s.xprogJtagVariant, 2);
   CHECK_EQ((int)s.jtagActiveVariant, 0);
   CHECK_EQ((int)s.xprogJtagPageSize, 256);
+  CHECK_EQ((int)s.xprogJtagPageMode, 1);
+  CHECK_EQ((int)s.xprogJtagChainLen, 1);
+  CHECK_EQ((int)s.xprogJtagChainPos, 0);
+  CHECK_EQ((int)s.xprogJtagHalfUs, 2);
   CHECK_EQ(s.jtagIdcode, (uint32_t)0);
   CHECK_EQ((int)s.xprogPdiBitUs, 1);
   CHECK_EQ((int)s.xprogPdiUsartBaudKhz, 2000);
@@ -172,6 +176,10 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   s.xprogTpiDelayUs = 9;
   s.dwSpmDelayMs = 33;
   s.dwEepromDelayMs = 44;
+  s.xprogJtagPageMode = 2;
+  s.xprogJtagChainLen = 4;
+  s.xprogJtagChainPos = 2;
+  s.xprogJtagHalfUs = 17;
   for (int i = 0; i < 32; i++) s.controlStack[i] = (uint8_t)(0xA0 + i);
 
   sessionInitDefaults(s);
@@ -212,6 +220,10 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   CHECK_EQ((int)s.xprogTpiDelayUs, 1);
   CHECK_EQ((int)s.dwSpmDelayMs, 5);
   CHECK_EQ((int)s.dwEepromDelayMs, 5);
+  CHECK_EQ((int)s.xprogJtagPageMode, 1);
+  CHECK_EQ((int)s.xprogJtagChainLen, 1);
+  CHECK_EQ((int)s.xprogJtagChainPos, 0);
+  CHECK_EQ((int)s.xprogJtagHalfUs, 2);
   for (int i = 0; i < 32; i++) CHECK_EQ((int)s.controlStack[i], 0);
 }
 
