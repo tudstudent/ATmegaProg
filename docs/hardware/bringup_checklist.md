@@ -50,14 +50,16 @@ Related hardware docs:
       RESET capacitor/external reset source, and external target VCC; never
       connect target VCC to a Mega pin. Use open-drain-compatible wiring for
       3.3 V debugWIRE targets (the engine uses no internal pull-up and never
-      drives the pin high). debugWIRE is an on-chip debug interface, but this
-      firmware implements only the programming/NVM-access subset (no
-      debugger/GDB/run/step/breakpoints); debugWIRE's protocol has no
+      drives the pin high). The engine implements the full classic debugWIRE
+      programming and debugger/OCD surface (`DW_*` 0x20–0x2B halt/run/step/
+      reset/PC/HWBP/EXEC_INSTR/WAIT_STOP, software BREAK flash breakpoints, one
+      comparator, EEPROM EEPM modes/ready polling/page grouping) plus the GDB
+      RSP stub `tools/avr_dw_gdbstub.py`; debugWIRE's protocol has no
       fuse/lock/user-signature/chip-erase commands, so use `LEAVE` (`0x06`)
-      then ISP/HVSP/HVPP for those. EEPROM is currently written byte-at-a-time
-      (page-write/ready modes are a current implementation limitation, not a
-      debugWIRE impossibility). Classic AVR JTAG similarly implements only the
-      programming command subset (no boundary scan/OCD/debugger).
+      then ISP/HVSP/HVPP for those. Classic AVR CPU EEPROM has no page-buffer
+      hardware over debugWIRE (programming-interface feature only). Classic AVR
+      JTAG similarly implements only the programming command subset (no
+      boundary scan/OCD/debugger).
 - [ ] A Bus Pirate v4 / logic analyzer may be used as an optional independent
       monitor/reference; never drive two masters simultaneously on the same
       target ISP/TPI/PDI/UPDI lines.

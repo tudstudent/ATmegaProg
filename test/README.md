@@ -3,17 +3,18 @@
 Offline, hardware-free tests that compile the **same portable core sources**
 (`src/programmer`, `src/protocol`, `src/targets`, `src/frontends`) with the
 host `g++` against a fake HAL and fake UI, plus a host firmware simulator,
-Python protocol integration tests, vendored golden vectors, safe serial-smoke
-and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
+Python protocol integration tests, vendored golden vectors, safe serial-smoke,
+read-only XPROG/PDI smoke and debugWIRE GDB stub tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **291** C++ tests in `host_tests_bare`, **285** in
+Current host results: **298** C++ tests in `host_tests_bare`, **292** in
 `host_tests_shield`, and **3** in the focused `host_tests_bare_vcc` build
 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), all 0 failed; **31** Python tests in
 `test/py` (including the golden vector suite and XPROG SETMODE simulator checks,
-0 skipped); **17** tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke;
-no dedicated UPDI, JTAG or debugWIRE smoke helper yet); all PlatformIO
-size/symbol checks pass.
+0 skipped); **25** tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke +
+8 debugWIRE GDB stub/XPROG client suite; no dedicated UPDI or JTAG smoke helper
+yet); all PlatformIO size/symbol checks pass (see current sizes in
+`docs/test-plan.md` / `docs/architecture.md`).
 The bare frontend now enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
 JTAG/debugWIRE/XPROG), so the protocol suites run on both frontends.
 (see [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
@@ -53,6 +54,7 @@ python -m unittest discover -s test/py -p "test_*.py" -v
 python -m unittest discover -s tools -p "test_*.py" -v
 python tools/serial_smoke.py --self-test   # safe smoke suite over in-memory pseudo firmware
 python tools/xprog_pdi_smoke.py --self-test   # read-only PDI smoke over in-memory pseudo firmware
+python tools/avr_dw_gdbstub.py --self-test    # debugWIRE GDB stub over fake target
 python tools/check_size.py            # check existing .pio/build/*/firmware.elf
 python tools/check_size.py --build    # run `pio run -e shield -e bare_atmega64a` first
 ```
@@ -149,6 +151,8 @@ test/
 │   ├── test_debugwire_mem.cpp       debugWIRE ID/bit corruption, registers, SRAM, flash page erase/program/readback, EEPROM read/write, unsupported fuse/erase/CRC, validation
 │   ├── test_debugwire_over64k.cpp   DW_RAMPZ_ADDR defaults/length/range validation, >64 KiB flash reads/writes across 64 KiB boundaries, ELPM/RAMPZ/SPM observation, 24-bit bounds, 16-bit SPM PC on D0
 │   ├── test_debugwire_partial_page.cpp  partial/unaligned page writes via read-modify-write, neighbor preservation, fast-path/no-readback, page-size/config/cross-page rejection, >64 KiB partial, zero delay, readback failure abort
+│   ├── test_debugwire_debug.cpp      debugWIRE debugger/OCD DW_* extension: halt/continue/step/reset/PC/HWBP/EXEC_INSTR/BREAK/WAIT_STOP/LEAVE-running, gating, validation, state access
+│   ├── test_debugwire_eeprom.cpp     EEPROM page-size/mode/timeout params, EEPM 00/01/10, page grouping, EEPE ready polling/timeout/legacy/zero-delay
 │   ├── hvsp_test_utils.h            shield package-4 / bare wiring preset 12/13 HVSP pin/event helpers, ENTER helper
 │   ├── fake_hvsp_target.h           bit-level fake HVSP target (11-clock + ATtiny15 16-pulse frames, SDO response/poll timing, memory/page buffers)
 │   ├── test_hvsp_validation.cpp     HVSP gating, ENTER/malformed validation; bare auto-preset + shield no-package TOUT
@@ -172,8 +176,11 @@ read-only STK500v2 serial smoke + `--self-test`), `test_serial_smoke.py`
 (8 unit tests using `test/py/stk500v2.py` and an in-memory transport),
 `xprog_pdi_smoke.py` (explicit `--allow-pdi-read` read-only XMEGA PDI
 ENTER/READ_MEM/LEAVE smoke + `--self-test`; no erase/write commands),
-`test_xprog_pdi_smoke.py` (9 unit tests), `avrdude_preflight.ps1` (read-only
-`stk500pp` preflight wrapper) and `check_size.py`.
+`test_xprog_pdi_smoke.py` (9 unit tests), `avr_dw_gdbstub.py` (debugWIRE GDB
+RSP stub + XPROG mode-4 debug client + `--self-test`; hardware requires
+`--allow-debug`), `test_avr_dw_gdbstub.py` (8 unit tests),
+`avrdude_preflight.ps1` (read-only `stk500pp` preflight wrapper) and
+`check_size.py`.
 
 ## How the host build selects the frontend
 
@@ -378,7 +385,9 @@ updated general/device/package/session tests and Python sim tests):**
   `jtagActiveVariant` default `0`, `xprogJtagPageSize` default `256`,
  `jtagIdcode` default `0`; debugWIRE fields `dwBitUs=0`, `dwDwdrAddr=0`,
  `dwSpmcsrAddr=0`, `dwEepRegs[4]=0`, `dwRampzAddr=0`, `dwSpmPc=0`, `dwSpmDelayMs=5`,
- `dwEepromDelayMs=5`, `xprogPdiBitUs=1`, `xprogPdiUsartBaudKhz=2000`,
+ `dwEepromDelayMs=5`, `dwEepPageSize=1`, `dwEepMode=0`, `dwEepReadyTimeoutMs=20`,
+ `dwPc=0`, `dwHwbp=0`, `dwState=0`, `dwStopCause=0`,
+ `xprogPdiBitUs=1`, `xprogPdiUsartBaudKhz=2000`,
  `xprogUpdiBitUs=10`, `xprogTpiDelayUs=1`, `xprogJtagPageMode` default `1`
  (virtual page registers; `2` = FDBR), `xprogJtagChainLen` default `1`,
  `xprogJtagChainPos` default `0`, `xprogJtagHalfUs` default `2` (all restored by
@@ -1023,8 +1032,8 @@ combined baseline update documented in `tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 62,210 B (limit 63,898; baseline 60,856) | 2,244 B (limit 2,350; baseline 2,239) |
-| `bare_atmega64a` | 42,780 B (limit 43,812; baseline 41,726) | 981 B (limit 1,026; baseline 978) |
+| `shield` | 65,568 B (limit 68,846; baseline 65,568) | 2,255 B (limit 2,367; baseline 2,255) |
+| `bare_atmega64a` | 46,138 B (limit 48,444; baseline 46,138) | 992 B (limit 1,041; baseline 992) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

@@ -31,6 +31,14 @@
 #define XPROG_UPDI_FLAG_12V_ACTIVATION      0x04  // one-shot 12 V HV-UPDI pulse request
 #define XPROG_UPDI_FLAG_12V_USED            0x08  // HV pulse applied; release frontend on leave/cleanup
 
+/* Session::dwState bits */
+#define DW_STATE_RUNNING                    0x01  // target running (0x30 GO sent)
+#define DW_STATE_PC_VALID                   0x02  // dwPc holds the architectural word PC
+#define DW_STATE_PC_DIRTY                   0x04  // wire PC/D0 clobbered by memory access
+#define DW_STATE_AFTER_BREAK                0x08  // F0 returns PC+1 until next D0/write
+#define DW_STATE_HWBP_VALID                 0x10  // dwHwbp configured (D1)
+#define DW_STATE_RUN_HWBP                   0x20  // last GO armed hardware comparator
+
 struct Session {
   /* ---- STK500v2 parser state ---- */
   uint8_t  seqNum;
@@ -97,7 +105,14 @@ struct Session {
   uint8_t dwRampzAddr;            // RAMPZ I/O address (0x14; 0=disabled, default)
   uint16_t dwSpmPc;               // word PC in boot/NRWW section for SPM
   uint8_t dwSpmDelayMs;           // post-SPM delay ms (0x15, default 5)
-  uint8_t dwEepromDelayMs;        // EEPROM byte-write delay ms (0x16, default 5)
+  uint8_t dwEepromDelayMs;        // EEPROM settle/poll interval ms (0x16, default 5)
+  uint16_t dwEepPageSize;         // EEPROM page size 0..256 (0x17, default 1=byte)
+  uint8_t dwEepMode;              // EEPM 0=atomic,1=erase-only,2=write-only (0x1F)
+  uint16_t dwEepReadyTimeoutMs;   // EEPE ready poll timeout ms (0xE7, default 20)
+  uint16_t dwPc;                  // tracked architectural word PC
+  uint16_t dwHwbp;                // hardware run-to breakpoint word address (D1)
+  uint8_t dwState;                // DW_STATE_* bits
+  uint8_t dwStopCause;            // XPRG_DW_CAUSE_* last stop cause
 
   /* ---- Writeable parameter values ---- */
   uint8_t PARAM_VTARGET_VAL;          // default 50

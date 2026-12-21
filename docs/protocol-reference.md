@@ -95,7 +95,7 @@ Implemented commands: `CMD_ENTER_PROGMODE_HVSP` (`0x30`, plus STK600 alias `0x3D
 
 XPROG commands are accepted on the shield through the fixed XPROG adapter pins (or the IDC06 RESET pin for debugWIRE) and on the bare frontend through the direct XPROG/debugWIRE headers. `CMD_XPROG_SETMODE` (`0x51`) selects PDI (`XPRG_MODE_PDI = 0`), JTAG (`XPRG_MODE_JTAG = 1`), TPI (`XPRG_MODE_TPI = 2`), UPDI (`XPRG_MODE_UPDI = 3`) or debugWIRE (`XPRG_MODE_DEBUGWIRE = 4`); unknown modes are rejected with `STATUS_CMD_FAILED`. `CMD_XPROG` (`0x50`) responses use XPROG framing `[0x50, subcmd, xprog_status, data...]`, where `xprog_status` is `XPRG_ERR_OK` (0), `XPRG_ERR_FAILED` (1), `XPRG_ERR_COLLISION` (2), `XPRG_ERR_TIMEOUT` (3), `XPRG_ERR_ILLEGAL_PARAM` (4), `XPRG_ERR_LOCKED` (5) or `XPRG_ERR_CRC` (6). A request with no subcommand echoes subcommand 0 with FAILED.
 - **Subcommands:** `XPRG_CMD_ENTER_PROGMODE` (`0x01`), `XPRG_CMD_LEAVE_PROGMODE` (`0x02`), `XPRG_CMD_ERASE` (`0x03`), `XPRG_CMD_WRITE_MEM` (`0x04`), `XPRG_CMD_READ_MEM` (`0x05`), `XPRG_CMD_CRC` (`0x06`), `XPRG_CMD_SET_PARAM` (`0x07`) and the JTAG vendor extension `XPRG_CMD_JTAG_GET_IDCODE` (`0x10`, JTAG mode only, response `[0x50, 0x10, status, idcode_be32]` while a JTAG session is active).
-- **`XPRG_CMD_SET_PARAM` (`0x07`):** shared across modes with exact body lengths validated before storing: `NVMBASE` (`0x01`, 4-byte big-endian, total body length 7, default `0x010001C0`), `EEPPAGESIZE` (`0x02`, 2-byte big-endian, body length 5, default 32), `NVMCMD` register address (`0x03`, 1 byte, body length 4, default `0x33` for TPI), `NVMCSR` register address (`0x04`, 1 byte, body length 4, default `0x32` for TPI), `FLPAGESIZE` (`0x05`, 2-byte big-endian, body length 5, default 64; legacy AVR Studio id `UNKNOWN_1` now stores this value), `NVMCMD_ADDRX` (`0x06`, 2-byte big-endian UPDI NVMCTRL base, body length 5, default `0x1000`), `12V_UPDI_ACTIVATION` (`0x07`, 1 byte, body length 4: 0 clears / 1 arms a one-shot 12 V HV-UPDI pulse for the next UPDI ENTER, other values `XPRG_ERR_ILLEGAL_PARAM`; the flag is consumed by ENTER and cleared on LEAVE/cleanup), `CHIP_ERASE_TO_ENTER` (`0x08`, 1 byte, body length 4: 0 clears / 1 sets a one-shot unlock flag, other values `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_VARIANT` (`0x09`, 1 byte, body length 4: `1` = classic AVR JTAG, `2` = XMEGA JTAG default; other values `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_PAGESIZE` (`0x0A`, 2-byte big-endian classic AVR flash page size, body length 5, default `256`; must be a power of two `1..256`, otherwise `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_CHAIN_LEN` (`0x0B`, 1 byte, body length 4, valid `1..16`, default `1`; zero/`>16` returns `XPRG_ERR_ILLEGAL_PARAM`, and a new length `<=` the current `JTAG_CHAIN_POS` is also rejected with `XPRG_ERR_ILLEGAL_PARAM` so `0 <= pos < len` always holds), `JTAG_CHAIN_POS` (`0x0C`, 1 byte, body length 4, valid `0..chainLen-1`, default `0`; position is counted from TDO, so `0` is the device closest to TDO whose data is shifted out first; out-of-range returns `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_PAGE_MODE` (`0x0D`, 1 byte, body length 4: `1` = ATmega128/64/32/16/162-class virtual `PROG_PAGELOAD`/`PROG_PAGEREAD` page registers (default), `2` = ATmega16U4/32U4/AT90USB-class 8-bit Flash Data Byte Register; any other value returns `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_HALF_US` (`0x0E`, 1 byte, body length 4, valid `1..50` µs TCK half-period, default `2` (~250 kHz); zero or `>50` returns `XPRG_ERR_ILLEGAL_PARAM`), debugWIRE `DW_DWDR_ADDR` (`0x10`, 1-byte I/O address 0..0x3F, body length 4), `DW_SPMCSR_ADDR` (`0x11`, 1-byte I/O address 0..0x3F, body length 4), `DW_EEPROM_REGS` (`0x12`, 4 bytes `[EEARH, EEARL, EECR, EEDR]` each <=0x3F, body length 7), `DW_SPM_PC` (`0x13`, 2-byte big-endian full 16-bit word PC 0..0xFFFF, body length 5; 0 is stored but rejected as unconfigured for flash page writes), `DW_RAMPZ_ADDR` (`0x14`, 1-byte I/O address 0..0x3F, body length 4: 0 clears/disables RAMPZ and is the 64 KiB-only default, 1..0x3F stores the part's RAMPZ I/O address for >64 KiB flash, >0x3F returns `XPRG_ERR_ILLEGAL_PARAM`), `DW_SPM_DELAY_MS` (`0x15`, 1 byte post-SPM delay 0..50 ms, body length 4, default 5) and `DW_EEPROM_DELAY_MS` (`0x16`, 1 byte EEPROM byte-write delay 0..50 ms, body length 4, default 5), UPDI section geometry `UPDI_APP_BASE` (`0x18`), `UPDI_APP_SIZE` (`0x19`), `UPDI_BOOT_BASE` (`0x1A`), `UPDI_BOOT_SIZE` (`0x1B`), `UPDI_FLASH_BASE` (`0x1C`) and `UPDI_FLASH_SIZE` (`0x1D`) (each 4-byte big-endian, body length 7, default 0 = unset; stored verbatim and validated at CRC/erase use before pin activity), `UPDI_HV_PULSE_US` (`0x1E`, 2-byte big-endian 12 V HV-UPDI pulse width 100..1000 us, body length 5, default 500; outside range `XPRG_ERR_ILLEGAL_PARAM`), and vendor transport-timing parameters `PDI_USART` (`0xE0`, 1 byte, body length 4: 0 = default bit-bang PDI transport, 1 = optional ATmega2560 USART3 synchronous fast path; other values `XPRG_ERR_ILLEGAL_PARAM`), `PDI_BIT_US` (`0xE1`, 1 byte PDI bit-bang half-bit delay 1..50 us, body length 4, default 1 = ~500 kHz), `PDI_USART_BAUD_KHZ` (`0xE2`, 2-byte big-endian USART3 synchronous PDI baud 50..8000 kHz, body length 5, default 2000 = 2 MHz), `UPDI_BIT_US` (`0xE3`, 1 byte UPDI 8E2 bit time 4..100 us, body length 4, default 10 = ~100 kbaud) and `TPI_DELAY_US` (`0xE4`, 1 byte TPI bit-bang phase delay 1..20 us, body length 4, default 1 = ~333 kbit/s), `TPI_USART` (`0xE5`, 1 byte, body length 4: 0 = default bit-bang TPI transport, 1 = optional ATmega2560 USART3 synchronous fast path; other values `XPRG_ERR_ILLEGAL_PARAM`) and `TPI_USART_BAUD_KHZ` (`0xE6`, 2-byte big-endian USART3 synchronous TPI baud 50..2000 kHz, body length 5, default 1000 = 1 MHz). Unknown parameters or wrong lengths return `XPRG_ERR_FAILED`; out-of-range values return `XPRG_ERR_ILLEGAL_PARAM` without changing the stored value.
+- **`XPRG_CMD_SET_PARAM` (`0x07`):** shared across modes with exact body lengths validated before storing: `NVMBASE` (`0x01`, 4-byte big-endian, total body length 7, default `0x010001C0`), `EEPPAGESIZE` (`0x02`, 2-byte big-endian, body length 5, default 32), `NVMCMD` register address (`0x03`, 1 byte, body length 4, default `0x33` for TPI), `NVMCSR` register address (`0x04`, 1 byte, body length 4, default `0x32` for TPI), `FLPAGESIZE` (`0x05`, 2-byte big-endian, body length 5, default 64; legacy AVR Studio id `UNKNOWN_1` now stores this value), `NVMCMD_ADDRX` (`0x06`, 2-byte big-endian UPDI NVMCTRL base, body length 5, default `0x1000`), `12V_UPDI_ACTIVATION` (`0x07`, 1 byte, body length 4: 0 clears / 1 arms a one-shot 12 V HV-UPDI pulse for the next UPDI ENTER, other values `XPRG_ERR_ILLEGAL_PARAM`; the flag is consumed by ENTER and cleared on LEAVE/cleanup), `CHIP_ERASE_TO_ENTER` (`0x08`, 1 byte, body length 4: 0 clears / 1 sets a one-shot unlock flag, other values `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_VARIANT` (`0x09`, 1 byte, body length 4: `1` = classic AVR JTAG, `2` = XMEGA JTAG default; other values `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_PAGESIZE` (`0x0A`, 2-byte big-endian classic AVR flash page size, body length 5, default `256`; must be a power of two `1..256`, otherwise `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_CHAIN_LEN` (`0x0B`, 1 byte, body length 4, valid `1..16`, default `1`; zero/`>16` returns `XPRG_ERR_ILLEGAL_PARAM`, and a new length `<=` the current `JTAG_CHAIN_POS` is also rejected with `XPRG_ERR_ILLEGAL_PARAM` so `0 <= pos < len` always holds), `JTAG_CHAIN_POS` (`0x0C`, 1 byte, body length 4, valid `0..chainLen-1`, default `0`; position is counted from TDO, so `0` is the device closest to TDO whose data is shifted out first; out-of-range returns `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_PAGE_MODE` (`0x0D`, 1 byte, body length 4: `1` = ATmega128/64/32/16/162-class virtual `PROG_PAGELOAD`/`PROG_PAGEREAD` page registers (default), `2` = ATmega16U4/32U4/AT90USB-class 8-bit Flash Data Byte Register; any other value returns `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_HALF_US` (`0x0E`, 1 byte, body length 4, valid `1..50` µs TCK half-period, default `2` (~250 kHz); zero or `>50` returns `XPRG_ERR_ILLEGAL_PARAM`), debugWIRE `DW_DWDR_ADDR` (`0x10`, 1-byte I/O address 0..0x3F, body length 4), `DW_SPMCSR_ADDR` (`0x11`, 1-byte I/O address 0..0x3F, body length 4), `DW_EEPROM_REGS` (`0x12`, 4 bytes `[EEARH, EEARL, EECR, EEDR]` each <=0x3F, body length 7), `DW_SPM_PC` (`0x13`, 2-byte big-endian full 16-bit word PC 0..0xFFFF, body length 5; 0 is stored but rejected as unconfigured for flash page writes), `DW_RAMPZ_ADDR` (`0x14`, 1-byte I/O address 0..0x3F, body length 4: 0 clears/disables RAMPZ and is the 64 KiB-only default, 1..0x3F stores the part's RAMPZ I/O address for >64 KiB flash, >0x3F returns `XPRG_ERR_ILLEGAL_PARAM`), `DW_SPM_DELAY_MS` (`0x15`, 1 byte post-SPM delay 0..50 ms, body length 4, default 5), `DW_EEPROM_DELAY_MS` (`0x16`, 1 byte EEPROM settle/poll interval 0..50 ms, body length 4, default 5), `DW_EEPROM_PAGE_SIZE` (`0x17`, 2-byte big-endian EEPROM page size 0..256 power of two, body length 5, default 1 = byte fallback), `DW_EEPROM_MODE` (`0x1F`, 1 byte EEPM mode 0=atomic/1=erase-only/2=write-only, body length 4, default 0), `DW_EEPROM_READY_TIMEOUT_MS` (`0xE7`, 2-byte big-endian EEPE ready poll timeout 0..60000 ms, body length 5, default 20; 0 = delay-only), UPDI section geometry `UPDI_APP_BASE` (`0x18`), `UPDI_APP_SIZE` (`0x19`), `UPDI_BOOT_BASE` (`0x1A`), `UPDI_BOOT_SIZE` (`0x1B`), `UPDI_FLASH_BASE` (`0x1C`) and `UPDI_FLASH_SIZE` (`0x1D`) (each 4-byte big-endian, body length 7, default 0 = unset; stored verbatim and validated at CRC/erase use before pin activity), `UPDI_HV_PULSE_US` (`0x1E`, 2-byte big-endian 12 V HV-UPDI pulse width 100..1000 us, body length 5, default 500; outside range `XPRG_ERR_ILLEGAL_PARAM`), and vendor transport-timing parameters `PDI_USART` (`0xE0`, 1 byte, body length 4: 0 = default bit-bang PDI transport, 1 = optional ATmega2560 USART3 synchronous fast path; other values `XPRG_ERR_ILLEGAL_PARAM`), `PDI_BIT_US` (`0xE1`, 1 byte PDI bit-bang half-bit delay 1..50 us, body length 4, default 1 = ~500 kHz), `PDI_USART_BAUD_KHZ` (`0xE2`, 2-byte big-endian USART3 synchronous PDI baud 50..8000 kHz, body length 5, default 2000 = 2 MHz), `UPDI_BIT_US` (`0xE3`, 1 byte UPDI 8E2 bit time 4..100 us, body length 4, default 10 = ~100 kbaud) and `TPI_DELAY_US` (`0xE4`, 1 byte TPI bit-bang phase delay 1..20 us, body length 4, default 1 = ~333 kbit/s), `TPI_USART` (`0xE5`, 1 byte, body length 4: 0 = default bit-bang TPI transport, 1 = optional ATmega2560 USART3 synchronous fast path; other values `XPRG_ERR_ILLEGAL_PARAM`) and `TPI_USART_BAUD_KHZ` (`0xE6`, 2-byte big-endian USART3 synchronous TPI baud 50..2000 kHz, body length 5, default 1000 = 1 MHz). Unknown parameters or wrong lengths return `XPRG_ERR_FAILED`; out-of-range values return `XPRG_ERR_ILLEGAL_PARAM` without changing the stored value.
 - **Memory and erase type codes:** memory types are `DATA` (0, UPDI direct data-space access / debugWIRE SRAM), `APPL` (1), `BOOT` (2), `EEPROM` (3), `FUSE` (4), `LOCKBITS` (5), `USERSIG` (6), `FACTORY_CALIBRATION` (7, read-only), `SIB` (8, UPDI read-only System Information Block), `DEBUGWIRE_ID` (`0x09`, debugWIRE 3-byte signature/ID) and `DEBUGWIRE_REGS` (`0x0A`, debugWIRE CPU r0..r31). Erase types are `CHIP` (1), `APP` (2), `BOOT` (3), `EEPROM` (4), `APP_PAGE` (5), `BOOT_PAGE` (6), `EEPROM_PAGE` (7), `USERSIG` (8) and `CONFIG` (9, TPI only). Write-mode bits are `XPRG_WRITE_MODE_ERASE = 1 << 0` (erase page buffer) and `XPRG_WRITE_MODE_WRITE = 1 << 1` (write/commit page). CRC types are `APP` (1), `BOOT` (2) and `FLASH` (3).
 - **Gating:** TPI `ERASE`/`WRITE_MEM`/`READ_MEM` require `progMode == TPI`; PDI `WRITE_MEM`/`READ_MEM`/`CRC`/`LEAVE` require `progMode == PDI`; UPDI `ERASE`/`WRITE_MEM`/`READ_MEM`/`CRC` require `progMode == UPDI` (and an active NVM session), while UPDI `LEAVE` is idempotent and pin-silent without an active session; JTAG `ERASE`/`WRITE_MEM`/`READ_MEM`/`CRC`/`LEAVE`/`GET_IDCODE` require `progMode == JTAG`; debugWIRE data commands require `progMode == DEBUGWIRE` and active debugWIRE LEAVE sends `0x06` (inactive LEAVE is idempotent/pin-silent). `ENTER` is not gated. Malformed/truncated/out-of-range requests are rejected before pin activity with `XPRG_ERR_FAILED`; XPROG errors do not modify `STKError`.
 
@@ -199,22 +199,368 @@ Classic AVR `WRITE_MEM` rejects zero length, wrong memory types, missing WRITE b
 
 ### debugWIRE — classic AVR single-wire RESET/dW through XPROG mode `4`
 
-debugWIRE is an on-chip debug interface on AVR silicon; this firmware implements only the programming/NVM-access subset (signature/ID, registers, SRAM, flash, EEPROM; no debugger/GDB/run/step/breakpoints), as a family-level classic-AVR engine (`src/targets/debugwire.*`) on both frontends, selected with `CMD_XPROG_SETMODE` `XPRG_MODE_DEBUGWIRE = 4`. It uses a dedicated single-wire open-drain pin `DEBUGWIRE_PIN_DATA`: **shield** logical ID 41 = `IDC06_PIN_RESET` (IDC06 connector pin 1 RESET/dW), **bare** logical ID 39 = D2/PE4. In debugWIRE mode the engine sets `XPROG_PIN_VCC` to input/high-Z (never drives target VCC), never drives the dW pin high (only sinks low or releases to input with no internal pull-up), and touches no other protocol pins. The target must be powered externally (external target VDD, common ground) and needs an external 10–20 kΩ pull-up from RESET/dW to target VDD; any capacitor on RESET or external reset source must be removed. Level-safe wiring is required for 3.3 V targets because Mega 2560 I/O is 5 V. debugWIRE activation requires the **DWEN fuse programmed and lock bits unprogrammed**; the target clock is the CKSEL-selected clock and default debugWIRE baud is target clock/128 (Microchip ATmega48A/PA/88A/PA/168A/PA/328/P datasheet DS40002061B §25.3). Stock avrdude has no serial STK500v2 debugWIRE programmer type, so a custom/generic STK500v2/XPROG client is required (exact commands below).
+debugWIRE is the classic AVR on-chip debug interface on the single RESET/dW pin.
+This firmware implements the complete debugWIRE programming **and** on-chip
+debug (OCD) capability exposed by classic AVR silicon: signature/ID, CPU
+registers r0–r31, SREG/SP/SRAM/data space, flash page erase/program/readback
+(including >64 KiB RAMPZ/ELPM and partial-page read-modify-write), EEPROM
+modes/ready/page handling, **halt/run/single-step/reset, word PC read/write,
+offline instruction execution, the single hardware comparator (run-to), and
+software BREAK breakpoints (via flash)**, plus a host-side GDB Remote Serial
+Protocol stub helper (`tools/avr_dw_gdbstub.py`). It is a family-level
+classic-AVR engine (`src/targets/debugwire.*`) on both frontends, selected
+with `CMD_XPROG_SETMODE` `XPRG_MODE_DEBUGWIRE = 4`. It uses a dedicated
+single-wire open-drain pin `DEBUGWIRE_PIN_DATA`: **shield** logical ID 41 =
+`IDC06_PIN_RESET` (IDC06 connector pin 1 RESET/dW), **bare** logical ID 39 =
+D2/PE4. In debugWIRE mode the engine sets `XPROG_PIN_VCC` to input/high-Z
+(never drives target VCC), never drives the dW pin high (only sinks low or
+releases to input with no internal pull-up), and touches no other protocol
+pins. The target must be powered externally (external target VDD, common
+ground) and needs an external 10–20 kΩ pull-up from RESET/dW to target VDD;
+any capacitor on RESET or external reset source must be removed. Level-safe
+wiring is required for 3.3 V targets because Mega 2560 I/O is 5 V. debugWIRE
+activation requires the **DWEN fuse programmed and lock bits unprogrammed**;
+the target clock is the CKSEL-selected clock and default debugWIRE baud is
+target clock/128 (Microchip ATmega48A/PA/88A/PA/168A/PA/328/P datasheet
+DS40002061B §25.3). Stock avrdude has no serial STK500v2 debugWIRE programmer
+type, so a custom/generic STK500v2/XPROG client (or the included GDB stub
+helper) is required.
 
-**Primary references and verified/derived breakdown.** Reference commit `cd9a696bde5cefac6a64f1e8f47edfd5ec6506ea` of avrdude git: `src/pickit5_lut_dw.c` contains the generated PICkit5 debugWIRE scripts and `src/pickit5.c` the debugWIRE ID script. Verified wire commands from those scripts/datasheet: BREAK entry/0x55 sync (`EnterProgMode_dw_0` `{0x1e,0x4a}`), disable/restore-ISP command `0x06` (`switchtoISP_dw_0`: `... 0x90,0x00,0x06 ... 0x1e,0x40,0x00`), memory-mode flag `0x66` (`1e 41`), 3-byte big-endian D-register commands `0xD0|reg, hi, lo` (`1e 43`: used for D0/D1 range and D2 loaded instruction), register write mode `C2 05` + GO `0x20` (`WriteMem8_dw_0`/`WriteProgmem_dw`), SRAM read/write mode bytes `C2 00`/`C2 04` (`ReadMem8_dw_0`/`WriteMem8_dw_0` + `1e 49`/`1e 42`), single-step execute D2 with `0x23` and with BREAK/0x55 sync `0x33` (`WriteProgmem_dw`, `WriteDataEEmem_dw`), `D2` instruction words `out SPMCSR,rN`/`spm`/`adiw r30,2` (`WriteProgmem_dw_0..19`), `in r0,DWDR` followed by a wire data byte and `out DWDR,r0` follow-up response (`WriteDataEEmem_dw_0..7`/`ReadDataEEmem_dw_0..7`), and `0xF3` signature read returning two bytes (`src/pickit5.c` `pickit5_read_dev_id` debugWIRE branch `0x90,0x0C,0x03 ... 0x1E,0x45,0x0C` comment "Send 0xF0 + reg and receive 2 bytes"; first byte is signature byte 2, second is byte 1, byte 0 is implicitly `0x1E`). Derived by this implementation from those sequences/datasheets: 8N1 asynchronous framing and open-drain BREAK/0x55 auto-baud; symmetric register-read mode `C2 01` (the LUT has the `C2 05` write direction); SRAM count fields `D0=0, D1=len+1` for `C2 00` read and `D0=1, D1=len+2` for `C2 04` write (from the `ReadMem8_dw`/`WriteMem8_dw` script arithmetic and matching avrdude C2-mode usage); flash/EEPROM data exchange via CPU DWDR using host-supplied I/O addresses and SPM boot-section word PC because the LUT scripts hardcode per-part register addresses; EEPROM write EEMPE/EEPE sequence (`r26=0x04`, `r27=0x02`, EEARH/EEARL/EEDR, then `out EECR` twice) and EEPROM read EERE sequence (`r28=0x01`, EEARH/EEARL/EECR, `in EEDR`, `out DWDR`); >64 KiB extension derived from the classic AVR instruction set/datasheets: `elpm r0,Z+` opcode `0x9007` (LPM `r0,Z+` is `0x9005`), `out RAMPZ,r16` uses the host-supplied RAMPZ I/O address (e.g. `0x3B` on ATmega128/ATmega2560), D0 PC is the full 16-bit word PC, and SPM page erase/page-buffer-load/page-write use RAMPZ:Z with RAMPZ reloaded before each phase; partial page writes read the existing page and program the merged full page. Hardware bring-up is pending; host tests exercise this via `FakeDebugWireTarget` on both frontends.
+**Primary references and verified/derived breakdown.**
+- **Datasheets:** Microchip ATmega48A/PA/88A/PA/168A/PA/328/P datasheet
+  DS40002061B §25 "debugWIRE On-chip Debug System" (DWEN fuse, open-drain
+  RESET/dW wire-AND with pull-up ≥ 10 kΩ, no RESET capacitor/external reset,
+  clock = CKSEL, baud = clock/128, software breakpoints via the AVR BREAK
+  instruction stored/replaced in flash, DWDR register, flash programming);
+  ATtiny25/45/85, ATtiny2313/4313, ATmega16U4/32U4, ATmega128/2560 datasheets
+  for the same debugWIRE electrical/programming model, EEPROM EECR/EEPM
+  semantics and SPM/ELPM opcodes.
+- **avrdude git `cd9a696bde5cefac6a64f1e8f47edfd5ec6506ea`**:
+  `src/pickit5_lut_dw.c` generated PICkit5 debugWIRE scripts and
+  `src/pickit5.c` `pickit5_read_dev_id` debugWIRE branch. Verified wire
+  commands from those scripts: BREAK entry/0x55 sync (`EnterProgMode_dw_0`
+  `{0x1e,0x4a}`), disable/restore-ISP `0x06` (`switchtoISP_dw_0`),
+  memory-mode `0x66`, 3-byte big-endian D-register commands `D0/D1/D2, hi,
+  lo` (`1e 43`), register write mode `C2 05` + GO `0x20`
+  (`WriteMem8_dw_0`/`WriteProgmem_dw`), SRAM read/write `C2 00`/`C2 04`
+  (`ReadMem8_dw_0`/`WriteMem8_dw_0`), single-step execute D2 with `0x23` and
+  with BREAK/0x55 sync `0x33`, `D2` instruction words
+  `out SPMCSR,rN`/`spm`/`adiw r30,2`, `in r0,DWDR` + wire byte and
+  `out DWDR,r0` response, and `0xF3` signature read returning two bytes
+  (low byte then middle byte; first `0x1E` implicit).
+- **debugWIRE wire protocol (reverse-engineered primary protocol description):**
+  RikusW "The debugWire protocol" (ruemohr.org/docs/debugwire.html, mirrored
+  in dw-link `docs/debugWireprotocol.html`) and independent implementations
+  dcwbrown/dwire-debug (`src/dwire/DwPort.c`), felias-fogg/dw-link
+  (`examples/dw-link/src/dwprim.cpp`, `target.cpp`, `mkii.cpp`) and dwtk
+  (`debugwire/adapters/usbserial/*`). These document the flow-control,
+  configuration, baud, and register commands listed below; none of the wire
+  bytes used here are invented. Derived by this implementation from those
+  sources/datasheets: 8N1 open-drain framing/auto-baud; symmetric register
+  read `C2 01` (LUT has write `C2 05`); SRAM count fields `D0=0,D1=len+1`
+  (read) and `D0=1,D1=len+2` (write); flash read mode `C2 02` semantics kept
+  compatible with the existing LPM/ELPM+SPM implementation; PC correction and
+  host-side PC caching (F0 returns PC+1 after a stop; memory/instruction
+  operations clobber D0/PC, so the engine caches the architectural word PC in
+  `Session::dwPc` and restores D0 when required, matching dw-link's
+  `ctx.wpc`/dwire-debug `PC`).
+- **Hardware/instruction encodings:** classic AVR instruction set/datasheets
+  for IN/OUT/LPM/ELPM/SPM/ADIW/BREAK and EEPROM EEAR/EEDR/EECR.
 
-**Physical layer and ENTER/LEAVE.** Pin starts input/released (external pull-up high). `ENTER` releases VCC/dW, sends a 3 ms BREAK low, releases, and polls (1 µs resolution, 10 ms bound) for the target's `0x55` response at target clock/128. The 0x55 alternating pattern yields 9 edges; the engine measures total 9-bit duration, rounds to a bit time 4..200 µs, verifies each transition interval is within ±max(T/2, 2 µs), checks the stop bit high, and stores `dwBitUs`. Timeout returns `XPRG_ERR_TIMEOUT`; malformed/wrong-pattern sync returns `XPRG_ERR_FAILED`; up to 2 BREAK attempts are attempted. TX drives low for 0 and releases for 1 (never drives high); each released 1/stop bit is sampled for collision and returns `XPRG_ERR_COLLISION` if the line is held low. RX polls a low start edge with a bounded timeout (`64*bitUs+64` µs), samples at bit centres, validates the stop bit (8N1 has no parity bit; framing/stop violations return `XPRG_ERR_FAILED`), and consumes the stop half-bit without accumulating drift. `LEAVE` requires an active session; it sends `0x06` (disable debugWIRE, restoring RESET/ISP — verified by `switchtoISP_dw_0`), waits 2 ms, releases the dW pin and forces VCC input, clears `progMode`/`dwBitUs` and returns OK. `LEAVE` before ENTER or after a failed ENTER is idempotent, returns OK and touches no pins. `XPRG_CMD_ERASE` always returns FAILED (debugWIRE has no erase command; cf. avrdude `jtag3.c` `jtag3_chip_erase_dw`), `XPRG_CMD_CRC` returns FAILED. **Two-stage DWEN behavior:** `0x06` exits active debugWIRE and makes RESET/ISP usable without a power cycle, but the DWEN fuse remains programmed, so the next power-on re-activates debugWIRE; to stay out of debugWIRE clear DWEN over ISP (or use HVPP/HVSP) after leaving, then power-cycle. The engine never programs fuses, lock bits or user signature over debugWIRE (the debugWIRE protocol has no such command; the LUT switches to ISP for fuse access — pickit5.c `pickit5_dw_write_fuse`/`read_fuse`); those writes return `XPRG_ERR_FAILED`.
+**Wire command set used by the engine (8N1, host→target bytes unless noted).**
+- `0x06` — disable debugWIRE, restore RESET/ISP until next power cycle
+  (`switchtoISP_dw_0`); sent by `LEAVE`.
+- `0x07` — target reset, stopped at reset vector; target responds BREAK +
+  `0x55` (RikusW dump `07 -> 00 55`; dwire-debug `DwReset`, dw-link
+  `targetReset`).
+- `0x20` — GO in memory/register mode (already used for C2 transfers);
+  `0x21` single-register single-step (not needed by this engine, which uses
+  `0x20`/`C2 05`).
+- `0x23` — execute the instruction loaded in D2 (`D2, hi, lo, 0x23`), used
+  for SPM/LPM/IN/OUT primitives and offline instruction execution.
+- `0x30` — GO resume normal CPU execution at D0 with context configured by
+  `0x60/0x61/0x40/0x41`.
+- `0x31` — single-step one CPU instruction at D0/PC; target responds
+  BREAK+`0x55` (dw-link `targetStep`, dwtk `Step`).
+- `0x33` — execute D2 instruction with BREAK+`0x55` sync (used after SPM;
+  avrdude LUT `D2 95 E8 33`).
+- `0x40/0x41/0x60/0x61` — execution context flags: `0x60` normal, `0x61`
+  enable the single hardware comparator at D1 (run-to), bit 5 clear
+  (`0x40`/`0x41`) = run timers; `0x66` memory mode; `0x64` single-step
+  instruction mode (used by the LUT scripts).
+- `0xC2 00` read SRAM (`ld r?,Z+; out DWDR`), `0xC2 01` read registers
+  (`out DWDR,r0..r31`), `0xC2 02` read flash (`lpm r?,Z+`),
+  `0xC2 04` write SRAM (`in r?,DWDR; st Z+`), `0xC2 05` write registers
+  (`in r0..r31,DWDR`); `D0`/`D1` hold range start/end or count, `0x20` starts.
+- `D0 hh ll` — set word PC (D0); `D1 hh ll` — set hardware comparator
+  breakpoint word address; `D2 hh ll` — set offline instruction register.
+- `F0` — read word PC (2 bytes big-endian; returns PC+1 immediately after a
+  stop/step/reset, corrected by the engine); `F1` — read D1 hardware
+  breakpoint word; `F3` — read signature (2 bytes low/mid; `0x1E` implicit).
+- `break/0x55` — host BREAK stops a running CPU; target-initiated stops
+  (HALT/BREAK instruction/comparator) send BREAK (long low ≥10 bit times)
+  followed by `0x55`, which resets the baud to clock/128 and lets the host
+  resynchronise. `receiveStopSync` accepts either the target BREAK+0x55 or a
+  direct `0x55` start bit, with bounded timeouts and a stuck-low bound.
+- No debugWIRE command programs fuses/lock bits/usersig or performs chip
+  erase (avrdude `jtag3.c` `jtag3_chip_erase_dw`, `pickit5.c` switches to ISP
+  for fuses); `XPRG_CMD_ERASE` and `XPRG_CMD_CRC` return FAILED.
 
-**Host command mapping (XPROG mode `4`, all data commands require active `progMode = STK_PROGMODE_DEBUGWIRE`).**
+**Hardware/OCD capabilities and classic-AVR limits (spec facts).** Classic
+debugWIRE has no user hardware-breakpoint comparators (Microchip ATmega328P
+datasheet §25.4 and Microchip/Atmel megaAVR/tinyAVR debugWIRE OCD
+documentation "Software Breakpoints": the debugWIRE OCD is drastically scaled
+down compared to JTAG, has no user program-counter breakpoint comparators,
+and only one comparator exists for run-to-cursor and single-step).
+Consequently:
+- **Software breakpoints** are implemented the documented AVR way: write the
+  BREAK opcode `0x9598` (little-endian bytes `98 95`) into flash at the target
+  word via the existing flash partial-page RMW path; save the original word
+  and restore it on remove. The host/breakpoint manager owns this table; the
+  firmware exposes flash read/write and offline step-over primitives.
+- **The single hardware comparator** is D1, armed with `0x61`/`0x41` on GO;
+  the firmware exposes `SET_HWBP`, `GET_HWBP`, `CONTINUE`/`RUN_TO` with the
+  `HWBP` flag and reports `XPRG_DW_CAUSE_HWBP` when the stop PC matches it.
+- **Stepping over a software BREAK** can execute the saved original word
+  offline through `D2 + 0x23` (`DW_EXEC_INSTR`, one-word instructions only;
+  dw-link does the same and rejects BREAK/two-word opcodes). Two-word
+  instructions (LDS/STS/JMP/CALL) must be stepped by temporarily restoring
+  the original word in flash, single-stepping, and reinserting BREAK — the
+  standard Atmel Studio/dw-link approach; `DW_EXEC_INSTR` rejects them because
+  the second word is fetched from flash and a breakpoint at a two-word
+  instruction is explicitly discouraged by the datasheet §25.4. The GDB stub
+  implements both paths.
+- Software BREAK stops are not distinguished by a hardware cause code; the
+  host reads the word at the stopped PC and checks for `0x9598` (dw-link
+  `mkiiTargetStopped` does the same).
+- There is no public vendor specification of the debugWIRE wire commands;
+  the commands above are from the primary reverse-engineering/implementation
+  references listed above. Everything the debugWIRE module exposes is
+  implemented (run/stop/step/PC/registers/SRAM/flash/EEPROM/BREAK/one
+  comparator); nothing is left as a programming-only subset.
 
-- `ENTER_PROGMODE` (`0x01`): no body fields; runs BREAK/0x55 sync as above; sets `progMode`; returns `XPRG_ERR_OK`, `XPRG_ERR_TIMEOUT` (no target response) or `XPRG_ERR_FAILED`.
-- `LEAVE_PROGMODE` (`0x02`): active session sends `0x06` and releases pins (OK, or `COLLISION` if the line is stuck); inactive session returns OK with no pin activity.
-- `READ_MEM` (`0x05`): `[0x50,0x05,memType,addr_be32,len_be16]`, `len <= 256`; success response `[0x50,0x05,0x00,data...]` (`len=0` returns OK with no wire activity). Memory types: `DEBUGWIRE_ID (0x09)` read-only signature/ID: `addr 0..2`, `len <= 3-addr`, uses `0xF3` and returns `{0x1E, sig1, sig2}` (derived from avrdude pickit5.c debugWIRE branch); `DEBUGWIRE_REGS (0x0A)` CPU registers r0–r31 using `C2 01` (`addr 0..31`, `len <= 32-addr`); `DATA (0x00)` SRAM/data space using Z pointer + `C2 00` (`addr 0..0xFFFF`, `addr+len <= 0x10000`); `APPL (0x01)`/`BOOT (0x02)` flash read using Z pointer + D2 `lpm r0,Z+` (0x9005) + D2 `out DWDR,r0` for ranges inside 0..0xFFFF (needs `DW_DWDR_ADDR`, `addr+len <= 0x10000` without RAMPZ); with `DW_RAMPZ_ADDR` configured and a range exceeding 0xFFFF, reads use D2 `elpm r0,Z+` (0x9007) with RAMPZ loaded via `out RAMPZ,r16` and reloaded at each 64 KiB chunk boundary (chunks are split so the 16-bit Z pointer never wraps mid-loop), allowing 24-bit byte addresses 0..0xFFFFFF (`addr+len <= 0x1000000`, RAMPZ = address bits 16..23); DATA and EEPROM remain 16-bit (`addr+len <= 0x10000`); `EEPROM (0x03)` byte reads using the EEPROM register sequence (needs `DW_DWDR_ADDR` + `DW_EEPROM_REGS`, `addr+len <= 0x10000`). `FUSE`, `LOCKBITS`, `FACTORY_CALIBRATION`, `USERSIG`, `SIB` and unknown types return FAILED before pin activity.
-- `WRITE_MEM` (`0x04`): `[0x50,0x04,memType,writeMode,addr_be32,len_be16,data...]`, `1 <= len <= 256` and frame fits; `writeMode` is ignored. `DATA (0x00)` SRAM write using Z pointer + `C2 04` (`D0=1,D1=len+2`); `DEBUGWIRE_REGS (0x0A)` register write using `C2 05` (`D0=start,D1=start+len`); `APPL (0x01)`/`BOOT (0x02)` flash page program: requires `FLPAGESIZE` power-of-two 2..256, `1 <= len <= FLPAGESIZE`, request inside one page (`pageBase = addr & ~(FLPAGESIZE-1)`, `offset = addr - pageBase`, `offset + len <= FLPAGESIZE`; cross-page requests are rejected before wire activity and the host splits them), a full page range fitting the flash address space (page byte address <=0xFFFFFF and `pageBase + FLPAGESIZE <= 0x1000000`; ranges above 0xFFFF require `DW_RAMPZ_ADDR` configured, otherwise rejected before pin activity), and configured non-zero `DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/`DW_SPM_PC`; a full aligned page (`offset == 0 && len == FLPAGESIZE`) uses the direct fast path, while a partial/unaligned write reads the existing page through debugWIRE (LPM/ELPM per the read rules above), merges the host bytes at `offset` in a static 256-byte scratch buffer, and programs the full merged page. The page sequence sets PC via D0 to `DW_SPM_PC` (full 16-bit), erases the page with SPMCSR `0x03` (SPMEN|PGERS) + SPM with `0x33` BREAK/0x55 sync, fills the temporary page buffer word-by-word with two `in r,DWDR` transfers into r0/r1, `out SPMCSR,r27` (0x01 SPMEN), SPM `0x23`, `adiw r30,2`, then commits with SPMCSR `0x05` (SPMEN|PGWRT) + SPM `0x33` sync and re-enables the RWW section with SPMCSR `0x11` (SPMEN|RWWSRE) + SPM `0x33` sync, delaying `DW_SPM_DELAY_MS` (`0x15`, default 5 ms, valid 0..50) after each blocking SPM and skipping the delay call when 0. When `DW_RAMPZ_ADDR` is configured, RAMPZ is set via `out RAMPZ,r16` to `(pageBase >> 16) & 0xFF` before each SPM phase (erase, page-buffer fill, page write), including low pages, so a low page never aliases into high memory; aligned pages <=256 bytes never cross a 64 KiB boundary, so RAMPZ stays constant for a page; `EEPROM (0x03)` byte-wise writes using `out EEARH/EEARL/EEDR/EECR` (EEMPE `0x04`, then EEPE `0x02`) and a `DW_EEPROM_DELAY_MS` (`0x16`, default 5 ms, valid 0..50) delay per byte; EEPROM is currently written byte-at-a-time with the configurable per-byte delay; page-write/ready modes are a current implementation limitation, not a debugWIRE impossibility (debugWIRE exposes the EEPROM control/data registers; classic AVR EEPROM page-write support is part-specific and per-part EEPE ready polling is not wired yet); `FUSE (0x04)`, `LOCKBITS (0x05)`, `USERSIG (0x06)`, `FACTORY_CALIBRATION (0x07)`, `DEBUGWIRE_ID (0x09)` and unknown types return FAILED without pin activity. `len=0` rejected.
-- `ERASE` (`0x03`): validates body length ≥7 then returns FAILED (no erase command in debugWIRE; flash page writes erase their own page). `CRC` returns FAILED. `SET_PARAM` accepts the seven `DW_*` parameters documented above (five register/PC/RAMPZ settings plus the two delay parameters); malformed/truncated requests return FAILED, out-of-range values return ILLEGAL_PARAM without mutation, all with no pin activity. DATA/EEPROM offsets are 16-bit (0..0xFFFF); APPL/BOOT flash byte offsets use the 16-bit Z space by default (0..0xFFFF) and extend to the 24-bit RAMPZ:Z range (0..0xFFFFFF) only when `DW_RAMPZ_ADDR` is configured.
+**EEPROM: modes, ready polling and page handling (hardware fact + implementation).**
+Classic AVR CPU-accessible EEPROM is byte-programmable. ATmega328P datasheet
+DS40002061B §8.4/§8.6.3 defines EECR.EEPM[1:0]: `00` erase+write atomic
+(3.4 ms typ.), `01` erase only (1.8 ms), `10` write only (1.8 ms), `11`
+reserved; the write sequence is wait EEPE=0 (and SPMEN=0 if bootloader uses
+SPM), write EEAR/EEDR, write EEMPE=1 with EEPE=0, then within four CPU cycles
+write EEPE=1; hardware clears EEPE when done and software polls it. The
+4-byte (ATmega328P) / 8-byte (ATmega128/2560) **EEPROM page buffer and page
+programming are only in the parallel/SPI/JTAG programming interfaces** —
+datasheet §28.7.5 "Programming the EEPROM" is inside "Memory Programming"
+and uses `PAGEL`/`WR`/SPI command `C1`/`C2`, while the CPU interface has no
+page register or EEPAGE/EEPM=11 flush; debugWIRE can only execute CPU
+instructions through DWDR and cannot enter the ISP/JTAG/parallel programming
+state (the dW/RESET pin is the debug line; avrdude/LUT use ISP for fuses and
+there is no debugWIRE programming-interface command). Therefore a hardware
+EEPROM page-buffer write/commit does **not exist** on classic debugWIRE AVR
+silicon and cannot honestly be emulated as a hardware command. The firmware
+implements everything the CPU interface exposes:
+- `XPRG_PARAM_DW_EEPROM_PAGE_SIZE` (`0x17`, 2-byte BE, `0..256`, default 1):
+  host-supplied page size (power of two; 0/1 selects per-byte fallback). The
+  engine splits EEPROM `WRITE_MEM` requests at these page boundaries and
+  commits each page chunk byte-by-byte with the datasheet EEMPE/EEPE sequence
+  and ready polling; full, partial, unaligned and cross-page requests are
+  accepted and preserve neighboring bytes. No read-modify-write is required
+  because an atomic (or erase-only/write-only) EEPROM byte operation touches
+  only the addressed byte.
+- `XPRG_PARAM_DW_EEPROM_MODE` (`0x1F`, 1-byte, default 0): selects EEPM
+  bits: `0`=`00` atomic, `1`=`01` erase-only, `2`=`10` write-only; `3` and
+  values >2 return `XPRG_ERR_ILLEGAL_PARAM`. The EECR OUT values are
+  `(mode<<4)|0x04` (EEMPE) and `(mode<<4)|0x02` (EEPE), preserving EEPM.
+- `XPRG_PARAM_DW_EEPROM_READY_TIMEOUT_MS` (`0xE7`, 2-byte BE, `0..60000`,
+  default 20): after each trigger the engine executes real `IN r0,EECR` and
+  polls EEPE (bit 1) until clear or timeout -> `XPRG_ERR_TIMEOUT`. `0`
+  selects the legacy delay-only fallback (no polling). Ready is also polled
+  before a byte write/read.
+- `XPRG_PARAM_DW_EEPROM_DELAY_MS` (`0x16`, 1-byte, `0..50`, default 5):
+  initial settle delay after triggering EEPE and subsequent poll interval
+  while EEPE is still set (if 0, polling uses 1 ms steps); with timeout `0`
+  it is the only delay applied. This preserves the previous timing behavior
+  (`countMs` tests) while adding bounded ready polling.
 
-**Host interface example (custom/generic STK500v2 client):** set mode 4 (`51 04`), `SET_PARAM` `FLPAGESIZE`/`DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/`DW_EEPROM_REGS`/`DW_SPM_PC` with the part's values (for ATmega328P `0x31`, `0x37`, `{0x22,0x21,0x1F,0x20}`, SPM word PC in the boot section e.g. `0x3F00`; for >64 KiB classic parts also set `DW_RAMPZ_ADDR`, e.g. `0x3B` on ATmega128/ATmega2560, and send flash byte addresses up to the part's size; full 16-bit boot-section SPM word PCs such as `0x8000`..`0xFFFF` are accepted), `ENTER`, `READ_MEM DEBUGWIRE_ID`, optional `READ_MEM`/`WRITE_MEM` (partial page writes are read-modify-write; split multi-page writes into per-page requests), `LEAVE`. Stock avrdude 8.3 cannot issue this serial XPROG sequence; its debugWIRE support is through USB JTAGICE3/Dragon programmer types only.
+**Physical layer and ENTER/LEAVE.** Pin starts input/released (external
+pull-up high). `ENTER` releases VCC/dW, sends a 3 ms BREAK low, releases, and
+polls (1 µs resolution, 10 ms bound) for the target's `0x55` response at
+target clock/128. The 0x55 alternating pattern yields 9 edges; the engine
+measures total 9-bit duration, rounds to a bit time 4..200 µs, verifies each
+transition interval is within ±max(T/2, 2 µs), checks the stop bit high, and
+stores `dwBitUs`. Timeout returns `XPRG_ERR_TIMEOUT`; malformed/wrong-pattern
+sync returns `XPRG_ERR_FAILED`; up to 2 BREAK attempts are attempted. After
+sync the engine reads F0 (corrected PC) to establish the tracked word PC. TX
+drives low for 0 and releases for 1 (never drives high); each released 1/stop
+bit is sampled for collision and returns `XPRG_ERR_COLLISION` if the line is
+held low. RX polls a low start edge with a bounded timeout (`64*bitUs+64`
+µs), samples at bit centres, validates the stop bit (8N1 has no parity bit;
+framing/stop violations return `XPRG_ERR_FAILED`), and consumes the stop
+half-bit without accumulating drift. `LEAVE` requires an active session; if
+the target is running it first sends BREAK and waits for stop sync
+(best-effort), then sends `0x06` (disable debugWIRE, restoring RESET/ISP),
+waits 2 ms, releases the dW pin and forces VCC input, clears
+`progMode`/`dwBitUs`/debug state and returns OK. `LEAVE` before ENTER or
+after a failed ENTER is idempotent, returns OK and touches no pins.
+**Two-stage DWEN behavior:** `0x06` exits active debugWIRE and makes
+RESET/ISP usable without a power cycle, but the DWEN fuse remains programmed,
+so the next power-on re-activates debugWIRE; to stay out of debugWIRE clear
+DWEN over ISP (or use HVPP/HVSP) after leaving, then power-cycle. The engine
+never programs fuses, lock bits or user signature over debugWIRE; those
+writes return `XPRG_ERR_FAILED`.
 
+**Host command mapping (XPROG mode `4`; data/debug commands require active
+`progMode = STK_PROGMODE_DEBUGWIRE`).**
+
+- `ENTER_PROGMODE` (`0x01`): no body fields; runs BREAK/0x55 sync and reads
+  F0 PC; sets `progMode`; returns `XPRG_ERR_OK`, `XPRG_ERR_TIMEOUT` or
+  `XPRG_ERR_FAILED` (cleanup on failure).
+- `LEAVE_PROGMODE` (`0x02`): active session halts if running, sends `0x06`
+  and releases pins (OK, or `COLLISION` if stuck); inactive returns OK with
+  no pin activity.
+- `READ_MEM` (`0x05`): `[0x50,0x05,memType,addr_be32,len_be16]`, `len <= 256`;
+  success `[0x50,0x05,0x00,data...]` (`len=0` returns OK with no wire
+  activity). **Writes/reads are rejected with FAILED while the target is
+  RUNNING** (debugWIRE memory access is only valid stopped). Memory types:
+  `DEBUGWIRE_ID (0x09)` `addr 0..2`, `len <= 3-addr`, `0xF3` returns
+  `{0x1E,sig1,sig2}`; `DEBUGWIRE_REGS (0x0A)` r0–r31 via `C2 01`
+  (`addr 0..31`, `len <= 32-addr`); `DATA (0x00)` SRAM/data space via Z +
+  `C2 00` (`addr+len <= 0x10000`); `APPL (0x01)`/`BOOT (0x02)` flash read via
+  Z + D2 `lpm r0,Z+` (`0x9005`) + D2 `out DWDR,r0` for ranges ≤64 KiB; with
+  `DW_RAMPZ_ADDR` configured and a range >0xFFFF, D2 `elpm r0,Z+` (`0x9007`)
+  with `out RAMPZ,r16`, RAMPZ reloaded at each 64 KiB chunk boundary, 24-bit
+  byte addresses 0..0xFFFFFF; `EEPROM (0x03)` byte reads via EERE/EEDR/DWDR
+  after ready polling (needs `DW_DWDR_ADDR` + `DW_EEPROM_REGS`).
+  `FUSE`/`LOCKBITS`/`FACTORY_CALIBRATION`/`USERSIG`/`SIB`/unknown return
+  FAILED before pin activity.
+- `WRITE_MEM` (`0x04`): `[0x50,0x04,memType,writeMode,addr_be32,len_be16,data...]`,
+  `1 <= len <= 256`, frame fits; `writeMode` ignored. `DATA` SRAM via Z +
+  `C2 04` (`D0=1,D1=len+2`); `DEBUGWIRE_REGS` via `C2 05`
+  (`D0=start,D1=start+len`); `APPL`/`BOOT` flash page program requires
+  `FLPAGESIZE` power-of-two 2..256, `1 <= len <= FLPAGESIZE`, request inside
+  one page (cross-page rejected before activity; host splits), full page
+  fits flash space (`pageBase<=0xFFFFFF`, `pageBase+FLPAGESIZE<=0x1000000`;
+  >0xFFFF requires `DW_RAMPZ_ADDR`), and configured `DW_DWDR_ADDR`/
+  `DW_SPMCSR_ADDR`/`DW_SPM_PC`. Full aligned page uses the direct path;
+  partial/unaligned page reads the existing page via LPM/ELPM (RMW) into a
+  static 256-byte scratch buffer, merges host bytes at `offset`, and programs
+  the full page. Sequence: D0=`DW_SPM_PC`; page erase SPMCSR `0x03`
+  (SPMEN|PGERS)+SPM with `0x33` sync; load page buffer word-by-word with two
+  `in r,DWDR` into r0/r1, `out SPMCSR,r27` (`0x01` SPMEN), SPM `0x23`,
+  `adiw r30,2`; commit SPMCSR `0x05` (SPMEN|PGWRT)+SPM `0x33` sync; re-enable
+  RWW SPMCSR `0x11` (SPMEN|RWWSRE)+SPM `0x33` sync; `DW_SPM_DELAY_MS` delay
+  after each blocking SPM (skipped if 0). With `DW_RAMPZ_ADDR` configured,
+  RAMPZ is written `(pageBase>>16)&0xFF` before each SPM phase (including
+  low pages); aligned ≤256-byte pages never cross 64 KiB. `EEPROM` writes
+  use the mode/ready/page rules above: EEARH/EEARL, EEDR via DWDR,
+  EECR=(mode<<4)|0x04 (EEMPE), EECR=(mode<<4)|0x02 (EEPE), settle/poll EEPE
+  to timeout, page chunks split by `DW_EEPROM_PAGE_SIZE`; FUSE/LOCKBITS/
+  USERSIG/FACTORY_CALIBRATION/DEBUGWIRE_ID/unknown FAILED without activity;
+  `len=0` rejected.
+- `ERASE` (`0x03`): validates length ≥7 then returns FAILED (no debugWIRE
+  erase; flash page writes erase their page). `CRC` returns FAILED.
+- `SET_PARAM` debugWIRE IDs: `FLPAGESIZE` `0x05`; `DW_DWDR_ADDR` `0x10`
+  (1 byte I/O `0..0x3F`); `DW_SPMCSR_ADDR` `0x11`; `DW_EEPROM_REGS` `0x12`
+  (4 bytes EEARH,EEARL,EECR,EEDR); `DW_SPM_PC` `0x13` (2-byte BE full
+  16-bit word PC; 0 remains unconfigured for SPM); `DW_RAMPZ_ADDR` `0x14`
+  (0=disabled default, 1..0x3F); `DW_SPM_DELAY_MS` `0x15` (0..50 default 5);
+  `DW_EEPROM_DELAY_MS` `0x16` (0..50 default 5); `DW_EEPROM_PAGE_SIZE`
+  `0x17` (2-byte BE power-of-two 0..256 default 1); `DW_EEPROM_MODE` `0x1F`
+  (1 byte 0..2 default 0); `DW_EEPROM_READY_TIMEOUT_MS` `0xE7` (2-byte BE
+  0..60000 default 20). Exact lengths; malformed/truncated -> FAILED,
+  out-of-range -> ILLEGAL_PARAM without mutation, no pin activity.
+
+**debugWIRE debugger/OCD vendor extension v1 (`XPRG_CMD_DW_*`, 0x20..0x2B).**
+All commands require an active debugWIRE session, exact request length and
+no pin activity on malformed requests. Control commands that succeed return
+the 4-byte status record `[state, cause, word_pc_hi, word_pc_lo]`:
+`state` `0`=STOPPED, `1`=RUNNING; `cause` `0`=HALT/external/software-BREAK
+stop (host checks flash `0x9598`), `2`=hardware comparator match,
+`3`=reset; PC is the architectural word address (tracked in `Session::dwPc`;
+reads/writes/instruction execution clobbering D0 set a dirty bit and the
+engine restores D0 from the cached PC before READ_PC). While RUNNING only
+`GET_STATUS`, `HALT`, `WAIT_STOP` (and `LEAVE`) are accepted; memory, PC,
+step, run, comparator, instruction and reset commands return FAILED without
+wire activity (RESET while running halts first).
+
+- `DW_GET_STATUS` (`0x20`, len 2): no wire activity; returns status record.
+- `DW_HALT` (`0x21`, len 2): if RUNNING drives BREAK low 3 ms, releases and
+  waits up to 1000 ms for target BREAK+0x55 (or direct 0x55), updates F0 PC
+  with PC+1 correction, clears running; idempotent pin-silent when already
+  stopped. Returns status record; TIMEOUT/FAILED on malformed stop or
+  stuck-low; collision handling as PHY.
+- `DW_CONTINUE` (`0x22`, len 5 `[flags, wait_ms_be16]`): `flags` bits
+  `0x01` TIMERS (`0x40/0x41` instead of `0x60/0x61`), `0x02` HWBP (require
+  `dwHwbp` valid; send D1 and `0x61/0x41`), other bits illegal; `wait_ms`
+  0..60000. Rejects if already RUNNING or no PC. Sends config, optional D1,
+  D0=PC, `0x30` GO, then if `wait_ms>0` waits for target stop with bounded
+  polling (a pending host serial byte aborts the wait early so a HALT frame
+  can interrupt; returns state RUNNING) and returns status record. Immediate
+  BREAK at PC/comparator is caught inside the same command wait window.
+- `DW_STEP` (`0x23`, len 3 `[flags]`): flags bit `0x01` TIMERS only; requires
+  STOPPED + PC. Sends config, D0=PC, `0x31`; waits up to 2000 ms for
+  BREAK+0x55; returns status record with corrected next PC (TIMEOUT if still
+  running). Stepping over a BREAK/saved instruction is done by the host with
+  `DW_EXEC_INSTR` or flash restore.
+- `DW_RESET` (`0x24`, len 2): if RUNNING halts first; sends `0x07`; waits up
+  to 1000 ms for target BREAK+0x55; reads corrected PC (reset vector 0);
+  returns status record cause RESET.
+- `DW_READ_PC` (`0x25`, len 2): requires STOPPED; if D0 was clobbered by a
+  memory op restores D0 from cached PC, sends `F0`, applies PC+1 correction
+  when `DW_STATE_AFTER_BREAK` is set, stores/returns word PC (2 bytes BE).
+- `DW_WRITE_PC` (`0x26`, len 4 `[pc_be16]`): requires STOPPED; sends D0=pc,
+  clears dirty/after-break, returns OK (no data).
+- `DW_RUN_TO` (`0x27`, len 7 `[flags, addr_be16, wait_ms_be16]`): flags bit
+  `0x01` TIMERS only; requires STOPPED; sets `dwHwbp=addr`, sends D1 with
+  `0x61/0x41`, D0=PC, `0x30` GO and waits `wait_ms`; returns status record
+  (normally cause HWBP at addr).
+- `DW_SET_HWBP` (`0x28`, len 4 `[addr_be16]`): requires STOPPED; sends D1,
+  marks comparator valid; OK no data. `DW_GET_HWBP` (`0x29`, len 2):
+  requires STOPPED; sends `F1`, returns 2-byte BE word.
+- `DW_EXEC_INSTR` (`0x2A`, len 4 `[opcode_be16]`): requires STOPPED + PC;
+  rejects BREAK `0x9598` and two-word opcodes (LDS/STS/JMP/CALL masks from
+  dw-link) with ILLEGAL_PARAM before wire activity; sends D0=PC, D2=opcode,
+  `0x23` offline execute; reads F0 with PC+1 correction and returns status
+  record. Used to step over a one-word software breakpoint without flash
+  rewrite.
+- `DW_WAIT_STOP` (`0x2B`, len 4 `[wait_ms_be16]`): if not running returns
+  stopped record immediately; otherwise waits up to `wait_ms` (0..60000) for
+  target stop with serial-abort; returns status record (state RUNNING on
+  wait timeout, not a protocol error).
+- `memory READ_MEM`/`WRITE_MEM` notes: debugWIRE memory operations use CPU
+  transfer registers (r0/Z/r28–r31) and D0/D1/PC; firmware preserves the
+  architectural PC in `dwPc`, but the host GDB stub additionally saves and
+  restores CPU registers around DATA/flash accesses (`tools/avr_dw_gdbstub.py`
+  `_save_cpu/_restore_cpu`), matching dw-link/dwire-debug behavior.
+
+**Host-side GDB RSP helper (`tools/avr_dw_gdbstub.py`).** Dependency-free
+host helper using `test/py/stk500v2.py` framing:
+- `XprogDwSession`: STK500v2/XPROG client for mode 4 configure/enter/leave,
+  memory read/write and all `DW_*` commands above.
+- `DwGdbStub`: GDB RSP packets `?`, `qSupported`
+  (`PacketSize=400;swbreak+;hwbreak+`), `qAttached`, `qOffsets`, `Hg/Hc`,
+  `g/G` (39-byte AVR layout r0–r31,SREG,SPL,SPH,PCL,PCH,0,0; PC=word*2 byte
+  address), `m/M` (flash `<0x800000`, data space at `0x800000+addr`), `Z/z`
+  type 0 software breakpoints (BREAK 0x9598 written into flash via firmware
+  RMW, original word restored on remove), type 1 hardware comparator (one;
+  second returns E01), `c/C`, `s/S`, `R` target reset, `D`/`k` restore
+  breakpoints + LEAVE, `v*` empty; stop replies `S05`, `T05swbreak:;`,
+  `T05hwbreak:;`, `S02` on interrupt/ctrl-C -> HALT. Software breakpoints
+  are stepped over with `DW_EXEC_INSTR` for one-word instructions and
+  remove/step/reinsert for two-word/BREAK, matching Atmel Studio/dw-link.
+  Packet framing/checksum and TCP server loop included (`--tcp`); hardware
+  use requires `--allow-debug`. Offline tests cover the full GDB flow against
+  a fake target and the XPROG client against pseudo firmware frames.
+
+**Host interface example (custom/generic STK500v2 client or GDB stub):** set
+mode 4 (`51 04`), `SET_PARAM` `FLPAGESIZE`/`DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/
+`DW_EEPROM_REGS`/`DW_SPM_PC` (ATmega328P: `128`,`0x31`,`0x37`,
+`{0x22,0x21,0x1F,0x20}`, SPM word PC in boot section e.g. `0x3F00`; >64 KiB
+part also `DW_RAMPZ_ADDR`, e.g. `0x3B` on ATmega128/2560), optionally
+`DW_EEPROM_PAGE_SIZE`/`DW_EEPROM_MODE`/`DW_EEPROM_READY_TIMEOUT_MS`,
+`ENTER`, then `READ_MEM`/`WRITE_MEM` and/or `DW_*` debug commands (or
+`python tools\avr_dw_gdbstub.py --port COMx --tcp 3333 --allow-debug` then
+`avr-gdb -ex "target remote localhost:3333"`), finally `LEAVE`. Stock
+avrdude 8.3 cannot issue this serial XPROG sequence; its debugWIRE support is
+through USB JTAGICE3/Dragon programmer types only.
 
 ### Hardware notes and stock-avrdude host tooling
 

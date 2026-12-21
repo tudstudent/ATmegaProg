@@ -59,20 +59,36 @@ const uint16_t kDisableDelayMs = 2;
 // Session::dwEepromDelayMs (XPRG_PARAM_DW_SPM_DELAY_MS=0x15 and
 // XPRG_PARAM_DW_EEPROM_DELAY_MS=0x16, 0..50 ms, default 5 ms).
 
-// debugWIRE wire command bytes (derived from avrdude pickit5_lut_dw.c).
+// debugWIRE wire command bytes (derived from avrdude pickit5_lut_dw.c and
+// the RikusW/dw-link/dwire-debug protocol description, see docs).
 const uint8_t kCmdGoMem = 0x20;        // GO in memory/register mode
 const uint8_t kCmdSingleStep = 0x23;   // single-step execute loaded D2
 const uint8_t kCmdSingleStepSync = 0x33; // execute D2 + BREAK/0x55
 const uint8_t kCmdMemMode = 0x66;      // memory-access mode flag
 const uint8_t kCmdDisableDw = 0x06;    // disable debugWIRE / restore ISP+RESET
+const uint8_t kCmdReset = 0x07;        // target reset, followed by BREAK/0x55
+const uint8_t kCmdGoRun = 0x30;        // resume normal execution
+const uint8_t kCmdStepRun = 0x31;      // single-step CPU at PC, BREAK/0x55
 const uint8_t kCmdReadId = 0xF3;       // read debugWIRE signature (2 bytes)
+const uint8_t kCmdReadPc = 0xF0;       // read word PC (2 bytes, BE)
+const uint8_t kCmdReadBp = 0xF1;       // read hardware breakpoint D1 (2 bytes)
 const uint8_t kCmdC2 = 0xC2;           // memory/register mode select prefix
 const uint8_t kModeReadSram = 0x00;
 const uint8_t kModeReadRegs = 0x01;
+const uint8_t kModeReadFlash = 0x02;
 const uint8_t kModeWriteSram = 0x04;
 const uint8_t kModeWriteRegs = 0x05;
 const uint8_t kD0 = 0xD0;              // D0/D1/D2 are 3-byte big-endian cmds
 const uint8_t kAckSync = 0x55;
+// Execution-context flag bytes (RikusW/dw-link): bit 5 clear = timers run,
+// 0x60 normal / 0x61 hardware comparator / 0x40 timers / 0x41 both.
+const uint8_t kExecCfgNoTimers = 0x60;
+const uint8_t kExecCfgTimers = 0x40;
+const uint16_t kStepTimeoutMs = 2000;
+const uint16_t kHaltTimeoutMs = 1000;
+const uint16_t kMaxWaitMs = 60000;
+const uint16_t kStopPollUs = 10;
+const uint32_t kStopLowLimitUs = 100000; // stuck-low bound while decoding STOP
 
 // Classic AVR instruction words used by the engine.
 const uint16_t kInstrSpm = 0x95E8;
@@ -259,6 +275,15 @@ uint8_t sendD(Session& s, uint8_t reg, uint16_t value) {
   return sendByte(s, (uint8_t)(value & 0xFF));
 }
 
+// Any memory/instruction primitive that programs D0-D2 or changes the debug
+// PC register invalidates the wire PC; the architectural word PC stays in
+// Session::dwPc and is restored on demand (same host-side caching approach as
+// dwire-debug/dw-link, needed because debugWIRE uses PC as range counter).
+void markPcDirty(Session& s) {
+  if (s.dwState & DW_STATE_PC_VALID) s.dwState |= DW_STATE_PC_DIRTY;
+  s.dwState &= (uint8_t)~DW_STATE_AFTER_BREAK;
+}
+
 uint8_t sendC2(Session& s, uint8_t mode) {
   uint8_t err = sendByte(s, kCmdC2);
   if (err != XPRG_ERR_OK) return err;
@@ -266,6 +291,7 @@ uint8_t sendC2(Session& s, uint8_t mode) {
 }
 
 uint8_t execInstr(Session& s, uint16_t instr) {
+  markPcDirty(s);
   uint8_t err = sendByte(s, kCmdMemMode);
   if (err != XPRG_ERR_OK) return err;
   err = sendD(s, 0x02, instr);  // D2 = instruction register
@@ -274,6 +300,7 @@ uint8_t execInstr(Session& s, uint16_t instr) {
 }
 
 uint8_t execInstrSync(Session& s, uint16_t instr) {
+  markPcDirty(s);
   uint8_t err = sendByte(s, kCmdMemMode);
   if (err != XPRG_ERR_OK) return err;
   err = sendD(s, 0x02, instr);
@@ -294,6 +321,7 @@ uint16_t instrIn(uint8_t reg, uint8_t ioAddr) {
 }
 
 uint8_t writeRegs(Session& s, uint8_t start, const uint8_t* data, uint8_t len) {
+  markPcDirty(s);
   uint8_t err = sendByte(s, kCmdMemMode);
   if (err != XPRG_ERR_OK) return err;
   err = sendD(s, 0x00, start);
@@ -312,6 +340,7 @@ uint8_t writeRegs(Session& s, uint8_t start, const uint8_t* data, uint8_t len) {
 }
 
 uint8_t readRegs(Session& s, uint8_t start, uint8_t* out, uint8_t len) {
+  markPcDirty(s);
   uint8_t err = sendByte(s, kCmdMemMode);
   if (err != XPRG_ERR_OK) return err;
   err = sendD(s, 0x00, start);
@@ -341,6 +370,7 @@ uint8_t writeRampz(Session& s, uint8_t value) {
 
 uint8_t readSram(Session& s, uint16_t addr, uint8_t* out, uint16_t len) {
   if (len == 0) return XPRG_ERR_OK;
+  markPcDirty(s);
   const uint8_t z[2] = {(uint8_t)addr, (uint8_t)(addr >> 8)};
   uint8_t err = writeRegs(s, 0x1E, z, 2);
   if (err != XPRG_ERR_OK) return err;
@@ -363,6 +393,7 @@ uint8_t readSram(Session& s, uint16_t addr, uint8_t* out, uint16_t len) {
 
 uint8_t writeSram(Session& s, uint16_t addr, const uint8_t* data, uint16_t len) {
   if (len == 0) return XPRG_ERR_OK;
+  markPcDirty(s);
   const uint8_t z[2] = {(uint8_t)addr, (uint8_t)(addr >> 8)};
   uint8_t err = writeRegs(s, 0x1E, z, 2);
   if (err != XPRG_ERR_OK) return err;
@@ -387,6 +418,7 @@ uint8_t writeSram(Session& s, uint16_t addr, const uint8_t* data, uint16_t len) 
 // (returns one byte). Derived from pickit5_lut_dw.c ReadDataEEmem_dw /
 // WriteDataEEmem_dw DWDR transfer sequences and pickit5.c get_sig comment.
 uint8_t inDwdr(Session& s, uint8_t reg, uint8_t value) {
+  markPcDirty(s);
   uint8_t err = sendByte(s, kCmdMemMode);
   if (err != XPRG_ERR_OK) return err;
   err = sendD(s, 0x02, instrIn(reg, s.dwDwdrAddr));
@@ -397,6 +429,7 @@ uint8_t inDwdr(Session& s, uint8_t reg, uint8_t value) {
 }
 
 uint8_t outDwdrRecv(Session& s, uint8_t& value) {
+  markPcDirty(s);
   uint8_t err = sendByte(s, kCmdMemMode);
   if (err != XPRG_ERR_OK) return err;
   err = sendD(s, 0x02, instrOut(s.dwDwdrAddr, 0));
@@ -443,10 +476,42 @@ bool eepromConfigured(const Session& s) {
          s.dwEepRegs[2] != 0 && s.dwEepRegs[3] != 0;
 }
 
+// Execute IN r0,EECR and read r0. EECR is EEPROM I/O register index 2.
+uint8_t readEepromControl(Session& s, uint8_t& value) {
+  uint8_t err = execInstr(s, instrIn(0, s.dwEepRegs[2]));
+  if (err != XPRG_ERR_OK) return err;
+  return readRegs(s, 0, &value, 1);
+}
+
+// Classic AVR EEPROM ready sequence: wait until EECR.EEPE (bit 1) clears
+// (ATmega328P datasheet DS40002061B 8.6.3 step 1 / EEPE description). The
+// host supplies the timeout and poll interval; timeout 0 selects legacy
+// fixed-delay-only mode. Polling uses real IN r0,EECR over debugWIRE.
+uint8_t waitEepromReady(Session& s) {
+  if (s.dwEepReadyTimeoutMs == 0) return XPRG_ERR_OK;
+  const uint32_t start = halMillis();
+  for (;;) {
+    uint8_t eecr = 0;
+    uint8_t err = readEepromControl(s, eecr);
+    if (err != XPRG_ERR_OK) return err;
+    if ((eecr & 0x02) == 0) return XPRG_ERR_OK;
+    const uint32_t elapsed = (uint32_t)(halMillis() - start);
+    if (elapsed >= s.dwEepReadyTimeoutMs) return XPRG_ERR_TIMEOUT;
+    uint32_t remain = (uint32_t)s.dwEepReadyTimeoutMs - elapsed;
+    uint32_t step = s.dwEepromDelayMs ? s.dwEepromDelayMs : 1;
+    if (step > remain) step = remain;
+    if (step == 0) step = 1;
+    halDelayMs(step);
+  }
+}
+
 uint8_t readEepromByte(Session& s, uint16_t addr, uint8_t& value) {
+  markPcDirty(s);
+  uint8_t err = waitEepromReady(s);
+  if (err != XPRG_ERR_OK) return err;
   // r28=EERE(1), r29=1, r30=addrL, r31=addrH (ReadDataEEmem_dw LUT).
   const uint8_t regs[4] = {0x01, 0x01, (uint8_t)addr, (uint8_t)(addr >> 8)};
-  uint8_t err = writeRegs(s, 0x1C, regs, 4);
+  err = writeRegs(s, 0x1C, regs, 4);
   if (err != XPRG_ERR_OK) return err;
   // out EEARH,r31 ; out EEARL,r30 ; out EECR,r28 ; in r0,EEDR ; out DWDR,r0
   err = execInstr(s, instrOut(s.dwEepRegs[0], 31));
@@ -460,17 +525,22 @@ uint8_t readEepromByte(Session& s, uint16_t addr, uint8_t& value) {
   return outDwdrRecv(s, value);
 }
 
-// EEPROM is deliberately programmed byte-at-a-time. Classic AVR EEPROM
-// page-write support (page size, page buffer and mode bits) is part-specific
-// and debugWIRE exposes only CPU instruction execution, not an EEPROM
-// controller command; per-part EEPE ready polling is likewise not configured
-// here. The host-supplied per-byte delay (XPRG_PARAM_DW_EEPROM_DELAY_MS,
-// 0x16, default 5 ms) remains required and is a target/hardware limitation.
+// Classic AVR CPU EEPROM programming (DS40002061B 8.6.3): write EEAR/EEDR,
+// write EECR with EEMPE=1 and EEPE=0 (preserving EEPM bits 5:4), then within
+// four CPU cycles write EECR with EEPE=1 (preserving EEPM). EEPM=00 atomic
+// erase+write, 01 erase only, 10 write only. After each trigger the ready
+// bit EEPE is polled (or the legacy fixed delay is used when timeout=0).
 uint8_t writeEepromByte(Session& s, uint16_t addr, uint8_t value) {
-  // r26=EEMPE(4), r27=EEPE(2), r28=1, r29=1, r30=addrL, r31=addrH.
-  const uint8_t regs[6] = {0x04, 0x02, 0x01, 0x01,
+  markPcDirty(s);
+  uint8_t err = waitEepromReady(s);
+  if (err != XPRG_ERR_OK) return err;
+  const uint8_t modeBits = (uint8_t)((s.dwEepMode & 0x03u) << 4);
+  const uint8_t eecr1 = (uint8_t)(modeBits | 0x04u);  // EEMPE, EEPE=0
+  const uint8_t eecr2 = (uint8_t)(modeBits | 0x02u);  // EEPE=1
+  // r26=EECR first write, r27=EECR second, r28=1, r29=1, r30=addrL,r31=addrH.
+  const uint8_t regs[6] = {eecr1, eecr2, 0x01, 0x01,
                            (uint8_t)addr, (uint8_t)(addr >> 8)};
-  uint8_t err = writeRegs(s, 0x1A, regs, 6);
+  err = writeRegs(s, 0x1A, regs, 6);
   if (err != XPRG_ERR_OK) return err;
   // out EEARH,r31 ; out EEARL,r30 ; in r0,DWDR ; out EEDR,r0 ;
   // out EECR,r26 (EEMPE) ; out EECR,r27 (EEPE)
@@ -487,6 +557,10 @@ uint8_t writeEepromByte(Session& s, uint16_t addr, uint8_t value) {
   err = execInstr(s, instrOut(s.dwEepRegs[2], 27));
   if (err != XPRG_ERR_OK) return err;
   if (s.dwEepromDelayMs) halDelayMs(s.dwEepromDelayMs);
+  if (s.dwEepReadyTimeoutMs != 0) {
+    err = waitEepromReady(s);
+    if (err != XPRG_ERR_OK) return err;
+  }
   return XPRG_ERR_OK;
 }
 
@@ -511,6 +585,7 @@ uint8_t writeFlashPage(Session& s, uint32_t address, const uint8_t* data,
     return XPRG_ERR_FAILED;
   }
 
+  markPcDirty(s);
   // Full aligned page: program directly. Partial/unaligned write: read the
   // current page through debugWIRE (LPM/ELPM), merge the host bytes and
   // program the full merged page (single static <=256 B scratch buffer).
@@ -617,6 +692,7 @@ uint8_t writeFlashPage(Session& s, uint32_t address, const uint8_t* data,
 
 uint8_t readFlash(Session& s, uint32_t address, uint8_t* out, uint16_t len) {
   if (len == 0) return XPRG_ERR_OK;
+  markPcDirty(s);
   if (s.dwDwdrAddr == 0) return XPRG_ERR_FAILED;
   if (!flashAddrFits(s, address, len)) return XPRG_ERR_FAILED;
   // Low-64 KiB-only accesses (and every access without RAMPZ configured) use
@@ -659,9 +735,203 @@ uint8_t readFlash(Session& s, uint32_t address, uint8_t* out, uint16_t len) {
   return XPRG_ERR_OK;
 }
 
+// ---- debugger/OCD primitives (wire commands 0xF0/F1/0x07/0x30/0x31/D0-D2) --
+// Receive the byte whose start-bit falling edge was lowUs ago (fallback for a
+// target that drives 0x55 directly without a preceding BREAK). 8N1 sampling.
+uint8_t receiveAfterLowStart(Session& s, uint32_t lowUs, uint8_t& out) {
+  const uint32_t bit = s.dwBitUs;
+  if (bit < kMinBitUs) return XPRG_ERR_FAILED;
+  const uint32_t firstCentre = bit + (bit / 2u);
+  if (lowUs < firstCentre) {
+    const uint32_t wait = firstCentre - lowUs;
+    halDelayUs((uint16_t)wait);
+  }
+  uint8_t data = 0;
+  for (uint8_t i = 0; i < 8; i++) {
+    if (!pinIsLow()) data |= (uint8_t)(1u << i);
+    halDelayUs((uint16_t)bit);
+  }
+  const bool stopHigh = !pinIsLow();
+  if (!stopHigh) return XPRG_ERR_FAILED;
+  out = data;
+  return XPRG_ERR_OK;
+}
+
+// Wait up to timeoutMs for the target to stop: target-initiated BREAK
+// (low > 10 bit times) + 0x55 or a direct 0x55 start bit. Returns OK with
+// stopped=false when the line stays idle for the whole timeout. When
+// abortOnSerial is true a pending STK500v2 host byte aborts the wait early
+// (so an asynchronous HALT frame can interrupt a long continue wait).
+uint8_t receiveStopSync(Session& s, uint32_t timeoutMs, bool abortOnSerial,
+                        bool& stopped) {
+  stopped = false;
+  if (s.dwBitUs < kMinBitUs) return XPRG_ERR_FAILED;
+  const uint32_t start = halMillis();
+  while (!pinIsLow()) {
+    if (abortOnSerial && halSerialAvailable()) return XPRG_ERR_OK;
+    if (timeoutMs == 0 || (uint32_t)(halMillis() - start) >= timeoutMs) {
+      return XPRG_ERR_OK;
+    }
+    halDelayUs(kStopPollUs);
+  }
+  // Measure the low pulse: >=10 bit times is a BREAK, shorter is a start bit.
+  uint32_t lowUs = 0;
+  while (pinIsLow()) {
+    halDelayUs(1);
+    lowUs++;
+    if (lowUs >= kStopLowLimitUs) return XPRG_ERR_TIMEOUT;
+  }
+  uint8_t byte = 0;
+  const uint32_t breakThreshold = (uint32_t)s.dwBitUs * 10u;
+  uint8_t err;
+  if (lowUs >= breakThreshold) {
+    err = receiveByte(s, byte);
+  } else {
+    err = receiveAfterLowStart(s, lowUs, byte);
+  }
+  if (err != XPRG_ERR_OK) return err;
+  if (byte != kAckSync) return XPRG_ERR_FAILED;
+  s.dwState &= (uint8_t)~DW_STATE_RUNNING;
+  s.dwState |= DW_STATE_AFTER_BREAK;
+  stopped = true;
+  return XPRG_ERR_OK;
+}
+
+// F0 read + PC+1 correction after a stop/step/reset (RikusW: "F0 get the PC;
+// after a break this will return PC+1"; dw-link DWgetWPc(true) / dwire-debug
+// PC=(word-1)). Stores the architectural word PC in Session::dwPc.
+uint8_t readWirePc(Session& s, uint16_t& pc) {
+  uint8_t err = sendByte(s, kCmdReadPc);
+  if (err != XPRG_ERR_OK) return err;
+  uint8_t hi = 0, lo = 0;
+  err = receiveByte(s, hi);
+  if (err != XPRG_ERR_OK) return err;
+  err = receiveByte(s, lo);
+  if (err != XPRG_ERR_OK) return err;
+  pc = (uint16_t)(((uint16_t)hi << 8) | lo);
+  if (s.dwState & DW_STATE_AFTER_BREAK) pc = (uint16_t)(pc - 1u);
+  s.dwPc = pc;
+  s.dwState |= DW_STATE_PC_VALID;
+  s.dwState &= (uint8_t)~(DW_STATE_PC_DIRTY | DW_STATE_AFTER_BREAK);
+  return XPRG_ERR_OK;
+}
+
+uint8_t readWireWord(Session& s, uint8_t cmd, uint16_t& value) {
+  uint8_t err = sendByte(s, cmd);
+  if (err != XPRG_ERR_OK) return err;
+  uint8_t hi = 0, lo = 0;
+  err = receiveByte(s, hi);
+  if (err != XPRG_ERR_OK) return err;
+  err = receiveByte(s, lo);
+  if (err != XPRG_ERR_OK) return err;
+  value = (uint16_t)(((uint16_t)hi << 8) | lo);
+  return XPRG_ERR_OK;
+}
+
+void buildStatus(const Session& s, uint8_t out[4]) {
+  out[0] = (s.dwState & DW_STATE_RUNNING) ? XPRG_DW_STATE_RUNNING
+                                          : XPRG_DW_STATE_STOPPED;
+  out[1] = s.dwStopCause;
+  out[2] = (uint8_t)(s.dwPc >> 8);
+  out[3] = (uint8_t)(s.dwPc & 0xFF);
+}
+
+// Wait for a running target stop and refresh the cached architectural PC.
+// Returns OK with status record in out; if still running after waitMs the
+// state byte is RUNNING (no protocol error).
+uint8_t waitStopAndUpdate(Session& s, uint16_t waitMs, bool abortOnSerial,
+                          uint8_t out[4]) {
+  if (!(s.dwState & DW_STATE_RUNNING)) {
+    buildStatus(s, out);
+    return XPRG_ERR_OK;
+  }
+  if (waitMs == 0) {
+    buildStatus(s, out);
+    return XPRG_ERR_OK;
+  }
+  bool stopped = false;
+  uint8_t err = receiveStopSync(s, waitMs, abortOnSerial, stopped);
+  if (err != XPRG_ERR_OK) return err;
+  if (!stopped) {
+    buildStatus(s, out);
+    return XPRG_ERR_OK;
+  }
+  const bool wasHwbp = (s.dwState & DW_STATE_RUN_HWBP) != 0;
+  uint16_t pc = s.dwPc;
+  err = readWirePc(s, pc);
+  if (err != XPRG_ERR_OK) return err;
+  s.dwStopCause = (wasHwbp && (s.dwState & DW_STATE_HWBP_VALID) &&
+                   pc == s.dwHwbp)
+                      ? XPRG_DW_CAUSE_HWBP
+                      : XPRG_DW_CAUSE_STOP;
+  s.dwState &= (uint8_t)~DW_STATE_RUN_HWBP;
+  buildStatus(s, out);
+  return XPRG_ERR_OK;
+}
+
+// Send execution context (0x60/0x40 or 0x61/0x41), optional D1 comparator,
+// D0 word PC, then a flow-control byte (0x30 GO or 0x31 STEP).
+uint8_t sendExecContext(Session& s, uint8_t flags, bool useHwbp,
+                        uint8_t flowCmd) {
+  if (!(s.dwState & DW_STATE_PC_VALID)) return XPRG_ERR_FAILED;
+  uint8_t cfg = (flags & XPRG_DW_FLAG_TIMERS) ? kExecCfgTimers
+                                              : kExecCfgNoTimers;
+  if (useHwbp) cfg = (uint8_t)(cfg | 0x01u);  // 0x61 / 0x41
+  uint8_t err = sendByte(s, cfg);
+  if (err != XPRG_ERR_OK) return err;
+  if (useHwbp) {
+    err = sendD(s, 0x01, s.dwHwbp);
+    if (err != XPRG_ERR_OK) return err;
+  }
+  err = sendD(s, 0x00, s.dwPc);
+  if (err != XPRG_ERR_OK) return err;
+  return sendByte(s, flowCmd);
+}
+
+uint8_t haltTarget(Session& s) {
+  if (!(s.dwState & DW_STATE_RUNNING)) return XPRG_ERR_OK;
+  pinRelease();
+  pinDriveLow();
+  halDelayMs(kBreakMs);
+  pinRelease();
+  bool stopped = false;
+  uint8_t err = receiveStopSync(s, kHaltTimeoutMs, false, stopped);
+  if (err != XPRG_ERR_OK) return err;
+  if (!stopped) return XPRG_ERR_TIMEOUT;
+  uint16_t pc = s.dwPc;
+  err = readWirePc(s, pc);
+  if (err != XPRG_ERR_OK) return err;
+  s.dwStopCause = XPRG_DW_CAUSE_STOP;
+  s.dwState &= (uint8_t)~DW_STATE_RUN_HWBP;
+  return XPRG_ERR_OK;
+}
+
+uint8_t debugContinueCommon(Session& s, uint8_t flags, bool useHwbp,
+                            uint16_t waitMs, uint8_t out[4]) {
+  if (flags & (uint8_t)~(XPRG_DW_FLAG_TIMERS | XPRG_DW_FLAG_HWBP)) {
+    return XPRG_ERR_ILLEGAL_PARAM;
+  }
+  if (waitMs > kMaxWaitMs) return XPRG_ERR_ILLEGAL_PARAM;
+  if (s.dwState & DW_STATE_RUNNING) return XPRG_ERR_FAILED;
+  useHwbp = useHwbp || ((flags & XPRG_DW_FLAG_HWBP) != 0);
+  if (useHwbp && !(s.dwState & DW_STATE_HWBP_VALID)) return XPRG_ERR_FAILED;
+  uint8_t err = sendExecContext(s, flags, useHwbp, kCmdGoRun);
+  if (err != XPRG_ERR_OK) return err;
+  s.dwState |= DW_STATE_RUNNING;
+  s.dwState &= (uint8_t)~(DW_STATE_PC_DIRTY | DW_STATE_AFTER_BREAK);
+  if (useHwbp) s.dwState |= DW_STATE_RUN_HWBP;
+  else s.dwState &= (uint8_t)~DW_STATE_RUN_HWBP;
+  s.dwStopCause = XPRG_DW_CAUSE_STOP;
+  return waitStopAndUpdate(s, waitMs, true, out);
+}
+
 void clearSession(Session& s) {
   s.progMode = STK_PROGMODE_NONE;
   s.dwBitUs = 0;
+  s.dwState = 0;
+  s.dwStopCause = XPRG_DW_CAUSE_STOP;
+  s.dwPc = 0;
+  s.dwHwbp = 0;
 }
 
 }  // namespace
@@ -678,6 +948,17 @@ uint8_t dwEnter(Session& s) {
     return err;
   }
   s.progMode = STK_PROGMODE_DEBUGWIRE;
+  // Enter BREAK stops the CPU; F0 returns PC+1 after the stop (corrected).
+  s.dwState = DW_STATE_AFTER_BREAK;
+  s.dwStopCause = XPRG_DW_CAUSE_STOP;
+  uint16_t pc = 0;
+  err = readWirePc(s, pc);
+  if (err != XPRG_ERR_OK) {
+    pinRelease();
+    zifMode(XPROG_PIN_VCC, HAL_INPUT);
+    clearSession(s);
+    return err;
+  }
   return XPRG_ERR_OK;
 }
 
@@ -688,6 +969,9 @@ uint8_t dwLeave(Session& s) {
     return XPRG_ERR_OK;
   }
   uint8_t err = XPRG_ERR_OK;
+  if ((s.dwState & DW_STATE_RUNNING) && s.dwBitUs >= kMinBitUs) {
+    (void)haltTarget(s);  // stop a running target before 0x06
+  }
   if (s.dwBitUs >= kMinBitUs) {
     // 0x06 disables debugWIRE and restores RESET/ISP (switchtoISP_dw LUT).
     err = sendByte(s, kCmdDisableDw);
@@ -714,6 +998,7 @@ uint8_t dwWriteMemory(Session& s, uint8_t memType, uint8_t writeMode,
   if (s.progMode != STK_PROGMODE_DEBUGWIRE || s.dwBitUs < kMinBitUs) {
     return XPRG_ERR_FAILED;
   }
+  if (s.dwState & DW_STATE_RUNNING) return XPRG_ERR_FAILED;
   if (len == 0 || len > 256) return XPRG_ERR_FAILED;
   switch (memType) {
     case XPRG_MEM_TYPE_DATA:
@@ -725,16 +1010,33 @@ uint8_t dwWriteMemory(Session& s, uint8_t memType, uint8_t writeMode,
     case XPRG_MEM_TYPE_APPL:
     case XPRG_MEM_TYPE_BOOT:
       return writeFlashPage(s, address, data, len);
-    case XPRG_MEM_TYPE_EEPROM:
+    case XPRG_MEM_TYPE_EEPROM: {
       if (!eepromConfigured(s) || !addrFits(address, len)) {
         return XPRG_ERR_FAILED;
       }
-      for (uint16_t i = 0; i < len; i++) {
-        const uint8_t err =
-            writeEepromByte(s, (uint16_t)(address + i), data[i]);
-        if (err != XPRG_ERR_OK) return err;
+      // Host-configured page grouping. Classic AVR CPU EEPROM exposes only
+      // byte programming via EEAR/EEDR/EECR (no CPU page buffer; the 4/8-byte
+      // page buffer belongs to parallel/SPI/JTAG programming, which debugWIRE
+      // cannot reach), so each page chunk is committed as byte EEMPE/EEPE
+      // operations with EEPE ready polling; unaligned/partial pages need no
+      // read-modify-write because an EEPROM byte write erases only that byte.
+      uint16_t pageSize = s.dwEepPageSize;
+      if (pageSize < 2) pageSize = 1;
+      uint16_t done = 0;
+      while (done < len) {
+        const uint16_t curAddr = (uint16_t)(address + done);
+        const uint16_t off = (uint16_t)(curAddr & (pageSize - 1u));
+        uint16_t chunk = (uint16_t)(pageSize - off);
+        if (chunk > (uint16_t)(len - done)) chunk = (uint16_t)(len - done);
+        for (uint16_t i = 0; i < chunk; i++) {
+          const uint8_t err =
+              writeEepromByte(s, (uint16_t)(curAddr + i), data[done + i]);
+          if (err != XPRG_ERR_OK) return err;
+        }
+        done = (uint16_t)(done + chunk);
       }
       return XPRG_ERR_OK;
+    }
     default:
       // debugWIRE cannot program fuses, lock bits or user signature directly
       // (hardware protocol property; read/write them over ISP after 0x06).
@@ -747,6 +1049,7 @@ uint8_t dwReadMemory(Session& s, uint8_t memType, uint32_t address,
   if (s.progMode != STK_PROGMODE_DEBUGWIRE || s.dwBitUs < kMinBitUs) {
     return XPRG_ERR_FAILED;
   }
+  if (s.dwState & DW_STATE_RUNNING) return XPRG_ERR_FAILED;
   if (len > 256) return XPRG_ERR_FAILED;
   if (len == 0) return XPRG_ERR_OK;
   switch (memType) {
@@ -779,6 +1082,211 @@ uint8_t dwReadMemory(Session& s, uint8_t memType, uint32_t address,
       for (uint16_t i = 0; i < len; i++) out[i] = sig[address + i];
       return XPRG_ERR_OK;
     }
+    default:
+      return XPRG_ERR_FAILED;
+  }
+}
+
+namespace {
+// First word of classic AVR two-word instructions: LDS/STS/JMP/CALL
+// (dw-link mkwii.cpp twoWordInstr; offline D2 execution would fetch the
+// second word from flash, so EXEC_INSTR rejects them).
+bool isTwoWordOpcode(uint16_t op) {
+  return ((op & (uint16_t)~0x01F0u) == 0x9000u) ||
+         ((op & (uint16_t)~0x01F0u) == 0x9200u) ||
+         ((op & 0xFE0Eu) == 0x940Cu) || ((op & 0xFE0Eu) == 0x940Eu);
+}
+}  // namespace
+
+uint8_t dwDebugCommand(Session& s, uint8_t subcmd, const uint8_t* req,
+                       uint16_t reqLen, uint8_t* out, uint8_t& outLen) {
+  outLen = 0;
+  if (s.progMode != STK_PROGMODE_DEBUGWIRE || s.dwBitUs < kMinBitUs) {
+    return XPRG_ERR_FAILED;
+  }
+  switch (subcmd) {
+    case XPRG_CMD_DW_GET_STATUS:
+      if (reqLen != 0) return XPRG_ERR_FAILED;
+      buildStatus(s, out);
+      outLen = 4;
+      return XPRG_ERR_OK;
+
+    case XPRG_CMD_DW_HALT: {
+      if (reqLen != 0) return XPRG_ERR_FAILED;
+      const uint8_t err = haltTarget(s);
+      if (err != XPRG_ERR_OK) return err;
+      buildStatus(s, out);
+      outLen = 4;
+      return XPRG_ERR_OK;
+    }
+
+    case XPRG_CMD_DW_CONTINUE: {
+      if (reqLen != 3) return XPRG_ERR_FAILED;
+      const uint8_t flags = req[0];
+      const uint16_t waitMs =
+          (uint16_t)(((uint16_t)req[1] << 8) | req[2]);
+      const uint8_t err =
+          debugContinueCommon(s, flags, false, waitMs, out);
+      if (err != XPRG_ERR_OK) return err;
+      outLen = 4;
+      return XPRG_ERR_OK;
+    }
+
+    case XPRG_CMD_DW_STEP: {
+      if (reqLen != 1) return XPRG_ERR_FAILED;
+      const uint8_t flags = req[0];
+      if (flags & (uint8_t)~XPRG_DW_FLAG_TIMERS) {
+        return XPRG_ERR_ILLEGAL_PARAM;
+      }
+      if (s.dwState & DW_STATE_RUNNING) return XPRG_ERR_FAILED;
+      if (!(s.dwState & DW_STATE_PC_VALID)) return XPRG_ERR_FAILED;
+      uint8_t err = sendExecContext(s, flags, false, kCmdStepRun);
+      if (err != XPRG_ERR_OK) return err;
+      s.dwState |= DW_STATE_RUNNING;
+      s.dwState &= (uint8_t)~(DW_STATE_PC_DIRTY | DW_STATE_AFTER_BREAK |
+                              DW_STATE_RUN_HWBP);
+      s.dwStopCause = XPRG_DW_CAUSE_STOP;
+      err = waitStopAndUpdate(s, kStepTimeoutMs, false, out);
+      if (err != XPRG_ERR_OK) return err;
+      if (out[0] == XPRG_DW_STATE_RUNNING) return XPRG_ERR_TIMEOUT;
+      outLen = 4;
+      return XPRG_ERR_OK;
+    }
+
+    case XPRG_CMD_DW_RESET: {
+      if (reqLen != 0) return XPRG_ERR_FAILED;
+      if (s.dwState & DW_STATE_RUNNING) {
+        uint8_t err = haltTarget(s);
+        if (err != XPRG_ERR_OK) return err;
+      }
+      uint8_t err = sendByte(s, kCmdReset);
+      if (err != XPRG_ERR_OK) return err;
+      bool stopped = false;
+      err = receiveStopSync(s, kHaltTimeoutMs, false, stopped);
+      if (err != XPRG_ERR_OK) return err;
+      if (!stopped) return XPRG_ERR_TIMEOUT;
+      s.dwState |= DW_STATE_AFTER_BREAK;
+      uint16_t pc = 0;
+      err = readWirePc(s, pc);
+      if (err != XPRG_ERR_OK) return err;
+      s.dwState &= (uint8_t)~DW_STATE_RUN_HWBP;
+      s.dwStopCause = XPRG_DW_CAUSE_RESET;
+      buildStatus(s, out);
+      outLen = 4;
+      return XPRG_ERR_OK;
+    }
+
+    case XPRG_CMD_DW_READ_PC: {
+      if (reqLen != 0) return XPRG_ERR_FAILED;
+      if (s.dwState & DW_STATE_RUNNING) return XPRG_ERR_FAILED;
+      if (s.dwState & DW_STATE_PC_DIRTY) {
+        if (!(s.dwState & DW_STATE_PC_VALID)) return XPRG_ERR_FAILED;
+        uint8_t err = sendD(s, 0x00, s.dwPc);  // restore clobbered D0
+        if (err != XPRG_ERR_OK) return err;
+        s.dwState &= (uint8_t)~(DW_STATE_PC_DIRTY | DW_STATE_AFTER_BREAK);
+      }
+      uint16_t pc = 0;
+      const uint8_t err = readWirePc(s, pc);
+      if (err != XPRG_ERR_OK) return err;
+      out[0] = (uint8_t)(pc >> 8);
+      out[1] = (uint8_t)(pc & 0xFF);
+      outLen = 2;
+      return XPRG_ERR_OK;
+    }
+
+    case XPRG_CMD_DW_WRITE_PC: {
+      if (reqLen != 2) return XPRG_ERR_FAILED;
+      if (s.dwState & DW_STATE_RUNNING) return XPRG_ERR_FAILED;
+      const uint16_t pc = (uint16_t)(((uint16_t)req[0] << 8) | req[1]);
+      const uint8_t err = sendD(s, 0x00, pc);
+      if (err != XPRG_ERR_OK) return err;
+      s.dwPc = pc;
+      s.dwState |= DW_STATE_PC_VALID;
+      s.dwState &= (uint8_t)~(DW_STATE_PC_DIRTY | DW_STATE_AFTER_BREAK);
+      return XPRG_ERR_OK;
+    }
+
+    case XPRG_CMD_DW_RUN_TO: {
+      if (reqLen != 5) return XPRG_ERR_FAILED;
+      const uint8_t flags = req[0];
+      if (flags & (uint8_t)~XPRG_DW_FLAG_TIMERS) {
+        return XPRG_ERR_ILLEGAL_PARAM;
+      }
+      const uint16_t addr =
+          (uint16_t)(((uint16_t)req[1] << 8) | req[2]);
+      const uint16_t waitMs =
+          (uint16_t)(((uint16_t)req[3] << 8) | req[4]);
+      if (waitMs > kMaxWaitMs) return XPRG_ERR_ILLEGAL_PARAM;
+      if (s.dwState & DW_STATE_RUNNING) return XPRG_ERR_FAILED;
+      s.dwHwbp = addr;
+      s.dwState |= DW_STATE_HWBP_VALID;
+      const uint8_t err =
+          debugContinueCommon(s, flags, true, waitMs, out);
+      if (err != XPRG_ERR_OK) return err;
+      outLen = 4;
+      return XPRG_ERR_OK;
+    }
+
+    case XPRG_CMD_DW_SET_HWBP: {
+      if (reqLen != 2) return XPRG_ERR_FAILED;
+      if (s.dwState & DW_STATE_RUNNING) return XPRG_ERR_FAILED;
+      const uint16_t addr =
+          (uint16_t)(((uint16_t)req[0] << 8) | req[1]);
+      const uint8_t err = sendD(s, 0x01, addr);
+      if (err != XPRG_ERR_OK) return err;
+      s.dwHwbp = addr;
+      s.dwState |= DW_STATE_HWBP_VALID;
+      return XPRG_ERR_OK;
+    }
+
+    case XPRG_CMD_DW_GET_HWBP: {
+      if (reqLen != 0) return XPRG_ERR_FAILED;
+      if (s.dwState & DW_STATE_RUNNING) return XPRG_ERR_FAILED;
+      uint16_t val = 0;
+      const uint8_t err = readWireWord(s, kCmdReadBp, val);
+      if (err != XPRG_ERR_OK) return err;
+      out[0] = (uint8_t)(val >> 8);
+      out[1] = (uint8_t)(val & 0xFF);
+      outLen = 2;
+      return XPRG_ERR_OK;
+    }
+
+    case XPRG_CMD_DW_EXEC_INSTR: {
+      if (reqLen != 2) return XPRG_ERR_FAILED;
+      if (s.dwState & DW_STATE_RUNNING) return XPRG_ERR_FAILED;
+      if (!(s.dwState & DW_STATE_PC_VALID)) return XPRG_ERR_FAILED;
+      const uint16_t op = (uint16_t)(((uint16_t)req[0] << 8) | req[1]);
+      if (op == 0x9598u || isTwoWordOpcode(op)) {
+        return XPRG_ERR_ILLEGAL_PARAM;
+      }
+      uint8_t err = sendD(s, 0x00, s.dwPc);
+      if (err != XPRG_ERR_OK) return err;
+      err = sendD(s, 0x02, op);
+      if (err != XPRG_ERR_OK) return err;
+      err = sendByte(s, kCmdSingleStep);
+      if (err != XPRG_ERR_OK) return err;
+      s.dwState |= DW_STATE_AFTER_BREAK;  // PC advances: F0 returns new PC+1
+      uint16_t pc = 0;
+      err = readWirePc(s, pc);
+      if (err != XPRG_ERR_OK) return err;
+      s.dwState &= (uint8_t)~DW_STATE_RUN_HWBP;
+      s.dwStopCause = XPRG_DW_CAUSE_STOP;
+      buildStatus(s, out);
+      outLen = 4;
+      return XPRG_ERR_OK;
+    }
+
+    case XPRG_CMD_DW_WAIT_STOP: {
+      if (reqLen != 2) return XPRG_ERR_FAILED;
+      const uint16_t waitMs =
+          (uint16_t)(((uint16_t)req[0] << 8) | req[1]);
+      if (waitMs > kMaxWaitMs) return XPRG_ERR_ILLEGAL_PARAM;
+      const uint8_t err = waitStopAndUpdate(s, waitMs, true, out);
+      if (err != XPRG_ERR_OK) return err;
+      outLen = 4;
+      return XPRG_ERR_OK;
+    }
+
     default:
       return XPRG_ERR_FAILED;
   }

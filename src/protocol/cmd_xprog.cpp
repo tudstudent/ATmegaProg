@@ -249,6 +249,29 @@ uint8_t handleXprogSetParam(Session& s) {
       s.dwEepromDelayMs = value;
       return XPRG_ERR_OK;
     }
+    case XPRG_PARAM_DW_EEPROM_PAGE_SIZE: {
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      const uint16_t value = readBe16(&s.msgBuffer[3]);
+      if (value > 256 || (value != 0 && (value & (value - 1u)) != 0)) {
+        return XPRG_ERR_ILLEGAL_PARAM;
+      }
+      s.dwEepPageSize = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_DW_EEPROM_MODE: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > XPRG_DW_EEP_MODE_WRITE_ONLY) return XPRG_ERR_ILLEGAL_PARAM;
+      s.dwEepMode = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_DW_EEPROM_READY_TIMEOUT_MS: {
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      const uint16_t value = readBe16(&s.msgBuffer[3]);
+      if (value > 60000) return XPRG_ERR_ILLEGAL_PARAM;
+      s.dwEepReadyTimeoutMs = value;
+      return XPRG_ERR_OK;
+    }
     case XPRG_PARAM_UPDI_APP_BASE:
       if (s.msgLength != 7) return XPRG_ERR_FAILED;
       s.xprogUpdiAppBase = readBe32(&s.msgBuffer[3]);
@@ -620,7 +643,8 @@ uint8_t handleJtagSubcmd(Session& s, uint8_t subcmd) {
 
 // debugWIRE subcommands. Same validation-before-activity / active-session
 // gating convention as TPI/PDI/UPDI. READ_MEM frames its own response.
-uint8_t handleDebugWireSubcmd(Session& s, uint8_t subcmd) {
+uint8_t handleDebugWireSubcmd(Session& s, uint8_t subcmd, bool& framed) {
+  framed = false;
   switch (subcmd) {
     case XPRG_CMD_ENTER_PROGMODE:
       return dwEnter(s);
@@ -674,11 +698,33 @@ uint8_t handleDebugWireSubcmd(Session& s, uint8_t subcmd) {
       s.msgBuffer[1] = subcmd;
       s.msgBuffer[2] = XPRG_ERR_OK;
       s.msgLength = (uint16_t)(3 + len);
+      framed = true;
       return XPRG_ERR_OK;
     }
 
-    default:
+    default: {
+      if (subcmd >= XPRG_CMD_DW_GET_STATUS &&
+          subcmd <= XPRG_CMD_DW_WAIT_STOP) {
+        uint8_t out[4];
+        uint8_t outLen = 0;
+        uint16_t reqLen = s.msgLength >= 2 ? (uint16_t)(s.msgLength - 2) : 0;
+        const uint8_t* req = s.msgLength >= 2 ? &s.msgBuffer[2] : 0;
+        const uint8_t err =
+            dwDebugCommand(s, subcmd, req, reqLen, out, outLen);
+        s.msgBuffer[0] = CMD_XPROG;
+        s.msgBuffer[1] = subcmd;
+        s.msgBuffer[2] = err;
+        uint16_t n = 0;
+        if (err == XPRG_ERR_OK && outLen <= 4) {
+          for (uint8_t i = 0; i < outLen; i++) s.msgBuffer[3 + i] = out[i];
+          n = outLen;
+        }
+        s.msgLength = (uint16_t)(3 + n);
+        framed = true;
+        return err;
+      }
       return XPRG_ERR_FAILED;
+    }
   }
 }
 
@@ -748,8 +794,9 @@ void handleXprog(Session& s) {
     return;
   }
   if (s.xprogMode == XPRG_MODE_DEBUGWIRE) {
-    const uint8_t status = handleDebugWireSubcmd(s, subcmd);
-    if (subcmd == XPRG_CMD_READ_MEM && status == XPRG_ERR_OK) {
+    bool framed = false;
+    const uint8_t status = handleDebugWireSubcmd(s, subcmd, framed);
+    if (framed) {
       return;  // handler already framed the response
     }
     respondXprog(s, subcmd, status);

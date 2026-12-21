@@ -34,3 +34,8 @@ uint8_t dwWriteMemory(Session& s, uint8_t memType, uint8_t writeMode,
                       uint32_t address, const uint8_t* data, uint16_t len);
 uint8_t dwReadMemory(Session& s, uint8_t memType, uint32_t address,
                      uint8_t* out, uint16_t len);
+// debugWIRE debugger/OCD vendor extension (XPRG_CMD_DW_* 0x20..0x2B).
+// req points at the payload after the subcommand byte (reqLen bytes); out
+// receives 0..4 response data bytes in outLen. Returns an XPRG_ERR_* code.
+uint8_t dwDebugCommand(Session& s, uint8_t subcmd, const uint8_t* req,
+                       uint16_t reqLen, uint8_t* out, uint8_t& outLen);

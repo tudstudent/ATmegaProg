@@ -428,17 +428,17 @@ pending.
 
 ## debugWIRE direct-wire pin and wiring
 
-debugWIRE is an on-chip debug interface on AVR silicon; this firmware implements only the programming/NVM-access subset (no debugger/GDB/run/step/breakpoints). It uses a separate dedicated single-wire pin, not one of the XPROG adapter pins: **shield** uses the IDC06 connector RESET line (logical ID 41, `DEBUGWIRE_PIN_DATA = IDC06_PIN_RESET`); **bare** uses D2/PE4 (logical ID 39, `DEBUGWIRE_PIN_DATA = BARE_LP_DEBUGWIRE`). `frontendInit()`/`frontendDisconnect()`/`releaseExtendedPins()` leave the bare debugWIRE pin released input low. The engine only touches this pin in `XPRG_MODE_DEBUGWIRE` (plus forcing `XPROG_PIN_VCC` input/high-Z) and releases it on `LEAVE`; ISP/HVSP/XPROG/HVPP are not active at the same time and must not be wired to the same target simultaneously.
+debugWIRE is an on-chip debug interface on AVR silicon; this firmware implements the complete classic debugWIRE programming and debugger/OCD surface (`DW_*` 0x20–0x2B halt/run/step/reset/PC/HWBP/EXEC_INSTR/WAIT_STOP, software BREAK flash breakpoints, one comparator, EEPROM EEPM modes/ready polling/page grouping) plus the host GDB stub `tools/avr_dw_gdbstub.py`. It uses a separate dedicated single-wire pin, not one of the XPROG adapter pins: **shield** uses the IDC06 connector RESET line (logical ID 41, `DEBUGWIRE_PIN_DATA = IDC06_PIN_RESET`); **bare** uses D2/PE4 (logical ID 39, `DEBUGWIRE_PIN_DATA = BARE_LP_DEBUGWIRE`). `frontendInit()`/`frontendDisconnect()`/`releaseExtendedPins()` leave the bare debugWIRE pin released input low. The engine only touches this pin in `XPRG_MODE_DEBUGWIRE` (plus forcing `XPROG_PIN_VCC` input/high-Z) and releases it on `LEAVE`; ISP/HVSP/XPROG/HVPP are not active at the same time and must not be wired to the same target simultaneously.
 
 Wiring checklist for a spare classic AVR with the DWEN fuse programmed and lock bits clear (Microchip ATmega48A/PA/88A/PA/168A/PA/328/P datasheet DS40002061B §25.3):
 
 - Connect target RESET/dW to shield IDC06 RESET (pin 1, logical 41) or bare D2 (logical 39); connect target GND and Mega GND common; supply target VDD externally at the part's voltage (3.3 V or 5 V). The Mega never drives target VCC in debugWIRE mode. On shield also keep target VCC off the shield’s switched supply or verify it is not driven; the debugWIRE engine forces `XPROG_PIN_VCC` input.
 - Add an external **10–20 kΩ pull-up from RESET/dW to target VDD** (datasheet requires ≥10 kΩ; the internal pull-up is not relied on and the firmware uses no internal pull-up so it is safe for 3.3 V targets). Do **not** fit a reset capacitor and disconnect external reset sources/drivers; never tie RESET directly to VCC. The line is open-drain: the Mega only sinks low or releases input.
 - The target clock must be running from the CKSEL fuse selection; default debugWIRE baud is target clock/128 and the engine auto-bauds from the BREAK/`0x55` response (supports bit times ~4–200 µs; 16 MHz = 8 µs, 8 MHz = 16 µs, 1 MHz = 128 µs).
-- Post-SPM delays (page erase, page write, RWW enable) default to 5 ms and are selectable with `XPRG_PARAM_DW_SPM_DELAY_MS` (0x15, 0..50 ms); EEPROM byte-write delay defaults to 5 ms and is selectable with `XPRG_PARAM_DW_EEPROM_DELAY_MS` (0x16, 0..50 ms); a value of 0 skips the delay call. EEPROM is currently written byte-at-a-time (page-write/ready modes are not implemented yet — current implementation limitation; debugWIRE exposes the EEPROM control/data registers and per-part behavior may be needed).
+- Post-SPM delays (page erase, page write, RWW enable) default to 5 ms and are selectable with `XPRG_PARAM_DW_SPM_DELAY_MS` (0x15, 0..50 ms). EEPROM uses `DW_EEPROM_DELAY_MS` (0x16, default 5 ms) as the initial settle/poll interval, `DW_EEPROM_MODE` (0x1F, EEPM 00 atomic / 01 erase-only / 10 write-only), `DW_EEPROM_PAGE_SIZE` (0x17, default 1 = byte fallback) and `DW_EEPROM_READY_TIMEOUT_MS` (0xE7, default 20 ms, 0 = legacy delay-only); EEPE ready is polled via `IN r0,EECR` with bounded timeout. Classic AVR CPU EEPROM has no page-buffer/commit hardware (the page buffer belongs to the parallel/SPI/JTAG programming interfaces); the engine implements EEPM byte stages and page grouping honestly.
 - `LEAVE` sends `0x06`, which disables debugWIRE and restores RESET/ISP until the next power cycle while the DWEN fuse remains programmed; use ISP (or HVPP/HVSP) after `LEAVE` to clear the DWEN fuse, then power-cycle to stay out of debugWIRE. debugWIRE's protocol has no fuse/lock/user-signature/chip-erase commands (use ISP/HVSP/HVPP after `LEAVE` for those).
 
-DebugWIRE host protocol (XPROG mode 4, vendor `SET_PARAM` IDs, memory types and verified/derived source breakdown) is in [`../protocol-reference.md`](../protocol-reference.md). Host tests use `test/host/fake_debugwire_target.h` and `test_debugwire_enter.cpp`/`test_debugwire_mem.cpp`; stock avrdude has no serial STK500v2 debugWIRE programmer type, so hardware checks need a custom/generic STK500v2/XPROG client. Hardware bring-up is pending.
+DebugWIRE host protocol (XPROG mode 4, vendor `SET_PARAM` IDs, memory types and verified/derived source breakdown) is in [`../protocol-reference.md`](../protocol-reference.md). Host tests use `test/host/fake_debugwire_target.h` and `test_debugwire_*.cpp`; the GDB stub helper is `tools/avr_dw_gdbstub.py`. Stock avrdude has no serial STK500v2 debugWIRE programmer type, so hardware checks need a custom/generic STK500v2/XPROG client or the GDB stub. Hardware bring-up is pending.
 
 ## Frontend scope
 
@@ -462,8 +462,9 @@ DebugWIRE host protocol (XPROG mode 4, vendor `SET_PARAM` IDs, memory types and 
   avrdude 8.3 cannot use XPROG over the serial STK500_2 identity
   (TPI/PDI/UPDI/debugWIRE); use `tools/xprog_pdi_smoke.py --allow-pdi-read`
   for read-only PDI validation (see
-  [`bringup_checklist.md`](bringup_checklist.md)); no UPDI or debugWIRE smoke
-  helper is included yet.
+  [`bringup_checklist.md`](bringup_checklist.md)); no UPDI smoke helper is
+  included yet, while debugWIRE has the full GDB RSP stub
+  `tools/avr_dw_gdbstub.py` (`--self-test` offline; `--port/--tcp/--allow-debug`).
 
 ## References
 

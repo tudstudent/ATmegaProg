@@ -649,5 +649,26 @@ open-drain and VCC-never-driven rules on both frontends.
 - [x] HVSP fake target per §3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).
 - [x] UPDI fake target per §3a implemented in `test/host/fake_updi_target.h` (virtual-time 8E2 UART, BREAK/double-BREAK, Data Link instructions, SIB/key/lock/NVMCTRL v0/v2..v6, error injection; used by `test_updi_*.cpp` on both frontends).
 - [x] JTAG fake targets per §3b implemented in `test/host/fake_jtag_tap.h` (TAP + classic AVR) and `test/host/fake_xmega_jtag_target.h` (XMEGA PDICOM/NVM) (used by `test_jtag_tap_classic.cpp` / `test_jtag_xmega.cpp` on both frontends; VCC never-driven and pin-map safety covered).
+### Debugger/OCD and EEPROM ready model (extension v1 tests)
+
+The fake debugWIRE target models the debugger wire commands and EEPROM busy state
+used by `test_debugwire_debug.cpp` / `test_debugwire_eeprom.cpp`:
+- `0x07` reset (PC=0, stopped, cause RESET, BREAK+0x55), `0x30` GO (runs a
+  small program subset NOP `0x0000`, RJMP, BREAK `0x9598`, stops on BREAK or
+  the D1 hardware comparator when `0x61`/`0x41` armed, sends target BREAK+0x55),
+  `0x31` single-step one instruction at PC then BREAK+0x55, `0x23` offline D2
+  execution advances PC for NOP/RJMP, `0x40/0x41/0x60/0x61` execution context,
+  `0xF0` PC read (returns PC+1 when `afterStop` is set after a break/step/reset/
+  offline instruction, raw after D0 write; clears afterStop after one read),
+  `F1` D1 hardware breakpoint read.
+- Host BREAK while running stops the CPU and sends BREAK+0x55; while stopped it
+  returns 0x55 (enter/LEAVE tests). `setEepromBusyUs(us)` delays EEPE clear in
+  virtual time and `setEepromStuckBusy(true)` holds EEPE set for timeout tests;
+  `IN EECR` returns dynamic EEPE/EEMPE bits; EECR writes capture EEPM 00/01/10
+  (atomic erase+write, erase-only, write-only bitwise AND; 11 leaves the
+  array unchanged), implement
+  EEMPE latch and count triggers/missing EEMPE. Observers `running()`,
+  `stopCause()`, `hwbp()`, `pc()` are available for assertions.
+
 - [x] debugWIRE fake target per §3b implemented in `test/host/fake_debugwire_target.h` (virtual-time 8N1 open-drain line, BREAK/0x55 auto-baud, 0x06/D0-D2/C2/DWDR/LPM/ELPM/SPM/EEPROM instruction model with optional RAMPZ/24-bit flash/page addressing, flash/SRAM/EEPROM/registers, error/collision/DWEN power-cycle injection, VCC and drive-high checks; used by `test_debugwire_*.cpp` on both frontends).
 - [ ] C++ assertion helpers for trace ordering, edge counts, pulse widths, memory snapshots; JSON trace lines printable by simulator for Python tests.

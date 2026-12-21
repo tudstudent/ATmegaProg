@@ -102,6 +102,33 @@
 // Vendor extension (JTAG mode only): read the last TAP IDCODE captured at
 // ENTER. Response [0x50, 0x10, status, idcode_be32].
 #define XPRG_CMD_JTAG_GET_IDCODE            0x10
+// debugWIRE debugger/OCD vendor extension (XPRG_MODE_DEBUGWIRE, extension v1;
+// documented in docs/protocol-reference.md). All commands require an active
+// debugWIRE session and exact request lengths; control commands return the
+// 4-byte status record [state, cause, word_pc_hi, word_pc_lo] unless noted.
+#define XPRG_CMD_DW_GET_STATUS              0x20  // len 2 -> state/cause/pc_be16
+#define XPRG_CMD_DW_HALT                    0x21  // len 2 (send BREAK, sync stop)
+#define XPRG_CMD_DW_CONTINUE                0x22  // len 5: flags, wait_ms_be16
+#define XPRG_CMD_DW_STEP                    0x23  // len 3: flags (single-step)
+#define XPRG_CMD_DW_RESET                   0x24  // len 2 (0x07 reset, stop at 0)
+#define XPRG_CMD_DW_READ_PC                 0x25  // len 2 -> word_pc_be16
+#define XPRG_CMD_DW_WRITE_PC                0x26  // len 4: word_pc_be16
+#define XPRG_CMD_DW_RUN_TO                  0x27  // len 7: flags, word_be16, wait_ms_be16
+#define XPRG_CMD_DW_SET_HWBP                0x28  // len 4: word_be16 (D1)
+#define XPRG_CMD_DW_GET_HWBP                0x29  // len 2 -> word_be16 (F1)
+#define XPRG_CMD_DW_EXEC_INSTR              0x2A  // len 4: opcode_be16 (D2+0x23 offline)
+#define XPRG_CMD_DW_WAIT_STOP               0x2B  // len 4: wait_ms_be16
+// debugWIRE debug command flags (bit field; unknown bits rejected).
+#define XPRG_DW_FLAG_TIMERS                 0x01  // 0x40/0x41 config (timers run)
+#define XPRG_DW_FLAG_HWBP                   0x02  // continue uses D1 comparator
+// debugWIRE status record state and stop-cause bytes.
+#define XPRG_DW_STATE_STOPPED               0
+#define XPRG_DW_STATE_RUNNING               1
+#define XPRG_DW_CAUSE_STOP                  0   // HALT / external or software BREAK stop
+#define XPRG_DW_CAUSE_HWBP                  2   // hardware comparator run-to match
+#define XPRG_DW_CAUSE_RESET                 3   // 0x07 target reset
+// Software BREAK (flash opcode 0x9598 at the stopped word PC) is identified
+// by the host reading flash; the debugWIRE stopped status has no cause field.
 
 // XPROG memory types (ERASE/WRITE_MEM/READ_MEM byte 2)
 #define XPRG_MEM_TYPE_DATA                  0   // UPDI direct data-space access
@@ -175,7 +202,8 @@
 #define XPRG_PARAM_DW_SPM_PC                0x13  // 2 bytes big-endian word PC for SPM (0..0xFFFF)
 #define XPRG_PARAM_DW_RAMPZ_ADDR            0x14  // 1 byte I/O address of RAMPZ (1..0x3F; 0=disabled, default)
 #define XPRG_PARAM_DW_SPM_DELAY_MS          0x15  // 1 byte: post-SPM delay in ms (0..50, default 5)
-#define XPRG_PARAM_DW_EEPROM_DELAY_MS       0x16  // 1 byte: debugWIRE EEPROM byte delay in ms (0..50, default 5)
+#define XPRG_PARAM_DW_EEPROM_DELAY_MS       0x16  // 1 byte: debugWIRE EEPROM settle/poll interval ms (0..50, default 5)
+#define XPRG_PARAM_DW_EEPROM_PAGE_SIZE      0x17  // 2 bytes BE: EEPROM page size 0..256 power-of-two (0/1=byte fallback, default 1)
 // UPDI section geometry (vendor; host supplies because the UPDI engine has no
 // per-device table). All six are 4-byte big-endian data-space values (body
 // length 7) and default to 0 (= unset). Used by firmware-emulated section
@@ -196,6 +224,12 @@
 #define XPRG_PARAM_TPI_DELAY_US             0xE4  // vendor 1-byte: TPI bit-bang phase delay us (1..20, default 1)
 #define XPRG_PARAM_TPI_USART                0xE5  // vendor 1-byte: 0=bit-bang TPI, 1=USART3 fast path
 #define XPRG_PARAM_TPI_USART_BAUD_KHZ       0xE6  // vendor 2-byte BE: USART3 TPI baud kHz (50..2000, default 1000)
+#define XPRG_PARAM_DW_EEPROM_MODE           0x1F  // vendor 1-byte: EEPM 0=atomic(00),1=erase-only(01),2=write-only(10)
+#define XPRG_PARAM_DW_EEPROM_READY_TIMEOUT_MS 0xE7 // vendor 2-byte BE: EEPE ready poll timeout ms (0=delay only, 0..60000, default 20)
+// EEPM[1:0] programming mode values (classic AVR EECR bits 5:4; 0b11 reserved).
+#define XPRG_DW_EEP_MODE_ATOMIC             0  // EEPM=00 erase+write atomic
+#define XPRG_DW_EEP_MODE_ERASE_ONLY         1  // EEPM=01 erase only
+#define XPRG_DW_EEP_MODE_WRITE_ONLY         2  // EEPM=10 write only (cell must be erased)
 // Legacy name for parameter 0x05 (AVR Studio sent 2 bytes; now FLPAGESIZE).
 #define XPRG_PARAM_UNKNOWN_1                XPRG_PARAM_FLPAGESIZE
 

@@ -111,7 +111,9 @@ TEST_FILES := \
 	test_debugwire_enter.cpp \
 	test_debugwire_mem.cpp \
 	test_debugwire_over64k.cpp \
-	test_debugwire_partial_page.cpp
+	test_debugwire_partial_page.cpp \
+	test_debugwire_debug.cpp \
+	test_debugwire_eeprom.cpp
 TEST_SRCS := $(addprefix $(HOST_DIR)/,$(TEST_FILES))
 
 # Optional bare VCC-switch compile variant (focused tests only).

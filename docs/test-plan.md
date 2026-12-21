@@ -61,7 +61,9 @@ It never sends ISP/HVPP/HVSP/TPI/PDI/UPDI/XPROG entry, erase, fuse/lock or
 program commands. There is no dedicated read-only UPDI smoke helper yet; stock
 avrdude 8.3 cannot select XPROG over the serial STK500_2 identity, so UPDI
 hardware validation currently requires a custom/generic STK500v2/XPROG client
-(and is pending). `tools/avrdude_preflight.ps1` prints (or with `-Execute` runs) the
+(and is pending). debugWIRE has the full GDB RSP stub helper
+`tools/avr_dw_gdbstub.py` (`--self-test` offline; hardware `--port/--tcp/
+--allow-debug`). `tools/avrdude_preflight.ps1` prints (or with `-Execute` runs) the
 read-only `stk500pp` signature/fuse/lock preflight and warns that it is for a
 **spare target only**. `tools/xprog_pdi_smoke.py` requires explicit
 `--allow-pdi-read` for hardware and only sends SIGN_ON, XPROG_SETMODE(PDI),
@@ -70,7 +72,7 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **291 tests, 0 failed**; shield **285 tests, 0
+- **C++ host tests:** bare **298 tests, 0 failed**; shield **292 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`); plus **3 tests, 0 failed**
   in the focused `host_tests_bare_vcc` binary compiled with
   `-DATMEGAPROG_BARE_VCC_SWITCH=1` (optional D3/PE5 VCC load switch and
@@ -86,10 +88,12 @@ erase/write/program commands exist in the tool).
   tests per frontend (SET_DEVICE_PARAMETERS, OSCCAL, FIRMWARE_UPGRADE,
   PARAM_DATA, ISP entry/leave timing, TPI discharge delay) plus one shield-only
   ZIF40 OSCCAL pin-path test; UPDI contributes 25 tests per frontend, JTAG
-  19, debugWIRE 15, PDI USART 5, TPI USART 5 and the XPROG timing-parameter
+  19, debugWIRE 22 (15 programming/memory + 4 debugger/OCD + 3 EEPROM
+  modes/ready/page), PDI USART 5, TPI USART 5 and the XPROG timing-parameter
   suite 7 per frontend.
-- **Tools unit tests:** **17 tests, 0 failed** (8 `test_serial_smoke.py` +
-  9 `test_xprog_pdi_smoke.py`); there is no dedicated UPDI smoke tool yet.
+- **Tools unit tests:** **25 tests, 0 failed** (8 `test_serial_smoke.py` +
+  9 `test_xprog_pdi_smoke.py` + 8 `test_avr_dw_gdbstub.py` for the debugWIRE
+  GDB RSP stub/XPROG client over fake targets and pseudo firmware).
 - **Golden vectors:** `test/py/golden_vectors.json` (82 vectors: 67 baseline,
   15 hardened; all valid frames decode/re-encode exactly). Hardened
   deterministic response vectors replay against the bare simulator in an
@@ -100,17 +104,18 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **62,210 B flash / 2,244 B RAM**
-  (baseline 60,856 / 2,239, limit 63,898 / 2,350); bare **42,780 B flash /
-  981 B RAM** (baseline 41,726 / 978, limit 43,812 / 1,026). The tree includes
-  the STK500v2 general-command/entry-timing code, debugWIRE >64 KiB/
-  partial-page support, optional TPI USART3 fast path, UPDI CRC/section-erase
-  emulation, 12 V HV-UPDI pulse support and the STK500 programmable clock-out
-  (Timer1 OC1C on both frontends, shield Timer2 fallback, Timer4 calibration
-  clock); the clock-out branch stays within the existing +5% limits and needs
-  no baseline change. The final combined baseline is documented in
-  `BASELINE_HISTORY` in `tools/check_size.py`. All PlatformIO size/symbol
-  checks pass (bare has no Timer2 symbols; shield keeps its Timer2 ISR).
+- **Firmware size/symbol gate:** shield **65,568 B flash / 2,255 B RAM**
+  (baseline 65,568 / 2,255, limit 68,846 / 2,367); bare **46,138 B flash /
+  992 B RAM** (baseline 46,138 / 992, limit 48,444 / 1,041). The tree includes
+  the STK500v2 general-command/entry-timing code, debugWIRE full debugger/OCD
+  extension + >64 KiB/partial-page/EEPROM modes-ready support, optional TPI
+  USART3 fast path, UPDI CRC/section-erase emulation, 12 V HV-UPDI pulse
+  support and the STK500 programmable clock-out (Timer1 OC1C on both
+  frontends, shield Timer2 fallback, Timer4 calibration clock); the
+  feature/debugwire-ocd-full baseline update (+3,358 B flash / +11 B RAM each
+  over the prior clock-out actuals) is documented in `BASELINE_HISTORY` in
+  `tools/check_size.py`. All PlatformIO size/symbol checks pass (bare has no
+  Timer2 symbols; shield keeps its Timer2 ISR).
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
 
 ## Coverage map (implemented tests)
@@ -355,8 +360,8 @@ erase/write/program commands exist in the tool).
   safety; dedicated JTAG pin-map/safety contract test asserts shield ZIF
   5/6/7/8/40 and bare D4-D7 pin mappings, input release and VCC never driven.
 - **debugWIRE (`test_debugwire_enter.cpp`, `test_debugwire_mem.cpp`,
-  `test_debugwire_over64k.cpp`, `test_debugwire_partial_page.cpp`, both
-  frontends):** `test_debugwire_enter.cpp` covers `hasDebugWire` and pin
+  `test_debugwire_over64k.cpp`, `test_debugwire_partial_page.cpp`,
+  `test_debugwire_debug.cpp`, `test_debugwire_eeprom.cpp`, both frontends):** `test_debugwire_enter.cpp` covers `hasDebugWire` and pin
   maps (shield IDC06 RESET logical 41, bare dedicated D2/PE4 logical 39 and
   safe release), `XPRG_MODE_DEBUGWIRE=4` acceptance/JTAG/unknown rejection,
   the debugWIRE `SET_PARAM` registers and delay parameters (storage, lengths,
@@ -390,7 +395,29 @@ erase/write/program commands exist in the tool).
   2..256 validation (0/1/3/6/258 rejected; 2-byte full and 32-byte partial
   accepted), missing/invalid DW_* config rejection before activity, >64 KiB
   partial pages with ELPM/SPM, low boundary page LPM and RAMPZ=0 isolation,
-  and readback failure aborting before erase/program.
+  and readback failure aborting before erase/program. `test_debugwire_debug.cpp`
+  covers the full debugger/OCD extension v1: GET_STATUS/READ_PC/WRITE_PC
+  (F0 PC+1 correction, D0 write, dirty-PC restore via D0), STEP/RESET,
+  offline D2+0x23 EXEC_INSTR (NOP/RJMP advance PC; BREAK/two-word rejected),
+  software BREAK detection/step-over via flash restore/re-step/reinsert,
+  hardware comparator SET/GET_HWBP + CONTINUE/RUN_TO cause HWBP, WAIT_STOP
+  running timeout/stopped, HALT (running/stopped idempotent), LEAVE while
+  running, running-state gating of memory/PC/step/commands, malformed-length
+  vs illegal-flag/wait validation with no pin activity, and register/SREG/SP/
+  SRAM access with architectural PC preservation. `test_debugwire_eeprom.cpp`
+  covers EEPROM_PAGE_SIZE 0x17 / EEPROM_MODE 0x1F / EEPROM_READY_TIMEOUT_MS
+  0xE7 defaults/exact lengths/ranges/no-activity, EEPM 00 atomic / 01
+  erase-only / 10 write-only behavior, page grouping for full/partial/
+  unaligned/cross-page requests and byte fallback, EECR.EEPE busy polling
+  (immediate/3400 us/6000 us with 2 ms interval), bounded timeout +
+  recovery, timeout=0 delay-only legacy mode and zero-delay fast path.
+  `tools/test_avr_dw_gdbstub.py` covers the GDB RSP stub and XprogDwSession
+  framing against a fake target/pseudo firmware: packet framing/checksum and
+  ctrl-C, g/G 39-byte register layout + PC byte address, SREG/SP data
+  addresses, m/M flash/data and CPU context preservation, page-splitting
+  flash writes, Z0/Z1 breakpoints, run/breakpoint hit/step-over/remove,
+  two-word step-over remove/step/reinsert, interrupt/HALT, reset, detach and
+  CLI safety (`--self-test`, `--allow-debug`).
 - Package/signature profiles: TPI adapter profile index 11 for ATtiny
   4/5/9/10/20/40; ATtiny102/104 profiles 8/9; bare fixture index 10; bare
   HVSP direct-header wiring presets 12 (default 8-pin positions) / 13 (14-pin
@@ -422,9 +449,10 @@ erase/write/program commands exist in the tool).
   Timer2 fallback) while retaining `packageTable`/`HVxPpinsTable`; shield
   retains UI/signature/Timer2 symbols (Timer2 ISR remains the arbitrary-ZIF-pin
   fallback); both flash/RAM baselines are updated explicitly per branch in
-  `BASELINE_HISTORY`; current sizes on `feature/stk500-clockout` are
-  62,210 B flash / 2,244 B RAM shield and 42,780 B flash / 981 B RAM bare
-  (within the existing baselines/limits, no baseline change).
+  `BASELINE_HISTORY`; current sizes on `feature/debugwire-ocd-full` are
+  65,568 B flash / 2,255 B RAM shield and 46,138 B flash / 992 B RAM bare
+  (explicit baseline update for the full debugWIRE OCD/debug extension and
+  EEPROM modes/ready polling; limits 68,846/2,367 and 48,444/1,041).
 
 ## Fake target models
 
@@ -475,13 +503,17 @@ frontends:
   open-drain line model (target only sinks low/releases high via host HAL
   external input), configurable target clock/128 bit time, BREAK/0x55 sync,
   0x06 disable and two-stage DWEN/power-cycle/RESET/ISP state, 0xF3 signature,
-  D0/D1/D2 and 0x23/0x33 single-step execution, C2 register/SRAM modes, CPU
-  r0–r31, SRAM/flash/EEPROM maps with page buffer/SPM erase+write+readback
-  at 24-bit RAMPZ:Z addresses, optional configurable RAMPZ I/O register
+  D0/D1/D2 and 0x23/0x33 single-step execution, 0x07 reset/BREAK+0x55,
+  0x30 GO/0x31 step with execution context 0x60/0x61/0x40/0x41 and one D1
+  hardware comparator, F0 PC+1 afterStop and F1 hardware-BP reads, offline
+  NOP/RJMP instruction execution, C2 register/SRAM modes, CPU r0–r31,
+  SRAM/flash/EEPROM maps with page buffer/SPM erase+write+readback at 24-bit
+  RAMPZ:Z addresses, optional configurable RAMPZ I/O register
   (`setRampzAddr`), DWDR IN/OUT byte exchange, LPM/ELPM/ADIW/SPM/EEPROM
   register instruction model (RAMPZ/ELPM/SPM counters and last SPM address
-  observations) and wrong-sync/never-respond/held-low collision/stop/bit
-  corruption/drop injection plus host-drive-high and VCC-never-driven
+  observations), EEPROM EECR busy/EEPM 00/01/10 model (`setEepromBusyUs`,
+  `setEepromStuckBusy`) and wrong-sync/never-respond/held-low collision/stop/
+  bit corruption/drop injection plus host-drive-high and VCC-never-driven
   violation flags.
 - HVPP and ISP tests use `host_hal` virtual ports/pin events with scripted
   external drives (`driveExternal`, `queuePinReads`) and fake SPI responses;
@@ -508,24 +540,27 @@ frontends:
 
 - JTAG, UPDI and debugWIRE are implemented and host-tested only; real-chip
   hardware validation, level-shifter behavior and fuse-disabled UPDI recovery
-   need manual bench work / external HV equipment (native UPDI NVMCTRL has no
-   CRC or section-erase command, so the firmware emulates them over real UPDI
-   reads/page erases with host-supplied geometry; `CONFIG` erase remains
+  need manual bench work / external HV equipment (native UPDI NVMCTRL has no
+  CRC or section-erase command, so the firmware emulates them over real UPDI
+  reads/page erases with host-supplied geometry; `CONFIG` erase remains
   unsupported because UPDI has no CONFIG section; 12 V HV-UPDI activation is
-  firmware-supported via one-shot flag/pulse width and requires the external HV pulse/protection circuit and target POR release).
-  Classic AVR JTAG tests cover the ATmega128-style virtual page register
-  protocol (`JTAG_PAGE_MODE=1`) and the ATmega16U4/32U4/AT90USB-class 8-bit
-  Flash Data Byte Register protocol (`JTAG_PAGE_MODE=2`), plus multi-device
-  scan chains and runtime `JTAG_HALF_US` timing (classic programming subset
-  only — no boundary scan/OCD/debugger, firmware scope). debugWIRE tests cover
-  the open-drain 8N1 PHY/auto-baud, ENTER/LEAVE, signature/ID, registers, SRAM,
-  flash page programming (including >64 KiB RAMPZ/ELPM+SPM and partial-page
-  read-modify-write) and EEPROM byte access with a bit-level fake target; the
-  firmware implements the programming/NVM-access subset only (no
-  debugger/GDB), and EEPROM page-write/ready modes are not implemented yet
-  (current implementation limitation, not a debugWIRE impossibility).
-  debugWIRE's protocol has no erase or direct fuse/lockbit/user-signature
-  programming commands (protocol fact).
+  firmware-supported via one-shot flag/pulse width and requires the external
+  HV pulse/protection circuit and target POR release). Classic AVR JTAG tests
+  cover the ATmega128-style virtual page register protocol (`JTAG_PAGE_MODE=1`)
+  and the ATmega16U4/32U4/AT90USB-class 8-bit Flash Data Byte Register
+  protocol (`JTAG_PAGE_MODE=2`), plus multi-device scan chains and runtime
+  `JTAG_HALF_US` timing (classic programming subset only — no boundary
+  scan/OCD/debugger, firmware scope). debugWIRE tests cover the open-drain 8N1
+  PHY/auto-baud, ENTER/LEAVE, signature/ID, registers, SRAM, flash page
+  programming (including >64 KiB RAMPZ/ELPM+SPM and partial-page
+  read-modify-write), EEPROM modes/ready/page polling, and the full debugger/
+  OCD extension (halt/run/step/reset/PC/HWBP/BREAK/EXEC_INSTR/WAIT_STOP) with a
+  bit-level fake target and the GDB RSP stub helper. debugWIRE's protocol has
+  no erase or direct fuse/lockbit/user-signature programming commands (protocol
+  fact), classic debugWIRE has no user hardware-breakpoint comparators (one
+  run-to comparator; software BREAK breakpoints in flash), and classic AVR CPU
+  EEPROM has no page-buffer hardware over debugWIRE (parallel/SPI/JTAG
+  programming interfaces only).
 - XMEGA PDI and TPI hardware-USART fast paths are implemented
   (`XPRG_PARAM_PDI_USART=1`, USART3 default 2 MHz, runtime baud 50..8000 kHz
   via `XPRG_PARAM_PDI_USART_BAUD_KHZ=0xE2`; 8 MHz = F_CPU/2 is the
@@ -542,6 +577,7 @@ shifting are host-tested only and remain bench-validation items.
   STK600-over-serial support is proposed in avrdudes/avrdude PR #2260
   (pending, not merged); the
   documented read-only PDI path is `tools/xprog_pdi_smoke.py --allow-pdi-read`.
-  There is no dedicated UPDI/JTAG/debugWIRE smoke helper yet; hardware
-  validation for those protocols requires a custom/generic STK500v2/XPROG
-  client and is pending.
+  UPDI/JTAG hardware validation requires a custom/generic STK500v2/XPROG
+  client and is pending; debugWIRE has the full GDB RSP stub helper
+  `tools/avr_dw_gdbstub.py` (`--self-test` offline, `--port/--tcp/--allow-debug`
+  hardware).

@@ -227,18 +227,37 @@ TOLERANCE_DEFAULT = 0.05
 #     clock but still contains no Timer2 symbols; shield keeps Timer2 ISR
 #     (__vector_39). Both remain within the existing +5% limits
 #     (shield 63898/2350, bare 43812/1026), so no baseline update is needed.
+#   feature/debugwire-ocd-full: full debugWIRE debugger/OCD extension v1
+#     (`XPRG_CMD_DW_*` 0x20..0x2B: status record, HALT with BREAK+0x55
+#     capture, CONTINUE/STEP/RESET with bounded stop sync and serial-abort
+#     wait, word PC read/write with F0 PC+1 correction and dirty-D0 restore,
+#     RUN_TO/SET/GET_HWBP single comparator, offline D2+0x23 EXEC_INSTR,
+#     WAIT_STOP, software BREAK breakpoint primitives, running-state gating)
+#     plus EEPROM EEPM modes/page-size grouping/EEPE ready polling with
+#     timeout and legacy delay fallback (DW_EEPROM_PAGE_SIZE 0x17,
+#     DW_EEPROM_MODE 0x1F, DW_EEPROM_READY_TIMEOUT_MS 0xE7). Actual sizes:
+#     shield 65568 B flash / 2255 B RAM (+3358/+11 over the prior clock-out
+#     actual 62210/2244; +4712/+16 over baseline 60856/2239) and bare 46138 B
+#     flash / 992 B RAM (+3358/+11 over 42780/981; +4412/+14 over baseline
+#     41726/978). Old +5% limits (63898/2350 and 43812/1026) were exceeded, so
+#     this explicit baseline update is required: baselines set to 65568 / 2255
+#     (shield) and 46138 / 992 (bare); new +5% limits
+#     int(65568*1.05)=68846 B flash / int(2255*1.05)=2367 B RAM (shield) and
+#     int(46138*1.05)=48444 B flash / int(992*1.05)=1041 B RAM (bare). The GDB
+#     RSP stub is host-side Python (tools/avr_dw_gdbstub.py) and adds no
+#     firmware size.
 ENVS = {
     "shield": {
-        "baseline_flash": 60856,  # final combined baseline (see BASELINE_HISTORY)
-        "baseline_ram": 2239,  # final combined baseline (see BASELINE_HISTORY)
+        "baseline_flash": 65568,  # feature/debugwire-ocd-full (see BASELINE_HISTORY)
+        "baseline_ram": 2255,  # feature/debugwire-ocd-full (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 41726,  # final combined baseline (see BASELINE_HISTORY)
-        "baseline_ram": 978,  # final combined baseline (see BASELINE_HISTORY)
+        "baseline_flash": 46138,  # feature/debugwire-ocd-full (see BASELINE_HISTORY)
+        "baseline_ram": 992,  # feature/debugwire-ocd-full (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [

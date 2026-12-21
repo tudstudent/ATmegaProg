@@ -58,21 +58,25 @@ translator or BSS138 shifter) — wiring, not a protocol limitation. JTAG is sup
 frames carrying the PDI byte protocol) and classic AVR (variant 1,
 ATmega128-style virtual page registers); see
 [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md). debugWIRE is
-implemented as XPROG mode 4 (host-tested only) with signature/ID, CPU
-register/SRAM access, flash page erase/program/read and EEPROM read/write; it
-requires the DWEN fuse programmed and lock bits clear, an external 10-20 kOhm
-pull-up on the target RESET/dW pin to target VDD with no capacitor or external
-reset source, and external target VCC (the firmware never drives VCC and never
-drives the dW pin high). debugWIRE is an on-chip debug interface on AVR
-silicon, but this firmware implements only the programming/NVM-access subset
-(no debugger/GDB/run/step/breakpoints); its protocol has no direct
-fuse/lock/user-signature/chip-erase commands, so `LEAVE` sends `0x06` to
-restore RESET/ISP (the DWEN fuse remains programmed until cleared over ISP and
-the target power-cycled). EEPROM is currently written byte-at-a-time (page
-write/ready modes are not implemented yet; implementation scope, not a
-debugWIRE impossibility). Classic AVR JTAG likewise implements only the
-programming subset (no boundary scan/OCD). Hardware/electrical requirements for
-the direct-wire setups:
+implemented as XPROG mode 4 (host-tested only) with the complete debugWIRE
+programming/OCD surface: signature/ID, CPU registers/SREG/SP/PC, SRAM, flash
+page erase/program/read (RMW partial pages, >64 KiB RAMPZ/ELPM), EEPROM EEPM
+modes/ready polling/page grouping, and debugger control (halt/continue/step/
+reset, PC read/write, offline instruction, one hardware comparator, software
+BREAK breakpoints via flash, WAIT_STOP) through the `DW_*` vendor extension
+(v1), plus the host GDB RSP stub `tools/avr_dw_gdbstub.py`. It requires the
+DWEN fuse programmed and lock bits clear, an external 10-20 kOhm pull-up on
+the target RESET/dW pin to target VDD with no capacitor or external reset
+source, and external target VCC (the firmware never drives VCC and never
+drives the dW pin high). Its protocol has no direct fuse/lock/user-signature/
+chip-erase commands, so `LEAVE` sends `0x06` to restore RESET/ISP (the DWEN
+fuse remains programmed until cleared over ISP and the target power-cycled).
+Genuine classic-AVR limits: one comparator only for run-to/single-step (user
+breakpoints are flash BREAK opcodes), and no CPU-accessible EEPROM page
+buffer (EEPROM page programming is a parallel/SPI/JTAG programming-interface
+feature). Classic AVR JTAG likewise implements only the programming subset
+(no boundary scan/OCD). Hardware/electrical requirements for the direct-wire
+setups:
 
 - Classic AVR ISP/HVPP/HVSP targets require **external target VCC** on bare
   (5 V for classic AVR/HVSP parts; XMEGA is 3.3 V only). The bare `VCC`/`GND`
@@ -355,7 +359,10 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md).
 - **debugWIRE** uses XPROG mode `4` (`XPRG_MODE_DEBUGWIRE`) with host-supplied
   per-part `DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/`DW_EEPROM_REGS`/`DW_SPM_PC`
-  parameters; see [`docs/protocol-reference.md`](docs/protocol-reference.md)
+  (plus `DW_RAMPZ_ADDR`, `DW_EEPROM_PAGE_SIZE`, `DW_EEPROM_MODE`,
+  `DW_EEPROM_READY_TIMEOUT_MS`) parameters and the `DW_*` debugger commands
+  0x20–0x2B; the GDB stub is `tools/avr_dw_gdbstub.py`. See
+  [`docs/protocol-reference.md`](docs/protocol-reference.md)
   and the wiring notes in
   [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
   / [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
@@ -367,9 +374,10 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   programmer type). Generic upstream support for STK600 protocol over serial STK500v2 framing
   is proposed in [avrdudes/avrdude PR #2260](https://github.com/avrdudes/avrdude/pull/2260)
   (pending, not yet merged). Use the Python read-only `tools/xprog_pdi_smoke.py`
-  path for PDI; UPDI, JTAG and debugWIRE hardware checks need a custom
-  STK500v2/XPROG client until dedicated helpers are added. Details and the
-  source references are in
+  path for PDI; UPDI/JTAG hardware checks need a custom STK500v2/XPROG client;
+  debugWIRE has the full GDB RSP stub helper `tools/avr_dw_gdbstub.py`
+  (`--self-test` offline, `--port/--tcp/--allow-debug` for hardware). Details
+  and the source references are in
   [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md)
   and [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
 

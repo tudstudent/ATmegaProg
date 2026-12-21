@@ -91,4 +91,7 @@ void sessionInitDefaults(Session& s) {
   s.dwRampzAddr = 0;  // 64 KiB-only default; >64 KiB requires RAMPZ configured
   s.dwSpmDelayMs = 5;
   s.dwEepromDelayMs = 5;
+  s.dwEepPageSize = 1;
+  s.dwEepMode = 0;
+  s.dwEepReadyTimeoutMs = 20;
 }

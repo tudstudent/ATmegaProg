@@ -587,22 +587,23 @@ D44-D49/A8), selected with XPROG `XPRG_MODE_DEBUGWIRE = 4`.
   input; it never drives D2 high, never drives VCC, and keeps other protocol
   pins released.
 - `LEAVE` sends `0x06` to restore RESET/ISP (the DWEN fuse remains programmed
-  until cleared over ISP and the part power-cycled). debugWIRE is an on-chip
-  debug interface; this firmware implements only the programming/NVM-access
-  subset (no debugger/GDB/run/step/breakpoints), and debugWIRE's protocol has
-  no fuse/lock/user-signature/chip-erase commands. Flash access uses the 16-bit
-  Z byte space (≤64 KiB) by default, extended to 24-bit RAMPZ:Z when
-  `DW_RAMPZ_ADDR` (0x14) is configured; page writes accept any
-  `1..FLPAGESIZE` bytes within one page (full aligned pages direct,
-  partial/unaligned writes via debugWIRE read-modify-write, `FLPAGESIZE`
-  ≤256 bytes); the host supplies `FLPAGESIZE` and the
-  `DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/`DW_EEPROM_REGS`/`DW_SPM_PC`/`DW_RAMPZ_ADDR`
-  SET_PARAM values; optional `DW_SPM_DELAY_MS` (0x15) / `DW_EEPROM_DELAY_MS`
-  (0x16) set the post-SPM/EEPROM delays (0..50 ms, default 5). EEPROM is
-  currently written byte-at-a-time (page-write/ready modes not implemented yet;
-  current implementation limitation, not a debugWIRE impossibility). Host tests: `test/host/fake_debugwire_target.h`, `test_debugwire_*.cpp`.
-  Stock avrdude has no serial STK500v2 debugWIRE programmer type; use a
-  custom/generic STK500v2/XPROG client. Exact protocol/parameters are in
+  until cleared over ISP and the part power-cycled). The engine implements the
+  complete classic debugWIRE programming and debugger/OCD surface: signature/ID,
+  registers/SRAM/flash/EEPROM, debug commands `DW_*` 0x20–0x2B (halt/run/step/
+  reset/PC/HWBP/offline instruction/WAIT_STOP), software BREAK breakpoints via
+  flash, one hardware comparator, and EEPROM EEPM modes/page grouping/EEPE ready
+  polling (`DW_EEPROM_PAGE_SIZE` 0x17, `DW_EEPROM_MODE` 0x1F,
+  `DW_EEPROM_READY_TIMEOUT_MS` 0xE7); classic AVR CPU EEPROM has no page buffer
+  (parallel/SPI/JTAG programming only) and debugWIRE has no fuse/lock/user-
+  signature/chip-erase commands. Flash access uses the 16-bit Z byte space
+  (≤64 KiB) by default, extended to 24-bit RAMPZ:Z when `DW_RAMPZ_ADDR` (0x14)
+  is configured; page writes accept any `1..FLPAGESIZE` bytes within one page
+  (full aligned pages direct, partial/unaligned writes via debugWIRE read-
+  modify-write, `FLPAGESIZE` ≤256 bytes); host supplies register addresses/SPM
+  PC/delays. Host tests: `test/host/fake_debugwire_target.h`,
+  `test_debugwire_*.cpp`; GDB stub helper `tools/avr_dw_gdbstub.py`. Stock
+  avrdude has no serial STK500v2 debugWIRE programmer type; use a custom/generic
+  STK500v2/XPROG client or the GDB stub. Exact protocol/parameters are in
   [`../protocol-reference.md`](../protocol-reference.md).
 
 ## 4. HVSP direct header (wiring presets 12 / 13)

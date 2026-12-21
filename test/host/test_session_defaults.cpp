@@ -55,6 +55,13 @@ TEST_CASE(session_defaults_parameter_values) {
   CHECK_EQ((int)s.xprogTpiUsartBaudKhz, 1000);
   CHECK_EQ((int)s.dwSpmDelayMs, 5);
   CHECK_EQ((int)s.dwEepromDelayMs, 5);
+  CHECK_EQ((int)s.dwEepPageSize, 1);
+  CHECK_EQ((int)s.dwEepMode, 0);
+  CHECK_EQ((int)s.dwEepReadyTimeoutMs, 20);
+  CHECK_EQ((int)s.dwPc, 0);
+  CHECK_EQ((int)s.dwHwbp, 0);
+  CHECK_EQ((int)s.dwState, 0);
+  CHECK_EQ((int)s.dwStopCause, 0);
 }
 
 TEST_CASE(session_defaults_state_flags) {
@@ -165,6 +172,13 @@ TEST_CASE(session_defaults_all_bytes_zero_then_defaults) {
   CHECK_EQ((int)s.xprogTpiUsartBaudKhz, 1000);
   CHECK_EQ((int)s.dwSpmDelayMs, 5);
   CHECK_EQ((int)s.dwEepromDelayMs, 5);
+  CHECK_EQ((int)s.dwEepPageSize, 1);
+  CHECK_EQ((int)s.dwEepMode, 0);
+  CHECK_EQ((int)s.dwEepReadyTimeoutMs, 20);
+  CHECK_EQ((int)s.dwPc, 0);
+  CHECK_EQ((int)s.dwHwbp, 0);
+  CHECK_EQ((int)s.dwState, 0);
+  CHECK_EQ((int)s.dwStopCause, 0);
 }
 
 TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {

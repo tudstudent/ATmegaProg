@@ -46,6 +46,10 @@ class FakeDebugWireTarget {
 
   // ---- configuration ----
   void setBitUs(uint8_t bitUs) { bitUs_ = bitUs; }
+  // EEPROM busy/ready model: each EEPE trigger stays busy for busyUs of
+  // virtual time (0 = ready immediately); stuckBusy never clears EEPE.
+  void setEepromBusyUs(uint32_t busyUs) { eepromBusyUs_ = busyUs; }
+  void setEepromStuckBusy(bool v) { eepromStuckBusy_ = v; }
   void setSignature(uint8_t s0, uint8_t s1, uint8_t s2) {
     sig_[0] = s0; sig_[1] = s1; sig_[2] = s2;
   }
@@ -100,6 +104,9 @@ class FakeDebugWireTarget {
   }
   uint8_t reg(uint8_t i) const { return i < 32 ? regs_[i] : 0; }
   uint16_t pc() const { return pc_; }
+  uint16_t hwbp() const { return bp_; }
+  bool running() const { return running_; }
+  uint8_t stopCause() const { return stopCause_; }
   uint8_t rampz() const { return rampz_; }
 
   // ---- observations ----
@@ -187,6 +194,7 @@ class FakeDebugWireTarget {
   }
   void onTime(uint64_t now) {
     processHostTime(now);
+    simulateRun(now);
     updateExternal(now);
   }
 
@@ -321,6 +329,20 @@ class FakeDebugWireTarget {
     if (!debugWireActive_) return;
     breakCount_++;
     if (neverRespond_) return;
+    if (running_) {  // host BREAK stops a running CPU: target sends BREAK+0x55
+      running_ = false;
+      afterStop_ = true;
+      stopCause_ = 0;
+      if (wrongSync_) {
+        std::vector<uint8_t> bad;
+        bad.push_back(0xAA);
+        queueResponseBytes(bad, now);
+      } else {
+        queueBreakAndSync(now);
+      }
+      return;
+    }
+    afterStop_ = true;
     if (wrongSync_) {
       std::vector<uint8_t> bad;
       bad.push_back(0xAA);
@@ -344,13 +366,78 @@ class FakeDebugWireTarget {
     std::map<uint16_t, uint8_t>::const_iterator it = eeprom_.find(a);
     return it == eeprom_.end() ? 0xFF : it->second;
   }
-  void handleEecr(uint8_t v) {
+  bool eepromBusy(uint64_t nowUs) const {
+    if (eepromStuckBusy_) return true;
+    return eepromBusyUs_ != 0 && nowUs < eepromReadyAtUs_;
+  }
+  uint8_t eecrRead(uint64_t nowUs) const {
+    uint8_t v = (uint8_t)(eecrValue_ & ~0x06u);
+    if (eepromBusy(nowUs)) v |= 0x02u;
+    if (eempeLatched_) v |= 0x04u;
+    return v;
+  }
+  void handleEecr(uint8_t v, uint64_t nowUs) {
     if (v & 0x04) eempeLatched_ = true;
     if (v & 0x02) {
       if (!eempeLatched_) eepromMissingEempe_++;
-      eeprom_[eeAddr_] = eedr_;
+      const uint8_t mode = (uint8_t)((v >> 4) & 0x03u);
+      if (mode == 0) {  // EEPM=00 atomic erase+write
+        eeprom_[eeAddr_] = eedr_;
+      } else if (mode == 1) {  // EEPM=01 erase only
+        eeprom_[eeAddr_] = 0xFF;
+      } else if (mode == 2) {  // EEPM=10 write only (bits only 1->0)
+        eeprom_[eeAddr_] = (uint8_t)(readEepromByte(eeAddr_) & eedr_);
+      }  // EEPM=11 reserved/flush: no array change
       eepromWriteCount_++;
       eempeLatched_ = false;
+      eecrValue_ = (uint8_t)(v & ~0x02u);
+      if (eepromBusyUs_ != 0) eepromReadyAtUs_ = nowUs + eepromBusyUs_;
+    } else {
+      eecrValue_ = v;
+    }
+  }
+  uint16_t flashWord(uint16_t pc) const {
+    const uint32_t a = (uint32_t)pc * 2u;
+    return (uint16_t)(readFlashByte(a) | ((uint16_t)readFlashByte(a + 1) << 8));
+  }
+  bool stepFromFlash(uint64_t now) {
+    const uint16_t w = flashWord(pc_);
+    if (w == 0x9598) return false;  // BREAK: stop at this PC
+    if (w == 0x0000) { pc_++; return true; }  // NOP
+    if ((w & 0xF000u) == 0xC000u) {  // RJMP k
+      int16_t k = (int16_t)(w & 0x0FFFu);
+      if (k & 0x0800) k = (int16_t)(k | (int16_t)0xF000);
+      pc_ = (uint16_t)(pc_ + 1 + k);
+      return true;
+    }
+    executeInstruction(w, now);
+    return true;
+  }
+  void stopRun(uint8_t cause, uint64_t now) {
+    running_ = false;
+    afterStop_ = true;
+    stopCause_ = cause;
+    queueBreakAndSync(now);
+  }
+  void simulateRun(uint64_t now) {
+    if (!running_ || !debugWireActive_) return;
+    if (runLastUs_ == 0 || now < runLastUs_) {
+      runLastUs_ = now;
+      return;
+    }
+    uint64_t budget = now - runLastUs_;
+    runLastUs_ = now;
+    if (budget > 512) budget = 512;  // bounded work per virtual-time step
+    while (running_ && budget > 0) {
+      if ((execConfig_ & 0x01u) && pc_ == bp_) {
+        stopRun(2, now);  // hardware comparator match
+        return;
+      }
+      if (!stepFromFlash(now)) {
+        stopRun(1, now);  // software BREAK opcode
+        return;
+      }
+      budget--;
     }
   }
   void handleSpm() {
@@ -425,12 +512,24 @@ class FakeDebugWireTarget {
       } else if (a == eedrAddr_) {
         regs_[d] = readEepromByte(eeAddr_);
       } else if (a == eecr_) {
-        regs_[d] = eecrValue_;
+        regs_[d] = eecrRead(now);
       } else if (rampzAddr_ != 0 && a == rampzAddr_) {
         regs_[d] = rampz_;
       } else {
         regs_[d] = 0;
       }
+      return;
+    }
+    if (w == 0x0000) {  // NOP executes and advances PC (offline D2/0x23)
+      pc_ = (uint16_t)(pc_ + 1);
+      afterStop_ = true;
+      return;
+    }
+    if ((w & 0xF000) == 0xC000) {  // RJMP k
+      int16_t k = (int16_t)(w & 0x0FFF);
+      if (k & 0x0800) k = (int16_t)(k | (int16_t)0xF000);
+      pc_ = (uint16_t)(pc_ + 1 + k);
+      afterStop_ = true;
       return;
     }
     if ((w & 0xF800) == 0xB800) {  // OUT A, Rr
@@ -449,8 +548,7 @@ class FakeDebugWireTarget {
       } else if (a == eedrAddr_) {
         eedr_ = regs_[r];
       } else if (a == eecr_) {
-        eecrValue_ = regs_[r];
-        handleEecr(regs_[r]);
+        handleEecr(regs_[r], now);
       } else if (rampzAddr_ != 0 && a == rampzAddr_) {
         rampz_ = regs_[r];
         rampzWriteCount_++;
@@ -469,6 +567,11 @@ class FakeDebugWireTarget {
     expectDataCount_ = 0;
     expectDwdrInReg_ = -1;
     dataKind_ = DK_NONE;
+    running_ = false;
+    afterStop_ = false;
+    stopCause_ = 0;
+    execConfig_ = 0x60;
+    runLastUs_ = 0;
     tx_.clear();
     txEnd_ = 0;
   }
@@ -506,9 +609,16 @@ class FakeDebugWireTarget {
       case S_D_LO: {
         pendingDVal_ |= b;
         const uint8_t reg = pendingDReg_;
-        if (reg == 0) { pc_ = pendingDVal_; d0_ = pendingDVal_; }
-        else if (reg == 1) { bp_ = pendingDVal_; d1_ = pendingDVal_; }
-        else if (reg == 2) instr_ = pendingDVal_;
+        if (reg == 0) {
+          pc_ = pendingDVal_;
+          d0_ = pendingDVal_;
+          afterStop_ = false;  // D0 write sets PC directly (dwtk SetPC)
+        } else if (reg == 1) {
+          bp_ = pendingDVal_;
+          d1_ = pendingDVal_;
+        } else if (reg == 2) {
+          instr_ = pendingDVal_;
+        }
         st_ = S_CMD;
         return;
       }
@@ -534,11 +644,63 @@ class FakeDebugWireTarget {
         queueResponseBytes(rsp, now);
         return;
       }
-      case 0xF0: {
+      case 0xF0: {  // read PC: PC+1 after a break/stop, else raw word PC
+        const uint16_t raw = (uint16_t)(pc_ + (afterStop_ ? 1u : 0u));
+        afterStop_ = false;
         std::vector<uint8_t> rsp;
-        rsp.push_back((uint8_t)(pc_ >> 8));
-        rsp.push_back((uint8_t)pc_);
+        rsp.push_back((uint8_t)(raw >> 8));
+        rsp.push_back((uint8_t)raw);
         queueResponseBytes(rsp, now);
+        return;
+      }
+      case 0xF1: {  // read hardware breakpoint register D1
+        std::vector<uint8_t> rsp;
+        rsp.push_back((uint8_t)(bp_ >> 8));
+        rsp.push_back((uint8_t)bp_);
+        queueResponseBytes(rsp, now);
+        return;
+      }
+      case 0x07: {  // target reset: PC=0, stop, send BREAK+0x55
+        pc_ = 0;
+        running_ = false;
+        afterStop_ = true;
+        stopCause_ = 3;
+        queueBreakAndSync(now);
+        return;
+      }
+      case 0x40:
+      case 0x41:
+      case 0x60:
+      case 0x61:
+        execConfig_ = b;
+        return;
+      case 0x30: {  // GO: resume execution (with optional hardware comparator)
+        if (running_) return;
+        afterStop_ = false;
+        stopCause_ = 0;
+        if ((execConfig_ & 0x01u) && pc_ == bp_) {
+          stopRun(2, now);
+          return;
+        }
+        if (flashWord(pc_) == 0x9598) {
+          stopRun(1, now);
+          return;
+        }
+        running_ = true;
+        runLastUs_ = now;
+        return;
+      }
+      case 0x31: {  // single-step CPU at PC, then BREAK+0x55
+        if (running_) return;
+        if (flashWord(pc_) == 0x9598) {
+          stopCause_ = 1;
+        } else {
+          stepFromFlash(now);
+          stopCause_ = 0;
+        }
+        afterStop_ = true;
+        running_ = false;
+        queueBreakAndSync(now);
         return;
       }
       case 0xC2:
@@ -585,9 +747,11 @@ class FakeDebugWireTarget {
       case 0x33: {
         const uint8_t cmd = b;
         executeInstruction(instr_, now);
+        afterStop_ = true;  // offline D2 instruction advances PC (F0=PC+1)
         if (cmd == 0x33) {
           sync33Count_++;
           queueBreakAndSync(now);
+          afterStop_ = true;
         }
         return;
       }
@@ -634,6 +798,14 @@ class FakeDebugWireTarget {
   uint8_t eecrValue_ = 0;
   uint8_t spmcsr_ = 0;
   bool eempeLatched_ = false;
+  uint32_t eepromBusyUs_ = 0;
+  bool eepromStuckBusy_ = false;
+  uint64_t eepromReadyAtUs_ = 0;
+  bool afterStop_ = false;
+  bool running_ = false;
+  uint8_t stopCause_ = 0;
+  uint8_t execConfig_ = 0x60;
+  uint64_t runLastUs_ = 0;
   std::map<uint32_t, uint8_t> flash_;
   std::map<uint32_t, uint16_t> pageBuf_;
   std::map<uint16_t, uint8_t> eeprom_;
