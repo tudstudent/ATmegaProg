@@ -13,6 +13,7 @@
 #include "../V2commands.h"
 #include "../hal/hal.h"
 #include "../programmer/session.h"
+#include "../frontends/frontend.h"
 #include "updi.h"
 #include "updi_nvm.h"
 
@@ -394,6 +395,7 @@ void enterCleanup(Session& s) {
   s.xprogUpdiNvmVer = 0xFF;
   s.xprogUpdiFlags &= ~XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER;
   updiPinsLeave();
+  updiReleaseHv(s);
 }
 
 uint8_t chipEraseUnlock(Session& s) {
@@ -441,9 +443,24 @@ uint8_t updiEnter(Session& s) {
   s.xprogUpdiNvmVer = 0xFF;
   const bool chipEraseToEnter =
       (s.xprogUpdiFlags & XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER) != 0;
-  s.xprogUpdiFlags &= ~XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER;
+  const bool hvActivate =
+      (s.xprogUpdiFlags & XPROG_UPDI_FLAG_12V_ACTIVATION) != 0;
+  s.xprogUpdiFlags &= ~(XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER |
+                        XPROG_UPDI_FLAG_12V_ACTIVATION);
 
   updiPinsEnter();
+  if (hvActivate) {
+    // Microchip UPDI 12 V override: after POR is released, pulse the
+    // UPDI/RESET line to 12 V for 100 us..1 ms, then tri-state. UPDI stays
+    // in reset until the line is driven low by the debugger (the BREAK /
+    // enable sequence below). External HV-UPDI protection adapter required.
+    s.xprogUpdiFlags |= XPROG_UPDI_FLAG_12V_USED;
+    if (!frontendUpdiHvPulse(s.xprogUpdiHvPulseUs)) {
+      enterCleanup(s);
+      return XPRG_ERR_FAILED;
+    }
+    halDelayMs(1);  // line settle after 12 V pulse / tri-state
+  }
   updiSendBreak(s);
   uint8_t err = updiLinkInit(s);
   if (err != XPRG_ERR_OK) {
@@ -515,9 +532,11 @@ void updiLeave(Session& s) {
     updiStcs(s, 0x03, kUpdiCtrlBDisable);  // CS CTRLB: UPDIDIS|CCDETDIS
     updiPinsLeave();
   }
+  updiReleaseHv(s);
   s.progMode = STK_PROGMODE_NONE;
   s.xprogUpdiNvmVer = 0xFF;
   s.xprogUpdiFlags &= ~(XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER |
+                        XPROG_UPDI_FLAG_12V_ACTIVATION |
                         XPROG_UPDI_FLAG_ADDR24);
 }
 

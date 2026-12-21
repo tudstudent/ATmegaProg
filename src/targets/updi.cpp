@@ -167,6 +167,13 @@ void updiPinsLeave() {
   zifWrite(XPROG_PIN_GND, false);
 }
 
+void updiReleaseHv(Session& s) {
+  if ((s.xprogUpdiFlags & XPROG_UPDI_FLAG_12V_USED) != 0) {
+    frontendUpdiHvRelease();
+    s.xprogUpdiFlags &= (uint8_t)~XPROG_UPDI_FLAG_12V_USED;
+  }
+}
+
 void updiSendBreak(Session& s) {
   const uint8_t bitUs = s.xprogUpdiBitUs;
   driveLow();

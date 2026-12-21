@@ -86,17 +86,41 @@ TEST_CASE(updi_set_param_storage_and_validation) {
   expectXprog(out, 0x32, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
   CHECK_EQ((int)s.xprogEepPageSize, 64);
 
-  // 12 V UPDI activation is not wired to the XPROG DATA pin: rejected with
-  // ILLEGAL_PARAM; requesting 0 is accepted as a no-op.
+  // 12 V UPDI activation one-shot flag: 1 arms, 0 clears, others rejected.
   out = testutil::send(
       s, 0x33, param8Body(XPRG_PARAM_12V_UPDI_ACTIVATION, 1));
-  expectXprog(out, 0x33, XPRG_CMD_SET_PARAM, XPRG_ERR_ILLEGAL_PARAM);
+  expectXprog(out, 0x33, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  CHECK((s.xprogUpdiFlags & XPROG_UPDI_FLAG_12V_ACTIVATION) != 0);
   out = testutil::send(
       s, 0x34, param8Body(XPRG_PARAM_12V_UPDI_ACTIVATION, 0));
   expectXprog(out, 0x34, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  CHECK((s.xprogUpdiFlags & XPROG_UPDI_FLAG_12V_ACTIVATION) == 0);
   out = testutil::send(
       s, 0x35, param8Body(XPRG_PARAM_12V_UPDI_ACTIVATION, 2));
   expectXprog(out, 0x35, XPRG_CMD_SET_PARAM, XPRG_ERR_ILLEGAL_PARAM);
+
+  // 12 V pulse width parameter (100..1000 us, default 500, 2-byte BE).
+  CHECK_EQ((int)s.xprogUpdiHvPulseUs, 500);
+  out = testutil::send(
+      s, 0x36, param16Body(XPRG_PARAM_UPDI_HV_PULSE_US, 1000));
+  expectXprog(out, 0x36, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogUpdiHvPulseUs, 1000);
+  out = testutil::send(
+      s, 0x37, param16Body(XPRG_PARAM_UPDI_HV_PULSE_US, 99));
+  expectXprog(out, 0x37, XPRG_CMD_SET_PARAM, XPRG_ERR_ILLEGAL_PARAM);
+  out = testutil::send(
+      s, 0x38, param16Body(XPRG_PARAM_UPDI_HV_PULSE_US, 1001));
+  expectXprog(out, 0x38, XPRG_CMD_SET_PARAM, XPRG_ERR_ILLEGAL_PARAM);
+  CHECK_EQ((int)s.xprogUpdiHvPulseUs, 1000);
+  out = testutil::send(
+      s, 0x39, param16Body(XPRG_PARAM_UPDI_HV_PULSE_US, 100));
+  expectXprog(out, 0x39, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogUpdiHvPulseUs, 100);
+  // Restore the default pulse width for any later checks in this test.
+  out = testutil::send(
+      s, 0x3A, param16Body(XPRG_PARAM_UPDI_HV_PULSE_US, 500));
+  expectXprog(out, 0x3A, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogUpdiHvPulseUs, 500);
 
   // One-shot chip-erase-to-enter flag.
   out = testutil::send(

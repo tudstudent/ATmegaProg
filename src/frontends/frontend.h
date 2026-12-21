@@ -53,6 +53,17 @@ void frontendResetLow(uint8_t resetPin, bool active);
 void frontendHvOn(uint8_t hvppPin);
 void frontendHvOff();
 bool frontendHvFault();
+/*
+  UPDI 12 V high-voltage activation pulse (Microchip UPDI 12 V override):
+  pulse the 12 V switch/reset-driver path wired to the target UPDI/RESET line
+  for pulseUs (100..1000 us), then release/tri-state the HV output. Returns
+  false if the shield VPP_CSENSE fault input trips; bare always returns true.
+  Requires the external HV-UPDI protection adapter documented in
+  docs/hardware/xprog_adapter.md / bare_all_protocols_wiring.md.
+*/
+bool frontendUpdiHvPulse(uint16_t pulseUs);
+/* Release the shared HV-UPDI pulse path to high-Z/safe state (HV off). */
+void frontendUpdiHvRelease();
 void frontendDisconnect();
 // Optional dedicated target-VCC switch (bare ATMEGAPROG_BARE_VCC_SWITCH=1).
 // No-op when the frontend has no such switch.

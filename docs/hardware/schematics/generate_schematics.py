@@ -533,7 +533,7 @@ def draw_updi():
         "target drives responses/ACK on the same wire.",
         "Add external pull-up 4.7 k\u03a9 to target VDD.",
         "Use short leads and common ground.",
-        "Never apply 12 V to DATA in this wiring.",
+        "HV-UPDI 12 V pulse uses a separate HV route/adapter (see updi_hv_wiring);",
     ])
     resistor(svg, 700, 370, 500, "4.7 k\u03a9 pull-up")
     svg.line(700, 370, 720, 370, "#111111", 2)
@@ -551,10 +551,67 @@ def draw_updi():
     finish("updi_wiring", svg, "UPDI", [
         "Bare: connect D42 (XPROG DATA) to target UPDI/RESET, add an external pull-up (e.g. 4.7 k\u03a9) to target VDD, and supply target VCC externally (5 V or 3.3 V per part) with common ground; D41/D43 stay inputs.",
         "Shield: wire XPROG adapter DATA pin 3 and GND pin 40; pin 1 (VCC) is kept input/high-Z and is never driven for UPDI. CLK/RESET pins are unused.",
-        "UPDI is open-drain single-wire. For 3.3 V-class parts use a bidirectional level-safe adapter because bare/shield Mega I/O is 5 V; never drive the UPDI line high push-pull.",
+        "UPDI is open-drain single-wire. For 3.3 V-class parts use a bidirectional level-safe adapter (e.g. TXS0108E or BSS138 pass-MOSFET shifter) because Mega 2560 I/O is 5 V only; this is user wiring, not a protocol limitation. Never drive the UPDI line high push-pull.",
         "The firmware uses an 8E2 UPDI PHY defaulting to ~100 kbaud (10 us bit time, selectable 4..100 us via XPRG_PARAM_UPDI_BIT_US 0xE3) and supports SIB NVM versions 0 and 2-6 (flash/EEPROM/user row/fuses/lockbits, DATA/SIB reads, chip/page/EEPROM/user-row erase, software chip-erase-to-enter unlock).",
-        "Native UPDI NVMCTRL has no CRC or section-erase command; the firmware emulates CRC (CRC-16/CCITT-FALSE over UPDI reads) and APP/BOOT section erase (per-page NVM erases) using host-supplied section geometry (XPRG 0x18..0x1D). CONFIG erase remains unsupported (no UPDI CONFIG section); 12 V HV-UPDI activation is not implemented (XPRG_PARAM_12V_UPDI_ACTIVATION=1 is rejected). A fuse-disabled UPDI part needs a separate external HV-UPDI programmer; never connect 12 V to D42.",
+        "Native UPDI NVMCTRL has no CRC or section-erase command; the firmware emulates CRC (CRC-16/CCITT-FALSE over UPDI reads) and APP/BOOT section erase (per-page NVM erases) using host-supplied section geometry (XPRG 0x18..0x1D). CONFIG erase remains unsupported (no UPDI CONFIG section). 12 V HV-UPDI activation is implemented via XPRG_PARAM_12V_UPDI_ACTIVATION (0x07) = 1 and an external protection adapter shown in updi_hv_wiring.svg; never connect 12 V directly to D42.",
         "Reference: docs/hardware/xprog_adapter.md, docs/hardware/bare_all_protocols_wiring.md \u00a73, docs/protocol-reference.md. Host-tested only; hardware bring-up pending.",
+    ])
+
+
+def draw_updi_hv():
+    svg = Svg("UPDI 12 V HV activation \u2014 external pulse/protection adapter",
+              "Shield 4053 route to ZIF pin 4 (XPROG_RESET) or bare D39/D40 HVPP_Reset driver -> R_HV -> target UPDI/RESET; UPDI DATA through R_DATA + 5.1 V clamp")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 HV-UPDI PULSE SOURCE", ["Mega pin", "Signal / net", "Notes"], [
+        ("ZIF pin 4 / PF4 (shield)", "HV_PULSE", "4053 12 V route (HV_apply(4)); max 1 ms"),
+        ("D39/D40 driver (bare)", "HV_PULSE", "HVPP_Reset output; sink off -> 12 V -> high-Z"),
+        ("D42 / ZIF pin 3", "UPDI_DATA", "normal open-drain UPDI data"),
+        ("VPP_CSENSE D2 (shield)", "fault sense", "aborts pulse on fault; bare none"),
+        ("GND", "GND (common)", "board + target ground"),
+    ], [0.30, 0.28, 0.42])
+    connector(svg, 1035, 140, 520, "TARGET \u2014 UPDI DEVICE", ["Target pin", "Net / connect", "Notes"], [
+        ("UPDI (often shared RESET)", "UPDI_NODE", "12 V override pulse then UPDI"),
+        ("VCC / AVCC", "VDD_TGT", "external 5 V or 3.3 V per part"),
+        ("GND", "GND", "common ground"),
+    ], [0.33, 0.26, 0.41])
+    # HV path: HV_PULSE -> R_HV -> UPDI_NODE
+    net_tag(svg, 610, 270, "HV_PULSE (12 V)")
+    svg.line(770, 270, 790, 270, "#111111", 2)
+    hres(svg, 790, 890, 270, "R_HV 100 \u03a9")
+    svg.line(890, 270, 960, 270, "#111111", 2)
+    svg.line(960, 260, 960, 520, "#111111", 2)
+    # pull-up R_PU from UPDI_NODE to VDD_TGT
+    resistor(svg, 760, 320, 430, "4.7-10 k\u03a9 pull-up")
+    svg.line(760, 430, 760, 520, "#111111", 2)
+    net_tag(svg, 700, 310, "VDD_TGT")
+    # DATA path: UPDI_DATA -> R_DATA -> node with 5.1V zener to GND -> UPDI_NODE
+    net_tag(svg, 610, 470, "UPDI_DATA (Mega)")
+    svg.line(770, 470, 790, 470, "#111111", 2)
+    hres(svg, 790, 890, 470, "R_DATA 1 k\u03a9")
+    svg.line(890, 470, 960, 470, "#111111", 2)
+    svg.circle(960, 470, 3.5, "#111111", "#111111", 1)
+    # clamp at Mega side of R_DATA
+    svg.circle(800, 470, 3.5, "#1d4e89", "#1d4e89", 1)
+    svg.line(800, 470, 800, 590, "#1d4e89", 2)
+    svg.text(812, 585, "D_Z 5.1 V clamp (cathode to line, anode GND)", 10.5, fill="#1d4e89")
+    svg.line(800, 590, 960, 590, "#1d4e89", 1)
+    ground(svg, 800, 600, "GND")
+    net_tag(svg, 760, 520, "UPDI_NODE")
+    block(svg, 610, 640, 380, "3.3 V TARGET LEVEL SHIFT (user wiring)", [
+        "Mega 2560 I/O is 5 V only. For 3.3 V-class",
+        "UPDI parts use a TXS0108E (or equivalent",
+        "auto-direction/level-safe adapter) between",
+        "Mega side and target; power it from target",
+        "3.3 V VDD and keep the HV pulse path rated.",
+        "This is wiring, not a 2560 protocol limit.",
+    ], fill="#f5f5ff", stroke="#444488")
+    supply(svg, 610, 760, 380, 40, "+5 V / +3.3 V", "External target VDD; POR must be released before the 12 V pulse.")
+    finish("updi_hv_wiring", svg, "UPDI HV", [
+        "Software: SET_PARAM XPRG_PARAM_12V_UPDI_ACTIVATION (0x07)=1 arms a one-shot HV pulse for the next UPDI ENTER (0 clears, >1 ILLEGAL_PARAM); XPRG_PARAM_UPDI_HV_PULSE_US (0x1E, 2-byte BE, 100..1000 us, default 500).",
+        "Microchip UPDI 12 V override: reset recommended, target VDD present and POR released before the pulse; pulse 100 us..1 ms, then tri-state; UPDI stays in reset until the line is driven low (normal BREAK/SYNCH flow follows).",
+        "Shield: 12 V is routed by the stock 4053 only to ZIF logical pin 4 (XPROG_RESET) and checked against VPP_CSENSE. Adapter: pin 4 -> R_HV 100 \u03a9 -> target UPDI node; pin 3 -> R_DATA 1 k\u03a9 -> node; 5.1 V clamp at pin 3; pull-up 4.7-10 k\u03a9 to target VDD. Never apply 12 V directly to pin 3.",
+        "Bare: reuse the all-MOSFET D39/D40 reset driver output (HVPP_Reset, R4=100 \u03a9). Firmware turns sink off, applies 12 V for the pulse, then leaves D39=D40=0 (high-Z); connect output -> R_HV 100 \u03a9 -> UPDI node, D42 -> R_DATA 1 k\u03a9 -> node, 5.1 V clamp at D42, pull-up 4.7-10 k\u03a9. Never connect 12 V to D42.",
+        "3.3 V-class targets: Mega 2560 is 5 V-only; add a TXS0108E-like level-safe adapter (or BSS138/74LVC1T45 equivalent) powered from target VDD. This is external circuit/wiring, not a protocol limitation; verify clamp/level protection before power-on.",
+        "Host-tested only (virtual-time pulse width, 4053 route, D39/D40 dead-time/high-Z, fault abort, one-shot flag); hardware bring-up pending. See docs/hardware/xprog_adapter.md and docs/hardware/bare_all_protocols_wiring.md.",
     ])
 
 
@@ -813,6 +870,7 @@ def main():
         ("pdi_wiring", draw_pdi),
         ("pdi_usart_fast_path", draw_pdi_usart),
         ("updi_wiring", draw_updi),
+        ("updi_hv_wiring", draw_updi_hv),
         ("jtag_wiring", draw_jtag),
         ("debugwire_wiring", draw_debugwire),
     ]

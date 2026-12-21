@@ -153,7 +153,7 @@
 #define XPRG_PARAM_NVMCSR_ADDR              0x04  // 1 byte (TPI I/O register)
 #define XPRG_PARAM_FLPAGESIZE               0x05  // 2 bytes big-endian (UPDI)
 #define XPRG_PARAM_NVMCMD_ADDRX             0x06  // 2 bytes big-endian UPDI NVM base
-#define XPRG_PARAM_12V_UPDI_ACTIVATION      0x07  // 1 byte UPDI HV request (rejected)
+#define XPRG_PARAM_12V_UPDI_ACTIVATION      0x07  // 1 byte UPDI 12 V HV activation one-shot flag (0/1)
 #define XPRG_PARAM_CHIP_ERASE_TO_ENTER      0x08  // 1 byte UPDI unlock-on-enter flag
 // JTAG vendor parameters (XPRG_MODE_JTAG). VARIANT default 2 = XMEGA (the
 // standard STK600 XPROG JTAG target); classic AVR JTAG hosts send 1.
@@ -187,6 +187,7 @@
 #define XPRG_PARAM_UPDI_BOOT_SIZE           0x1B  // 4-byte BE BOOT section byte size
 #define XPRG_PARAM_UPDI_FLASH_BASE          0x1C  // 4-byte BE full-flash base address
 #define XPRG_PARAM_UPDI_FLASH_SIZE          0x1D  // 4-byte BE full-flash byte size
+#define XPRG_PARAM_UPDI_HV_PULSE_US         0x1E  // 2-byte BE 12 V HV-UPDI pulse width us (100..1000, default 500)
 // Vendor runtime transport-timing parameters.
 #define XPRG_PARAM_PDI_USART                0xE0  // vendor 1-byte: 0=bit-bang PDI, 1=USART3 fast path
 #define XPRG_PARAM_PDI_BIT_US               0xE1  // vendor 1-byte: PDI bit-bang half-bit delay us (1..50, default 1)

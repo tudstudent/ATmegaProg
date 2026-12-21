@@ -43,7 +43,7 @@ class FakeUsartTpiTarget {
   }
   void setMem(uint16_t address, uint8_t value) { mem_[address] = value; }
   uint8_t mem(uint16_t address) const { return mem_[address]; }
-  void setDropResponses(bool drop) { drop_ = true; }
+  void setDropResponses(bool drop) { if (drop) drop_ = true; }
   void setFramingError(bool err) { framingError_ = err; }
   bool nvmen() const { return nvmen_; }
   bool keyMatched() const { return keyMatched_; }

@@ -110,6 +110,32 @@ bool frontendHvFault() {
   return halDigitalRead(VPP_CSENSE) != 0;
 }
 
+bool frontendUpdiHvPulse(uint16_t pulseUs) {
+  // Stock shield: route the 12 V switch through the 4053 to ZIF logical pin
+  // 4 (XPROG_PIN_RESET; supported HV_apply route). The external HV-UPDI
+  // adapter couples pin 4 through R_HV/clamp protection to the target
+  // UPDI/RESET line; UPDI data stays on pin 3. Keep the Mega side of pin 4
+  // high-Z and the 12 V switch off outside the pulse.
+  HV_apply(XPROG_PIN_RESET);
+  zifMode(XPROG_PIN_RESET, HAL_INPUT);
+  halDelayUs(2);
+  halDigitalWrite(HVxP_ON_12V, HAL_LOW);   // 12 V on
+  halDelayUs(10);
+  bool fault = frontendHvFault();
+  if (!fault && pulseUs > 10) halDelayUs((uint16_t)(pulseUs - 10));
+  if (!fault && frontendHvFault()) fault = true;
+  halDigitalWrite(HVxP_ON_12V, HAL_HIGH);  // 12 V off / tri-state
+  zifMode(XPROG_PIN_RESET, HAL_INPUT);
+  halDelayUs(2);
+  return !fault;
+}
+
+void frontendUpdiHvRelease() {
+  halDigitalWrite(HVxP_ON_12V, HAL_HIGH);
+  zifMode(XPROG_PIN_RESET, HAL_INPUT);
+  halDelayUs(2);
+}
+
 void frontendDisconnect() {
   // Stock shield releases all ZIF pins via setupHVxP(false).
 }

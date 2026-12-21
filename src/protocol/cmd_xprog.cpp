@@ -82,10 +82,10 @@ uint8_t handleXprogSetParam(Session& s) {
     case XPRG_PARAM_12V_UPDI_ACTIVATION: {
       if (s.msgLength != 4) return XPRG_ERR_FAILED;
       const uint8_t value = s.msgBuffer[3];
-      if (value == 0) return XPRG_ERR_OK;
-      // The XPROG DATA pin is a logic-level single-wire UPDI line; no safe
-      // 12 V HV-UPDI switch exists on the shield/bare XPROG header.
-      return XPRG_ERR_ILLEGAL_PARAM;
+      if (value > 1) return XPRG_ERR_ILLEGAL_PARAM;
+      if (value) s.xprogUpdiFlags |= XPROG_UPDI_FLAG_12V_ACTIVATION;
+      else s.xprogUpdiFlags &= (uint8_t)~XPROG_UPDI_FLAG_12V_ACTIVATION;
+      return XPRG_ERR_OK;
     }
     case XPRG_PARAM_CHIP_ERASE_TO_ENTER: {
       if (s.msgLength != 4) return XPRG_ERR_FAILED;
@@ -273,6 +273,14 @@ uint8_t handleXprogSetParam(Session& s) {
       if (s.msgLength != 7) return XPRG_ERR_FAILED;
       s.xprogUpdiFlashSize = readBe32(&s.msgBuffer[3]);
       return XPRG_ERR_OK;
+    case XPRG_PARAM_UPDI_HV_PULSE_US: {
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      const uint16_t value = readBe16(&s.msgBuffer[3]);
+      // Microchip UPDI 12 V override recommendation: 100 us .. 1 ms.
+      if (value < 100 || value > 1000) return XPRG_ERR_ILLEGAL_PARAM;
+      s.xprogUpdiHvPulseUs = value;
+      return XPRG_ERR_OK;
+    }
     default:
       return XPRG_ERR_FAILED;
   }
