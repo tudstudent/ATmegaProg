@@ -169,6 +169,17 @@
 #define XPRG_PARAM_DW_SPM_PC                0x13  // 2 bytes big-endian word PC for SPM
 #define XPRG_PARAM_DW_SPM_DELAY_MS          0x15  // 1 byte: post-SPM delay in ms (0..50, default 5)
 #define XPRG_PARAM_DW_EEPROM_DELAY_MS       0x16  // 1 byte: debugWIRE EEPROM byte delay in ms (0..50, default 5)
+// UPDI section geometry (vendor; host supplies because the UPDI engine has no
+// per-device table). All six are 4-byte big-endian data-space values (body
+// length 7) and default to 0 (= unset). Used by firmware-emulated section
+// erase (APP/BOOT) and CRC (APP/BOOT/FLASH); validated at use before pin
+// activity.
+#define XPRG_PARAM_UPDI_APP_BASE            0x18  // 4-byte BE APP section base address
+#define XPRG_PARAM_UPDI_APP_SIZE            0x19  // 4-byte BE APP section byte size
+#define XPRG_PARAM_UPDI_BOOT_BASE           0x1A  // 4-byte BE BOOT section base address
+#define XPRG_PARAM_UPDI_BOOT_SIZE           0x1B  // 4-byte BE BOOT section byte size
+#define XPRG_PARAM_UPDI_FLASH_BASE          0x1C  // 4-byte BE full-flash base address
+#define XPRG_PARAM_UPDI_FLASH_SIZE          0x1D  // 4-byte BE full-flash byte size
 // Vendor runtime transport-timing parameters.
 #define XPRG_PARAM_PDI_USART                0xE0  // vendor 1-byte: 0=bit-bang PDI, 1=USART3 fast path
 #define XPRG_PARAM_PDI_BIT_US               0xE1  // vendor 1-byte: PDI bit-bang half-bit delay us (1..50, default 1)

@@ -70,6 +70,20 @@ bool addrFits(const Session& s, uint32_t addr, uint32_t len) {
   return len <= 0x1000000u - addr;
 }
 
+// Host-supplied section geometry must be non-empty and fit the active 16/24-
+// bit datalink. Overflow-safe: rejects bases at/above the limit before any
+// subtraction, so base+size wrapping cannot pass.
+bool geometryFits(const Session& s, uint32_t base, uint32_t size) {
+  if (size == 0) return false;
+  return addrFits(s, base, size);
+}
+
+// Section erase steps over full flash pages; accept the real UPDI-family page
+// sizes (tinyAVR 64, megaAVR 0 128, AVR-Dx 512 bytes; power-of-two 2..512).
+bool flashPageSizeValid(uint16_t ps) {
+  return ps >= 2 && ps <= 512 && (ps & (uint16_t)(ps - 1)) == 0;
+}
+
 uint8_t resetApply(Session& s) {
   updiStcs(s, kRegResetReq, kResetReqValue);
   return XPRG_ERR_OK;
@@ -257,6 +271,21 @@ uint8_t nvmEraseFlashPage(Session& s, uint32_t address) {
   err = nvmWaitReady(s);
   if (err != XPRG_ERR_OK) return err;
   return nvmClearCmd(s);
+}
+
+// Emulated APP/BOOT section erase: normal UPDI NVM page erase per flash page
+// in ascending address order; stops at the first error.
+uint8_t eraseFlashSection(Session& s, uint32_t base, uint32_t size) {
+  const uint16_t ps = s.xprogFlashPageSize;
+  if (!flashPageSizeValid(ps)) return XPRG_ERR_FAILED;
+  if (!geometryFits(s, base, size)) return XPRG_ERR_FAILED;
+  if ((base % ps) != 0 || (size % ps) != 0) return XPRG_ERR_FAILED;
+  const uint32_t end = base + size;
+  for (uint32_t addr = base; addr < end; addr += ps) {
+    const uint8_t err = nvmEraseFlashPage(s, addr);
+    if (err != XPRG_ERR_OK) return err;
+  }
+  return XPRG_ERR_OK;
 }
 
 uint8_t nvmEraseEeprom(Session& s) {
@@ -492,6 +521,66 @@ void updiLeave(Session& s) {
                         XPROG_UPDI_FLAG_ADDR24);
 }
 
+uint8_t updiCrc(Session& s, uint8_t crcType, uint8_t out[3]) {
+  if (s.progMode != STK_PROGMODE_UPDI || s.xprogUpdiNvmVer == 0xFF) {
+    return XPRG_ERR_FAILED;
+  }
+  uint32_t base = 0;
+  uint32_t size = 0;
+  switch (crcType) {
+    case XPRG_CRC_APP:
+      base = s.xprogUpdiAppBase;
+      size = s.xprogUpdiAppSize;
+      break;
+    case XPRG_CRC_BOOT:
+      base = s.xprogUpdiBootBase;
+      size = s.xprogUpdiBootSize;
+      break;
+    case XPRG_CRC_FLASH:
+      base = s.xprogUpdiFlashBase;
+      size = s.xprogUpdiFlashSize;
+      break;
+    default:
+      return XPRG_ERR_FAILED;  // strict: unknown CRC types are rejected
+  }
+  if (!geometryFits(s, base, size)) return XPRG_ERR_FAILED;
+  // Wait for the controller (bounded, read-only status poll) so a busy/error
+  // target propagates TIMEOUT/FAILED before any data-space read.
+  uint8_t err = nvmWaitReady(s);
+  if (err != XPRG_ERR_OK) return err;
+
+  // CRC-16/CCITT-FALSE: poly 0x1021, init 0xFFFF, no reflection, xorout 0
+  // (check value for ASCII "123456789" is 0x29B1). Emulated in firmware via
+  // ascending UPDI data-space reads; no NVM command/page-buffer writes.
+  uint16_t crc = 0xFFFF;
+  uint8_t buf[64];
+  const uint32_t end = base + size;  // safe: geometryFits bounds the range
+  uint32_t addr = base;
+  while (addr < end) {
+    const uint32_t left = end - addr;
+    const uint16_t chunk =
+        (left > (uint32_t)sizeof(buf)) ? (uint16_t)sizeof(buf)
+                                       : (uint16_t)left;
+    err = updiReadData(s, addr, buf, chunk);
+    if (err != XPRG_ERR_OK) return err;
+    for (uint16_t i = 0; i < chunk; i++) {
+      crc ^= (uint16_t)((uint16_t)buf[i] << 8);
+      for (uint8_t bit = 0; bit < 8; bit++) {
+        if ((crc & 0x8000u) != 0) {
+          crc = (uint16_t)((crc << 1) ^ 0x1021u);
+        } else {
+          crc = (uint16_t)(crc << 1);
+        }
+      }
+    }
+    addr += chunk;
+  }
+  out[0] = 0x00;  // bits 23:16 (CRC is 16-bit)
+  out[1] = (uint8_t)(crc & 0xFF);
+  out[2] = (uint8_t)(crc >> 8);
+  return XPRG_ERR_OK;
+}
+
 uint8_t updiErase(Session& s, uint8_t eraseType, uint32_t address) {
   if (s.progMode != STK_PROGMODE_UPDI || s.xprogUpdiNvmVer == 0xFF) {
     return XPRG_ERR_FAILED;
@@ -499,6 +588,11 @@ uint8_t updiErase(Session& s, uint8_t eraseType, uint32_t address) {
   switch (eraseType) {
     case XPRG_ERASE_CHIP:
       return nvmChipErase(s);
+    case XPRG_ERASE_APP:
+      // Emulated from host-supplied geometry; request address is ignored.
+      return eraseFlashSection(s, s.xprogUpdiAppBase, s.xprogUpdiAppSize);
+    case XPRG_ERASE_BOOT:
+      return eraseFlashSection(s, s.xprogUpdiBootBase, s.xprogUpdiBootSize);
     case XPRG_ERASE_APP_PAGE:
     case XPRG_ERASE_BOOT_PAGE:
       if (!addrFits(s, address, 1)) return XPRG_ERR_FAILED;
@@ -518,8 +612,11 @@ uint8_t updiErase(Session& s, uint8_t eraseType, uint32_t address) {
       }
       if (!addrFits(s, address, 1)) return XPRG_ERR_FAILED;
       return nvmEraseUserRow(s, address);
+    case XPRG_ERASE_CONFIG:
+      // UPDI NVMCTRL has no CONFIG section (CONFIG erase is TPI-only).
+      return XPRG_ERR_FAILED;
     default:
-      return XPRG_ERR_FAILED;  // APP/BOOT sections and CONFIG unsupported
+      return XPRG_ERR_FAILED;
   }
 }
 

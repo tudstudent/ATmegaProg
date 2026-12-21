@@ -2,8 +2,9 @@
   test_updi_erase.cpp
   UPDI NVMCTRL version matrix (SIB NVM types 0/2/3/4/5/6) and erase tests:
   flash/EEPROM/userrow command sequences per version, XPROG ERASE types
-  (chip/APP_PAGE/BOOT_PAGE/EEPROM/EEPROM_PAGE/USERSIG), unsupported types,
-  page-size validation, busy/error handling and unsupported CRC.
+  (chip/APP_PAGE/BOOT_PAGE/EEPROM/EEPROM_PAGE/USERSIG), unset-geometry
+  APP/BOOT section erases, CONFIG/unknown types, page-size validation,
+  busy/error handling and unset-geometry CRC rejection.
 */
 
 #include <vector>
@@ -265,7 +266,7 @@ TEST_CASE(updi_erase_types_all_nvm_versions) {
   }
 }
 
-TEST_CASE(updi_erase_busy_timeout_status_error_and_crc_unsupported) {
+TEST_CASE(updi_erase_busy_timeout_status_error_and_crc_unset_geometry) {
   // Busy forever on ERASE CHIP -> bounded TIMEOUT.
   {
     Session s = fresh();
@@ -294,7 +295,8 @@ TEST_CASE(updi_erase_busy_timeout_status_error_and_crc_unsupported) {
     expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_ERASE, XPRG_ERR_FAILED);
     CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_UPDI);
   }
-  // UPDI has no NVMCTRL CRC command: XPROG CRC returns FAILED with no pins.
+  // CRC emulation requires host-supplied geometry; with defaults (0 = unset)
+  // XPROG CRC returns FAILED with no pin activity.
   {
     Session s = fresh();
     FakeUpdiTarget target;

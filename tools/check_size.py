@@ -158,18 +158,33 @@ TOLERANCE_DEFAULT = 0.05
 #     new +5% limits int(54916*1.05)=57661 B flash / int(1921*1.05)=2017 B
 #     RAM (shield), int(36010*1.05)=37810 B flash / int(658*1.05)=690 B RAM
 #     (bare).
+#   feature/updi-full:              adds UPDI host-supplied section geometry
+#     parameters (six Session uint32 fields, XPRG 0x18..0x1D), firmware-
+#     emulated UPDI CRC (CRC-16/CCITT-FALSE over real UPDI data-space reads)
+#     and firmware-emulated APP/BOOT section erase (normal per-version UPDI
+#     NVM page erases over geometry), plus host tests/fake target logging.
+#     Actual sizes: shield 57236 B flash / 1952 B RAM, bare 38330 B flash /
+#     689 B RAM. Bare flash exceeded the old +5% limit (37810 B) by 520 B;
+#     explicit baseline update: baseline shield 54916 -> 57236 flash and
+#     1921 -> 1952 RAM (+31 B over old baseline = six uint32 geometry fields
+#     (+24 B) plus the +7 B runtime timing-parameter growth already present
+#     on integration/complete); bare 36010 -> 38330 flash and 658 -> 689 RAM
+#     (+31 B, same fields). New +5% limits: shield int(57236*1.05)=60097 B
+#     flash / int(1952*1.05)=2049 B RAM; bare int(38330*1.05)=40246 B flash /
+#     int(689*1.05)=723 B RAM. Note: a separate JTAG branch will merge later;
+#     the orchestrator will reconcile the final combined baseline.
 ENVS = {
     "shield": {
-        "baseline_flash": 54916,  # corrected PDI USART parity/error handling baseline (see BASELINE_HISTORY)
-        "baseline_ram": 1921,  # combined integration baseline (see BASELINE_HISTORY)
+        "baseline_flash": 57236,  # UPDI section geometry/CRC/erase emulation baseline (see BASELINE_HISTORY)
+        "baseline_ram": 1952,  # UPDI geometry Session fields + timing params (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 36010,  # corrected PDI USART parity/error handling baseline (see BASELINE_HISTORY)
-        "baseline_ram": 658,  # combined integration baseline (see BASELINE_HISTORY)
+        "baseline_flash": 38330,  # UPDI section geometry/CRC/erase emulation baseline (see BASELINE_HISTORY)
+        "baseline_ram": 689,  # UPDI geometry Session fields + timing params (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [

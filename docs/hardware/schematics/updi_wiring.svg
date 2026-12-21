@@ -100,11 +100,13 @@
 <text x="74" y="965" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">The firmware uses an 8E2 UPDI PHY defaulting to ~100 kbaud (10 us bit time, selectable 4..100 us via XPRG_PARAM_UPDI_BIT_US 0xE3) and supports SIB NVM</text>
 <text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">versions 0 and 2-6 (flash/EEPROM/user row/fuses/lockbits, DATA/SIB reads, chip/page/EEPROM/user-row erase, software chip-erase-to-enter unlock).</text>
 <text x="58" y="1005" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1005" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">UPDI NVMCTRL has no CRC or APP/BOOT/CONFIG section erase; 12 V HV-UPDI activation is not implemented (XPRG_PARAM_12V_UPDI_ACTIVATION=1 is rejected). A</text>
-<text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">fuse-disabled UPDI part needs a separate external HV-UPDI programmer; never connect 12 V to D42.</text>
-<text x="58" y="1045" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1045" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Reference: docs/hardware/xprog_adapter.md, docs/hardware/bare_all_protocols_wiring.md §3, docs/protocol-reference.md. Host-tested only; hardware</text>
-<text x="74" y="1063" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">bring-up pending.</text>
+<text x="74" y="1005" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Native UPDI NVMCTRL has no CRC or section-erase command; the firmware emulates CRC (CRC-16/CCITT-FALSE over UPDI reads) and APP/BOOT section erase</text>
+<text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">(per-page NVM erases) using host-supplied section geometry (XPRG 0x18..0x1D). CONFIG erase remains unsupported (no UPDI CONFIG section); 12 V HV-UPDI</text>
+<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">activation is not implemented (XPRG_PARAM_12V_UPDI_ACTIVATION=1 is rejected). A fuse-disabled UPDI part needs a separate external HV-UPDI programmer;</text>
+<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">never connect 12 V to D42.</text>
+<text x="58" y="1081" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1081" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Reference: docs/hardware/xprog_adapter.md, docs/hardware/bare_all_protocols_wiring.md §3, docs/protocol-reference.md. Host-tested only; hardware</text>
+<text x="74" y="1099" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">bring-up pending.</text>
 <text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/updi_wiring.svg</text>
 <text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
 </svg>

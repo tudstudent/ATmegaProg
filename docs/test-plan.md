@@ -70,14 +70,14 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **241 tests, 0 failed**; shield **234 tests, 0
+- **C++ host tests:** bare **249 tests, 0 failed**; shield **242 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`). Bare runs all ISP, TPI,
   PDI, UPDI, JTAG, debugWIRE, XPROG-wrapper and HVSP memory/poll/validation
   suites on its real frontend pin map, plus bare-specific pin/ISP/HVSP and
-  ATtiny15L tests. The UPDI suites add 17 tests per frontend, JTAG adds 10,
-  debugWIRE adds 8, the PDI USART fast path adds 5 and the XPROG runtime
-  timing-parameter suite (`test_xprog_timing_params.cpp`) adds 7 per
-  frontend.
+  ATtiny15L tests. The UPDI suites add 25 tests per frontend (17 existing plus
+  8 in `test_updi_geometry_crc.cpp`), JTAG adds 10, debugWIRE adds 8, the PDI
+  USART fast path adds 5 and the XPROG runtime timing-parameter suite
+  (`test_xprog_timing_params.cpp`) adds 7 per frontend.
 - **Tools unit tests:** **17 tests, 0 failed** (8 `test_serial_smoke.py` +
   9 `test_xprog_pdi_smoke.py`); there is no dedicated UPDI smoke tool yet.
 - **Golden vectors:** `test/py/golden_vectors.json` (82 vectors: 67 baseline,
@@ -90,13 +90,16 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **55,766 B flash / 1,928 B RAM**
-  (limit 57,661 / 2,017; baseline 54,916 / 1,921 unchanged); bare
-  **36,860 B flash / 665 B RAM** (limit 37,810 / 690; baseline 36,010 / 658
-  unchanged). The runtime timing parameters add +850 B flash / +7 B RAM and
-  stay inside the +5% gate without a baseline update. All baseline updates,
-  including the combined integration baseline, are documented in
-  `BASELINE_HISTORY` in `tools/check_size.py`.
+- **Firmware size/symbol gate:** shield **57,236 B flash / 1,952 B RAM**
+  (limit 60,097 / 2,049; baseline 57,236 / 1,952) and bare **38,330 B flash /
+  689 B RAM** (limit 40,246 / 723; baseline 38,330 / 689). The UPDI
+  geometry/CRC/section-erase emulation adds +1,470 B flash / +24 B RAM over
+  the previous branch's actual sizes (the remaining +7 B RAM was the runtime
+  timing-parameter growth already present on `integration/complete`). Bare
+  flash exceeded the previous +5% limit, so the baseline was updated
+  explicitly and documented in `BASELINE_HISTORY` in `tools/check_size.py`
+  (a separate JTAG branch will merge later; the orchestrator reconciles the
+  final combined baseline).
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
 
 ## Coverage map (implemented tests)
@@ -220,11 +223,12 @@ erase/write/program commands exist in the tool).
   direction switch, timeout cleanup on RX drop and hardware RX
   framing/parity/overrun error mapping to `XPRG_ERR_FAILED`; runs on both
   frontends.
-- **UPDI (`test_updi_xprog/enter/mem/erase.cpp`, both frontends):**
+- **UPDI (`test_updi_xprog/enter/mem/erase/geometry_crc.cpp`, both frontends):**
   `test_updi_xprog.cpp` covers `hasUpdi`, SETMODE UPDI acceptance/unknown
   rejection (JTAG is covered by the JTAG suites), UPDI SET_PARAM storage/
   one-shot flag/12 V activation rejection, active
-  gating, malformed requests and unsupported CRC with no pin activity.
+  gating, malformed requests and CRC rejection with unset geometry/no pin
+  activity.
   `test_updi_enter.cpp` covers open-drain 8E2 ENTER/LEAVE timing, initial
   BREAK and double-BREAK fallback (including framing-error recovery), SIB
   read/version detection, NVMProg key/reset flow, no VCC drive/pin safety,
@@ -235,11 +239,27 @@ erase/write/program commands exist in the tool).
   busy polling/status error/timeout, and >256-byte flash pages chunked in
   256-byte `WRITE_MEM` transfers (clear only on first chunk, commit only on
   last). `test_updi_erase.cpp` covers the NVMCTRL v0/v2/v3/v4/v5/v6 command
-  matrix for flash/EEPROM/userrow/fuse, all supported erase types and
-  unsupported section/config/unknown types, invalid page sizes, busy/status
-  errors and CRC failure. All suites run on shield and bare through the
-  frontend-agnostic XPROG pin helpers; `fake_updi_target.h` asserts VCC is
-  never driven and checks D41/D43 stay unused.
+  matrix for flash/EEPROM/userrow/fuse, all supported erase types,
+  unset-geometry APP/BOOT and CONFIG/unknown rejection, invalid page sizes,
+  busy/status errors and CRC geometry-unset failure. `test_updi_geometry_crc.cpp`
+  (8 tests per frontend) covers the six UPDI section geometry parameters
+  (`0x18..0x1D` defaults/exact length 7/storage/no partial mutation), CRC
+  geometry validation (inactive session, unset/zero/overflow/wrapping/
+  out-of-datalink geometry for 16-bit v0 and 24-bit v3, unknown types,
+  malformed lengths — all FAILED with no pin activity), CRC-16/CCITT-FALSE
+  correctness against an independent implementation with the standard
+  `"123456789"` -> `0x29B1` check, known response byte order `{0x00, lo, hi}`,
+  short and >256-byte multi-chunk non-page-aligned APP/BOOT/FLASH regions,
+  read-only/no-NVM-write checks, CRC busy/status/parity/stop/drop error
+  propagation with session staying active, APP/BOOT section erase emulation
+  over NVM v0/v2/v3/v4/v5/v6 (exact page counts/address order/isolation of
+  neighboring pages and other section, host address ignored, per-version
+  command logs), geometry/alignment/page-size/datalink validation with no pin
+  activity, CONFIG/unknown erase rejection, stop-on-first-error (status error
+  after first page + stuck busy), and 512-byte AVR-Dx page erase. All suites
+  run on shield and bare through the frontend-agnostic XPROG pin helpers;
+  `fake_updi_target.h` asserts VCC is never driven, checks D41/D43 stay
+  unused, and records flash page-erase addresses for order assertions.
 - **JTAG (`test_jtag_tap_classic.cpp`, `test_jtag_xmega.cpp`, both
   frontends):** capability/SETMODE/vendor SET_PARAM validation; direct TAP
   reset/IDCODE/default-IR/IR scan/BYPASS delay/DR scan checks; classic AVR
@@ -335,7 +355,8 @@ frontends:
   stream, SYNCH/ACK, SIB/version, key/reset/ASI state, UPDI instructions and
   repeat/RSD streams, NVMCTRL v0/v2/v3/v4/v5/v6 registers/page buffers/memory,
   locked/unlock keys, busy/error/parity/stop/drop/ACK-error injection,
-  configurable bit time (`setBitUs`) and VCC never-driven observation.
+  configurable bit time (`setBitUs`), VCC never-driven observation, flash
+  page-erase address log and status-error-after-N-page-erases injection.
 - `test/host/fake_debugwire_target.h`: virtual-time bit-level classic-AVR
   debugWIRE target on shield IDC06 RESET logical 41 / bare D2/PE4 logical 39:
   open-drain line model (target only sinks low/releases high via host HAL
@@ -371,8 +392,11 @@ frontends:
 
 - JTAG, UPDI and debugWIRE are implemented and host-tested only; real-chip
   hardware validation, level-shifter behavior and fuse-disabled UPDI recovery
-  need manual bench work / external HV equipment (UPDI NVMCTRL has no CRC or
-  section erase command; 12 V HV-UPDI activation needs external hardware).
+  need manual bench work / external HV equipment (native UPDI NVMCTRL has no
+  CRC or section-erase command, so the firmware emulates them over real UPDI
+  reads/page erases with host-supplied geometry; `CONFIG` erase remains
+  unsupported because UPDI has no CONFIG section; 12 V HV-UPDI activation
+  needs external hardware).
   Classic AVR JTAG tests cover the ATmega128-style virtual page register
   protocol; parts using the newer 8-bit Flash Data Byte Register page sequence
   (ATmega16U4/32U4-class) use ISP. debugWIRE tests cover the

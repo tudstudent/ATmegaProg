@@ -23,7 +23,17 @@ uint8_t updiEnter(Session& s);
 // Idempotent and pin-silent when no UPDI session is active.
 void updiLeave(Session& s);
 
-// ERASE: chip, flash APP/BOOT pages, EEPROM, EEPROM page, user row.
+// CRC: firmware emulation of the XPROG CRC command over real UPDI
+// data-space reads (CRC-16/CCITT-FALSE). CRC type selects the host-supplied
+// APP/BOOT/FLASH section geometry; reads are chunked <=256 bytes and return
+// 3 XPROG bytes {0x00, crc_lo, crc_hi}. Read-only; validates the active UPDI
+// session, crc type and geometry before any pin activity.
+uint8_t updiCrc(Session& s, uint8_t crcType, uint8_t out[3]);
+
+// ERASE: chip, flash APP/BOOT pages, EEPROM, EEPROM page, user row. APP/BOOT
+// section erases are emulated as a sequence of normal UPDI flash page erases
+// over the host-supplied section geometry (address ignored); CONFIG remains
+// unsupported because UPDI NVMCTRL has no CONFIG section.
 uint8_t updiErase(Session& s, uint8_t eraseType, uint32_t address);
 
 // WRITE_MEM: APPL/BOOT flash, EEPROM, FUSE, LOCKBITS, USERSIG (user row) and

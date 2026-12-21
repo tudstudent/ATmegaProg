@@ -501,7 +501,7 @@ def draw_updi():
         "Shield: wire XPROG adapter DATA pin 3 and GND pin 40; pin 1 (VCC) is kept input/high-Z and is never driven for UPDI. CLK/RESET pins are unused.",
         "UPDI is open-drain single-wire. For 3.3 V-class parts use a bidirectional level-safe adapter because bare/shield Mega I/O is 5 V; never drive the UPDI line high push-pull.",
         "The firmware uses an 8E2 UPDI PHY defaulting to ~100 kbaud (10 us bit time, selectable 4..100 us via XPRG_PARAM_UPDI_BIT_US 0xE3) and supports SIB NVM versions 0 and 2-6 (flash/EEPROM/user row/fuses/lockbits, DATA/SIB reads, chip/page/EEPROM/user-row erase, software chip-erase-to-enter unlock).",
-        "UPDI NVMCTRL has no CRC or APP/BOOT/CONFIG section erase; 12 V HV-UPDI activation is not implemented (XPRG_PARAM_12V_UPDI_ACTIVATION=1 is rejected). A fuse-disabled UPDI part needs a separate external HV-UPDI programmer; never connect 12 V to D42.",
+        "Native UPDI NVMCTRL has no CRC or section-erase command; the firmware emulates CRC (CRC-16/CCITT-FALSE over UPDI reads) and APP/BOOT section erase (per-page NVM erases) using host-supplied section geometry (XPRG 0x18..0x1D). CONFIG erase remains unsupported (no UPDI CONFIG section); 12 V HV-UPDI activation is not implemented (XPRG_PARAM_12V_UPDI_ACTIVATION=1 is rejected). A fuse-disabled UPDI part needs a separate external HV-UPDI programmer; never connect 12 V to D42.",
         "Reference: docs/hardware/xprog_adapter.md, docs/hardware/bare_all_protocols_wiring.md \u00a73, docs/protocol-reference.md. Host-tested only; hardware bring-up pending.",
     ])
 

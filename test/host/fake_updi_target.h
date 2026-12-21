@@ -77,6 +77,10 @@ class FakeUpdiTarget {
   void setBusyPolls(int polls) { busyPolls_ = polls; }
   void setBusyForever(bool forever) { busyForever_ = forever; }
   void setStatusError(bool error) { statusError_ = error; }
+  // Arm a persistent NVM status error once N flash page erases have completed.
+  void setStatusErrorAfterFlashErases(int count) {
+    statusErrorAfterFlashErases_ = count;
+  }
   void corruptNextParity() { corruptParity_ = true; }
   void corruptNextStop() { corruptStop_ = true; }
   void corruptNextAck() { corruptAck_ = true; }
@@ -115,6 +119,9 @@ class FakeUpdiTarget {
   int chipEraseCount() const { return chipEraseCount_; }
   int eepromEraseCount() const { return eepromEraseCount_; }
   int flashPageEraseCount() const { return flashPageEraseCount_; }
+  const std::vector<uint32_t>& flashPageEraseAddrs() const {
+    return flashPageEraseAddrs_;
+  }
   int eepromPageEraseCount() const { return eepromPageEraseCount_; }
   int pageWriteCount() const { return pageWriteCount_; }
   int fuseWriteCount() const { return fuseWriteCount_; }
@@ -590,12 +597,17 @@ class FakeUpdiTarget {
     if (ps == 0) return;
     const uint32_t base = addr - (addr % ps);
     lastFlashEraseAddr_ = base;
+    flashPageEraseAddrs_.push_back(base);
     eraseRange(base, ps);
   }
   void eraseNvmPage(uint32_t addr) {
     if (isFlashAddr(addr)) {
       eraseFlashPage(addr);
       flashPageEraseCount_++;
+      if (statusErrorAfterFlashErases_ > 0 &&
+          flashPageEraseCount_ >= statusErrorAfterFlashErases_) {
+        statusError_ = true;
+      }
     } else {
       const uint16_t ps = pageSizeFor(addr);
       if (ps == 0) return;
@@ -705,6 +717,10 @@ class FakeUpdiTarget {
         eraseFlashPage(lastWriteAddr_);
         staged_.clear();
         flashPageEraseCount_++;
+        if (statusErrorAfterFlashErases_ > 0 &&
+            flashPageEraseCount_ >= statusErrorAfterFlashErases_) {
+          statusError_ = true;
+        }
         startBusy();
         break;
       case 0x0F: staged_.clear(); startBusy(); break;
@@ -842,6 +858,7 @@ class FakeUpdiTarget {
   bool busyForever_ = false;
   int busyLeft_ = 0;
   bool statusError_ = false;
+  int statusErrorAfterFlashErases_ = 0;
   bool corruptParity_ = false;
   bool corruptStop_ = false;
   bool corruptAck_ = false;
@@ -917,6 +934,7 @@ class FakeUpdiTarget {
   int chipEraseCount_ = 0;
   int eepromEraseCount_ = 0;
   int flashPageEraseCount_ = 0;
+  std::vector<uint32_t> flashPageEraseAddrs_;
   int eepromPageEraseCount_ = 0;
   int pageWriteCount_ = 0;
   int fuseWriteCount_ = 0;
