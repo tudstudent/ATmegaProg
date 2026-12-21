@@ -203,6 +203,8 @@
 #define BARE_BIT_PB3  3
 #define BARE_BIT_PB7  7
 #define BARE_BIT_PE4  4
+#define BARE_BIT_PH0  0
+#define BARE_PIN_DISCHARGE 17   // D17 = PH0, free switched 510 ohm discharge sink
 #define BARE_BIT_PL0  0
 #define BARE_BIT_PL1  1
 #define BARE_BIT_PL2  2

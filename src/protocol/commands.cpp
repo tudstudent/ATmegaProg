@@ -29,6 +29,9 @@ bool stk500v2Commands(Session& s) {
     case CMD_LOAD_ADDRESS:            handleLoadAddress(s); return true;
     case CMD_FIRMWARE_UPGRADE:        handleFirmwareUpgrade(s); return true;
     case CMD_SET_CONTROL_STACK:       handleSetControlStack(s); return true;
+    case CMD_CHECK_TARGET_CONNECTION: handleCheckTargetConnection(s); return true;
+    case CMD_LOAD_RC_ID_TABLE:        handleLoadRcIdTable(s); return true;
+    case CMD_LOAD_EC_ID_TABLE:        handleLoadEcIdTable(s); return true;
 
     // XPROG commands (0x50/0x51): available on both frontends; engines use
     // the frontend XPROG_PIN_* logical mapping (shield ZIF adapter pins or

@@ -6,6 +6,9 @@
     PARAM_OSC_CMATCH_VAL = 80, PARAM_SCK_DURATION_VAL = 4,
     PARAM_RESET_POLARITY_VAL = 1, PARAM_CONTROLLER_INIT_VAL = 0,
     PARAM_DISCHARGEDELAY_VAL = 0, statusLedMask = 0,
+    sckDurationStk600 = false, PARAM_AREF0_VAL = 500, PARAM_AREF1_VAL = 500,
+    PARAM_CLOCK_CONF_VAL = 0, rcIdTableRev = 1, ecIdTableRev = 1,
+    paramResetLevel = 1,
     controlStack = {0}, controlStackLoaded = false,
     deviceParamsLoaded = false and all device* fields = 0, xprogMode = 0,
     xprogNvmBase = 0x010001C0, xprogEepPageSize = 32,
@@ -28,6 +31,9 @@
     PARAM_OSC_CMATCH_VAL = 80, PARAM_SCK_DURATION_VAL = 4,
     PARAM_RESET_POLARITY_VAL = 1, PARAM_CONTROLLER_INIT_VAL = 0,
     PARAM_DISCHARGEDELAY_VAL = 0, statusLedMask = 0,
+    sckDurationStk600 = false, PARAM_AREF0_VAL = 500, PARAM_AREF1_VAL = 500,
+    PARAM_CLOCK_CONF_VAL = 0, rcIdTableRev = 1, ecIdTableRev = 1,
+    paramResetLevel = 1,
     controlStack = {0}, controlStackLoaded = false,
     deviceParamsLoaded = false and all device* fields = 0, xprogMode = 0,
     xprogNvmBase = 0x010001C0, xprogEepPageSize = 32,
@@ -54,6 +60,13 @@ void sessionInitDefaults(Session& s) {
   s.PARAM_OSC_PSCALE_VAL = 1;
   s.PARAM_OSC_CMATCH_VAL = 80;
   s.PARAM_SCK_DURATION_VAL = 4;
+  s.sckDurationStk600 = false;
+  s.PARAM_AREF0_VAL = 500;
+  s.PARAM_AREF1_VAL = 500;
+  s.PARAM_CLOCK_CONF_VAL = 0;
+  s.rcIdTableRev = 1;
+  s.ecIdTableRev = 1;
+  s.paramResetLevel = 1;
   s.PARAM_RESET_POLARITY_VAL = 1;
   s.PARAM_CONTROLLER_INIT_VAL = 0;
   s.targetISP = false;   // ZIF40

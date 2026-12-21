@@ -37,7 +37,11 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | Target VCC switching | yes (ZIF VCC pins, `drivesVcc`) | no by default (external target VDD supply); optional external high-side load switch on free D3/PE5 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, `hasVccSwitch`) honors HVPP/HVSP `toggleVtg`/`powerOffDelay` without the Mega driving VCC directly |
 | Bare aux circuits (`+12 V` reset/HV-UPDI, VCC switch) | n/a | user-supplied external circuits per `docs/hardware/schematics/` (`bare_reset_driver`, `bare_vcc_switch`, `updi_hv_wiring`); Mega never drives target VCC or 3.3 V logic |
 | HV fault sense (`VPP_CSENSE`) | yes | no (fault sense always false) |
-| Programmable clock-out (AVR068 `PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`) | yes — dedicated D13/PB7 (logical 47) Timer1 OC1C hardware square wave; arbitrary ZIF pins via manual `xtalSetup()` Timer2 ISR fallback | yes — dedicated D13/PB7 (logical 47) Timer1 OC1C hardware square wave; wire to target XTAL1/CLKI |
+| Programmable clock-out (AVR068 `PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`, STK600 `PARAM2_CLOCK_CONF`) | yes — dedicated D13/PB7 (logical 47) Timer1 OC1C hardware square wave; arbitrary ZIF pins via manual `xtalSetup()` Timer2 ISR fallback | yes — dedicated D13/PB7 (logical 47) Timer1 OC1C hardware square wave; wire to target XTAL1/CLKI |
+| ISP SCK duration (`PARAM_SCK_DURATION` AVR068 0..254 / `PARAM2_SCK_DURATION` STK600 16-bit) | yes — ATmega2560 hardware divider <= requested (8 MHz..125 kHz) on IDC06, GPIO software SPI down to ~4 kHz / lower, ZIF virtual SPI bit-bang, live SET update | yes — same hardware divider <= requested on D50-D53 direct header, GPIO software SPI for slower rates, live SET update |
+| AVR053 `CMD_OSCCAL` calibration | yes — ISP MOSI/MISO and classic AVR JTAG TDI/TDO paths, Timer4 C-clock, 8-toggle / low-fail / timeout handshake, cleanup | yes — same ISP and classic AVR JTAG paths on the direct headers |
+| STK600 status/board-management emulation | yes — shield VTG_PIN ADC target voltage/connection status, virtual card IDs/periphery/table revisions, validated AREF0/1, CLOCK_CONF mapped to D13/PB7, PARAM_RESET, CHECK_TARGET_CONNECTION, LOAD_RC/EC_ID_TABLE | yes — same protocol emulation with documented deterministic `PARAM_VTARGET` emulation for connection status (no VTG ADC circuit wired on bare) |
+| `PARAM_DISCHARGEDELAY` 510 Ω reset discharge sink (D17/PH0) | yes — external NPN/MOSFET + 510 Ω circuit on D17/PH0, switched for the programmed ms before each TPI RESET level | yes — same D17/PH0 control and external circuit |
 
 UPDI, JTAG and debugWIRE are implemented on both frontends. UPDI is
 host-tested only (hardware bring-up pending); native UPDI NVMCTRL has no
@@ -178,10 +182,29 @@ for the host harness and test layers.
   VDD, external target VCC, common ground, no capacitor/external reset source;
   the engine sets XPROG VCC logical pin 1 to input/high-Z and never drives
   any pin high.
+- Shield VTG_PIN (A0) ADC target-voltage sense (`raw / 20` = volts x10, same
+  as `uiShowVTarget()`) feeds STK600 `PARAM_STATUS_TGT_CONN`,
+  `CMD_CHECK_TARGET_CONNECTION` and the `PARAM_STATUS` VTG-error bit; free
+  pin D17/PH0 is the external switched 510 Ω reset discharge sink control
+  (`PARAM_DISCHARGEDELAY`, input/low safe off).
 - Programmable clock-out pin D13/PB7 (logical 47) is the same physical pin as
   the bare frontend: wire it to the target XTAL1/CLKI for clocked ISP/HV
   experiments; use a 3.3 V level-safe adapter for 3.3 V targets. The
-  `CMD_OSCCAL` calibration clock runs on Timer4 on both frontends.
+  `CMD_OSCCAL` calibration clock runs on Timer4 on both frontends (ISP path
+  MOSI/MISO or classic AVR JTAG path TDI/TDO).
+- Shield ISP (ZIF40 virtual SPI or IDC06 hardware SPI) and bare ISP use the
+  full AVR068/STK600 SCK duration algorithms: largest ATmega2560 hardware
+  divider <= requested (8 MHz..125 kHz) or GPIO software-SPI rounded-up quarter
+  delays for lower rates; `SET_PARAMETER` during an active ISP session
+  reconfigures the SCK path live. Legacy `CMD_SET_DEVICE_PARAMETERS` 0x04
+  fields act as fallbacks/gates/bounds when loaded (not stored-only).
+- Shield VTG_PIN (A0) ADC target-voltage sense (`raw / 20` = volts x10, same
+  as `uiShowVTarget()`) feeds `PARAM_STATUS_TGT_CONN`,
+  `CMD_CHECK_TARGET_CONNECTION` and the `PARAM_STATUS` VTG-error bit.
+- External PARAM_DISCHARGEDELAY 510 Ω reset-line discharge sink control on
+  free pin **D17/PH0** (input/low safe off at init/disconnect; external
+  NPN/MOSFET + 510 Ω circuit in `docs/hardware/schematics/discharge_sink.svg`;
+  see `docs/hardware/bare_all_protocols_wiring.md` §1.4).
 
 ## Bare direct-wire fixture (`bare_atmega64a`)
 
@@ -238,7 +261,8 @@ preserve unrelated port bits and the D39/D40 reset-driver state.
 | 43 | D6 | PH3 | JTAG TDI |
 | 44 | D7 | PH4 | JTAG TDO (input) |
 | 39 | D2 | PE4 | DEBUGWIRE dW/RESET (single-wire open-drain, dedicated) |
-| 47 | D13 | PB7 | CLOCKOUT: programmable AVR068/STK500 clock output (Timer1 OC1C hardware toggle); wire to target XTAL1/CLKI; 3.3 V level-safe adapter needed for 3.3 V targets |
+| 47 | D13 | PB7 | CLOCKOUT: programmable AVR068/STK500 clock output (Timer1 OC1C hardware toggle; `PARAM2_CLOCK_CONF` also drives this pin); wire to target XTAL1/CLKI; 3.3 V level-safe adapter needed for 3.3 V targets |
+| — | D17 | PH0 | `DISCHARGE_EN` (`frontendDischarge`): input/low safe off; external switched 510 Ω reset/TPI-reset discharge sink for `PARAM_DISCHARGEDELAY`, not a logical protocol pin |
 
 XPROG adapter macros on bare: `XPROG_PIN_VCC=19`, `XPROG_PIN_CLK=21`,
 `XPROG_PIN_DATA=22`, `XPROG_PIN_RESET=23`, `XPROG_PIN_GND=20` (UPDI uses only
@@ -261,15 +285,22 @@ with the Timer1 OC1C hardware toggle (same pin as the shield; no Timer2
 fallback or Timer2 symbols on bare). Wire D13 to the target XTAL1/CLKI with a
 3.3 V level-safe adapter for 3.3 V parts; it is distinct from the HVPP fixture
 XTAL1 on D38/PD7 (T0 external clock input). `frontendInit()`/
-`frontendDisconnect()` preserve an active clock output on PB7.
+`frontendDisconnect()` preserve an active clock output on PB7 and leave
+D17/PH0 (`DISCHARGE_EN`, `frontendDischarge`) input/low for the external
+switched 510 Ω reset/TPI reset discharge sink (`PARAM_DISCHARGEDELAY`, see
+[`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
+§1.4 and `docs/hardware/schematics/discharge_sink.svg`). Bare has no VTG ADC
+divider wired: `PARAM_STATUS_TGT_CONN`/`CMD_CHECK_TARGET_CONNECTION` use the
+documented deterministic `PARAM_VTARGET_VAL` emulation (>= 2.0 V = ready).
 
 ### ISP on bare
 
 `handleEnterProgmodeIsp` always selects `targetISP = IDC06` on bare (no ZIF
 package setup and no package/power-pin table changes); hardware SPI uses
-D50-D53, reset is D53/PB0, and software-SPI limp mode uses the same four
-IDC06 logical pins. LEAVE releases those pins as inputs/low and ends
-hardware SPI without calling `setupISP`. External target VCC is required;
+D50-D53 with the ATmega2560 divider <= the requested AVR068/STK600 SCK rate
+(8 MHz..125 kHz), reset is D53/PB0, and slower SCK rates / software-SPI limp
+mode bit-bang the same four IDC06 logical pins. LEAVE releases those pins as
+inputs/low and ends hardware SPI without calling `setupISP`. External target VCC is required;
 ATmega644 DIP40 wiring and expected signature are in
 [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
 and [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).

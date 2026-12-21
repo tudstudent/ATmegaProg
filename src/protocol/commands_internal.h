@@ -22,6 +22,9 @@ void handleOsccal(Session& s);
 void handleLoadAddress(Session& s);
 void handleFirmwareUpgrade(Session& s);
 void handleSetControlStack(Session& s);
+void handleCheckTargetConnection(Session& s);
+void handleLoadRcIdTable(Session& s);
+void handleLoadEcIdTable(Session& s);
 
 /* XPROG commands 0x50/0x51 (cmd_xprog.cpp, shield only) */
 void handleXprog(Session& s);

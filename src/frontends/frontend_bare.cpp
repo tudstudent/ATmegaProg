@@ -70,6 +70,11 @@ static void releaseExtendedPins() {
 // --- frontend hooks ---------------------------------------------------------
 
 void frontendInit() {
+  // Optional PARAM_DISCHARGEDELAY 510 ohm discharge sink control (D17/PH0)
+  // starts input low -> external switch off. Do this before the other port
+  // setup so PH0 is never driven.
+  frontendDischarge(false);
+
   // Safe idle state first: 12 V OFF, low-side sink ON (target held in reset).
   halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) & ~(1 << BARE_BIT_PG2));   // D39 = 0, 12 V off
   halDdrSet(HAL_PORTG, halDdrGet(HAL_PORTG) | (1 << BARE_BIT_PG2));
@@ -147,6 +152,7 @@ void frontendUpdiHvRelease() {
 }
 
 void frontendDisconnect() {
+  frontendDischarge(false);
   // Keep 12 V off and RESET held low while external target VDD remains present.
   halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) & ~(1 << BARE_BIT_PG2));
   halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) | (1 << BARE_BIT_PG1));
@@ -170,6 +176,24 @@ void frontendClockOutSet(uint8_t pscale, uint8_t cmatch) {
   zifWrite(BARE_LP_CLOCKOUT, false);  // start low before Timer1 takes over
   zifMode(BARE_LP_CLOCKOUT, HAL_OUTPUT);
   halClockOutStart(HAL_PORTB, 0x80, eff, cmatch);  // D13/PB7 = OC1C
+}
+
+void frontendDischarge(bool on) {
+  const uint8_t port = DISCHARGE_PORT;
+  const uint8_t mask = DISCHARGE_MASK;
+  halPortSet(port, (uint8_t)(halPortGet(port) & ~mask));
+  if (on) {
+    halDdrSet(port, (uint8_t)(halDdrGet(port) | mask));
+    halPortSet(port, (uint8_t)(halPortGet(port) | mask));
+  } else {
+    halDdrSet(port, (uint8_t)(halDdrGet(port) & ~mask));
+  }
+}
+
+uint8_t frontendReadVTarget(uint8_t configuredX10) {
+  // Bare fixture has no VTG_PIN ADC/divider: deterministic emulation returns
+  // the host-configured PARAM_VTARGET value (volts x10); see board docs.
+  return configuredX10;
 }
 
 void frontendVccSwitch(bool on) {

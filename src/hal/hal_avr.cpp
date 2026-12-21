@@ -27,6 +27,14 @@ void halSpiEnd(void) {
   SPI.end();
 }
 
+uint16_t halAnalogRead(uint8_t pin) {
+  // 10-bit ADC reading (0..1023), used by the shield VTG_PIN target-voltage
+  // sense (stock voltageSense(): volts x10 = raw / 20). Bare has no VTG
+  // sense circuit and frontendReadVTarget() returns its emulated value
+  // without calling this.
+  return (uint16_t)analogRead(pin);
+}
+
 uint8_t halSpiTransfer(uint8_t b) {
   return SPI.transfer(b);
 }

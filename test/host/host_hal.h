@@ -134,6 +134,11 @@ void setTimeObserver(TimeObserver observer, void* ctx);
 uint8_t pinDir(uint8_t pin);
 uint8_t pinOut(uint8_t pin);
 void setPinInput(uint8_t pin, bool high);
+// Fake 10-bit ADC values used by halAnalogRead(pin). reset() sets every pin
+// to 1023 (nominal 5.0 V at VTG_PIN -> raw/20 = 51); tests lower the value to
+// model an unpowered/weak target.
+void setAnalogValue(uint8_t pin, uint16_t value);
+uint16_t analogValue(uint8_t pin);
 
 // ---- serial ----
 void feedSerial(const uint8_t* data, size_t len);

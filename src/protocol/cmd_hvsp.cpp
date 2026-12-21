@@ -105,6 +105,12 @@ uint8_t readByteResponse(Session& s, uint8_t value) {
 
 void handleEnterProgmodeHvsp(Session& s) {
   if (!requireLength(s, kHvspEnterMinLength)) return;
+  // Legacy CMD_SET_DEVICE_PARAMETERS progType=1 = parallel-only device:
+  // reject HVSP (serial) entry before any pin activity.
+  if (!legacySerialAllowed(s)) {
+    respondFailed(s);
+    return;
+  }
 
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
   // Bare frontend uses its compile-time direct-header HVSP wiring preset
@@ -278,6 +284,16 @@ void handleProgramFlashHvsp(Session& s) {
     respondFailed(s);
     return;
   }
+  if (s.deviceParamsLoaded) {
+    if (!legacyFlashRangeOk(s, s.STKP_address, size)) {
+      respondFailed(s);
+      return;
+    }
+    if ((mode & 0x01) != 0 && !legacyFlashPageSizeOk(s, size)) {
+      respondFailed(s);
+      return;
+    }
+  }
 
   uint16_t p = 5;
   bool ready = true;
@@ -337,6 +353,10 @@ void handleReadFlashHvsp(Session& s) {
     respondFailed(s);
     return;
   }
+  if (s.deviceParamsLoaded && !legacyFlashRangeOk(s, s.STKP_address, size)) {
+    respondFailed(s);
+    return;
+  }
 
   uint16_t p = 2;
   uint16_t prevPage = 0x100;  // sentinel: first page 0xFF is loaded too
@@ -365,6 +385,11 @@ void handleProgramEepromHvsp(Session& s) {
   const uint8_t mode = s.msgBuffer[3];
   const uint8_t pollTimeout = s.msgBuffer[4];
   if (size > (uint16_t)(s.msgLength - 5)) {
+    respondFailed(s);
+    return;
+  }
+  if (s.deviceParamsLoaded &&
+      !legacyEepromRangeOk(s, s.STKP_address, size)) {
     respondFailed(s);
     return;
   }
@@ -416,6 +441,11 @@ void handleReadEepromHvsp(Session& s) {
     respondFailed(s);
     return;
   }
+  if (s.deviceParamsLoaded &&
+      !legacyEepromRangeOk(s, s.STKP_address, size)) {
+    respondFailed(s);
+    return;
+  }
 
   uint16_t p = 2;
   doubleTransfer(s, 0x03, 0x4C);  // load Read EEPROM command
@@ -434,7 +464,7 @@ void handleReadEepromHvsp(Session& s) {
 void handleProgramFuseHvsp(Session& s) {
   if (!validateHvsp(s, 4)) return;
   const uint8_t addr = s.msgBuffer[1];  // 0=low, 1=high, 2=extended
-  if (addr > 2) {                       // ext2/index 3 unsupported by HVSP
+  if (addr > 2 || !legacyFuseAllowed(s, addr)) {
     respondFailed(s);
     return;
   }
@@ -467,7 +497,7 @@ void handleProgramFuseHvsp(Session& s) {
 void handleReadFuseHvsp(Session& s) {
   if (!validateHvsp(s, 2)) return;
   const uint8_t addr = s.msgBuffer[1];  // 0=low, 1=high, 2=extended
-  if (addr > 2) {
+  if (addr > 2 || !legacyFuseAllowed(s, addr)) {
     respondFailed(s);
     return;
   }
@@ -491,6 +521,10 @@ void handleReadFuseHvsp(Session& s) {
 void handleProgramLockHvsp(Session& s) {
   // Body: cmd, unused, lock data, pollTimeout (>= 4).
   if (!validateHvsp(s, 4)) return;
+  if (s.deviceParamsLoaded && !legacyLockAllowed(s)) {
+    respondFailed(s);
+    return;
+  }
   const uint8_t data = s.msgBuffer[2];
   const uint8_t pollTimeout = s.msgBuffer[3];
 
@@ -508,6 +542,10 @@ void handleProgramLockHvsp(Session& s) {
 
 void handleReadLockHvsp(Session& s) {
   if (!validateHvsp(s, 1)) return;
+  if (s.deviceParamsLoaded && !legacyLockAllowed(s)) {
+    respondFailed(s);
+    return;
+  }
   doubleTransfer(s, 0x04, 0x4C);
   doubleTransfer(s, 0x00, 0x78);
   const uint8_t val = doubleTransfer(s, 0x00, 0x6C);

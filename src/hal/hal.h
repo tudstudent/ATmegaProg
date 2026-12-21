@@ -55,6 +55,7 @@ uint8_t halPinGet(uint8_t port);
 void    halPinMode(uint8_t pin, uint8_t mode);
 void    halDigitalWrite(uint8_t pin, uint8_t level);
 uint8_t halDigitalRead(uint8_t pin);
+uint16_t halAnalogRead(uint8_t pin);
 
 /* ---- serial byte stream ---- */
 void    halSerialBegin(uint32_t baud);

@@ -23,6 +23,9 @@
 #define CMD_OSCCAL                          0x05
 #define CMD_LOAD_ADDRESS                    0x06
 #define CMD_FIRMWARE_UPGRADE                0x07
+#define CMD_CHECK_TARGET_CONNECTION         0x0D
+#define CMD_LOAD_RC_ID_TABLE                0x0E
+#define CMD_LOAD_EC_ID_TABLE                0x0F
 
 
 // *****************[ STK ISP command constants ]******************************
@@ -362,18 +365,32 @@
 #define PARAM_TOPCARD_DETECT                0x9A	// R
 #define PARAM_STATUS                        0x9C	// R
 #define PARAM_DATA                          0x9D	// R
-#define PARAM_RESET_POLARITY                0x9E	//  W
+#define PARAM_RESET_POLARITY                0x9E	// RW  active-low/high reset polarity
 #define PARAM_CONTROLLER_INIT               0x9F	// RW
 
-// STK600 / ScratchMonkey extensions (see ScratchMonkey stk_proto.h)
-#define PARAM_STATUS_TGT_CONN               0xA1	// R   STK600 target connection status (stub 0)
-#define PARAM_DISCHARGEDELAY                0xA4	// RW  STK600 TPI discharge delay (stored only)
+// STK600 / ScratchMonkey extensions (AVR079 and avrdude stk500v2_private.h)
+#define PARAM_STATUS_TGT_CONN               0xA1	// R   STK600 target connection status
+#define PARAM_DISCHARGEDELAY                0xA4	// W   STK600 reset line 510 ohm discharge time (ms)
+#define PARAM_SOCKETCARD_ID                 0xA5	// R   STK600 socket card ID (virtual)
+#define PARAM_ROUTINGCARD_ID                0xA6	// R   STK600 routing card ID (virtual)
+#define PARAM_EXPCARD_ID                    0xA7	// R   STK600 expansion card ID (0xFF none)
+#define PARAM_SW_MAJOR_PERIPHERY1           0xA8	// R   STK600 slave/periphery 1 FW major
+#define PARAM_SW_MINOR_PERIPHERY1           0xA9	// R   STK600 periphery 1 FW minor
+#define PARAM_SW_MAJOR_PERIPHERY2           0xAA	// R   STK600 periphery 2 FW major
+#define PARAM_SW_MINOR_PERIPHERY2           0xAB	// R   STK600 periphery 2 FW minor
+#define PARAM_BOARD_ID_STATUS               0xAD	// R   STK600 board ID status (0 = OK)
+#define PARAM_RESET                         0xB4	// W   STK600 reset line level (idle only)
 #define PARAM_SCRATCHMONKEY_STATUS_LEDS     0x2A	// W   vendor status LED mask (ScratchMonkey)
 #define SCRATCHMONKEY_RDY_LED               (1 << 0)	// bit mask values for the LED parameter
 #define SCRATCHMONKEY_PGM_LED               (1 << 1)
 #define SCRATCHMONKEY_VFY_LED               (1 << 2)
 #define SCRATCHMONKEY_ERR_LED               (1 << 3)
 #define PARAM2_SCK_DURATION                 0xC0	// RW  2-byte parameter (param >= 0xC0 -> hi, lo)
+#define PARAM2_CLOCK_CONF                   0xC1	// RW  STK600 OCT/DAC oscillator config
+#define PARAM2_AREF0                        0xC2	// RW  STK600 AREF0 volts x100 (max 550)
+#define PARAM2_AREF1                        0xC3	// RW  STK600 AREF1 volts x100 (max 550)
+#define PARAM2_RC_ID_TABLE_REV              0xC8	// R   virtual routing-card ID table revision
+#define PARAM2_EC_ID_TABLE_REV              0xC9	// R   virtual expansion-card ID table revision
 
 // *****************[ STK answer constants ]***************************
 

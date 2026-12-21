@@ -1268,9 +1268,30 @@ uint8_t jtagOcdWriteMemory(Session& s, uint8_t memType, uint8_t writeMode,
       CpuCtx ctx;
       uint8_t err = saveCtx(s, ctx);
       if (err != XPRG_ERR_OK) return err;
-      for (uint16_t i = 0; i < len; i++) {
-        err = writeEepromByteRaw(s, (uint16_t)(address + i), data[i]);
-        if (err != XPRG_ERR_OK) break;
+      // Host-configured page grouping. Classic AVR CPU EEPROM exposes only
+      // byte programming via EEAR/EEDR/EECR (no CPU page buffer; the 4/8-byte
+      // page buffer belongs to the parallel/SPI/JTAG programming interface,
+      // which this debug instruction path does not enter), so each page chunk
+      // is committed byte-by-byte with EEMPE/EEPE and EEPE ready polling;
+      // unaligned/partial/cross-page chunks need no read-modify-write because
+      // an EEPROM byte operation touches only the addressed byte (same model
+      // as debugWIRE).
+      uint16_t pageSize = s.jtagOcdEepPageSize;
+      if (pageSize < 2) pageSize = 1;
+      uint16_t done = 0;
+      while (done < len && err == XPRG_ERR_OK) {
+        const uint16_t curAddr = (uint16_t)(address + done);
+        const uint16_t off = (uint16_t)(curAddr & (pageSize - 1u));
+        uint16_t chunk = (uint16_t)(pageSize - off);
+        if (chunk > (uint16_t)(len - done)) {
+          chunk = (uint16_t)(len - done);
+        }
+        for (uint16_t i = 0; i < chunk; i++) {
+          err = writeEepromByteRaw(s, (uint16_t)(curAddr + i),
+                                   data[done + i]);
+          if (err != XPRG_ERR_OK) break;
+        }
+        done = (uint16_t)(done + chunk);
       }
       const uint8_t rerr = restoreCtx(s, ctx);
       return (err != XPRG_ERR_OK) ? err : rerr;

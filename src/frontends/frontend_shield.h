@@ -60,6 +60,10 @@
 #define JTAG_PIN_GND 40
 #define JTAG_PIN_VCC 1
 
+// Switched 510 ohm reset-line discharge sink control: D17/PH0 (free: not a
+// ZIF logical pin, IDC06, 4053, key/LED, VTG ADC or I2C pin). See frontend.h.
+#define SHIELD_PIN_DISCHARGE DISCHARGE_PIN
+
 // PROGMODE_ISP External IDC6 Connector
 #define IDC06_PIN_RESET 41  // 53; // PB0
 #define IDC06_PIN_MOSI  43  // 51; // PB2

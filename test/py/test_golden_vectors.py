@@ -50,6 +50,10 @@ HARDENED_FINAL_EXCEPTIONS = {
     "GEN-XPROG-SETMODE-HARDENED":
         "final bare firmware enables XPROG: SETMODE TPI (0x51 0x02) is "
         "accepted with STATUS_CMD_OK instead of STATUS_CMD_UNKNOWN (0xC9)",
+    "GEN-GETPARAM-UNKNOWN-HARDENED":
+        "0xAA is now implemented as PARAM_SW_MAJOR_PERIPHERY2 (virtual "
+        "STK600 periphery version SWMAJOR=2) so GET returns OK+2; unknown "
+        "IDs such as 0xCF still return STATUS_CMD_FAILED",
 }
 
 
@@ -218,6 +222,21 @@ class GoldenVectorTests(unittest.TestCase):
                 s.Frame.request(0x02, s.CMD_SIGN_ON).encode())
             self.assertEqual(follow.body, bytes((s.CMD_SIGN_ON,
                                                  s.STATUS_CMD_OK, 8)) + b"STK500_2")
+
+        # GEN-GETPARAM-UNKNOWN-HARDENED: parameter 0xAA is now the
+        # implemented virtual STK600 periphery-2 major version (SWMAJOR=2);
+        # a genuinely unknown ID still returns STATUS_CMD_FAILED.
+        with running_bare_sim(timeout_ms=500) as (transport, client):
+            out = send_raw_frame(
+                transport, client,
+                s.Frame.request(0, s.CMD_GET_PARAMETER, b"\xAA").encode())
+            self.assertEqual(out.body, bytes((s.CMD_GET_PARAMETER,
+                                              s.STATUS_CMD_OK, 2)))
+            unknown = send_raw_frame(
+                transport, client,
+                s.Frame.request(0x01, s.CMD_GET_PARAMETER, b"\xCF").encode())
+            self.assertEqual(unknown.body, bytes((s.CMD_GET_PARAMETER,
+                                                  s.STATUS_CMD_FAILED)))
 
 
 if __name__ == "__main__":

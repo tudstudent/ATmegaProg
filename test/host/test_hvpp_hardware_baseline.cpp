@@ -111,6 +111,7 @@ TEST_CASE(commands_baseline_bare_accepts_isp_and_hvsp_enter) {
   s.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;
   frontendInit();
   hosthal::setSpiFixedResponse(0x53);
+  s.PARAM_SCK_DURATION_VAL = 0;  // hardware-capable 1 MHz SPI divider
   std::vector<uint8_t> out = testutil::send(
       s, 0x20, {CMD_ENTER_PROGMODE_ISP, 200, 100, 25, 2, 0, 0x53, 3, 0xAC, 0x53, 0, 0});
   expectSimpleResponse(out, 0x20, CMD_ENTER_PROGMODE_ISP, STATUS_CMD_OK);
@@ -244,6 +245,7 @@ TEST_CASE(commands_baseline_shield_enter_leave_isp_idc06) {
   Session s = fresh();
   CHECK_EQ((int)s.currentMCUpackage, 0);
   hosthal::setSpiFixedResponse(0x53);
+  s.PARAM_SCK_DURATION_VAL = 0;  // hardware-capable 1 MHz SPI divider
 
   std::vector<uint8_t> out = testutil::send(
       s, 0x40, {CMD_ENTER_PROGMODE_ISP, 200, 100, 25, 32, 0, 0x53, 3, 0xAC, 0x53, 0, 0});

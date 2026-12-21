@@ -57,7 +57,7 @@ src/
 │   ├── jtag_bsdl.{h,cpp}   classic AVR IEEE 1149.1 boundary scan (BS_* 0x30..0x34, host BSDL IR/BSR/opcode/part params,
 │   │                       built-in ATmega128 205-bit + ATmega16 141-bit BSR tables, raw IR/DR scans, 1024-bit cap)
 │   ├── jtag_ocd.{h,cpp}    classic AVR JTAG OCD debugger (OCD_* 0x40..0x4F, IR 0x08..0x0C, OCD register/BCR/BSR maps,
-│   │                       PC/CPU/SREG/SP/SRAM/flash LPM/ELPM+SPM/EEPROM EECR access, four comparators + range mask,
+│   │                       PC/CPU/SREG/SP/SRAM/flash LPM/ELPM+SPM/EEPROM EECR (EEPM/modes/page grouping/ready poll), four comparators + range mask,
 │   │                       flow/step/software-BREAK causes, raw OCD registers, one-word EXEC_INSTR, clean leave)
 │   └── debugwire.{h,cpp}   classic-AVR debugWIRE open-drain 8N1 PHY/auto-baud + XPROG mode-4 engine
 │                           (signature/ID, registers/SRAM, LPM/SPM flash pages, EEPROM EEPM/
@@ -80,7 +80,7 @@ includes only `hal/hal.h`; it never includes Arduino headers. The HAL covers:
 
 - time/delays: `halMillis`, `halDelayMs`, `halDelayUs`;
 - raw AVR port bank: `halPortGet/Set`, `halDdrGet/Set`, `halPinGet` (ports A-L);
-- Arduino-numbered pins: `halPinMode/DigitalWrite/DigitalRead` (shield 4053/LEDs/keys/VCC-sense);
+- Arduino-numbered pins: `halPinMode/DigitalWrite/DigitalRead` and `halAnalogRead(pin)` (shield 4053/LEDs/keys/VCC-sense; VTG_PIN A0 ADC via `frontendReadVTarget()`, bare deterministic `PARAM_VTARGET` emulation with no ADC circuit);
 - serial byte stream, hardware SPI, `halClockOutStart(port, bitMask, pscale,
   cmatch)` / `halClockOutStop` programmable AVR068/STK500 clock output (AVR
   Timer1 OC1C hardware toggle on PB7/D13 for both frontends; shield-only
@@ -89,6 +89,9 @@ includes only `hal/hal.h`; it never includes Arduino headers. The HAL covers:
   output (AVR Timer4 CTC ISR, 244 cycles/half period = 32,786.9 Hz on the
   selected MOSI port/bit; Timer4 is free on both frontends). The host fake
   records start/stop port/mask/pscale/cmatch events;
+- frontend hooks `frontendDischarge(bool)` (external switched 510 Ω reset/TPI
+  discharge sink on free D17/PH0, input/low safe off at `frontendInit()` and
+  released after each `PARAM_DISCHARGEDELAY` pulse) and `frontendReadVTarget()`;
 - UI/status trace hooks (`hal/ui.h`).
 
 On AVR these map to `hal_avr.*` / `ui_u8g2.cpp`; on the host build
@@ -123,13 +126,15 @@ describes compile-time capabilities:
   logical pin 1. JTAG uses a passive header on ZIF pins 5 TCK/PF5, 6 TMS/PF6,
   7 TDI/PF7, 8 TDO/PK0 (input) and 40 GND; VCC pin 1 is input-only and
   target VCC is external ([`hardware/jtag_adapter.md`](hardware/jtag_adapter.md)).
-  Supported command families: general, ISP, HVPP, HVSP (incl. STK600
-  aliases), XPROG/TPI, XPROG/PDI-XMEGA, XPROG/UPDI and XPROG/JTAG.
-  logical pin 1. debugWIRE uses IDC06 RESET logical pin 41 as a single-wire
-  open-drain dW/RESET pin with external 10–20 kΩ pull-up and external target
-  VCC (VCC logical pin 1 is forced input). Supported command families:
-  general, ISP, HVPP, HVSP (incl. STK600 aliases), XPROG/TPI, XPROG/PDI-XMEGA,
-  XPROG/UPDI and XPROG/debugWIRE (mode 4).
+  Supported command families: general (including STK600 status/cards/AREF/
+  clock-conf/reset/table-revision emulation and AVR053 OSCCAL on ISP + classic
+  JTAG), ISP (full AVR068/STK600 SCK duration algorithm), HVPP, HVSP
+  (incl. STK600 aliases), XPROG/TPI, XPROG/PDI-XMEGA, XPROG/UPDI, XPROG/JTAG
+  and XPROG/debugWIRE. debugWIRE uses IDC06 RESET logical pin 41 as a
+  single-wire open-drain dW/RESET pin with external 10–20 kΩ pull-up and
+  external target VCC (VCC logical pin 1 is forced input). Free pin D17/PH0
+  is the optional external switched 510 Ω reset discharge sink control
+  (`PARAM_DISCHARGEDELAY`).
 - **Bare**: direct-wired Mega 2560 all-protocol fixture with the
   target-independent fixed-signal HVPP D22-D40 map (DATA0..7=PA0..7, control
   PC0..6, RDY PC7, XTAL PD7, reset driver D39/D40) plus direct extended pins:
@@ -148,10 +153,14 @@ describes compile-time capabilities:
     input low by `frontendInit()`/`frontendDisconnect()`/`releaseExtendedPins()`;
     external 10–20 kΩ pull-up to target VDD and external target VCC required;
   - programmable clock output D13/PB7 (logical 47, `BARE_LP_CLOCKOUT`,
-    `hasClockOut=true`): AVR068 `PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH` drive
-    PB7 via the Timer1 OC1C hardware toggle (no Timer2 fallback on bare);
-    wire to target XTAL1/CLKI (3.3 V level-safe adapter for 3.3 V parts).
-    `frontendInit()`/`frontendDisconnect()` preserve an active PB7 clock;
+    `hasClockOut=true`): AVR068 `PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH` and
+    STK600 `PARAM2_CLOCK_CONF` (OCT/DAC mapped to the closest achievable
+    setting <= target frequency) drive PB7 via the Timer1 OC1C hardware toggle
+    (no Timer2 fallback on bare); wire to target XTAL1/CLKI (3.3 V level-safe
+    adapter for 3.3 V parts). `frontendInit()`/`frontendDisconnect()` preserve
+    an active PB7 clock and leave D17/PH0 (`frontendDischarge`) input/low;
+    bare has no VTG ADC divider: `frontendReadVTarget()` emulates from
+    `PARAM_VTARGET_VAL` (documented sensing limit, not a protocol limit);
   - HVSP D44-D49 + A8 (logical 31..37) with compile-time wiring preset 12
     (8-pin positions, default) or 13 (14-pin positions) selected by
     `ATMEGAPROG_BARE_HVSP_PACKAGE`; target VCC comes from an external target
@@ -195,13 +204,19 @@ describes compile-time capabilities:
   `msgBuffer[285]`, `msgState`, `msgChecksum`, `msgLastByteMs`;
 - `progMode` (`NONE`, `ISP`, `HVPP`, `HVSP`, `JTAG`, `UPDI`, `TPI`, `PDI`, `DEBUGWIRE`);
 - `STKP_*` entry/parameter fields and `STKP_address`;
-- `PARAM_*` writable parameters, `statusLedMask`, `controlStack[32]` +
-  `controlStackLoaded`, and legacy `CMD_SET_DEVICE_PARAMETERS` storage:
+- `PARAM_*` writable/emulated parameters (`PARAM_VTARGET`, `PARAM_VADJUST`,
+  `PARAM_OSC_PSCALE/CMATCH`, `PARAM_SCK_DURATION` + STK600 selector,
+  `PARAM2_AREF0/1`, `PARAM2_CLOCK_CONF`, `PARAM_RESET`, `PARAM_DISCHARGEDELAY`,
+  `PARAM2_RC/EC_ID_TABLE_REV`), `statusLedMask`, `controlStack[32]` +
+  `controlStackLoaded`, and legacy `CMD_SET_DEVICE_PARAMETERS` fields:
   `deviceParamsLoaded` plus `deviceCode`, `deviceRevision`, `deviceProgType`,
   `deviceParMode`, `devicePolling`, `deviceSelfTimed`, `deviceLockBytes`,
   `deviceFuseBytes`, `deviceFlashPollVal1/2`, `deviceEepromPollVal1/2`,
-  `devicePageSize`, `deviceEepromSize`, `deviceFlashSize` (stored verbatim;
-  STK500v2 per-command fields remain authoritative);
+  `devicePageSize`, `deviceEepromSize`, `deviceFlashSize` (applied as
+  fallbacks/gates/bounds while STK500v2 per-command fields remain
+  authoritative; see Session inline helpers); ISP SCK state
+  `sckDurationStk600`, `ispSckSoft`, `ispSckQuarterUs`, `ispLimpStep`,
+  `ispLimpQuarterUs`;
 - shared XPROG state: `xprogMode` (PDI/JTAG/TPI/UPDI/DEBUGWIRE), `xprogNvmBase`
   (default `0x010001C0`), `xprogEepPageSize` (default 32),
   `xprogNvmCmdReg` (0x33), `xprogNvmCsrReg` (0x32), `xprogFlashPageSize`
@@ -233,13 +248,15 @@ Timer2 fallback, so Timer2 symbols remain forbidden only there. All protocol
 engines (ISP/HVPP/HVSP/TPI/PDI/XPROG) are now linked on both frontends; only
 truly absent UI/menu symbols stay forbidden on bare. Every baseline update is
 explicit and recorded in `BASELINE_HISTORY` in the script. Current sizes on
-`feature/jtag-boundary-ocd-full` (explicit baseline update for the full
-classic AVR JTAG boundary scan and OCD debugger; see `BASELINE_HISTORY`):
+`feature/jtag-boundary-ocd-full` merged with `integration/complete`
+(`313d5f1`, combining the full debugWIRE OCD/GDB/EEPROM extension, the full
+STK500/STK600 work, and the full classic AVR JTAG boundary scan + OCD
+debugger; explicit combined baseline update in `BASELINE_HISTORY`):
 
 | env | current flash | flash limit (baseline) | current RAM | RAM limit (baseline) |
 |---|---:|---:|---:|---:|
-| shield | 75,786 B | 79,575 B (75,786 B) | 2,341 B | 2,458 B (2,341 B) |
-| bare_atmega64a | 56,356 B | 59,173 B (56,356 B) | 1,078 B | 1,131 B (1,078 B) |
+| shield | 81,354 B | 85,421 B (81,354 B) | 2,428 B | 2,549 B (2,428 B) |
+| bare_atmega64a | 61,800 B | 64,890 B (61,800 B) | 1,165 B | 1,223 B (1,165 B) |
 
 History: baseline `b12558f` shield 32,158 B/1,825 B RAM, bare 10,338 B/570 B
 RAM; updates in parser/params/HVPP/ISP-limp/XPROG-TPI/HVSP branches; bare
@@ -247,13 +264,13 @@ all-protocols baseline 11,216 B -> 20,748 B flash and 607 B -> 617 B RAM;
 `feature/hvsp-attiny15-bare-hvpp-adapters` baseline shield 40,410 -> 40,636 B
 and bare 20,748 -> 20,942 B; `feature/updi-xprog` added the UPDI engine on
 both frontends (+5,304 B flash, +22 B RAM); the combined integration baseline
-was shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-cleanup` removed the legacy AT89 entries and added the optional USART3 PDI fast path, `feature/jtag-xprog` added JTAG, and `feature/debugwire` added debugWIRE; the combined integration baseline is shield 54,916 B/1,921 B RAM and bare 36,010 B/658 B RAM, followed by runtime timing/JTAG updates, `feature/updi-full` (emulated UPDI CRC/section erase), `feature/debugwire-full` (>64 KiB RAMPZ/ELPM+SPM, partial-page read-modify-write, full 16-bit SPM PC), `feature/tpi-usart` and `feature/stk500v2-completeness` (general commands/entry timing, optional bare D3/PE5 VCC load switch); `feature/stk500-clockout` (AVR068/STK500 programmable clock on both frontends: Timer1 OC1C PB7 hardware on both, shield-only Timer2 fallback with clamp, CMD_OSCCAL moved Timer1 -> Timer4) adds +554 B flash / +3 B RAM shield and +280 B flash / +1 B RAM bare over the prior integration actuals (61,656/2,241 and 42,500/980); still within the existing +5% limits, so the baseline is unchanged. `feature/debugwire-ocd-full` adds the full debugWIRE debugger/OCD extension (`DW_*` 0x20–0x2B), software/hardware breakpoint primitives, PC tracking/restoration and EEPROM EEPM/ready-polling/page grouping: actual sizes shield 65,568 B flash / 2,255 B RAM and bare 46,138 B flash / 992 B RAM (+3,358 B flash / +11 B RAM each over the prior clock-out actuals); explicit baseline update to 65,568/2,255 (shield) and 46,138/992 (bare), limits 68,846/2,367 and 48,444/1,041. `feature/jtag-boundary-ocd-full` adds the full classic AVR IEEE 1149.1 boundary-scan engine (`jtag_bsdl.*`: BS_* 0x30–0x34, host BSDL IR/BSR/opcode/part params, built-in ATmega128 205-bit and ATmega16 141-bit BSR tables, raw IR/DR scans up to 1024 bits) and classic AVR JTAG OCD debugger (`jtag_ocd.*`: OCD_* 0x40–0x4F, IR 0x08–0x0C, PC/CPU/SREG/SP/SRAM/flash/EEPROM access, four hardware comparators with PDMSB/PDSB range mask, flow/step/BREAK causes, raw OCD registers, EXEC_INSTR, clean leave), plus XPROG vendor subcommands/SET_PARAM 0x20–0x2C and 0x30–0x33, Session state and the host GDB stub `tools/avr_jtag_gdbstub.py`: actual sizes shield 75,786 B flash / 2,341 B RAM and bare 56,356 B flash / 1,078 B RAM (+10,218 B flash / +86 B RAM each); explicit baseline update to 75,786/2,341 (shield) and 56,356/1,078 (bare), limits 79,575/2,458 and 59,173/1,131. See the comments in `tools/check_size.py` for the current explicit baseline.
+was shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-cleanup` removed the legacy AT89 entries and added the optional USART3 PDI fast path, `feature/jtag-xprog` added JTAG, and `feature/debugwire` added debugWIRE; the combined integration baseline is shield 54,916 B/1,921 B RAM and bare 36,010 B/658 B RAM, followed by runtime timing/JTAG updates, `feature/updi-full` (emulated UPDI CRC/section erase), `feature/debugwire-full` (>64 KiB RAMPZ/ELPM+SPM, partial-page read-modify-write, full 16-bit SPM PC), `feature/tpi-usart` and `feature/stk500v2-completeness` (general commands/entry timing, optional bare D3/PE5 VCC load switch); `feature/stk500-clockout` (AVR068/STK500 programmable clock on both frontends: Timer1 OC1C PB7 hardware on both, shield-only Timer2 fallback with clamp, CMD_OSCCAL moved Timer1 -> Timer4) adds +554 B flash / +3 B RAM shield and +280 B flash / +1 B RAM bare over the prior integration actuals (61,656/2,241 and 42,500/980); still within the existing +5% limits, so the baseline is unchanged. `feature/debugwire-ocd-full` adds the full debugWIRE debugger/OCD extension (`DW_*` 0x20–0x2B), software/hardware breakpoint primitives, PC tracking/restoration and EEPROM EEPM/ready-polling/page grouping: actual sizes shield 65,568 B flash / 2,255 B RAM and bare 46,138 B flash / 992 B RAM (+3,358 B flash / +11 B RAM each over the prior clock-out actuals); explicit baseline update to 65,568/2,255 (shield) and 46,138/992 (bare), limits 68,846/2,367 and 48,444/1,041. `feature/full-stk500-protocol` (`integration/complete` `313d5f1`) combines the full debugWIRE OCD/GDB/EEPROM work with the full STK500/STK600 work (full SCK duration algorithm, active legacy device parameters, AVR053 OSCCAL on classic JTAG, STK600 status/card/AREF/CLOCK_CONF/RESET/table-revision emulation and the external switched 510 Ω discharge sink on D17/PH0): combined actual sizes shield 71,104 B flash / 2,342 B RAM and bare 51,470 B flash / 1,035 B RAM (+5,536/+87 shield and +5,332/+43 bare over the debugwire-ocd-full baseline); baseline 71,104/2,342 (shield) and 51,470/1,035 (bare), limits 74,659/2,459 and 54,043/1,086. `feature/jtag-boundary-ocd-full` merged with `integration/complete` adds the full classic AVR IEEE 1149.1 boundary-scan engine (`jtag_bsdl.*`: BS_* 0x30–0x34, host BSDL IR/BSR/opcode/part params, built-in ATmega128 205-bit and ATmega16 141-bit BSR tables, raw IR/DR scans up to 1024 bits) and classic AVR JTAG OCD debugger (`jtag_ocd.*`: OCD_* 0x40–0x4F, IR 0x08–0x0C, PC/CPU/SREG/SP/SRAM/flash/EEPROM access with EEPM modes/page grouping/ready polling, four hardware comparators with PDMSB/PDSB range mask, flow/step/BREAK causes, raw OCD registers, EXEC_INSTR, clean leave), plus XPROG vendor subcommands/SET_PARAM 0x20–0x2C and 0x30–0x33, Session state and the host GDB stub `tools/avr_jtag_gdbstub.py`: combined actual sizes shield 81,354 B flash / 2,428 B RAM and bare 61,800 B flash / 1,165 B RAM; explicit combined baseline update to 81,354/2,428 (shield) and 61,800/1,165 (bare), limits 85,421/2,549 and 64,890/1,223. See the comments in `tools/check_size.py` for the current explicit baseline.
 
 ## Protocol and target support matrix
 
 | Target family | Interface | Frontend | Engine / status |
 |---|---|---|---|
-| Classic AVR tiny/mega (8/14/20/28/40-pin) | ISP | shield (ZIF40 bit-bang + IDC06 hardware SPI); bare direct D50-D53 IDC06-style header | Implemented; `PARAM_SCK_DURATION` maps three fixed rates (2 MHz / 500 kHz / 125 kHz; firmware simplification, not a 2560 limit), bounded polling, software-SPI limp-mode retries; bare always uses IDC06 hardware SPI with external target VCC and no ZIF package setup. |
+| Classic AVR tiny/mega (8/14/20/28/40-pin) | ISP | shield (ZIF40 bit-bang + IDC06 hardware SPI); bare direct D50-D53 IDC06-style header | Implemented; full AVR068 §5.7.10 (1-byte) / AVR079 §11.6 (STK600 16-bit) SCK duration algorithm with hardware divider <= requested (8 MHz..125 kHz) and GPIO software SPI for lower rates (never faster than requested), live SCK reconfiguration on SET, bounded polling, software-SPI limp-mode retries that never speed up; bare always uses IDC06 hardware SPI/software path with external target VCC and no ZIF package setup. |
 | Classic AVR mega/tiny with HVPP profile | HVPP | shield ZIF profiles 1/2/3/6/7 + bare target-independent fixed-signal fixture | Implemented; 32-byte control stack (default/uploaded; host supplies part-specific `pp_controlstack`), D39/D40 reset sequencing, XTAL pulses, fault sense (shield), exact-timeout RDY polling; any HVPP target/package via passive adapter on bare. |
 | Classic AVR tiny (HVSP parts) | HVSP + STK600 aliases | shield ZIF; bare direct header wiring presets 12/13 | Implemented; validated handlers, page/word/byte modes, bounded SDO polling, ENTER/LEAVE safety; ATtiny15L 16-pulse SCI mode selected by ENTER `latchCycles >= 16`; bare uses external target VCC and the D39/D40 reset-driver output; any HVSP part via passive adapter. |
 | Reduced-core tinyAVR (ATtiny4/5/9/10/20/40/102/104) | TPI via XPROG 0x50/0x51 | shield XPROG adapter; bare D41/D42/D43 | Implemented: bit-bang PHY (default, phase delay 0xE4) and optional ATmega2560 USART3 synchronous fast path (`TPI_USART` 0xE5=1, baud 50..2000 kHz via 0xE6 default 1 MHz; D14/D15+XCK3, RESET still on D43/shield pin 4), enter/leave, chip/section erase, word write, read, NVM polling; signatures/profile 8/9/11; bare VCC/GND placeholders require external VCC before ENTER. |

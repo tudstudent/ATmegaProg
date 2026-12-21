@@ -150,7 +150,7 @@ class GeneralCommandSimTests(unittest.TestCase):
             for payload in (b"", bytes([0x77])):
                 client.transact(s.CMD_GET_PARAMETER, payload,
                                 expect_status=s.STATUS_CMD_FAILED)
-            client.transact(s.CMD_SET_PARAMETER, bytes([0xC1, 0x12, 0x34]),
+            client.transact(s.CMD_SET_PARAMETER, bytes([0xCF, 0x12, 0x34]),
                             expect_status=s.STATUS_CMD_FAILED)
             self.assertEqual(client.get_parameter(s.PARAM_VTARGET), 50)
             self.assertEqual(client.get_parameter(s.PARAM_SCK_DURATION), 4)
@@ -264,6 +264,10 @@ class GeneralCommandSimTests(unittest.TestCase):
         isp_enter = bytes([200, 0, 0, 1, 0, 0x53, 3, 0xAC, 0x53, 0, 0])
         hvsp_enter = bytes([10, 0, 6, 1, 0, 0, 0, 7])
         with running_sim("bare", "--package=0", "--spi-rx=0x53") as (_t, client, _p):
+            # Select AVR068 duration 0 -> hardware-capable 1 MHz divider so the
+            # simulated hardware SPI response 0x53 is visible (duration 4 =
+            # 63,558 Hz uses the default low-speed GPIO software path).
+            self.assertTrue(client.set_parameter(s.PARAM_SCK_DURATION, 0).is_ok())
             # Bare ISP always uses the direct D50-D53 IDC06-style path.
             self.assertTrue(client.transact(s.CMD_ENTER_PROGMODE_ISP, isp_enter).is_ok())
             self.assertTrue(client.transact(s.CMD_LEAVE_PROGMODE_ISP, b"\x00\x00").is_ok())
@@ -466,6 +470,7 @@ class ShieldSimTests(unittest.TestCase):
     def test_shield_isp_enter_leave_idc06(self) -> None:
         enter = bytes([200, 100, 25, 32, 0, 0x53, 3, 0xAC, 0x53, 0, 0])
         with running_sim("shield", "--package=0", "--spi-rx=0x53") as (_t, client, _p):
+            self.assertTrue(client.set_parameter(s.PARAM_SCK_DURATION, 0).is_ok())
             self.assertTrue(client.transact(s.CMD_ENTER_PROGMODE_ISP, enter).is_ok())
             self.assertTrue(client.transact(s.CMD_LEAVE_PROGMODE_ISP, b"\x00\x00").is_ok())
 

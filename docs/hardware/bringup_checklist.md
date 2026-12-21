@@ -16,6 +16,10 @@ Related hardware docs:
   [`bare_reset_driver.md`](bare_reset_driver.md) (SVG/PNG/PDF alongside)
 - per-protocol wiring schematics (SVG/PNG/PDF) for every protocol:
   [`schematics/README.md`](schematics/README.md)
+- optional external switched 510 Ω reset discharge sink for
+  `PARAM_DISCHARGEDELAY` on D17/PH0:
+  [`schematics/discharge_sink.svg`](schematics/discharge_sink.svg) and
+  [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md) §1.4
 - shield XPROG adapter (reference; not used for the bare-only matrix):
   [`xprog_adapter.md`](xprog_adapter.md)
 - JTAG header wiring and 3.3 V/5 V level safety:
@@ -111,6 +115,20 @@ pio run -e bare_atmega64a -t upload --upload-port COMx
 - [ ] Run host self-tests before touching hardware:
       `python tools\serial_smoke.py --self-test`,
       `python tools\xprog_pdi_smoke.py --self-test`.
+- [ ] D17/PH0 discharge sink control (shield and bare): with no circuit or
+      target connected it must be input/low after boot (`frontendInit()`) and
+      never driven high outside a TPI RESET toggle. If the external Q1 + R2
+      510 Ω circuit (§1.4 / `discharge_sink.svg`) is fitted, verify with a
+      DMM/scope that D17 goes high (Q1 on, ~510 Ω to GND) for
+      `PARAM_DISCHARGEDELAY` ms before RESET is driven, then returns input/low;
+      `PARAM_DISCHARGEDELAY=0` must leave it low. Never connect D17 directly
+      to target RESET or to 12 V.
+- [ ] STK600 status sanity: on shield, `GET_PARAMETER PARAM_VTARGET` returns the
+      stored value while `PARAM_STATUS_TGT_CONN`/`CMD_CHECK_TARGET_CONNECTION`
+      follow the VTG_PIN ADC (`raw/20`; 0 V = `0x10` not detected, >=2.0 V =
+      `0x00` ready); bare has no VTG ADC circuit and uses the documented
+      deterministic `PARAM_VTARGET` emulation. Virtual card IDs are
+      deterministic per package profile (0xFF = not present).
 
 ## 2. Bare reset driver static/scope checks
 

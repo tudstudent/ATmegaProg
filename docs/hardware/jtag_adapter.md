@@ -295,9 +295,13 @@ host flow:
 - **Limits (genuine):** classic JTAGICE/Avr060 debug uses a 16-bit word PC
   (`0x0000..0xFFFF`; parts above 64K words such as ATmega2560 are outside
   this model and excluded from PyAvrOCD `MKI_PARTS`); four comparators with
-  the PDMSB/range-mask exclusion; EEPROM is byte-programmed via EECR
-  (page-size parameter validated/stored only); host supplies BSDL opcodes/
-  lengths and I/O register addresses.
+  the PDMSB/range-mask exclusion; classic AVR CPU EEPROM has no page buffer,
+  so EEPROM is byte-programmed via EECR with EEPM modes and EEPE ready
+  polling, while `JTAG_EEPROM_PAGE_SIZE` groups/splits write chunks at the
+  configured page boundaries and commits each chunk byte-by-byte (CPU
+  interface has no page register; page buffer exists only in parallel/SPI/JTAG
+  programming interfaces); host supplies BSDL opcodes/lengths and I/O register
+  addresses.
 - **GDB:** `tools/avr_jtag_gdbstub.py --self-test` runs offline; hardware
   mode needs `--allow-debug`, `--port COMx` and part parameters (see
   `--help`; defaults are ATmega16/32/64-style I/O addresses, e.g. add

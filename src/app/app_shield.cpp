@@ -80,6 +80,7 @@ static uint8_t detectMCUsize() {
 void appShieldInit(Session& s) {
   // (SERIAL.begin(BAUDRATE) is done by appInit before this call)
 
+  frontendInit();   // safe idle state for the D17/PH0 discharge sink
   halDelayMs(250); // wait for the OLED to power up
   uiBegin();
   uiPrintLogo();

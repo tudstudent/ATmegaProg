@@ -7,7 +7,7 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke,
 read-only XPROG/PDI smoke and debugWIRE/JTAG GDB stub tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **306** C++ tests in `host_tests_bare`, **300** in
+Current host results: **322** C++ tests in `host_tests_bare`, **316** in
 `host_tests_shield`, and **3** in the focused `host_tests_bare_vcc` build
 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), all 0 failed; **31** Python tests in
 `test/py` (including the golden vector suite and XPROG SETMODE simulator checks,
@@ -91,7 +91,10 @@ test/
 │   ├── test_frontend_shield.cpp  ZIF map, 4053 HV_apply table, hooks, frontendClockOutSet/xtalSetup clock-out
 │   ├── test_commands_baseline.cpp   general commands golden responses + UI trace hooks
 │   ├── test_commands_general.cpp    parameter compat (1/2-byte), OSC_PSCALE/CMATCH live clock-out, validation, control stack, XPROG_SETMODE, LED hook
-│   ├── test_stk500v2_completeness.cpp SET_DEVICE_PARAMETERS validation/storage, OSCCAL AVR053 handshake, FIRMWARE_UPGRADE validation, PARAM_DATA, ISP entry/leave timing, TPI PARAM_DISCHARGEDELAY (both frontends)
+│   ├── test_stk500v2_completeness.cpp SET_DEVICE_PARAMETERS validation/storage, OSCCAL AVR053 ISP handshake, FIRMWARE_UPGRADE validation, PARAM_DATA, ISP entry/leave timing, TPI PARAM_DISCHARGEDELAY switched 510 Ω sink timing/order/cleanup/delay-0 (both frontends)
+│   ├── test_legacy_device_params.cpp AVR061/AVR068 0x04 active-field behavior: progType/parMode gates, poll/selfTimed fallbacks, ENTER poll fallback, flash/EEPROM poll values, flash/eeprom/page bounds, fuse/lock bounds (ISP/HVPP/HVSP)
+│   ├── test_osccal_jtag.cpp AVR053 CMD_OSCCAL classic AVR JTAG path: TDI clock/TDO handshake, timeout/TDO-low failure, TAP leave + pin/clock cleanup, XMEGA JTAG/other-mode rejection
+│   ├── test_stk600_status.cpp STK600 status/cards/periphery/table-revision/AREF/CLOCK_CONF/RESET emulation, VTG_PIN ADC status on shield and deterministic PARAM_VTARGET emulation on bare, CMD_CHECK_TARGET_CONNECTION (both frontends)
 │   ├── hvpp_test_utils.h            shared HVPP trace/decode helpers for the three suites below
 │   ├── test_hvpp_correctness.cpp    HVPP validation/gating, poll timeout, chip erase
 │   ├── test_hvpp_program_sequences.cpp  flash/EEPROM sequencing, fuse/lock BS tables, signature/OSCCAL
@@ -102,7 +105,7 @@ test/
 │   ├── test_isp_validation.cpp      ISP gating/body/pollIndex validation + bare direct IDC06-enter tests
 │   ├── test_isp_program_read.cpp    extended address, flash/EEPROM modes/commit/polls, read bounds
 │   ├── test_isp_multi_poll.cpp      chip erase, fuse/lock/signature/OSCCAL pollIndex, SPI_MULTI, UI helpers
-│   ├── test_isp_limp_sck.cpp        SCK duration clock/bitbang mapping, software-SPI limp retries/state
+│   ├── test_isp_limp_sck.cpp        full AVR068/STK600 SCK duration formula, hardware divider <= requested, ZIF virtual pulse width, low-speed GPIO software SPI, live SET reconfiguration, limp retries never faster than requested
 │   ├── xprog_test_utils.h           XPROG response framing, pin/delay trace and enterTpi helpers
 │   ├── fake_tpi_target.h            bit-level fake TPI target on shield or bare XPROG pins
 │   │                                (12-bit frame decode, parity/stop checks, registers, NVM model)
@@ -311,10 +314,11 @@ pointed at a real COM port via `SerialTransport`.
   that checks parser invariants, Session guard canaries and timeout recovery.
 * Unknown command bytes return `STATUS_CMD_UNKNOWN` (`0xC9`) with
   `STKError = cmd`. All AVR068 general commands (`0x01`–`0x07`, `0x2D`) are now
-  recognized: `SET_DEVICE_PARAMETERS` (`0x04`) validates/stores its 20-byte
-  body (stored legacy values; not applied because STK500v2 per-command fields
-  remain authoritative), `OSCCAL` (`0x05`) runs the AVR053 calibration
-  handshake on the ISP path only, and `FIRMWARE_UPGRADE` (`0x07`) validates the
+  recognized: `SET_DEVICE_PARAMETERS` (`0x04`) validates its 20-byte body and
+  applies fields as documented fallbacks/gates/bounds while STK500v2
+  per-command fields remain authoritative, `OSCCAL` (`0x05`) runs the AVR053
+  calibration handshake on the ISP path or classic AVR JTAG TDI/TDO path, and
+  `FIRMWARE_UPGRADE` (`0x07`) validates the
   10-byte `"fwupgrade"` field and honestly returns `STATUS_CMD_FAILED` because
   no verified bootloader handoff is implemented (firmware-scope unimplemented
   feature, not a target/protocol limit). Malformed frames fail with
@@ -334,21 +338,32 @@ pointed at a real COM port via `SerialTransport`.
   `f_out = F_CPU/(ps*(cmatch+1)*2)`; malformed SETs never touch the clock;
   default stored 1/80, clock off at boot), `SCK_DURATION` (1-byte SET
   zero-extends into the `uint16_t` storage), `PARAM2_SCK_DURATION` (0xC0,
-  full 16-bit SET), `RESET_POLARITY`, `CONTROLLER_INIT`, `DISCHARGEDELAY`
-  (0xA4, STK600 TPI param approximated as a ms delay after each TPI RESET
-  toggle in ENTER/LEAVE; no switched 510 Ω resistor on this hardware — board
-  approximation, not a target/protocol limit), `PARAM_SCRATCHMONKEY_STATUS_LEDS`
+  full 16-bit SET, selecting the STK600 duration formula; both apply live to
+  an active ISP session), `RESET_POLARITY`, `CONTROLLER_INIT`, `DISCHARGEDELAY`
+  (0xA4, ms: real external switched 510 Ω discharge sink on D17/PH0 asserted
+  for the programmed time before each TPI RESET level; delay 0 bypasses),
+  `PARAM2_AREF0/1` (<=550 validated virtual values), `PARAM2_CLOCK_CONF`
+  (STK600 OCT/DAC mapped to D13/PB7 Timer1 clock output), `PARAM_RESET`
+  (idle-only target reset line drive), `PARAM_SCRATCHMONKEY_STATUS_LEDS`
   (0x2A, vendor mask, see below). Unknown param (1-byte or 2-byte) →
   `STATUS_CMD_FAILED` (0xC0, replacing the old `0x82`).
 * `GET_PARAMETER` validates body length >= 2. 1-byte reads: build/hw/sw ids,
-  VTARGET, VADJUST, OSC_PSCALE, OSC_CMATCH, SCK_DURATION (low byte), reset
-  polarity, controller init, `TOPCARD_DETECT` (0x9A), `STATUS` (0x9C),
-  `DATA` (0x9D: live HVPP data-bus byte when an HVPP pin profile is loaded,
-  0 otherwise), `STATUS_TGT_CONN` (0xA1; absent-sensor params read 0), and
-  read-back of stored `DISCHARGEDELAY` / LED mask. `PARAM2_SCK_DURATION` (0xC0)
-  returns a 4-byte body `[cmd, STATUS_CMD_OK, hi, lo]`. Unknown param (incl.
-  unknown 2-byte ids and missing param byte) → `[cmd, 0xC0]` + `STKError = cmd`
-  (previously OK with value 0).
+  VTARGET (busy-write rejected), VADJUST, OSC_PSCALE, OSC_CMATCH, SCK_DURATION
+  (low byte), reset polarity, controller init, `TOPCARD_DETECT` (0x9A, 0 =
+  no STK500 topcard), `STATUS` (0x9C: PROGMODE bit6, shield ADC VTG-error
+  bit4), `DATA` (0x9D: live HVPP data-bus byte when an HVPP pin profile is
+  loaded, 0 otherwise), `STATUS_TGT_CONN` (0xA1: 0x00 ISP ready / 0x10 target
+  not detected; shield VTG_PIN ADC raw/20 >= 2.0 V, bare deterministic
+  PARAM_VTARGET emulation), virtual STK600 card IDs (`0xA5`/`0xA6`/`0xA7`),
+  periphery versions (`0xA8`..`0xAB`), `BOARD_ID_STATUS` (`0xAD`), `PARAM_RESET`
+  (`0xB4`), read-back of stored `DISCHARGEDELAY` / LED mask. 2-byte GETs
+  `PARAM2_SCK_DURATION` (0xC0), `PARAM2_CLOCK_CONF` (0xC1), `PARAM2_AREF0/1`
+  (0xC2/0xC3), `PARAM2_RC_ID_TABLE_REV` (0xC8), `PARAM2_EC_ID_TABLE_REV`
+  (0xC9) return `[cmd, STATUS_CMD_OK, hi, lo]`. `CMD_CHECK_TARGET_CONNECTION`
+  (0x0D) returns the connection status byte + OK; `CMD_LOAD_RC_ID_TABLE`
+  (0x0E) / `CMD_LOAD_EC_ID_TABLE` (0x0F) validate row structure/length and
+  update the table revision. Unknown param (incl. unknown 2-byte ids and
+  missing param byte) → `[cmd, 0xC0]` + `STKError = cmd`.
 * `LOAD_ADDRESS` validates `msgLength == 5` before reading; malformed frames
   return `[06, 0xC0]` + `STKError` and leave `STKP_address` unchanged.
 * `SET_CONTROL_STACK` requires exactly 33 bytes (cmd + 32), copies the 32
@@ -374,14 +389,17 @@ pointed at a real COM port via `SerialTransport`.
   OK.
 * `SIGN_ON` (`"STK500_2"`). `CMD_SET_DEVICE_PARAMETERS` (0x04) exact 21-byte
   body stores all 20 legacy fields in Session (`deviceParamsLoaded`), malformed
-  lengths fail with no mutation/activity, and ENTER is not gated because
-  avrdude STK500v2 never sends 0x04. `CMD_OSCCAL` (0x05) exact body `[05]`
-  drives the HAL calibration clock on MOSI (Timer4 CTC ISR ~32.787 kHz on AVR,
-  fake start/stop port/mask + 5 us sample loop on host), detects 8 MISO
-  transitions (success) / 32 consecutive low samples (failure) / 32 ms timeout
-  (≈1024 nominal C-clock cycles), releases active ISP first, rejects malformed
-  or conflicting HV/TPI/PDI/UPDI/JTAG/debugWIRE sessions with no activity, and
-  leaves programmer pins released. `CMD_FIRMWARE_UPGRADE` (0x07) requires
+  lengths fail with no mutation/activity, and when loaded the fields act as
+  documented fallbacks/gates/bounds (progType/parMode entry gates, poll/
+  selfTimed fallbacks, flash/eeprom/page/fuse/lock bounds) while standard
+  STK500v2 per-command fields remain authoritative. `CMD_OSCCAL` (0x05) exact
+  body `[05]` drives the HAL calibration clock on MOSI (ISP path) or TDI
+  (classic AVR JTAG path; Timer4 CTC ISR ~32.787 kHz on AVR; fake start/stop
+  port/mask + 5 us sample loop on host), detects 8 MISO/TDO transitions
+  (success) / 32 consecutive low samples (failure) / 32 ms timeout (≈1024
+  nominal C-clock cycles), cleans up sessions/pins, rejects malformed or
+  unsupported active HVPP/HVSP/TPI/PDI/UPDI/debugWIRE/XMEGA-JTAG sessions with
+  no activity, and leaves programmer pins released. `CMD_FIRMWARE_UPGRADE` (0x07) requires
   exact body 11 (`"fwupgrade"` + NUL) and returns `STATUS_CMD_FAILED` with
   `STKError = cmd` and no pin activity/reset/jump (firmware-scope unimplemented
   bootloader handoff, not a target/protocol/hardware limitation; no fake `OK`).
@@ -476,12 +494,14 @@ updated general/device/package/session tests and Python sim tests):**
   clocks, `SSTCS TPIPCR(0x02) <- 0x07`, `SLDCS TPIIR(0x0F)` must read `0x80`
   (else `FAILED`), `SKEY 0xE0` + key `FF 88 D8 CD 45 AB 89 12`, then poll
   `SLDCS TPISR(0x00)` bit 1 (`NVMEN`) at most 100 tries (exhausted →
-  `TIMEOUT`). Each RESET edge applies `PARAM_DISCHARGEDELAY` ms when nonzero.
+  `TIMEOUT`). Each RESET toggle with `PARAM_DISCHARGEDELAY` != 0 releases the
+RESET drive, asserts the external 510 Ω discharge sink on D17/PH0 for that
+many ms and releases it before driving the new RESET level (delay 0 bypasses).
   Success sets `progMode = STK_PROGMODE_TPI`; any failure calls the TPI leave
   cleanup (RESET output high, DATA/CLK inputs, `progMode = NONE`; VCC/GND
   remain driven as set) and returns `FAILED`/`TIMEOUT`.
 * TPI `LEAVE`: no protocol frames; RESET output high (then
-  `PARAM_DISCHARGEDELAY` ms when nonzero), DATA/CLK inputs, `progMode = NONE`,
+  switched 510 Ω `PARAM_DISCHARGEDELAY` sink pulse then RESET high), DATA/CLK inputs, `progMode = NONE`,
   response OK. `xprogMode` stays TPI.
 * TPI `ERASE`: body len >= 7 `[0x50,0x03,eraseType,addr_be32]`. Programs the
   pointer low 16 bits (`SSTPR+0=0x68` + LSB, `SSTPR+1=0x69` + second byte),
@@ -658,7 +678,8 @@ updated general/device/package/session tests and Python sim tests):**
   mutually exclusive with slot 2), raw READ/WRITE_OCD_REG, debug READ_MEM/
   WRITE_MEM for DATA/JTAG_REGS/APPL/BOOT/EEPROM with CPU context save/restore,
   flash LPM/ELPM+SPM full/partial RMW page writes (SPMCSR/SPM_PC/optional
-  RAMPZ), EEPROM EECR byte reads/writes with EEPM modes and EEPE polling,
+  RAMPZ), EEPROM EECR byte reads/writes with EEPM modes, page-size chunk
+  grouping and EEPE ready polling,
   fuse/lock/etc rejected during debug; genuine limits (OCDEN fuse + lock bits
   clear, 16-bit word PC scope, 4 comparators, byte-wise EEPROM) documented in
   `docs/protocol-reference.md`.
@@ -1042,7 +1063,10 @@ its own branch and update the affected assertions there.
 `test/py/stk500v2.py` and `test/py/golden_vectors.json` are verbatim copies
 of the shared test assets from `analysis/test-assets/` (STK500v2 frame
 codec/client and 82 golden vectors: 67 baseline, 15 hardened). If the shared
-assets are updated, re-copy them.
+assets are updated, re-copy them. `test_golden_vectors.py` lists
+`GEN-GETPARAM-UNKNOWN-HARDENED` in `HARDENED_FINAL_EXCEPTIONS` because its
+request parameter 0xAA is now the implemented virtual STK600 periphery-2
+major version (see `docs/protocol-reference.md`).
 
 `test/py/test_golden_vectors.py` no longer skips (the golden file is part of
 the repository; a missing file fails the test):
@@ -1057,9 +1081,11 @@ the repository; a missing file fails the test):
 - asserts the two hardened vectors whose original proposal predates the final
   hardened firmware decision in a dedicated test:
   `PARSE-ZERO-HARDENED` (final parser replies `[00 C9]` immediately instead of
-  dropping) and `GEN-XPROG-SETMODE-HARDENED` (final bare firmware now enables
+  dropping), `GEN-XPROG-SETMODE-HARDENED` (final bare firmware now enables
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` 0x00 instead of the proposed
-  `STATUS_CMD_UNKNOWN` 0xC9).
+  `STATUS_CMD_UNKNOWN` 0xC9) and `GEN-GETPARAM-UNKNOWN-HARDENED` (0xAA is
+  now implemented `PARAM_SW_MAJOR_PERIPHERY2`, so GET returns `[03 00 02]`
+  with SWMAJOR=2; 0xCF still returns `STATUS_CMD_FAILED`).
 
 ## Firmware size / symbol gate
 
@@ -1073,16 +1099,17 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 |---|---:|---:|
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 75,786 B (updated through TPI/HVSP/UPDI/PDI fast path/JTAG/debugWIRE/timing/STK500v2/debugWIRE-OCD/JTAG-boundary+OCD to the current baseline; see `BASELINE_HISTORY`) | 2,341 B (1,825 B at `b12558f`, 1,979 B STK500v2 branch, 2,239 B final combined, 2,341 B JTAG boundary/OCD; see `BASELINE_HISTORY`) |
-| `bare_atmega64a` | 56,356 B (updated through bare-all-protocols/HVSP/UPDI/PDI fast path/JTAG/debugWIRE/timing/STK500v2/debugWIRE-OCD/JTAG-boundary+OCD to the current baseline; see `BASELINE_HISTORY`) | 1,078 B (607 B after `fix/general-params-and-compat`, 978 B final combined, 1,078 B JTAG boundary/OCD; see `BASELINE_HISTORY`) |
+| `shield` | 81,354 B (`feature/jtag-boundary-ocd-full` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) | 2,428 B (1,825 B at `b12558f`, 1,979 B STK500v2 branch, 2,239 B final combined, 2,341 B debugWIRE-OCD, 2,428 B JTAG-boundary/OCD combined; see `BASELINE_HISTORY`) |
+| `bare_atmega64a` | 61,800 B (`feature/jtag-boundary-ocd-full` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) | 1,165 B (607 B after `fix/general-params-and-compat`, 978 B final combined, 1,078 B debugWIRE-OCD, 1,165 B JTAG-boundary/OCD combined; see `BASELINE_HISTORY`) |
 
-Current sizes on `feature/jtag-boundary-ocd-full` (explicit baseline update
-documented in `tools/check_size.py`):
+Current sizes on `feature/jtag-boundary-ocd-full` merged with
+`integration/complete` (`313d5f1`; explicit baseline update documented in
+`tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 75,786 B (limit 79,575; baseline 75,786) | 2,341 B (limit 2,458; baseline 2,341) |
-| `bare_atmega64a` | 56,356 B (limit 59,173; baseline 56,356) | 1,078 B (limit 1,131; baseline 1,078) |
+| `shield` | 81,354 B (limit 85,421; baseline 81,354) | 2,428 B (limit 2,549; baseline 2,428) |
+| `bare_atmega64a` | 61,800 B (limit 64,890; baseline 61,800) | 1,165 B (limit 1,223; baseline 1,165) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

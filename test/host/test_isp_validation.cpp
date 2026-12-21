@@ -172,9 +172,14 @@ TEST_CASE(isp_bare_enter_uses_direct_idc06_without_package_setup) {
   Session s = fresh();  // currentMCUpackage=0: bare ISP needs no package
   frontendInit();
   hosthal::setSpiFixedResponse(0x53);
+  // AVR068 duration 0 (1.8432 MHz requested) selects the 1 MHz hardware
+  // divider on the direct D50-D53 header.
+  std::vector<uint8_t> out = testutil::send(
+      s, 0x2F, {CMD_SET_PARAMETER, PARAM_SCK_DURATION, 0});
+  cmdtest::expectSimpleResponse(out, 0x2F, CMD_SET_PARAMETER, STATUS_CMD_OK);
   hosthal::clearEvents();
 
-  std::vector<uint8_t> out = testutil::send(
+  out = testutil::send(
       s, 0x30,
       {CMD_ENTER_PROGMODE_ISP, 200, 100, 25, 2, 0, 0x53, 3,
        0xAC, 0x53, 0x00, 0x00});
@@ -184,7 +189,7 @@ TEST_CASE(isp_bare_enter_uses_direct_idc06_without_package_setup) {
   CHECK_EQ((int)s.currentMCUpackage, 0);  // no package table setup
   CHECK_EQ(hosthal::spiBeginCount(), 1);
   CHECK_EQ(hosthal::spiBeginTransactionCount(), 1);
-  CHECK_EQ(hosthal::spiBeginTransactionClockHz(), 125000);
+  CHECK_EQ(hosthal::spiBeginTransactionClockHz(), 1000000);
   CHECK_BYTES_EQ(spiMosi(), (std::vector<uint8_t>{0xAC, 0x53, 0x00, 0x00}));
 
   // Direct ISP header on PORTB: PB0 RESET output low (active), PB1 SCK
@@ -220,6 +225,7 @@ TEST_CASE(isp_bare_accepts_enter_regardless_of_session_package) {
     s.currentMCUpackage = pkg;
     frontendInit();
     hosthal::setSpiFixedResponse(0x53);
+    s.PARAM_SCK_DURATION_VAL = 0;  // hardware-capable 1 MHz divider
     std::vector<uint8_t> out = testutil::send(
         s, 0x32,
         {CMD_ENTER_PROGMODE_ISP, 200, 0, 0, 1, 0, 0x53, 3,

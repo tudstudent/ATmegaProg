@@ -19,9 +19,40 @@
 
 uint32_t ispSckClockHz(const Session& s) {
   const uint16_t v = s.PARAM_SCK_DURATION_VAL;
-  if (v == 0) return 2000000UL;
-  if (v == 1) return 500000UL;
-  return 125000UL;
+  if (s.sckDurationStk600) {
+    // AVR079 11.6 PARAM2_SCK_DURATION: SCK period = (v + 1) / 8 us.
+    return 8000000UL / ((uint32_t)v + 1UL);
+  }
+  // AVR068 5.7.10 PARAM_SCK_DURATION (STK500, T_STK500 = 1/7.3728 MHz).
+  switch (v) {
+    case 0: return 1843200UL;
+    case 1: return 460800UL;
+    case 2: return 115200UL;
+    case 3: return 57600UL;
+    default: return 7372800UL / (24UL * (uint32_t)v + 20UL);
+  }
+}
+
+uint32_t ispSckHardwareClockHz(uint32_t requestedHz) {
+  // ATmega2560 SPI prescalers (SPI2X + SPR1:0): F_CPU/2, /4, /8, /16, /32,
+  // /64, /128 = 8 MHz, 4 MHz, 2 MHz, 1 MHz, 500 kHz, 250 kHz, 125 kHz.
+  static const uint32_t kHardwareClocks[] = {
+      8000000UL, 4000000UL, 2000000UL, 1000000UL,
+      500000UL, 250000UL, 125000UL};
+  for (uint8_t i = 0; i < sizeof(kHardwareClocks) / sizeof(kHardwareClocks[0]);
+       i++) {
+    if (kHardwareClocks[i] <= requestedHz) return kHardwareClocks[i];
+  }
+  return 0;  // requested SCK below 125 kHz hardware minimum -> software SPI
+}
+
+uint16_t ispSckSoftwareQuarterUs(uint32_t requestedHz) {
+  if (requestedHz == 0) return 1;
+  // ceil(1e6 / (4 * requestedHz)) = ceil(250000 / requestedHz) us; a bit has
+  // four quarter phases, so actual SCK <= requestedHz.
+  uint32_t q = (250000UL + requestedHz - 1UL) / requestedHz;
+  if (q == 0) q = 1;
+  return (uint16_t)q;
 }
 
 void resetTarget(Session& s, bool val) {
@@ -48,11 +79,13 @@ void ispSpiPins(const Session& s, uint8_t& mosi, uint8_t& miso, uint8_t& sck) {
 
 // ScratchMonkey SMoHWIF_ISP::Transfer software path: SPI mode 0, MSB first,
 // four quarter-cycle delays per bit (MOSI setup, SCK high, MISO sample,
-// SCK low). Quarter-cycle = 1<<ispLimpStep us.
+// SCK low). Normal low-speed SCK uses Session::ispSckQuarterUs; limp retries
+// use Session::ispLimpQuarterUs (starts >= normal, doubles per retry).
 uint8_t ispSoftwareSpiTransfer(Session& s, uint8_t out) {
   uint8_t mosi, miso, sck;
   ispSpiPins(s, mosi, miso, sck);
-  const uint16_t quarter = (uint16_t)(1u << s.ispLimpStep);
+  uint16_t quarter = s.ispLimpStep ? s.ispLimpQuarterUs : s.ispSckQuarterUs;
+  if (quarter == 0) quarter = 1;
   uint8_t in = 0;
   for (uint8_t i = 0; i < 8; i++) {
     zifWrite(mosi, (out & 0x80) != 0);
@@ -74,11 +107,17 @@ void ispEnterSoftwareSpi(Session& s) {
   uint8_t mosi, miso, sck;
   ispSpiPins(s, mosi, miso, sck);
   if (s.targetISP == IDC06) {
-    halSpiEnd();          // release hardware SPI pins before GPIO bit-bang
+    if (!s.ispSckSoft && s.ispLimpStep == 0) {
+      halSpiEnd();        // release hardware SPI pins before GPIO bit-bang
+    }
   } else {
     virtualSpi().end();   // release virtualSPI pin modes before GPIO bit-bang
   }
   s.ispLimpStep = 1;      // pre-slowdown step; first retry uses step 2
+  s.ispSckSoft = false;   // active path is now the limp software path
+  uint16_t base = s.ispSckQuarterUs;
+  if (base < 4) base = 4; // hardware/high-rate limp starts at the legacy 4 us
+  s.ispLimpQuarterUs = base;
   zifMode(miso, HAL_INPUT);
   zifMode(sck, HAL_OUTPUT);
   zifMode(mosi, HAL_OUTPUT);
@@ -88,7 +127,59 @@ void ispEnterSoftwareSpi(Session& s) {
 
 bool ispSlowdownSoftwareSpi(Session& s) {
   s.ispLimpStep++;
-  return s.ispLimpStep < 8;
+  if (s.ispLimpStep >= 8) return false;
+  if (s.ispLimpStep > 2) {
+    const uint32_t doubled = (uint32_t)s.ispLimpQuarterUs * 2UL;
+    s.ispLimpQuarterUs = doubled > 65535UL ? 65535U : (uint16_t)doubled;
+  }
+  return true;
+}
+
+void ispApplySckLive(Session& s) {
+  if (s.progMode != STK_PROGMODE_ISP) return;
+  uint8_t mosi, miso, sck;
+  ispSpiPins(s, mosi, miso, sck);
+  const uint32_t requested = ispSckClockHz(s);
+  const uint32_t hw = ispSckHardwareClockHz(requested);
+  const uint16_t quarter = ispSckSoftwareQuarterUs(requested);
+  s.ispSckQuarterUs = quarter;
+  s.ispLimpQuarterUs = 0;
+
+  if (s.targetISP == IDC06) {
+    if (hw != 0) {
+      // Hardware-capable rate: use the ATmega2560 divider <= requested.
+      if (s.ispSckSoft || s.ispLimpStep != 0) {
+        halSpiBegin();
+        halSpiBeginTransaction(hw);
+      } else {
+        halSpiBeginTransaction(hw);
+      }
+      s.ispSckSoft = false;
+      s.ispLimpStep = 0;
+      zifMode(sck, HAL_OUTPUT);
+      zifWrite(sck, false);
+    } else {
+      // Below 125 kHz: switch to/keep the GPIO software-SPI path.
+      if (!s.ispSckSoft || s.ispLimpStep != 0) {
+        if (!s.ispSckSoft && s.ispLimpStep == 0) halSpiEnd();
+        zifMode(miso, HAL_INPUT);
+        zifMode(sck, HAL_OUTPUT);
+        zifMode(mosi, HAL_OUTPUT);
+        zifWrite(sck, false);
+        zifWrite(mosi, false);
+        s.ispSckSoft = true;
+      }
+      s.ispLimpStep = 0;
+    }
+  } else {
+    // ZIF40 virtual bit-banged SPI: update BitBangedSPI pulse width live.
+    virtualSpi().begin(mosi, miso, sck);
+    virtualSpi().beginTransaction(
+        vSPISettings(requested, BITBANG_MSBFIRST, BITBANG_SPI_MODE0));
+    zifWrite(sck, false);
+    s.ispLimpStep = 0;
+    s.ispSckSoft = false;
+  }
 }
 
 void ispLimpResetPulse(Session& s) {
@@ -105,7 +196,10 @@ void ispLimpResetPulse(Session& s) {
 
 uint8_t spi_transfer(Session& s, uint8_t b) {
   if (s.ispLimpStep != 0) return ispSoftwareSpiTransfer(s, b);
-  if (s.targetISP == IDC06) return halSpiTransfer(b);
+  if (s.targetISP == IDC06) {
+    if (s.ispSckSoft) return ispSoftwareSpiTransfer(s, b);
+    return halSpiTransfer(b);
+  }
   return virtualSpi().transfer(b);
 }
 

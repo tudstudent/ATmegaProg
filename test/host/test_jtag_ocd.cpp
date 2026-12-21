@@ -607,6 +607,20 @@ TEST_CASE(jtag_ocd_flash_eeprom_reset_leave_combined_boundary) {
   CHECK_EQ((int)t.eeprom(0x013), 0xEF);
   rd = dbgReadMem(s, seq, XPRG_MEM_TYPE_EEPROM, 0x010, 4);
   CHECK_BYTES_EQ(rd, (std::vector<uint8_t>{0xDE, 0xAD, 0xBE, 0xEF}));
+  // EEPROM page-size grouping: partial/unaligned/cross-page write chunks
+  // preserve all bytes (classic CPU EEPROM is byte-granular; no RMW needed).
+  sendParam(s, seq, XPRG_PARAM_JTAG_EEPROM_PAGE_SIZE, {0x00, 0x04});
+  dbgWriteMem(s, seq, XPRG_MEM_TYPE_EEPROM, 0x012,
+               {0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6});
+  CHECK_EQ((int)t.eeprom(0x010), 0xDE);
+  CHECK_EQ((int)t.eeprom(0x011), 0xAD);
+  CHECK_EQ((int)t.eeprom(0x012), 0xA1);
+  CHECK_EQ((int)t.eeprom(0x013), 0xA2);
+  CHECK_EQ((int)t.eeprom(0x017), 0xA6);
+  rd = dbgReadMem(s, seq, XPRG_MEM_TYPE_EEPROM, 0x010, 8);
+  CHECK_BYTES_EQ(rd, (std::vector<uint8_t>{0xDE, 0xAD, 0xA1, 0xA2,
+                                           0xA3, 0xA4, 0xA5, 0xA6}));
+  sendParam(s, seq, XPRG_PARAM_JTAG_EEPROM_PAGE_SIZE, {0x00, 0x01});
 
   // CPU context preserved across flash/EEPROM/debug accesses.
   t.setPc(0x0300);

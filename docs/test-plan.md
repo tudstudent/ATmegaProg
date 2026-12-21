@@ -72,7 +72,7 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **306 tests, 0 failed**; shield **300 tests, 0
+- **C++ host tests:** bare **322 tests, 0 failed**; shield **316 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`); plus **3 tests, 0 failed**
   in the focused `host_tests_bare_vcc` binary compiled with
   `-DATMEGAPROG_BARE_VCC_SWITCH=1` (optional D3/PE5 VCC load switch and
@@ -84,14 +84,17 @@ erase/write/program commands exist in the tool).
   no-activity), two shield frontend tests (`frontendClockOutSet` + manual
   `xtalSetup` configured values/masking/switching) and two bare frontend
   tests (D13/PB7 mapping + HAL control, init/disconnect preservation).
-  The STK500v2 completeness suite (`test_stk500v2_completeness.cpp`) adds 12
-  tests per frontend (SET_DEVICE_PARAMETERS, OSCCAL, FIRMWARE_UPGRADE,
-  PARAM_DATA, ISP entry/leave timing, TPI discharge delay) plus one shield-only
-  ZIF40 OSCCAL pin-path test; UPDI contributes 25 tests per frontend, JTAG
-  27 (19 programming/chain/XMEGA + 4 boundary scan + 4 OCD debugger), debugWIRE
-  22 (15 programming/memory + 4 debugger/OCD + 3 EEPROM modes/ready/page),
-  PDI USART 5, TPI USART 5 and the XPROG timing-parameter suite 7 per
-  frontend.
+  The STK500v2 completeness suite (`test_stk500v2_completeness.cpp`) covers
+  SET_DEVICE_PARAMETERS, ISP OSCCAL, FIRMWARE_UPGRADE, PARAM_DATA, ISP
+  entry/leave timing and TPI switched-sink discharge delay plus one shield-only
+  ZIF40 OSCCAL pin-path test; the full-stk500 branch adds
+  `test_legacy_device_params.cpp` (4 tests), `test_osccal_jtag.cpp` (3 tests)
+  and `test_stk600_status.cpp` (3 tests) per frontend, plus expanded SCK
+  duration/live-update tests in `test_isp_limp_sck.cpp` and discharge/VTG
+  frontend tests. UPDI contributes 25 tests per frontend, JTAG 27 (19
+  programming/chain/XMEGA + 4 boundary scan + 4 OCD debugger), debugWIRE 22
+  (15 programming/memory + 4 debugger/OCD + 3 EEPROM modes/ready/page), PDI
+  USART 5, TPI USART 5 and the XPROG timing-parameter suite 7 per frontend.
 - **Tools unit tests:** **34 tests, 0 failed** (8 `test_serial_smoke.py` +
   9 `test_xprog_pdi_smoke.py` + 8 `test_avr_dw_gdbstub.py` + 9
   `test_avr_jtag_gdbstub.py` for the debugWIRE and classic AVR JTAG GDB RSP
@@ -102,21 +105,31 @@ erase/write/program commands exist in the tool).
   active HVPP session; two vectors whose original proposal predates the final
   decisions have dedicated final-behavior exceptions:
   `PARSE-ZERO-HARDENED` (final parser replies `[00 C9]` immediately instead of
-  dropping) and `GEN-XPROG-SETMODE-HARDENED` (final bare firmware now enables
-  XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
-  Baseline vectors document baseline behavior and are schema/re-encode
+  dropping), `GEN-XPROG-SETMODE-HARDENED` (final bare firmware now enables
+  XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`)
+  and `GEN-GETPARAM-UNKNOWN-HARDENED` (parameter 0xAA is now implemented
+  `PARAM_SW_MAJOR_PERIPHERY2`, returning OK + SWMAJOR=2; 0xCF still returns
+  FAILED). Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **75,786 B flash / 2,341 B RAM**
-  (baseline 75,786 / 2,341, limit 79,575 / 2,458); bare **56,356 B flash /
-  1,078 B RAM** (baseline 56,356 / 1,078, limit 59,173 / 1,131). The tree
-  includes the STK500v2 general-command/entry-timing code, debugWIRE full
-  debugger/OCD extension + >64 KiB/partial-page/EEPROM modes-ready support,
-  classic AVR JTAG boundary scan + OCD debugger, optional TPI USART3 fast path,
-  UPDI CRC/section-erase emulation, 12 V HV-UPDI pulse support and the STK500
+- **Firmware size/symbol gate:** shield **81,354 B flash /
+  2,428 B RAM** (baseline 81,354 /
+  2,428, limit 85,421 /
+  2,549); bare **61,800 B flash /
+  1,165 B RAM** (baseline 61,800 /
+  1,165, limit 64,890 /
+  1,223). The combined tree includes the STK500v2
+  general-command/entry-timing code, full debugWIRE debugger/OCD extension +
+  GDB stub + >64 KiB/partial-page/EEPROM modes-ready support, classic AVR JTAG
+  boundary scan + OCD debugger + GDB stub, optional TPI USART3 fast path, UPDI
+  CRC/section-erase emulation, 12 V HV-UPDI pulse support, the STK500
   programmable clock-out (Timer1 OC1C on both frontends, shield Timer2
-  fallback, Timer4 calibration clock); the feature/jtag-boundary-ocd-full
-  baseline update (+10,218 B flash / +86 B RAM each over the prior
-  debugwire-ocd-full baseline) is documented in `BASELINE_HISTORY` in
+  fallback, Timer4 calibration clock) and the full-stk500 additions (full
+  AVR068/STK600 ISP SCK duration selection, active legacy
+  CMD_SET_DEVICE_PARAMETERS fallbacks/gates/bounds, AVR053 CMD_OSCCAL on
+  classic AVR JTAG TDI/TDO, STK600 status/cards/AREF/CLOCK_CONF/RESET/
+  table-revision emulation and the external switched 510 Ω PARAM_DISCHARGEDELAY
+  sink on D17/PH0). The explicit combined baseline update is documented with
+  exact numbers in `BASELINE_HISTORY` in
   `tools/check_size.py`. All PlatformIO size/symbol checks pass (bare has no
   Timer2 symbols; shield keeps its Timer2 ISR).
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
@@ -150,6 +163,33 @@ erase/write/program commands exist in the tool).
   both frontends. Optional bare D3/PE5 VCC switch and `toggleVtg` are covered
   by the focused `host_tests_bare_vcc` build. XPROG wrapper/general tests run
   on both frontends; bare SETMODE TPI/PDI/UPDI accepted, invalid modes FAILED.
+- `test_legacy_device_params.cpp`: legacy `0x04` fields actually influence
+  behavior: `progType`/`parMode` gate ISP/HVSP/HVPP entry with no activity,
+  ENTER pollValue/pollIndex fallback + polling enable, flash/EEPROM poll value
+  fallbacks and per-command authority, `selfTimed`/`polling` termination
+  fallback, flash/eeprom/page bounds and fuse/lock byte-count bounds on
+  ISP/HVPP/HVSP.
+- `test_stk600_status.cpp`: virtual routing/socket/expansion card IDs and
+  periphery versions per package profile, `BOARD_ID_STATUS`, default/loaded
+  RC/EC table revisions + malformed table rejection, `PARAM_STATUS` /
+  `PARAM_STATUS_TGT_CONN` / `CMD_CHECK_TARGET_CONNECTION` using shield
+  VTG_PIN ADC (and bare `PARAM_VTARGET` emulation), `PARAM_VTARGET` busy
+  rejection, `PARAM2_AREF0/1` bounds, `PARAM2_CLOCK_CONF` D13/PB7 mapping,
+  `PARAM_RESET` idle drive/ignore-in-progmode, `PARAM_TOPCARD_DETECT`.
+- `test_osccal_jtag.cpp`: AVR053 `CMD_OSCCAL` on classic AVR JTAG: clean TAP
+  leave, TDI Timer4 C-clock port/mask, TDO pull-up + 8-transition handshake,
+  timeout (32 ms) and TDO-low failure, pin/clock cleanup, XMEGA JTAG and
+  HVPP/HVSP/TPI/PDI/UPDI/debugWIRE rejection without pin activity.
+- `test_isp_limp_sck.cpp`: full AVR068/STK600 SCK duration formula/divider/
+  quarter rounding checks, hardware divider <= requested, ZIF40 virtual pulse
+  width, default duration 4 low-speed software path, low-speed GPIO SCK,
+  live SET hardware<->software reconfigure, limp retries never faster than
+  requested; `test_frontend_bare.cpp` / `test_frontend_shield.cpp` verify D17
+  discharge init/low glitch-free on/off/release and VTG ADC/emulated reads.
+- `test_stk500v2_completeness.cpp`: TPI `PARAM_DISCHARGEDELAY` now verifies
+  switched 510 Ω sink assert -> DelayMs -> release -> RESET write ordering on
+  ENTER/LEAVE, delay-0 bypass and control pin cleanup (in addition to AVR053
+  ISP OSCCAL and existing completeness tests).
 
 ### HVPP (`test_hvpp_*`)
 
@@ -193,12 +233,16 @@ erase/write/program commands exist in the tool).
 - `test_isp_multi_poll.cpp`: chip erase delay/poll, fuse/lock/signature/
   OSCCAL pollIndex, SPI_MULTI bounded rxStart/extra-zero-clock semantics,
   LEAVE, UI signature helper tests (runs on both frontends).
-- `test_isp_limp_sck.cpp`: SCK duration -> hardware SPI clock; IDC06
-  software-SPI limp retries/state on both frontends using their IDC06
-  logical pins; ZIF40 bit-bang pulse width and ZIF limp path stay shield-only
-  (bare has no ZIF target).
+- `test_isp_limp_sck.cpp`: full AVR068/STK600 SCK duration formula/divider/
+  quarter rounding checks, hardware divider <= requested, ZIF40 virtual pulse
+  width, default duration 4 low-speed software path, low-speed GPIO SCK, live
+  SET hardware<->software reconfigure, limp retries never faster than
+  requested; IDC06 software-SPI limp retries/state on both frontends using
+  their IDC06 logical pins; ZIF40 bit-bang pulse width and ZIF limp path stay
+  shield-only (bare has no ZIF target).
 - `test_py/test_sim_integration.py`: bare ISP enter/leave on the direct
-  header and mode gating; shield IDC06 enter/leave unchanged.
+  header and mode gating; shield IDC06 enter/leave unchanged; sets SCK
+  duration 0 for hardware-capable SPI simulation.
 
 ### HVSP (`test_hvsp_*`, both frontends)
 
@@ -249,9 +293,10 @@ erase/write/program commands exist in the tool).
   word write/read, limits, malformed, PHY parity/stop/timeout. Bare tests
   assert VCC/GND placeholders are unmapped/no-op and D41/D42/D43 mapping
   works end-to-end with `fake_tpi_target.h`; shield tests remain unchanged.
-  `test_stk500v2_completeness.cpp` verifies `PARAM_DISCHARGEDELAY` virtual-time
-  delays on TPI LEAVE and on both TPI ENTER reset toggles (preset before ENTER)
-  on both frontends.
+  `test_stk500v2_completeness.cpp` verifies the switched 510 Ω
+  `PARAM_DISCHARGEDELAY` sink assertion/delay/release ordering before the new
+  RESET level on TPI LEAVE and both TPI ENTER reset toggles (preset before
+  ENTER), delay-0 bypass and control pin cleanup on both frontends.
 - `test_pdi_phy/mem/erase_crc.cpp`: enable timing/VCC safety/key/NVMEN; PHY
   errors/LEAVE reset-clear retries/tristate/gating; LDS/repeat reads,
   flash/EEPROM/usersig/fuse/lock writes, 256-byte limits; erase types,
@@ -374,7 +419,8 @@ erase/write/program commands exist in the tool).
   data breakpoints incl. read/write/access and PDMSB/PDSB range-mask mutual
   exclusion, change-of-flow/step/software-BREAK causes, raw OCD register
   access, flash page write/read (full, partial RMW, >64 KiB RAMPZ/ELPM),
-  EEPROM EECR access, clean LEAVE/resume, combined boundary→OCD sequential
+  EEPROM EECR access with EEPM modes/page grouping/EEPE polling, clean
+  LEAVE/resume, combined boundary→OCD sequential
   use, variant/IDCODE/malformed gating and debug memory validation.
   `tools/avr_jtag_gdbstub.py --self-test` plus `test_avr_jtag_gdbstub.py`
   cover GDB packets, four hardware slots, watchpoints, software BREAK
@@ -469,10 +515,13 @@ erase/write/program commands exist in the tool).
   Timer2 fallback) while retaining `packageTable`/`HVxPpinsTable`; shield
   retains UI/signature/Timer2 symbols (Timer2 ISR remains the arbitrary-ZIF-pin
   fallback); both flash/RAM baselines are updated explicitly per branch in
-  `BASELINE_HISTORY`; current sizes on `feature/jtag-boundary-ocd-full` are
-  75,786 B flash / 2,341 B RAM shield and 56,356 B flash / 1,078 B RAM bare
-  (explicit baseline update for the full classic AVR JTAG boundary-scan and
-  OCD debugger; limits 79,575/2,458 and 59,173/1,131).
+  `BASELINE_HISTORY`; combined current sizes on
+  `feature/jtag-boundary-ocd-full` (merged with `integration/complete`
+  `313d5f1`) are 81,354 B flash / 2,428 B RAM
+  shield and 61,800 B flash / 1,165 B RAM bare
+  (explicit combined baseline update documented in `tools/check_size.py`;
+  limits 85,421/2,549 and
+  64,890/1,223).
 
 ## Fake target models
 

@@ -123,6 +123,32 @@ void frontendClockOutSet(uint8_t pscale, uint8_t cmatch) {
 
 void frontendInit() {
   // Shield pin setup is done in the main setup() UI block, as upstream.
+  // Safe reset of the optional PARAM_DISCHARGEDELAY 510 ohm discharge sink
+  // control (D17/PH0): input low -> external NPN/MOSFET switch off.
+  frontendDischarge(false);
+}
+
+void frontendDischarge(bool on) {
+  const uint8_t port = DISCHARGE_PORT;
+  const uint8_t mask = DISCHARGE_MASK;
+  // Latch low before changing direction so the external switch cannot
+  // glitch on. on=true: output high (switch on); on=false: output low then
+  // input low (released, external base/gate pulldown keeps the switch off).
+  halPortSet(port, (uint8_t)(halPortGet(port) & ~mask));
+  if (on) {
+    halDdrSet(port, (uint8_t)(halDdrGet(port) | mask));
+    halPortSet(port, (uint8_t)(halPortGet(port) | mask));
+  } else {
+    halDdrSet(port, (uint8_t)(halDdrGet(port) & ~mask));
+  }
+}
+
+uint8_t frontendReadVTarget(uint8_t /*configuredX10*/) {
+  // Same conversion as the stock uiShowVTarget()/voltageSense(): 10-bit
+  // VTG_PIN (A0) ADC raw / 20 = target voltage in volts x10. Since appShieldInit()
+  // configures VTG_PIN as INPUT (and AVR pins default to input), this read is
+  // side-effect free (read-only GET_PARAMETER status causes no pin writes).
+  return (uint8_t)(halAnalogRead(VTG_PIN) / 20);
 }
 
 // active=true => pull target RESET low through the selected ZIF pin (4053 default path)
@@ -171,7 +197,9 @@ void frontendUpdiHvRelease() {
 }
 
 void frontendDisconnect() {
-  // Stock shield releases all ZIF pins via setupHVxP(false).
+  // Stock shield releases all ZIF pins via setupHVxP(false). Release the
+  // optional discharge sink too.
+  frontendDischarge(false);
 }
 
 void frontendVccSwitch(bool /*on*/) {

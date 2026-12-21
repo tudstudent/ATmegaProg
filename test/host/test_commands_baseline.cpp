@@ -188,6 +188,7 @@ TEST_CASE(commands_baseline_ui_trace_hooks) {
   // LEAVE_PROGMODE_ISP is gated on ISP progMode: enter ISP first.
   hosthal::clearUiEvents();
   hosthal::setSpiFixedResponse(0x53);
+  s.PARAM_SCK_DURATION_VAL = 0;  // hardware-capable 1 MHz SPI divider
   out = testutil::send(
       s, 0x4F,
       {CMD_ENTER_PROGMODE_ISP, 200, 100, 25, 2, 0, 0x53, 3, 0xAC, 0x53, 0, 0});
@@ -226,6 +227,7 @@ TEST_CASE(commands_baseline_ui_trace_hooks) {
   // ENTER_PROGMODE_ISP traces the remaining sync loop count with uiTraceHex(loops, '#').
   hosthal::clearUiEvents();
   hosthal::setSpiFixedResponse(0x53);
+  s.PARAM_SCK_DURATION_VAL = 0;  // hardware-capable 1 MHz SPI divider
   out = testutil::send(
       s, 0x54, {CMD_ENTER_PROGMODE_ISP, 200, 100, 25, 2, 0, 0x53, 3, 0xAC, 0x53, 0, 0});
   CHECK(testutil::frameIsValid(out));
