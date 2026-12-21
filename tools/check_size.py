@@ -7,8 +7,8 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         54,996 B flash / 1,921 B RAM (see BASELINE_HISTORY)
-    bare_atmega64a 36,090 B flash /   658 B RAM (see BASELINE_HISTORY)
+    shield         54,916 B flash / 1,921 B RAM (see BASELINE_HISTORY)
+    bare_atmega64a 36,010 B flash /   658 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -149,9 +149,18 @@ TOLERANCE_DEFAULT = 0.05
 #     limits int(54996*1.05)=57745 B flash / int(1921*1.05)=2017 B RAM
 #     (shield) and int(36090*1.05)=37894 B flash / int(658*1.05)=690 B RAM
 #     (bare).
+#   fix/pdi-usart-completeness: corrected USART3 PDI parity from odd
+#     (UPM=11, bug found on review) to even (UPM=10), added hardware RX
+#     framing/parity/overrun error handling mapped to XPRG_ERR_FAILED,
+#     enabled PRUSART3 and replaced the XCK edge-polling idle loop with a
+#     bounded 20 us idle-clock delay. Actual sizes: shield 54916 B flash /
+#     1921 B RAM, bare 36010 B flash / 658 B RAM. Explicit baseline update:
+#     new +5% limits int(54916*1.05)=57661 B flash / int(1921*1.05)=2017 B
+#     RAM (shield), int(36010*1.05)=37810 B flash / int(658*1.05)=690 B RAM
+#     (bare).
 ENVS = {
     "shield": {
-        "baseline_flash": 54996,  # combined integration baseline (see BASELINE_HISTORY)
+        "baseline_flash": 54916,  # corrected PDI USART parity/error handling baseline (see BASELINE_HISTORY)
         "baseline_ram": 1921,  # combined integration baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
@@ -159,7 +168,7 @@ ENVS = {
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 36090,  # combined integration baseline (see BASELINE_HISTORY)
+        "baseline_flash": 36010,  # corrected PDI USART parity/error handling baseline (see BASELINE_HISTORY)
         "baseline_ram": 658,  # combined integration baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,

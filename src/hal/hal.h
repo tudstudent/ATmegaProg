@@ -82,7 +82,7 @@ void    halPdiUsartBegin(void);            // pin enable sequence + configure 2 
 void    halPdiUsartEnd(void);              // disable USART, tristate TXD/RXD/XCK
 void    halPdiUsartSendByte(uint8_t b);    // transmit one 8E2 frame
 void    halPdiUsartBeginRx(void);          // switch USART to RX (release TXD)
-bool    halPdiUsartRecvByte(uint8_t& out); // bounded RX wait; false on timeout
+uint8_t halPdiUsartRecvByte(uint8_t& out); // 0=OK, 1=timeout, 2=framing/parity/overrun error
 
 #if defined(__AVR__)
 #include "hal_avr.h"

@@ -151,7 +151,7 @@ uint32_t spiBeginTransactionClockHz();
 
 // ---- optional hardware-USART PDI fast path (halPdiUsart*) ----
 typedef void (*PdiUsartTxHook)(void* ctx, uint8_t value);
-typedef bool (*PdiUsartRxHook)(void* ctx, uint8_t* value);
+typedef uint8_t (*PdiUsartRxHook)(void* ctx, uint8_t* value); // 0 OK, 1 timeout, 2 framing error
 void setPdiUsartHooks(PdiUsartTxHook tx, PdiUsartRxHook rx, void* ctx);
 bool pdiUsartActive();
 int pdiUsartBeginCount();

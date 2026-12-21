@@ -48,6 +48,7 @@ class FakeUsartPdiTarget {
     return it == mem_.end() ? 0xFF : it->second;
   }
   void setDropResponses(bool drop) { drop_ = drop; }
+  void setFramingError(bool err) { framingError_ = err; }
   bool nvmen() const { return nvmen_; }
   const std::vector<uint8_t>& rxBytes() const { return rx_; }
 
@@ -55,7 +56,7 @@ class FakeUsartPdiTarget {
   static void txThunk(void* ctx, uint8_t b) {
     static_cast<FakeUsartPdiTarget*>(ctx)->onTx(b);
   }
-  static bool rxThunk(void* ctx, uint8_t* out) {
+  static uint8_t rxThunk(void* ctx, uint8_t* out) {
     return static_cast<FakeUsartPdiTarget*>(ctx)->onRx(out);
   }
 
@@ -146,11 +147,12 @@ class FakeUsartPdiTarget {
     args_.clear();
   }
 
-  bool onRx(uint8_t* out) {
-    if (out_.empty()) return false;
+  uint8_t onRx(uint8_t* out) {
+    if (framingError_) return 2;
+    if (out_.empty()) return 1;
     *out = out_.front();
     out_.pop_front();
-    return true;
+    return 0;
   }
 
   uint32_t nvmBase_;
@@ -165,6 +167,7 @@ class FakeUsartPdiTarget {
   uint8_t nvmCmd_ = 0;
   bool nvmen_ = false;
   bool drop_ = false;
+  bool framingError_ = false;
   std::vector<uint8_t> rx_;
 };
 
@@ -269,4 +272,23 @@ TEST_CASE(pdi_usart_fast_path_timeout_cleans_up) {
   CHECK(!pinDdrBit(XPROG_PIN_DATA));
   CHECK(!pinDdrBit(XPROG_PIN_CLK));
   CHECK(!pinDdrBit(XPROG_PIN_VCC));
+}
+
+TEST_CASE(pdi_usart_fast_path_framing_error_maps_failed) {
+  Session s = fresh();
+  FakeUsartPdiTarget target;
+  target.attach();
+  target.setFramingError(true);
+  std::vector<uint8_t> out =
+      testutil::send(s, 0x40, {CMD_XPROG_SETMODE, XPRG_MODE_PDI});
+  expectSimpleResponse(out, 0x40, CMD_XPROG_SETMODE, STATUS_CMD_OK);
+  out = testutil::send(s, 0x41, setUsartBody(1));
+  xprogtest::expectXprog(out, 0x41, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  out = testutil::send(s, 0x42, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
+  xprogtest::expectXprog(out, 0x42, XPRG_CMD_ENTER_PROGMODE,
+                         XPRG_ERR_FAILED);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
+  CHECK(!hosthal::pdiUsartActive());
+  CHECK_EQ(hosthal::pdiUsartEndCount(), 1);
+  CHECK(!everPinOutput(XPROG_PIN_VCC));
 }

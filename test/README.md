@@ -7,7 +7,7 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **232** C++ tests in `host_tests_bare` and **225** in
+Current host results: **233** C++ tests in `host_tests_bare` and **226** in
 `host_tests_shield` (0 failed); **31** Python tests in `test/py` (including
 the golden vector suite and XPROG SETMODE simulator checks, 0 skipped); **17**
 tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke; no dedicated UPDI,
@@ -473,9 +473,11 @@ updated general/device/package/session tests and Python sim tests):**
   `pdiEnablePhysical`/`pdiSendByte`/`pdiReceiveByte`/`pdiDisablePins` route
   to `halPdiUsartBegin/End/SendByte/BeginRx/RecvByte` when enabled, leaving
   XPROG header pins inputs and never driving target VCC. Tests cover ENTER /
-  single LDS read / REPEAT+LD_PI read / LEAVE and timeout cleanup; AVR HAL
-  configures USART3 UBRR3=F_CPU/(2*2MHz)-1, UMSEL30=1 (synchronous), even
-  parity, 2 stop, UCPOL3=1 and the 100 us/20 us/24 idle-clock PDI enable.
+  single LDS read / REPEAT+LD_PI read / LEAVE, timeout cleanup and RX
+  framing/parity/overrun error mapping to FAILED; AVR HAL configures USART3
+  UBRR3=F_CPU/(2*2MHz)-1, UMSEL30=1 (synchronous), UPM31=1/UPM30=0 (even
+  parity), 2 stop, UCPOL3=1, clears PRUSART3 and performs the 100 us/20 us/24
+  idle-clock PDI enable.
 * JTAG (`targets/jtag_tap.cpp`/`jtag.cpp`/`classic_jtag.cpp`, selected by
   `XPRG_MODE_JTAG=1`): shield logical pins 5 TCK/PF5, 6 TMS/PF6, 7 TDI/PF7,
   8 TDO/PK0, 40 GND/PB0; bare D4 TCK/PG5, D5 TMS/PE3, D6 TDI/PH3, D7
@@ -886,8 +888,8 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 54,996 B (was 32,158 B at `b12558f`; updated through TPI/HVSP/UPDI/PDI-fast-path to 45,922 B, JTAG to 50,744 B, then debugWIRE merge to 54,996 B in `integration/complete`; see `BASELINE_HISTORY`) | 1,921 B (1,825 B at `b12558f`; 1,902 B UPDI, 1,904 B PDI fast path, 1,912 B JTAG, 1,921 B debugWIRE; see `BASELINE_HISTORY`) |
-| `bare_atmega64a` | 36,090 B (was 11,216 B after `fix/hvpp-command-correctness`; updated through bare-all-protocols/HVSP/UPDI to 26,246 B, PDI fast path to 26,928 B, JTAG to 31,822 B, debugWIRE merge to 36,090 B; see `BASELINE_HISTORY`) | 658 B (607 B after `fix/general-params-and-compat`, 617 B bare-all-protocols, 639 B UPDI, 641 B PDI fast path, 649 B JTAG, 658 B debugWIRE; see `BASELINE_HISTORY`) |
+| `shield` | 54,916 B (was 32,158 B at `b12558f`; updated through TPI/HVSP/UPDI/PDI-fast-path to 45,922 B, JTAG to 50,744 B, then debugWIRE merge to 54,916 B in `integration/complete`; see `BASELINE_HISTORY`) | 1,921 B (1,825 B at `b12558f`; 1,902 B UPDI, 1,904 B PDI fast path, 1,912 B JTAG, 1,921 B debugWIRE; see `BASELINE_HISTORY`) |
+| `bare_atmega64a` | 36,010 B (was 11,216 B after `fix/hvpp-command-correctness`; updated through bare-all-protocols/HVSP/UPDI to 26,246 B, PDI fast path to 26,928 B, JTAG to 31,822 B, debugWIRE merge to 36,010 B; see `BASELINE_HISTORY`) | 658 B (607 B after `fix/general-params-and-compat`, 617 B bare-all-protocols, 639 B UPDI, 641 B PDI fast path, 649 B JTAG, 658 B debugWIRE; see `BASELINE_HISTORY`) |
 
 Current sizes after `integration/complete` (within limits; **explicit
 shield+bare flash/RAM baseline update** for the combined PDI fast-path/AT89
@@ -895,8 +897,8 @@ removal, JTAG and debugWIRE engines — see `BASELINE_HISTORY`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 54,996 B (limit 57,745) | 1,921 B (limit 2,017) |
-| `bare_atmega64a` | 36,090 B (limit 37,894) | 658 B (limit 690) |
+| `shield` | 54,916 B (limit 57,661) | 1,921 B (limit 2,017) |
+| `bare_atmega64a` | 36,010 B (limit 37,810) | 658 B (limit 690) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

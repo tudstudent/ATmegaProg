@@ -403,10 +403,10 @@ void halPdiUsartSendByte(uint8_t b) {
 void halPdiUsartBeginRx(void) {
   hosthal::detail::st().pdiUsartBeginRxCnt++;
 }
-bool halPdiUsartRecvByte(uint8_t& out) {
+uint8_t halPdiUsartRecvByte(uint8_t& out) {
   hosthal::detail::State& s = hosthal::detail::st();
   s.pdiUsartBeginRxCnt++;
-  if (!s.pdiUsartRxHook) return false;
+  if (!s.pdiUsartRxHook) return 1;
   return s.pdiUsartRxHook(s.pdiUsartCtx, &out);
 }
 

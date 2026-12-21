@@ -53,6 +53,7 @@ static void halPdiUsartTxMode(void) {
 }
 
 void halPdiUsartBegin(void) {
+  PRR1 &= (uint8_t)~(1 << PRUSART3);  // ensure USART3 clock is enabled
   // Ensure the USART releases the pins while we run the PDI enable sequence.
   UCSR3B = 0;
   UCSR3A = (1 << TXC3) | (1 << RXC3);
@@ -71,23 +72,18 @@ void halPdiUsartBegin(void) {
   // 2 MHz synchronous master, 8E2, UCPOL=1.
   UBRR3 = (uint16_t)((F_CPU / 2UL / 2000000UL) - 1UL);
   UCSR3A = (1 << TXC3) | (1 << RXC3);
-  UCSR3C = (1 << UMSEL30) | (1 << UPM31) | (1 << UPM30) |
+  // UMSEL=01 synchronous USART; UPM=10 even parity (UPM31=1, UPM30=0);
+  // USBS=1 two stop bits; UCSZ=11 8 data bits; UCPOL=1 data changes on
+  // falling XCK and is sampled on rising XCK.
+  UCSR3C = (1 << UMSEL30) | (1 << UPM31) |
            (1 << USBS3) | (1 << UCSZ31) | (1 << UCSZ30) | (1 << UCPOL3);
   UCSR3B = (1 << TXEN3);
   PORTJ |= (1 << PJ1);
   halPdiUsartRxMode = false;
-  // With TXEN set in synchronous master mode the clock runs; hold TXD high
-  // for >= 24 idle clocks (>= 16 required) to enable the PDI interface.
-  uint16_t idleClocks = 0;
-  uint32_t started = halMillis();
-  bool lastHigh = (PINJ & (1 << PJ2)) != 0;
-  while (idleClocks < 24) {
-    const bool high = (PINJ & (1 << PJ2)) != 0;
-    if (lastHigh && !high) idleClocks++;  // count falling edges
-    lastHigh = high;
-    if ((uint32_t)(halMillis() - started) > 5) break;  // bounded fallback
-  }
-  if (idleClocks < 24) halDelayUs(20);  // safe idle time fallback
+  // With TXEN set in synchronous master mode the clock runs continuously;
+  // hold TXD high for >= 24 idle clocks (>= 16 required) at 2 MHz (0.5 us per
+  // bit -> 20 us gives ~40 clocks).
+  halDelayUs(20);
 }
 
 void halPdiUsartEnd(void) {
@@ -117,15 +113,17 @@ void halPdiUsartBeginRx(void) {
   halPdiUsartRxMode = true;
 }
 
-bool halPdiUsartRecvByte(uint8_t& out) {
+uint8_t halPdiUsartRecvByte(uint8_t& out) {
   halPdiUsartBeginRx();
   const uint32_t start = halMillis();
   while (!(UCSR3A & (1 << RXC3))) {
-    if ((uint32_t)(halMillis() - start) >= 5) return false;
+    if ((uint32_t)(halMillis() - start) >= 5) return 1;
   }
+  const uint8_t status = UCSR3A;
+  const bool err = (status & ((1 << FE3) | (1 << DOR3) | (1 << UPE3))) != 0;
   out = UDR3;
   UCSR3A |= (1 << RXC3);
-  return true;
+  return err ? 2 : 0;
 }
 
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD

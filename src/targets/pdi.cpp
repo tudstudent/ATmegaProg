@@ -130,7 +130,9 @@ void pdiSendByte(Session& s, uint8_t b) {
 
 uint8_t pdiReceiveByte(Session& s, uint8_t& out) {
   if (s.xprogPdiUsart) {
-    return halPdiUsartRecvByte(out) ? XPRG_ERR_OK : XPRG_ERR_TIMEOUT;
+    const uint8_t st = halPdiUsartRecvByte(out);
+    if (st == 0) return XPRG_ERR_OK;
+    return st == 2 ? XPRG_ERR_FAILED : XPRG_ERR_TIMEOUT;
   }
   zifMode(XPROG_PIN_DATA, HAL_INPUT_PULLUP);
   halDelayUs(kPdiHalfBitUs);

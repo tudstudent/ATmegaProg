@@ -70,12 +70,12 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **232 tests, 0 failed**; shield **225 tests, 0
+- **C++ host tests:** bare **233 tests, 0 failed**; shield **226 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`). Bare runs all ISP, TPI,
   PDI, UPDI, JTAG, debugWIRE, XPROG-wrapper and HVSP memory/poll/validation
   suites on its real frontend pin map, plus bare-specific pin/ISP/HVSP and
   ATtiny15L tests. The UPDI suites add 17 tests per frontend, JTAG adds 10,
-  debugWIRE adds 8 and the PDI USART fast path adds 3 per frontend.
+  debugWIRE adds 8 and the PDI USART fast path adds 4 per frontend.
 - **Tools unit tests:** **17 tests, 0 failed** (8 `test_serial_smoke.py` +
   9 `test_xprog_pdi_smoke.py`); there is no dedicated UPDI smoke tool yet.
 - **Golden vectors:** `test/py/golden_vectors.json` (82 vectors: 67 baseline,
@@ -88,10 +88,10 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **54,996 B flash / 1,921 B RAM**
-  (limit 57,745 / 2,017; combined baseline after PDI USART fast path/AT89
-  removal, JTAG and debugWIRE engines); bare **36,090 B flash / 658 B RAM**
-  (limit 37,894 / 690; same combined baseline). All baseline updates,
+- **Firmware size/symbol gate:** shield **54,916 B flash / 1,921 B RAM**
+  (limit 57,661 / 2,017; combined baseline after PDI USART fast path/AT89
+  removal, JTAG and debugWIRE engines); bare **36,010 B flash / 658 B RAM**
+  (limit 37,810 / 690; same combined baseline). All baseline updates,
   including the combined integration baseline, are documented in
   `BASELINE_HISTORY` in `tools/check_size.py`.
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
@@ -207,8 +207,9 @@ erase/write/program commands exist in the tool).
   (`XPRG_PARAM_PDI_USART=1`); vendor SET_PARAM validation/default off,
   SETMODE PDI + ENTER/READ_MEM (LDS and REPEAT/LD_PI)/LEAVE through a
   byte-level fake USART PDI responder, VCC never driven, XPROG header pins
-  left inputs, RX/TX direction switch, timeout cleanup on RX drop; runs on
-  both frontends.
+  left inputs, RX/TX direction switch, timeout cleanup on RX drop and
+  hardware RX framing/parity/overrun error mapping to `XPRG_ERR_FAILED`;
+  runs on both frontends.
 - **UPDI (`test_updi_xprog/enter/mem/erase.cpp`, both frontends):**
   `test_updi_xprog.cpp` covers `hasUpdi`, SETMODE UPDI acceptance/unknown
   rejection (JTAG is covered by the JTAG suites), UPDI SET_PARAM storage/

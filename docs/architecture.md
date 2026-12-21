@@ -196,8 +196,8 @@ symbols; shield must retain UI/signature/Timer2). All protocol engines
 (ISP/HVPP/HVSP/TPI/PDI/XPROG) are now linked on both frontends; only truly
 absent UI/menu symbols stay forbidden on bare. Every baseline update is
 explicit and recorded in `BASELINE_HISTORY` in the script. Current accepted
-| shield | 54,996 B (baseline) | 57,745 B | 1,921 B (baseline) | 2,017 B |
-| bare_atmega64a | 36,090 B (baseline) | 37,894 B | 658 B (baseline) | 690 B |
+| shield | 54,916 B (baseline) | 57,661 B | 1,921 B (baseline) | 2,017 B |
+| bare_atmega64a | 36,010 B (baseline) | 37,810 B | 658 B (baseline) | 690 B |
 
 History: baseline `b12558f` shield 32,158 B/1,825 B RAM, bare 10,338 B/570 B
 RAM; updates in parser/params/HVPP/ISP-limp/XPROG-TPI/HVSP branches; bare
@@ -205,7 +205,7 @@ all-protocols baseline 11,216 B -> 20,748 B flash and 607 B -> 617 B RAM;
 `feature/hvsp-attiny15-bare-hvpp-adapters` baseline shield 40,410 -> 40,636 B
 and bare 20,748 -> 20,942 B; `feature/updi-xprog` added the UPDI engine on
 both frontends (+5,304 B flash, +22 B RAM); the combined integration baseline
-was shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-cleanup` removed the legacy AT89 entries and added the optional USART3 PDI fast path, `feature/jtag-xprog` added JTAG, and `feature/debugwire` added debugWIRE; the combined integration baseline is shield 54,996 B/1,921 B RAM and bare 36,090 B/658 B RAM with explicit documented limits. See the comments in `tools/check_size.py`.
+was shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-cleanup` removed the legacy AT89 entries and added the optional USART3 PDI fast path, `feature/jtag-xprog` added JTAG, and `feature/debugwire` added debugWIRE; the combined integration baseline is shield 54,916 B/1,921 B RAM and bare 36,010 B/658 B RAM with explicit documented limits. See the comments in `tools/check_size.py`.
 
 ## Protocol and target support matrix
 
@@ -221,7 +221,7 @@ was shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-
 | tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related UPDI parts | UPDI via XPROG 0x50/0x51 (mode 3) | shield XPROG DATA pin 3; bare D42 DATA only | Implemented at family level: single-wire open-drain 8E2 PHY on DATA (~100 kbaud nominal), BREAK/double-BREAK, link init, SIB/NVM version detection, key/lock sequence, NVMCTRL v0/v2..v6 flash/EEPROM/user-row/fuse/lock read/write and chip/page/EEPROM/user-row erase; no NVMCTRL CRC, no APP/BOOT section erase, no 12 V HV-UPDI activation; external target VCC + external DATA pull-up, level-safe wiring for 3.3 V parts; host-tested only. |
 | Classic AVR with debugWIRE | debugWIRE via XPROG 0x50/0x51 (mode 4) | shield IDC06 RESET logical 41; bare dedicated D2/PE4 logical 39 | Single-wire open-drain 8N1 PHY (never drives high), BREAK/0x55 auto-baud at target clock/128, signature/ID, registers, SRAM, flash page erase/program/read via LPM/SPM/DWDR, EEPROM read/write; host supplies I/O addresses/SPM PC/page size; fuses/lockbits require external ISP/HVSP/HVPP, `LEAVE` sends 0x06 to restore RESET/ISP; 16-bit Z flash range <=64 KiB; external 10-20 kOhm pull-up and external target VCC; host-tested only. |
 | AVR | JTAG | — | Implemented via XPROG mode `1` (XMEGA default variant `2` with PDICOM 9-bit frames; classic AVR variant `1` with ATmega128-style virtual page registers); host-tested only. |
-| XMEGA PDI | hardware USART fast path | — | **Implemented** (`XPRG_PARAM_PDI_USART=1`): ATmega2560 USART3 synchronous 8E2 at 2 MHz on D14/D15 + XCK3 (TQFP pin 65); default remains software bit-bang (~500 kHz on the XPROG pins). |
+| XMEGA PDI | hardware USART fast path | — | **Implemented** (`XPRG_PARAM_PDI_USART=1`): ATmega2560 USART3 synchronous 8E2 (even parity) at 2 MHz on D14/D15 + XCK3 (TQFP pin 65), with RX framing/parity/overrun errors mapped to FAILED; default remains software bit-bang (~500 kHz on the XPROG pins). |
 
 ## HVPP control stack
 
