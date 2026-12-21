@@ -342,7 +342,7 @@ limits:
   `XPRG_PARAM_UPDI_HV_PULSE_US` (0x1E, 2-byte BE, 100..1000, default 500 us)
   selects it.
 - The rising edge resets UPDI; after tri-stating, UPDI remains in reset until
-  the debugger drives the RESET/UPDI line low. That releases UPDI reset and
+  the programmer drives the RESET/UPDI line low. That releases UPDI reset and
   starts the normal enable sequence (line low/TUPDI release, then SYNCH).
 - When enabled by 12 V, only a POR restores the default RESET pin setting;
   `UPDIDIS` in CTRLB resets UPDI but leaves the pin in UPDI configuration.
@@ -413,7 +413,7 @@ branch. D42 is clamped to ~5.1 V from the 12 V pulse; never connect 12 V
 directly to D42. Bare target VDD remains external (5 V or 3.3 V per part) and
 common ground is required. Target VCC is never driven by the Mega.
 
-### 3.3 V targets ? level shifting is user wiring, not a limitation
+### 3.3 V targets — level shifting is user wiring, not a limitation
 
 The ATmega2560 is a 5 V device and its GPIO cannot directly drive 3.3 V-only
 inputs. That is a board-level wiring constraint, not a protocol limitation:
@@ -428,15 +428,15 @@ pending.
 
 ## debugWIRE direct-wire pin and wiring
 
-debugWIRE is a separate dedicated single-wire pin, not one of the XPROG adapter pins: **shield** uses the IDC06 connector RESET line (logical ID 41, `DEBUGWIRE_PIN_DATA = IDC06_PIN_RESET`); **bare** uses D2/PE4 (logical ID 39, `DEBUGWIRE_PIN_DATA = BARE_LP_DEBUGWIRE`). `frontendInit()`/`frontendDisconnect()`/`releaseExtendedPins()` leave the bare debugWIRE pin released input low. The engine only touches this pin in `XPRG_MODE_DEBUGWIRE` (plus forcing `XPROG_PIN_VCC` input/high-Z) and releases it on `LEAVE`; ISP/HVSP/XPROG/HVPP are not active at the same time and must not be wired to the same target simultaneously.
+debugWIRE is an on-chip debug interface on AVR silicon; this firmware implements only the programming/NVM-access subset (no debugger/GDB/run/step/breakpoints). It uses a separate dedicated single-wire pin, not one of the XPROG adapter pins: **shield** uses the IDC06 connector RESET line (logical ID 41, `DEBUGWIRE_PIN_DATA = IDC06_PIN_RESET`); **bare** uses D2/PE4 (logical ID 39, `DEBUGWIRE_PIN_DATA = BARE_LP_DEBUGWIRE`). `frontendInit()`/`frontendDisconnect()`/`releaseExtendedPins()` leave the bare debugWIRE pin released input low. The engine only touches this pin in `XPRG_MODE_DEBUGWIRE` (plus forcing `XPROG_PIN_VCC` input/high-Z) and releases it on `LEAVE`; ISP/HVSP/XPROG/HVPP are not active at the same time and must not be wired to the same target simultaneously.
 
 Wiring checklist for a spare classic AVR with the DWEN fuse programmed and lock bits clear (Microchip ATmega48A/PA/88A/PA/168A/PA/328/P datasheet DS40002061B §25.3):
 
 - Connect target RESET/dW to shield IDC06 RESET (pin 1, logical 41) or bare D2 (logical 39); connect target GND and Mega GND common; supply target VDD externally at the part's voltage (3.3 V or 5 V). The Mega never drives target VCC in debugWIRE mode. On shield also keep target VCC off the shield’s switched supply or verify it is not driven; the debugWIRE engine forces `XPROG_PIN_VCC` input.
 - Add an external **10–20 kΩ pull-up from RESET/dW to target VDD** (datasheet requires ≥10 kΩ; the internal pull-up is not relied on and the firmware uses no internal pull-up so it is safe for 3.3 V targets). Do **not** fit a reset capacitor and disconnect external reset sources/drivers; never tie RESET directly to VCC. The line is open-drain: the Mega only sinks low or releases input.
 - The target clock must be running from the CKSEL fuse selection; default debugWIRE baud is target clock/128 and the engine auto-bauds from the BREAK/`0x55` response (supports bit times ~4–200 µs; 16 MHz = 8 µs, 8 MHz = 16 µs, 1 MHz = 128 µs).
-- Post-SPM delays (page erase, page write, RWW enable) default to 5 ms and are selectable with `XPRG_PARAM_DW_SPM_DELAY_MS` (0x15, 0..50 ms); EEPROM byte-write delay defaults to 5 ms and is selectable with `XPRG_PARAM_DW_EEPROM_DELAY_MS` (0x16, 0..50 ms); a value of 0 skips the delay call.
-- `LEAVE` sends `0x06`, which disables debugWIRE and restores RESET/ISP until the next power cycle while the DWEN fuse remains programmed; use ISP (or HVPP/HVSP) after `LEAVE` to clear the DWEN fuse, then power-cycle to stay out of debugWIRE. debugWIRE cannot program fuses/lock bits/user signature and has no chip erase.
+- Post-SPM delays (page erase, page write, RWW enable) default to 5 ms and are selectable with `XPRG_PARAM_DW_SPM_DELAY_MS` (0x15, 0..50 ms); EEPROM byte-write delay defaults to 5 ms and is selectable with `XPRG_PARAM_DW_EEPROM_DELAY_MS` (0x16, 0..50 ms); a value of 0 skips the delay call. EEPROM is currently written byte-at-a-time (page-write/ready modes are not implemented yet — current implementation limitation; debugWIRE exposes the EEPROM control/data registers and per-part behavior may be needed).
+- `LEAVE` sends `0x06`, which disables debugWIRE and restores RESET/ISP until the next power cycle while the DWEN fuse remains programmed; use ISP (or HVPP/HVSP) after `LEAVE` to clear the DWEN fuse, then power-cycle to stay out of debugWIRE. debugWIRE's protocol has no fuse/lock/user-signature/chip-erase commands (use ISP/HVSP/HVPP after `LEAVE` for those).
 
 DebugWIRE host protocol (XPROG mode 4, vendor `SET_PARAM` IDs, memory types and verified/derived source breakdown) is in [`../protocol-reference.md`](../protocol-reference.md). Host tests use `test/host/fake_debugwire_target.h` and `test_debugwire_enter.cpp`/`test_debugwire_mem.cpp`; stock avrdude has no serial STK500v2 debugWIRE programmer type, so hardware checks need a custom/generic STK500v2/XPROG client. Hardware bring-up is pending.
 

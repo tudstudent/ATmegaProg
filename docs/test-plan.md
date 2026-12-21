@@ -136,7 +136,8 @@ erase/write/program commands exist in the tool).
   `CMD_OSCCAL` (`0x05`) AVR053 success/timeout/MISO-low/malformed/conflict and
   active-ISP transition with clock start/stop port/mask and safe pin cleanup;
   `CMD_FIRMWARE_UPGRADE` (`0x07`) exact magic/length validation and honest
-  FAILED; ISP entry `stabDelay`/`cmdexeDelay`/`byteDelay` (normal + retry) and
+  FAILED (firmware-scope unimplemented bootloader handoff, not a protocol
+  limit); ISP entry `stabDelay`/`cmdexeDelay`/`byteDelay` (normal + retry) and
   LEAVE pre/post delays; TPI `PARAM_DISCHARGEDELAY` reset-toggle timing; all on
   both frontends. Optional bare D3/PE5 VCC switch and `toggleVtg` are covered
   by the focused `host_tests_bare_vcc` build. XPROG wrapper/general tests run
@@ -201,7 +202,7 @@ erase/write/program commands exist in the tool).
   syncCycles/reset delays, stabDelay/cmdexeDelay timing, fault cleanup, LEAVE
   safe idle + optional delays, STK600 aliases 0x3D/0x3E, SDO input setup)
   plus bare tests for auto profile selection, external-VCC no-op placeholders
-  (hardware constraint without optional switch), D39/D40 reset-driver
+  (board/fixture configuration without optional switch, not a protocol limit), D39/D40 reset-driver
   sequencing (2 µs dead time, non-overlap), safe LEAVE release and HVSP->HVPP
   switching using the generic fixed-signal fixture without overwriting
   `currentMCUpackage`.
@@ -512,14 +513,19 @@ frontends:
    reads/page erases with host-supplied geometry; `CONFIG` erase remains
   unsupported because UPDI has no CONFIG section; 12 V HV-UPDI activation is
   firmware-supported via one-shot flag/pulse width and requires the external HV pulse/protection circuit and target POR release).
-   the ATmega128-style virtual page register protocol (`JTAG_PAGE_MODE=1`) and
-   the ATmega16U4/32U4/AT90USB-class 8-bit Flash Data Byte Register protocol
-   (`JTAG_PAGE_MODE=2`), plus multi-device scan chains and runtime
-   `JTAG_HALF_US` timing. debugWIRE tests cover the
-  open-drain 8N1 PHY/auto-baud, ENTER/LEAVE, signature/ID, registers, SRAM,
+  Classic AVR JTAG tests cover the ATmega128-style virtual page register
+  protocol (`JTAG_PAGE_MODE=1`) and the ATmega16U4/32U4/AT90USB-class 8-bit
+  Flash Data Byte Register protocol (`JTAG_PAGE_MODE=2`), plus multi-device
+  scan chains and runtime `JTAG_HALF_US` timing (classic programming subset
+  only — no boundary scan/OCD/debugger, firmware scope). debugWIRE tests cover
+  the open-drain 8N1 PHY/auto-baud, ENTER/LEAVE, signature/ID, registers, SRAM,
   flash page programming (including >64 KiB RAMPZ/ELPM+SPM and partial-page
-  read-modify-write) and EEPROM with a bit-level fake target; debugWIRE
-  cannot erase or program fuses/lockbits directly (protocol fact).
+  read-modify-write) and EEPROM byte access with a bit-level fake target; the
+  firmware implements the programming/NVM-access subset only (no
+  debugger/GDB), and EEPROM page-write/ready modes are not implemented yet
+  (current implementation limitation, not a debugWIRE impossibility).
+  debugWIRE's protocol has no erase or direct fuse/lockbit/user-signature
+  programming commands (protocol fact).
 - XMEGA PDI and TPI hardware-USART fast paths are implemented
   (`XPRG_PARAM_PDI_USART=1`, USART3 default 2 MHz, runtime baud 50..8000 kHz
   via `XPRG_PARAM_PDI_USART_BAUD_KHZ=0xE2`; 8 MHz = F_CPU/2 is the

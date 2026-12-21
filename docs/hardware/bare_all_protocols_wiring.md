@@ -358,7 +358,9 @@ The bare firmware always forces `targetISP = IDC06`, never calls the ZIF
 package/setupISP table for ISP, and uses the Mega hardware SPI pins D50-D53
 with a separate software bit-bang limp-mode fallback on the same pins.
 Default SCK is 125 kHz (`PARAM_SCK_DURATION`: 0 = 2 MHz, 1 = 500 kHz, other
-= 125 kHz). Leave/reset releases D50-D53 to inputs/low without touching
+= 125 kHz; this fixed three-rate mapping is a firmware simplification, not an
+ATmega2560 limit — AVR068 defines a full 4 kHz..1.8 MHz algorithm and hardware
+SPI has other dividers). Leave/reset releases D50-D53 to inputs/low without touching
 other ports or external VCC.
 
 ### ATmega644 DIP40 target wiring (verified against ATmega644 datasheet)
@@ -490,7 +492,7 @@ D41/D42/D43 bit-bang wiring. Baud is selectable 50..2000 kHz via
 The default bare PDI wiring uses the XPROG header D41 (CLK) / D42 (DATA) with
 the software bit-bang transport. For the optional hardware-USART3 fast path
 (`XPRG_PARAM_PDI_USART (0xE0) = 1`; baud default 2 MHz, selectable
-50..8000 kHz via `XPRG_PARAM_PDI_USART_BAUD_KHZ` 0xE2): connect D14 (TXD3/PJ1) through 220 ?
+50..8000 kHz via `XPRG_PARAM_PDI_USART_BAUD_KHZ` 0xE2): connect D14 (TXD3/PJ1) through 220 Ω
 and D15 (RXD3/PJ0) through a second 220 Ω resistor to PDI_DATA; connect
 XCK3/PJ2 (ATmega2560 TQFP-100 pin 65, not on the Arduino headers) to
 PDI_CLK; common GND and external 3.3 V XMEGA VCC as above. Use level-safe
@@ -585,13 +587,20 @@ D44-D49/A8), selected with XPROG `XPRG_MODE_DEBUGWIRE = 4`.
   input; it never drives D2 high, never drives VCC, and keeps other protocol
   pins released.
 - `LEAVE` sends `0x06` to restore RESET/ISP (the DWEN fuse remains programmed
-  until cleared over ISP and the part power-cycled). debugWIRE itself cannot
-  program fuses/lock bits/user signature and has no chip erase. Flash access is
-  limited to the 16-bit Z byte space (≤64 KiB) and full page-aligned
-  `FLPAGESIZE` writes (≤256 bytes); the host supplies `FLPAGESIZE` and the
-  `DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/`DW_EEPROM_REGS`/`DW_SPM_PC` SET_PARAM
-  values; optional `DW_SPM_DELAY_MS` (0x15) / `DW_EEPROM_DELAY_MS` (0x16)
-  set the post-SPM/EEPROM delays (0..50 ms, default 5). Host tests: `test/host/fake_debugwire_target.h`, `test_debugwire_*.cpp`.
+  until cleared over ISP and the part power-cycled). debugWIRE is an on-chip
+  debug interface; this firmware implements only the programming/NVM-access
+  subset (no debugger/GDB/run/step/breakpoints), and debugWIRE's protocol has
+  no fuse/lock/user-signature/chip-erase commands. Flash access uses the 16-bit
+  Z byte space (≤64 KiB) by default, extended to 24-bit RAMPZ:Z when
+  `DW_RAMPZ_ADDR` (0x14) is configured; page writes accept any
+  `1..FLPAGESIZE` bytes within one page (full aligned pages direct,
+  partial/unaligned writes via debugWIRE read-modify-write, `FLPAGESIZE`
+  ≤256 bytes); the host supplies `FLPAGESIZE` and the
+  `DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/`DW_EEPROM_REGS`/`DW_SPM_PC`/`DW_RAMPZ_ADDR`
+  SET_PARAM values; optional `DW_SPM_DELAY_MS` (0x15) / `DW_EEPROM_DELAY_MS`
+  (0x16) set the post-SPM/EEPROM delays (0..50 ms, default 5). EEPROM is
+  currently written byte-at-a-time (page-write/ready modes not implemented yet;
+  current implementation limitation, not a debugWIRE impossibility). Host tests: `test/host/fake_debugwire_target.h`, `test_debugwire_*.cpp`.
   Stock avrdude has no serial STK500v2 debugWIRE programmer type; use a
   custom/generic STK500v2/XPROG client. Exact protocol/parameters are in
   [`../protocol-reference.md`](../protocol-reference.md).

@@ -54,7 +54,7 @@ ohm, R_DATA 1 kohm, 5.1 V clamp, 4.7-10 kohm pull-up); never apply 12 V
 directly to the UPDI DATA pin. Locked parts also support software
 chip-erase-to-enter unlock. 3.3 V-class targets need a user-supplied level-safe
 adapter because Mega 2560 I/O is 5 V only (e.g. TXS0108E auto-direction
-translator or BSS138 shifter) ? wiring, not a protocol limitation. JTAG is supported for XMEGA (default variant 2, PDICOM/9-bit
+translator or BSS138 shifter) — wiring, not a protocol limitation. JTAG is supported for XMEGA (default variant 2, PDICOM/9-bit
 frames carrying the PDI byte protocol) and classic AVR (variant 1,
 ATmega128-style virtual page registers); see
 [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md). debugWIRE is
@@ -63,10 +63,16 @@ register/SRAM access, flash page erase/program/read and EEPROM read/write; it
 requires the DWEN fuse programmed and lock bits clear, an external 10-20 kOhm
 pull-up on the target RESET/dW pin to target VDD with no capacitor or external
 reset source, and external target VCC (the firmware never drives VCC and never
-drives the dW pin high). debugWIRE cannot program fuses/lock bits directly and
-has no chip-erase command; `LEAVE` sends `0x06` to restore RESET/ISP (the
-DWEN fuse remains programmed until cleared over ISP and the target
-power-cycled). Hardware/electrical requirements for the direct-wire setups:
+drives the dW pin high). debugWIRE is an on-chip debug interface on AVR
+silicon, but this firmware implements only the programming/NVM-access subset
+(no debugger/GDB/run/step/breakpoints); its protocol has no direct
+fuse/lock/user-signature/chip-erase commands, so `LEAVE` sends `0x06` to
+restore RESET/ISP (the DWEN fuse remains programmed until cleared over ISP and
+the target power-cycled). EEPROM is currently written byte-at-a-time (page
+write/ready modes are not implemented yet; implementation scope, not a
+debugWIRE impossibility). Classic AVR JTAG likewise implements only the
+programming subset (no boundary scan/OCD). Hardware/electrical requirements for
+the direct-wire setups:
 
 - Classic AVR ISP/HVPP/HVSP targets require **external target VCC** on bare
   (5 V for classic AVR/HVSP parts; XMEGA is 3.3 V only). The bare `VCC`/`GND`
@@ -362,8 +368,6 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   for PDI; UPDI, JTAG and debugWIRE hardware checks need a custom
   STK500v2/XPROG client until dedicated helpers are added. Details and the
   source references are in
-  [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md)
-  and [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
   [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md)
   and [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
 

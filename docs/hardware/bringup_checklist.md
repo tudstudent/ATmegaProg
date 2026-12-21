@@ -50,7 +50,14 @@ Related hardware docs:
       RESET capacitor/external reset source, and external target VCC; never
       connect target VCC to a Mega pin. Use open-drain-compatible wiring for
       3.3 V debugWIRE targets (the engine uses no internal pull-up and never
-      drives the pin high).
+      drives the pin high). debugWIRE is an on-chip debug interface, but this
+      firmware implements only the programming/NVM-access subset (no
+      debugger/GDB/run/step/breakpoints); debugWIRE's protocol has no
+      fuse/lock/user-signature/chip-erase commands, so use `LEAVE` (`0x06`)
+      then ISP/HVSP/HVPP for those. EEPROM is currently written byte-at-a-time
+      (page-write/ready modes are a current implementation limitation, not a
+      debugWIRE impossibility). Classic AVR JTAG similarly implements only the
+      programming command subset (no boundary scan/OCD/debugger).
 - [ ] A Bus Pirate v4 / logic analyzer may be used as an optional independent
       monitor/reference; never drive two masters simultaneously on the same
       target ISP/TPI/PDI/UPDI lines.
@@ -86,7 +93,8 @@ pio run -e bare_atmega64a -t upload --upload-port COMx
       connecting a target and that `HVPP/HVSP ENTER` with `toggleVtg=1`
       pulses D3 low for `powerOffDelay` ms then high. With the default build,
       `toggleVtg`/`powerOffDelay` are skipped on bare because target VCC is
-      permanently external (hardware constraint, not a protocol limit).
+      permanently external (board/fixture configuration without the optional
+      switch, not a protocol limit).
 - [ ] Run host self-tests before touching hardware:
       `python tools\serial_smoke.py --self-test`,
       `python tools\xprog_pdi_smoke.py --self-test`.
@@ -232,8 +240,10 @@ Power target VCC/AVCC from the external 3.3 V target VDD supply, common GND. Con
 DMM that logical VCC placeholder/pin is never driven by the Mega before
 inserting the spare.
 
-**Stock avrdude 8.3 XPROG/PDI finding:** stock avrdude cannot use XPROG over
-this firmware's STK500v2 serial framing. In upstream `src/stk500v2.c`:
+**Stock avrdude 8.3 XPROG/PDI finding (host-tool limitation, not firmware):**
+stock avrdude cannot use XPROG over this firmware's STK500v2 serial framing;
+upstream generic STK600-over-serial support is pending (not merged). In
+upstream `src/stk500v2.c`:
 
 - `stk500v2_getsync()` maps the `SIGN_ON` identity `"STK500_2"` to
   `PGMTYPE_STK500`;

@@ -103,7 +103,7 @@ test/
 │   ├── xprog_test_utils.h           XPROG response framing, pin/delay trace and enterTpi helpers
 │   ├── fake_tpi_target.h            bit-level fake TPI target on shield or bare XPROG pins
 │   │                                (12-bit frame decode, parity/stop checks, registers, NVM model)
-│   ├── test_xprog_wrapper.cpp       SETMODE, XPROG framing, PDI/TPI/UPDI gating, shared SET_PARAM (both frontends)
+│   ├── test_xprog_wrapper.cpp       SETMODE, XPROG framing, PDI/TPI/UPDI/JTAG/debugWIRE gating, shared SET_PARAM (both frontends)
 │   ├── test_tpi_enter.cpp           TPI entry timing/pins/key, identity/PHY failures, NVMEN timeout, LEAVE
 │   ├── test_tpi_erase.cpp           TPI erase pointer/NVMCMD/poll sequence, config section, bounds, malformed
 │   ├── test_tpi_mem.cpp             TPI word write/read, limits, malformed, parity/stop/timeout errors
@@ -182,7 +182,7 @@ test binary / simulator twice:
 
 | Variant | Compile flag | Frontend under test |
 |---|---|---|
-| `bare` | `-DATMEGAPROG_FRONTEND=2` | `frontend_bare` (all protocols: target-independent fixed-signal HVPP fixture D22-D40 + reset driver, ISP D50-D53, XPROG D41-D43, JTAG D4-D7, debugWIRE D2/PE4, HVSP D44-D49/A8 wiring presets 12/13) |
+| `bare` | `-DATMEGAPROG_FRONTEND=2` | `frontend_bare` (all protocols: target-independent fixed-signal HVPP fixture D22-D40 + reset driver, ISP D50-D53, XPROG D41-D43, JTAG D4-D7, debugWIRE D2/PE4, HVSP D44-D49/A8 wiring presets 12/13, clock-out D13/PB7) |
 | `shield` | `-DATMEGAPROG_FRONTEND=1` | `frontend_shield` (ZIF40/4053, IDC06, D13/PB7 Timer1 OC1C clock-out + Timer2 ISR fallback for arbitrary ZIF pins, fake UI sink) |
 
 Common sources compiled into every host binary: `programmer/session.cpp`,
@@ -289,10 +289,13 @@ pointed at a real COM port via `SerialTransport`.
 * Unknown command bytes return `STATUS_CMD_UNKNOWN` (`0xC9`) with
   `STKError = cmd`. All AVR068 general commands (`0x01`–`0x07`, `0x2D`) are now
   recognized: `SET_DEVICE_PARAMETERS` (`0x04`) validates/stores its 20-byte
-  body, `OSCCAL` (`0x05`) runs the AVR053 calibration handshake, and
-  `FIRMWARE_UPGRADE` (`0x07`) validates the 10-byte `"fwupgrade"` field and
-  honestly returns `STATUS_CMD_FAILED` because no upgrade/bootloader handoff
-  mode exists. Malformed frames fail with `STKError = cmd` and no pin activity.
+  body (stored legacy values; not applied because STK500v2 per-command fields
+  remain authoritative), `OSCCAL` (`0x05`) runs the AVR053 calibration
+  handshake on the ISP path only, and `FIRMWARE_UPGRADE` (`0x07`) validates the
+  10-byte `"fwupgrade"` field and honestly returns `STATUS_CMD_FAILED` because
+  no verified bootloader handoff is implemented (firmware-scope unimplemented
+  feature, not a target/protocol limit). Malformed frames fail with
+  `STKError = cmd` and no pin activity.
 
 **Hardened general commands / parameters (locked by
 `test_commands_general.cpp`, updated baseline tests and Python sim tests):**
@@ -309,8 +312,9 @@ pointed at a real COM port via `SerialTransport`.
   default stored 1/80, clock off at boot), `SCK_DURATION` (1-byte SET
   zero-extends into the `uint16_t` storage), `PARAM2_SCK_DURATION` (0xC0,
   full 16-bit SET), `RESET_POLARITY`, `CONTROLLER_INIT`, `DISCHARGEDELAY`
-  (0xA4, STK600 TPI param: ms delay applied after each TPI RESET toggle in
-  ENTER/LEAVE), `PARAM_SCRATCHMONKEY_STATUS_LEDS`
+  (0xA4, STK600 TPI param approximated as a ms delay after each TPI RESET
+  toggle in ENTER/LEAVE; no switched 510 Ω resistor on this hardware — board
+  approximation, not a target/protocol limit), `PARAM_SCRATCHMONKEY_STATUS_LEDS`
   (0x2A, vendor mask, see below). Unknown param (1-byte or 2-byte) →
   `STATUS_CMD_FAILED` (0xC0, replacing the old `0x82`).
 * `GET_PARAMETER` validates body length >= 2. 1-byte reads: build/hw/sw ids,
@@ -356,8 +360,8 @@ pointed at a real COM port via `SerialTransport`.
   or conflicting HV/TPI/PDI/UPDI/JTAG/debugWIRE sessions with no activity, and
   leaves programmer pins released. `CMD_FIRMWARE_UPGRADE` (0x07) requires
   exact body 11 (`"fwupgrade"` + NUL) and returns `STATUS_CMD_FAILED` with
-  `STKError = cmd` and no pin activity/reset/jump (documented platform/handoff
-  limitation, no fake `OK`).
+  `STKError = cmd` and no pin activity/reset/jump (firmware-scope unimplemented
+  bootloader handoff, not a target/protocol/hardware limitation; no fake `OK`).
 
 **XPROG wrapper, TPI/PDI/UPDI/JTAG engines (locked by `test_xprog_wrapper.cpp`,
 `test_tpi_*.cpp`, `test_pdi_*.cpp`, `test_updi_*.cpp`, `test_jtag_*.cpp`,
@@ -402,7 +406,7 @@ updated general/device/package/session tests and Python sim tests):**
   `EEPPAGESIZE` 2 bytes BE (5), `NVMCMD_ADDR`/`NVMCSR_ADDR` 1 byte (4),
   `FLPAGESIZE` 2 bytes BE (5; legacy `UNKNOWN_1` id 0x05),
   `NVMCMD_ADDRX` 2 bytes BE UPDI NVM base (5), `12V_UPDI_ACTIVATION` 1 byte
-  (4; 0 OK, 1 -> `XPRG_ERR_ILLEGAL_PARAM`), `CHIP_ERASE_TO_ENTER` 1 byte
+  (4; 0 clears / 1 arms one-shot HV pulse, other -> `XPRG_ERR_ILLEGAL_PARAM`), `CHIP_ERASE_TO_ENTER` 1 byte
   (4; 0/1 one-shot unlock flag), `JTAG_VARIANT` 1 byte (4; 1 classic AVR,
   2 XMEGA default, other -> `ILLEGAL_PARAM`), `JTAG_PAGESIZE` 2 bytes BE
   (5; power of two 1..256, default 256, other -> `ILLEGAL_PARAM`),
@@ -410,7 +414,7 @@ updated general/device/package/session tests and Python sim tests):**
  current chainPos -> `ILLEGAL_PARAM`), `JTAG_CHAIN_POS` 1 byte (4;
  0..chainLen-1 default 0, from TDO, other -> `ILLEGAL_PARAM`),
  `JTAG_PAGE_MODE` 1 byte (4; 1 virtual page registers default, 2 = 8-bit
- FDBR, other -> `ILLEGAL_PARAM`), `JTAG_HALF_US` 1 byte (4; 1..50 ?s
+ FDBR, other -> `ILLEGAL_PARAM`), `JTAG_HALF_US` 1 byte (4; 1..50 µs
  default 2, 0/>50 -> `ILLEGAL_PARAM`), `PDI_USART` 1 byte (4; 0 bit-bang /
  1 USART3 fast path), vendor `PDI_BIT_US` 0xE1 1-byte PDI half-bit delay
  1..50 us (4, default 1), `PDI_USART_BAUD_KHZ` 0xE2 2-byte BE 50..8000 kHz
