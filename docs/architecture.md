@@ -74,7 +74,10 @@ includes only `hal/hal.h`; it never includes Arduino headers. The HAL covers:
 - time/delays: `halMillis`, `halDelayMs`, `halDelayUs`;
 - raw AVR port bank: `halPortGet/Set`, `halDdrGet/Set`, `halPinGet` (ports A-L);
 - Arduino-numbered pins: `halPinMode/DigitalWrite/DigitalRead` (shield 4053/LEDs/keys/VCC-sense);
-- serial byte stream, hardware SPI, and clock-output capture;
+- serial byte stream, hardware SPI, clock-output capture, and the
+  `halCalClockStart/Stop` AVR053 calibration clock output (AVR Timer1 CTC ISR,
+  244 cycles/half period = 32,786.9 Hz on the selected MOSI port/bit; host
+  fake records start/stop port/mask events);
 - UI/status trace hooks (`hal/ui.h`).
 
 On AVR these map to `hal_avr.*` / `ui_u8g2.cpp`; on the host build
@@ -94,7 +97,7 @@ describes compile-time capabilities:
 |---|---|---|
 | `hasIsp`, `hasHvsp`, `hasHvpp` | true, true, true | true, true, true |
 | `hasZif`, `hasIdc06` | true, true | false, true (direct D50-D53 header) |
-| `drivesVcc`, `hasHvFaultSense` | true, true (VPP_CSENSE D2) | false, false |
+| `drivesVcc`, `hasVccSwitch`, `hasHvFaultSense` | true, false (ZIF VCC pins), true (VPP_CSENSE D2) | false, optional D3/PE5 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), false |
 | `hasUi`, `hasClockOut` | true, true | false, false |
 | `hasTpi`, `hasPdi`, `hasUpdi`, `hasJtag`, `hasDebugWire` | true, true, true, true, true | true, true, true, true, true |
 
@@ -141,12 +144,21 @@ describes compile-time capabilities:
     target/package works through a passive adapter and a host control stack.
     HVSP ENTER with `latchCycles >= 16` selects the ATtiny15L 16-pulse SCI
     clock mode (PB3 = DIP pin 2, 16 SCI pulses per logical HVSP bit).
+  - Optional **D3/PE5** external target-VCC load switch
+    (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, `hasVccSwitch=true`): the switch gates
+    the external target VDD supply and defaults ON after `frontendInit()`;
+    HVPP/HVSP ENTER with `toggleVtg != 0` drives it off, waits `powerOffDelay`
+    ms and back on. Logical VCC 19 remains a no-op placeholder for
+    TPI/PDI/UPDI/JTAG safety; circuit/BOM in
+    [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md)
+    §1.2 and [`hardware/schematics/bare_vcc_switch.svg`](hardware/schematics/bare_vcc_switch.svg).
   - `frontendInit()`/`frontendDisconnect()` release all extended pins to
     input/low while preserving the reset-driver bits and unrelated port bits.
   Supported command families: general, ISP, HVPP, HVSP (incl. STK600
   aliases), XPROG/TPI, XPROG/PDI-XMEGA, XPROG/UPDI, XPROG/JTAG and XPROG/debugWIRE (mode 4). There is
-  no UI, ZIF signature detection, clock-out, VCC switching or HV fault sense
-  on bare.
+  no UI, ZIF signature detection, clock-out or HV fault sense on bare;
+  built-in VCC switching is absent by default (fixed target VCC is external,
+  with the optional D3/PE5 load switch above).
   Wiring/circuits: [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
 - **Reset driver**: standalone all-MOSFET bare-fixture schematic/BOM/netlist/
   equations/checks in
@@ -166,7 +178,12 @@ describes compile-time capabilities:
 - `progMode` (`NONE`, `ISP`, `HVPP`, `HVSP`, `JTAG`, `UPDI`, `TPI`, `PDI`, `DEBUGWIRE`);
 - `STKP_*` entry/parameter fields and `STKP_address`;
 - `PARAM_*` writable parameters, `statusLedMask`, `controlStack[32]` +
-  `controlStackLoaded`;
+  `controlStackLoaded`, and legacy `CMD_SET_DEVICE_PARAMETERS` storage:
+  `deviceParamsLoaded` plus `deviceCode`, `deviceRevision`, `deviceProgType`,
+  `deviceParMode`, `devicePolling`, `deviceSelfTimed`, `deviceLockBytes`,
+  `deviceFuseBytes`, `deviceFlashPollVal1/2`, `deviceEepromPollVal1/2`,
+  `devicePageSize`, `deviceEepromSize`, `deviceFlashSize` (stored verbatim;
+  STK500v2 per-command fields remain authoritative);
 - shared XPROG state: `xprogMode` (PDI/JTAG/TPI/UPDI/DEBUGWIRE), `xprogNvmBase`
   (default `0x010001C0`), `xprogEepPageSize` (default 32),
   `xprogNvmCmdReg` (0x33), `xprogNvmCsrReg` (0x32), `xprogFlashPageSize`
@@ -196,8 +213,8 @@ symbols; shield must retain UI/signature/Timer2). All protocol engines
 (ISP/HVPP/HVSP/TPI/PDI/XPROG) are now linked on both frontends; only truly
 absent UI/menu symbols stay forbidden on bare. Every baseline update is
 explicit and recorded in `BASELINE_HISTORY` in the script. Current accepted
-| shield | 54,916 B (baseline) | 57,661 B | 1,921 B (baseline) | 2,017 B |
-| bare_atmega64a | 36,010 B (baseline) | 37,810 B | 658 B (baseline) | 690 B |
+| shield | 59,972 B (baseline) | 62,970 B | 1,979 B (baseline) | 2,077 B |
+| bare_atmega64a | 40,842 B (baseline) | 42,884 B | 718 B (baseline) | 753 B |
 
 History: baseline `b12558f` shield 32,158 B/1,825 B RAM, bare 10,338 B/570 B
 RAM; updates in parser/params/HVPP/ISP-limp/XPROG-TPI/HVSP branches; bare
@@ -205,7 +222,7 @@ all-protocols baseline 11,216 B -> 20,748 B flash and 607 B -> 617 B RAM;
 `feature/hvsp-attiny15-bare-hvpp-adapters` baseline shield 40,410 -> 40,636 B
 and bare 20,748 -> 20,942 B; `feature/updi-xprog` added the UPDI engine on
 both frontends (+5,304 B flash, +22 B RAM); the combined integration baseline
-was shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-cleanup` removed the legacy AT89 entries and added the optional USART3 PDI fast path, `feature/jtag-xprog` added JTAG, and `feature/debugwire` added debugWIRE; the combined integration baseline is shield 54,916 B/1,921 B RAM and bare 36,010 B/658 B RAM, followed by runtime timing/JTAG updates and `feature/debugwire-full` (>64 KiB RAMPZ/ELPM+SPM, partial-page read-modify-write, full 16-bit SPM PC) to the current explicit baseline shield 57,804 B/2,189 B RAM and bare 38,898 B/926 B RAM. See the comments in `tools/check_size.py`.
+was shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-cleanup` removed the legacy AT89 entries and added the optional USART3 PDI fast path, `feature/jtag-xprog` added JTAG, and `feature/debugwire` added debugWIRE; the combined integration baseline is shield 54,916 B/1,921 B RAM and bare 36,010 B/658 B RAM, followed by runtime timing/JTAG updates, `feature/updi-full` (emulated UPDI CRC/section erase), `feature/debugwire-full` (>64 KiB RAMPZ/ELPM+SPM, partial-page read-modify-write, full 16-bit SPM PC), `feature/tpi-usart` and `feature/stk500v2-completeness` (general commands/entry timing, optional bare D3/PE5 VCC load switch). See the comments in `tools/check_size.py` for the current explicit baseline.
 
 ## Protocol and target support matrix
 
@@ -272,11 +289,16 @@ tests (`test_hvpp_program_sequences.cpp`): write fuse Low BS2=0/BS1=0, High
   `sim_main_{bare,shield}`.
 - C++ suites cover frame/parser, session defaults, device/package DBs,
   frontends (bare all-protocol pin map/reset/HV hooks; shield ZIF/4053/HV/
-  HVSP/XPROG), general commands, HVPP correctness/sequences/control-stack/
-  timing/data-bus, ISP validation/program-read/multi-poll/limp-SCK, XPROG
-  wrapper, TPI enter/erase/mem, PDI PHY/mem/erase-CRC, UPDI XPROG/enter/mem/
+  HVSP/XPROG), general commands (including SET_DEVICE_PARAMETERS storage,
+  OSCCAL AVR053 handshake, FIRMWARE_UPGRADE validation and PARAM_DATA),
+  HVPP correctness/sequences/control-stack/timing/data-bus, ISP validation/
+  program-read/multi-poll/limp-SCK/entry-leave timing, XPROG wrapper, TPI
+  enter/erase/mem/discharge-delay, PDI PHY/mem/erase-CRC, UPDI XPROG/enter/mem/
   erase, JTAG TAP/classic/XMEGA, debugWIRE auto-baud/ENTER/LEAVE/ID/registers/
-  SRAM/flash/EEPROM, and HVSP validation/enter-leave/mem/poll.
+  SRAM/flash/EEPROM, and HVSP validation/enter-leave/mem/poll. A third focused
+  host binary (`host_tests_bare_vcc`) builds the bare frontend with
+  `-DATMEGAPROG_BARE_VCC_SWITCH=1` to verify the optional D3/PE5 VCC load
+  switch and HVPP/HVSP `toggleVtg` power-cycle sequencing.
   The protocol suites run on both frontends (bare exercises the real
   D41-D53/A8-A9, JTAG D4-D7 and debugWIRE D2 pin maps and profiles 12/13 through
   frontend-agnostic fake targets); bare-specific tests cover extended pins,

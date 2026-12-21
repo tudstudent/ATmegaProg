@@ -72,6 +72,13 @@ uint8_t halSpiTransfer(uint8_t b);
 void    halClockOutStart(uint8_t port, uint8_t bitMask);
 void    halClockOutStop(void);
 
+/* ---- STK500v2 CMD_OSCCAL calibration clock output (AVR053 C-clock) ----
+   Drives a ~32.7869 kHz square wave (Timer1 CTC ISR at 16 MHz: 244 cycles
+   per half period) on the given port/bit (ISP MOSI pin). The host fake
+   records the requested port/mask and start/stop events for tests. */
+void    halCalClockStart(uint8_t port, uint8_t bitMask);
+void    halCalClockStop(void);
+
 /* ---- optional hardware-USART synchronous PDI fast path ----
    ATmega2560 USART3: TXD3=D14/PJ1, RXD3=D15/PJ0, XCK3=PJ2 (TQFP-100 pin 65).
    The application wires TXD3 and RXD3 each through a 220 ohm resistor to

@@ -171,15 +171,6 @@ uint8_t halPdiUsartRecvByte(uint8_t& out) {
   return err ? 2 : 0;
 }
 
-#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
-/*
-  Timer2 CTC clock output. The ISR toggles the output pin by writing the bit
-  mask to PINx (writing 1 to PINx toggles PORTx), same as the original
-  frontend_shield.h implementation.
-*/
-static volatile uint8_t* halXtalPinPort = 0;
-static volatile uint8_t  halXtalPinMask = 1;
-
 static volatile uint8_t* halAvrPinReg(uint8_t port) {
   if (port == HAL_PORTA) return &PINA;
   if (port == HAL_PORTB) return &PINB;
@@ -194,6 +185,46 @@ static volatile uint8_t* halAvrPinReg(uint8_t port) {
   if (port == HAL_PORTL) return &PINL;
   return &PINB;
 }
+
+/* ---- STK500v2 CMD_OSCCAL calibration clock (AVR053 C-clock) ----
+   Timer1 CTC compare-match ISR toggles the selected MOSI pin via PINx.
+   At 16 MHz OCR1A=243 gives a compare match every 244 CPU cycles
+   (15.25 us half period -> 32,786.9 Hz, +0.058% from 32,768 Hz, well
+   inside the AVR053 +/-1% target accuracy). Timer1 is not used elsewhere. */
+static volatile uint8_t* halCalPinReg = 0;
+static volatile uint8_t  halCalPinMask = 1;
+
+void halCalClockStart(uint8_t port, uint8_t bitMask) {
+  halCalPinReg = halAvrPinReg(port);
+  halCalPinMask = bitMask;
+  cli();
+  TCCR1A = 0;
+  TCCR1B = (1 << WGM12) | (1 << CS10);  // CTC, prescaler 1 (16 MHz)
+  TCNT1 = 0;
+  OCR1A = 243;                         // 244 cycles = 15.25 us half period
+  TIFR1 = (1 << OCF1A);
+  TIMSK1 = (1 << OCIE1A);
+  sei();
+}
+
+void halCalClockStop(void) {
+  TIMSK1 = 0;
+  TCCR1B = 0;
+  TCCR1A = 0;
+}
+
+ISR(TIMER1_COMPA_vect) {
+  *halCalPinReg = halCalPinMask;       // writing 1 to PINx toggles PORTx
+}
+
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+/*
+  Timer2 CTC clock output. The ISR toggles the output pin by writing the bit
+  mask to PINx (writing 1 to PINx toggles PORTx), same as the original
+  frontend_shield.h implementation.
+*/
+static volatile uint8_t* halXtalPinPort = 0;
+static volatile uint8_t  halXtalPinMask = 1;
 
 void halClockOutStart(uint8_t port, uint8_t bitMask) {
   halXtalPinPort = halAvrPinReg(port);

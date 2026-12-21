@@ -7,7 +7,9 @@
   AVR can be connected through a user-supplied passive adapter), ISP (direct
   header), XPROG/TPI, XPROG/PDI/XMEGA and HVSP (direct headers). No ZIF
   socket, 4053, OLED or keys are needed; target VCC is ALWAYS supplied
-  externally (per-target voltage) and never driven by the Mega.
+  externally (per-target voltage) and never driven directly by the Mega.
+  An optional compile-time external high-side load switch controlled by
+  D3/PE5 (-DATMEGAPROG_BARE_VCC_SWITCH=1) only gates that external supply.
 
   Logical pin map (1..40 are the IDs used by packageTable/HVxPpinsTable and
   the protocol engines; getOffsetPin leaves them unchanged because all bare
@@ -44,6 +46,8 @@
     42     JTAG_TMS        -> D5       = PE3               direct JTAG header
     43     JTAG_TDI        -> D6       = PH3               direct JTAG header
     44     JTAG_TDO        -> D7       = PH4 (input)       direct JTAG header
+    (D3/PE5 is reserved for the optional external target-VCC load switch,
+     not a logical protocol pin; see BARE_PIN_VCC_SWITCH below.)
 
   XPROG adapter macros (same names as frontend_shield.h):
     XPROG_PIN_VCC=19, XPROG_PIN_GND=20 are no-op placeholders: the bare board
@@ -150,6 +154,14 @@
 // 10-20 kOhm pull-up to target VDD, common ground, external target VCC).
 #define BARE_LP_DEBUGWIRE   39
 #define DEBUGWIRE_PIN_DATA  BARE_LP_DEBUGWIRE
+
+// Optional bare target-VCC high-side load-switch control (D3/PE5, free pin).
+// Only active when built with -DATMEGAPROG_BARE_VCC_SWITCH=1; see
+// docs/hardware/bare_all_protocols_wiring.md. Logical VCC 19 remains a no-op
+// placeholder for TPI/PDI/UPDI/JTAG protocol pin writes; HVPP/HVSP toggleVtg
+// uses frontendVccSwitch() instead.
+#define BARE_PIN_VCC_SWITCH 3
+#define BARE_BIT_PE5        5
 
 // Digital Mega pins
 #define BARE_PIN_RESET_12V  39   // PG2 (12 V high-side enable)

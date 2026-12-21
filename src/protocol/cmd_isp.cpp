@@ -249,6 +249,7 @@ void handleEnterProgmodeIsp(Session& s) {
   }
 
   halDelayMs(20);                          // Wait for at least 20ms and enable serial programming
+  if (s.STKP_stabDelay) halDelayMs(s.STKP_stabDelay);  // pin stabilization delay
 
   uint8_t loops = s.STKP_synchLoops;
   if (!loops) loops = 1;
@@ -258,9 +259,13 @@ void handleEnterProgmodeIsp(Session& s) {
     resetTarget(s);
     halDelayUs(100);
 
+    // AVR068 byteDelay: delay (ms) between each of the 4 command bytes.
     spi_transfer(s, s.msgBuffer[8]);
+    if (s.STKP_byteDelay) halDelayMs(s.STKP_byteDelay);
     spi_transfer(s, s.msgBuffer[9]);
+    if (s.STKP_byteDelay) halDelayMs(s.STKP_byteDelay);
     val = spi_transfer(s, s.msgBuffer[10]);
+    if (s.STKP_byteDelay) halDelayMs(s.STKP_byteDelay);
     ins = spi_transfer(s, s.msgBuffer[11]);
     if (s.STKP_pollIndex == 4) val = ins;
     else if (s.STKP_pollIndex != 3) break;
@@ -277,6 +282,7 @@ void handleEnterProgmodeIsp(Session& s) {
     if (!loops) {
       respondError(s, STATUS_CMD_TOUT);
     } else {
+      if (s.STKP_cmdexeDelay) halDelayMs(s.STKP_cmdexeDelay);
       respondOk(s);
     }
     return;
@@ -284,6 +290,7 @@ void handleEnterProgmodeIsp(Session& s) {
   if (s.STKP_pollValue == val) {
     // Normal poll succeeded (including on the last synch loop).
     s.progMode = STK_PROGMODE_ISP;
+    if (s.STKP_cmdexeDelay) halDelayMs(s.STKP_cmdexeDelay);
     respondOk(s);
     return;
   }
@@ -296,14 +303,18 @@ void handleEnterProgmodeIsp(Session& s) {
   while (!limpOk && ispSlowdownSoftwareSpi(s)) {
     ispLimpResetPulse(s);
     spi_transfer(s, s.msgBuffer[8]);
+    if (s.STKP_byteDelay) halDelayMs(s.STKP_byteDelay);
     spi_transfer(s, s.msgBuffer[9]);
+    if (s.STKP_byteDelay) halDelayMs(s.STKP_byteDelay);
     const uint8_t b3 = spi_transfer(s, s.msgBuffer[10]);
+    if (s.STKP_byteDelay) halDelayMs(s.STKP_byteDelay);
     const uint8_t b4 = spi_transfer(s, s.msgBuffer[11]);
     const uint8_t resp = (s.STKP_pollIndex == 4) ? b4 : b3;
     limpOk = (resp == s.STKP_pollValue);
   }
   if (limpOk) {
     s.progMode = STK_PROGMODE_ISP;
+    if (s.STKP_cmdexeDelay) halDelayMs(s.STKP_cmdexeDelay);
     respondOk(s);
     return;
   }
@@ -317,14 +328,18 @@ void handleEnterProgmodeIsp(Session& s) {
 
 void handleLeaveProgmodeIsp(Session& s) {
   if (!validateIsp(s, 1)) return;
+  // AVR068 LEAVE_ISP body: [cmd, preDelay ms, postDelay ms]; optional fields
+  // default to 0 for short frames (min length 1 kept).
+  const uint8_t preDelay = s.msgLength >= 2 ? s.msgBuffer[1] : 0;
+  const uint8_t postDelay = s.msgLength >= 3 ? s.msgBuffer[2] : 0;
   uiTraceLine(s, "EndISP");
-  // msgBuffer[1];   // preDelay  (in ms)
-  // msgBuffer[2];   // postDelay (in ms)
+  if (preDelay) halDelayMs(preDelay);
 
   releaseIspPins(s);
 
   s.progMode = STK_PROGMODE_NONE;
   s.newClear = true;
+  if (postDelay) halDelayMs(postDelay);
   respondOk(s);
 }
 
@@ -332,6 +347,10 @@ void handleChipEraseIsp(Session& s) {
   if (!validateIsp(s, 7)) return;
   const uint8_t eDelay = s.msgBuffer[1];              // STKP_eraseDelay
   const uint8_t method = s.msgBuffer[2];              // 0 = delay, 1 = RDY/BSY
+  if (method > 1) {
+    respondFailed(s);  // AVR068 defines only 0 (delay) and 1 (RDY/BSY)
+    return;
+  }
 
   spi_transaction(s, &s.msgBuffer[3], 3);
 

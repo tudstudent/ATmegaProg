@@ -20,6 +20,7 @@ struct FrontendCaps {
   bool hasZif;
   bool hasIdc06;
   bool drivesVcc;
+  bool hasVccSwitch;   // optional dedicated external target-VCC load switch
   bool hasHvFaultSense;
   bool hasUi;
   bool hasClockOut;
@@ -53,6 +54,9 @@ void frontendHvOn(uint8_t hvppPin);
 void frontendHvOff();
 bool frontendHvFault();
 void frontendDisconnect();
+// Optional dedicated target-VCC switch (bare ATMEGAPROG_BARE_VCC_SWITCH=1).
+// No-op when the frontend has no such switch.
+void frontendVccSwitch(bool on);
 
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 #include "frontend_shield.h"

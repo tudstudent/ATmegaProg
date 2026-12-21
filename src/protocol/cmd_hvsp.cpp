@@ -21,21 +21,25 @@
   - Polling/commit waits use hvspWaitReady(s, pollTimeoutMs): pollTimeout 0
     means no polling/OK; otherwise SDO is polled every 10 us up to exactly
     pollTimeoutMs ms, then STATUS_RDY_BSY_TOUT + STKError = cmd.
-  - ENTER timing: VCC low -> powerOffDelay ms (if nonzero, shield VCC switch)
-    -> VCC high, 100 us stabilization, synchCycles SCI sync pulses (high/low
-    10 us each), HV on via frontendHvOn, 10 us fault check (fault -> HvOff,
-    setupHVxP(false), frontendDisconnect, FAILED), resetDelayMs +
-    resetDelayUs*10 after HV, 300 us (>= 50 us) wait, then release PEN2/SDO
-    to inputs and set progMode HVSP. stabDelay, cmdexeDelay and toggleVtg are
-    parsed/stored only. latchCycles selects the ATtiny15L 16-pulse SCI clock
-    mode when >= 16 (avrdude t15 latchcycles=16; ATtiny15L datasheet 1187H
-    HVSP section); standard HVSP parts use latchCycles=1.
+  - ENTER timing: toggleVtg != 0 power-cycles target VCC (off -> powerOffDelay
+    ms if nonzero -> on) on frontends that can switch VCC (shield ZIF VCC pins
+    via drivesVcc, or optional bare D3/PE5 load switch via hasVccSwitch);
+    toggleVtg == 0 leaves VCC on. Bare without the switch uses permanent
+    external VCC (hardware constraint). Then 100 us stabilization, stabDelay ms
+    when nonzero, synchCycles SCI sync pulses (high/low 10 us each), HV on via
+    frontendHvOn, 10 us fault check (fault -> HvOff, setupHVxP(false),
+    frontendDisconnect, FAILED), resetDelayMs + resetDelayUs*10 after HV,
+    300 us (>= 50 us) wait, release PEN2/SDO to inputs, cmdexeDelay ms when
+    nonzero, then set progMode HVSP. latchCycles selects the ATtiny15L
+    16-pulse SCI clock mode when >= 16 (avrdude t15 latchcycles=16; ATtiny15L
+    datasheet 1187H HVSP section); standard HVSP parts use latchCycles=1.
 
   Authoritative references: Microchip AVR068 (STK500v2 protocol), avrdude
   git src/avrdude.conf.in + src/stk500v2.c, and Microchip ATtiny datasheets
   (ATtiny15L DS1187H, ATtiny24/44/84 DS8006, ATtiny25/45/85 DS2586, etc.).
-  - LEAVE has no delay fields in AVR068/ScratchMonkey HVSP; body is ignored
-    (min length 1), safe HvOff/setupHVxP(false)/frontendDisconnect is applied.
+  - LEAVE body per AVR068: [cmd, stabDelay, resetDelay]; optional fields
+    default to 0 for short frames (min length 1 kept). stabDelay ms is waited
+    before HvOff and resetDelay ms after safe idle.
   - PROGRAM_FLASH/READ_FLASH: size even; PROGRAM_FLASH supports page mode
     (mode bit0=1; bit7 commits page) and word mode (bit0=0, commit per word,
     high address loaded once); READ_FLASH caches high address per 256-word
@@ -115,12 +119,12 @@ void handleEnterProgmodeHvsp(Session& s) {
     return;
   }
 
-  s.STKP_stabDelay = s.msgBuffer[1];      // parsed/stored only (ignored)
-  s.STKP_cmdexeDelay = s.msgBuffer[2];    // parsed/stored only (ignored)
+  s.STKP_stabDelay = s.msgBuffer[1];      // ms pin stabilization after 100 us
+  s.STKP_cmdexeDelay = s.msgBuffer[2];    // ms after successful entry
   s.STKP_synchLoops = s.msgBuffer[3];     // syncCycles: SCI sync pulses
   s.STKP_latchCycles = s.msgBuffer[4];    // >=16 selects ATtiny15 16-pulse SCI mode
-  s.STKP_toggleVtg = s.msgBuffer[5];      // parsed/stored only (ignored)
-  s.STKP_powerOffDelay = s.msgBuffer[6];  // ms VCC off delay (shield)
+  s.STKP_toggleVtg = s.msgBuffer[5];      // nonzero = toggle/cycle VCC on entry
+  s.STKP_powerOffDelay = s.msgBuffer[6];  // ms VCC off delay when toggling
   s.STKP_resetDelayMs = s.msgBuffer[7];   // ms after HV applied
   s.STKP_resetDelayUs = s.msgBuffer[8];   // x10 us after HV applied
 
@@ -159,15 +163,34 @@ void handleEnterProgmodeHvsp(Session& s) {
   zifMode(s.currentMCU.RESET, HAL_OUTPUT);
   frontendResetLow(s.currentMCU.RESET, true);
 
-  // 2. Target power: VCC low, powerOffDelay ms (if nonzero), VCC high.
-  if (g_frontendCaps.drivesVcc) {
-    zifWrite(s.currentMCU.VCC1, false);
-    if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, false);
-    if (s.STKP_powerOffDelay) halDelayMs(s.STKP_powerOffDelay);
-    zifWrite(s.currentMCU.VCC1, true);
-    if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, true);
+  // 2. Target power: toggleVtg != 0 cycles VCC off -> powerOffDelay ms ->
+  //    on (shield ZIF VCC pins or optional bare D3/PE5 load switch);
+  //    toggleVtg == 0 leaves VCC on. Bare without the switch keeps permanent
+  //    external VCC (hardware constraint).
+  if (s.STKP_toggleVtg) {
+    if (g_frontendCaps.drivesVcc) {
+      zifWrite(s.currentMCU.VCC1, false);
+      if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, false);
+      if (s.STKP_powerOffDelay) halDelayMs(s.STKP_powerOffDelay);
+      zifWrite(s.currentMCU.VCC1, true);
+      if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, true);
+    } else if (g_frontendCaps.hasVccSwitch) {
+      frontendVccSwitch(false);
+      if (s.STKP_powerOffDelay) halDelayMs(s.STKP_powerOffDelay);
+      frontendVccSwitch(true);
+    }
+  } else {
+    // toggleVtg == 0: no off pulse; power target VCC on from the setup low
+    // state on VCC-switching frontends.
+    if (g_frontendCaps.drivesVcc) {
+      zifWrite(s.currentMCU.VCC1, true);
+      if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, true);
+    } else if (g_frontendCaps.hasVccSwitch) {
+      frontendVccSwitch(true);
+    }
   }
   halDelayUs(100);  // stabilization
+  if (s.STKP_stabDelay) halDelayMs(s.STKP_stabDelay);
 
   // Some parts require SCI synchronization pulses while VCC is applied.
   for (uint8_t i = 0; i < s.STKP_synchLoops; i++) toggleSCI(s);
@@ -195,13 +218,21 @@ void handleEnterProgmodeHvsp(Session& s) {
   if (s.HVSP.PEN2) zifMode(s.HVSP.PEN2, HAL_INPUT);
   if (s.HVSP.SDO) zifMode(s.HVSP.SDO, HAL_INPUT);
 
+  // cmdexeDelay: AVR068 delay in connection with EnterProgMode execution,
+  // applied after entry completes before OK/any following command.
+  if (s.STKP_cmdexeDelay) halDelayMs(s.STKP_cmdexeDelay);
+
   s.progMode = STK_PROGMODE_HVSP;
   respondOk(s);
 }
 
 void handleLeaveProgmodeHvsp(Session& s) {
-  // Body has no delay fields for HVSP (AVR068/ScratchMonkey); min length 1.
   if (!validateHvsp(s, 1)) return;
+  // AVR068 LEAVE_HVSP body: [cmd, stabDelay, resetDelay]; optional fields
+  // default to 0 for short frames (min length 1 kept).
+  const uint8_t stabDelay = s.msgLength >= 2 ? s.msgBuffer[1] : 0;
+  const uint8_t resetDelayMs = s.msgLength >= 3 ? s.msgBuffer[2] : 0;
+  if (stabDelay) halDelayMs(stabDelay);
   uiTraceLine(s, "EndSP");
   frontendHvOff();
   zifWrite(s.HVSP.SCI, false);
@@ -211,6 +242,7 @@ void handleLeaveProgmodeHvsp(Session& s) {
 
   s.progMode = STK_PROGMODE_NONE;
   s.newClear = true;
+  if (resetDelayMs) halDelayMs(resetDelayMs);
   respondOk(s);
 }
 

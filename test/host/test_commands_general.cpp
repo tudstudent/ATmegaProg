@@ -72,12 +72,14 @@ TEST_CASE(general_sign_on_and_fixed_unknown_commands_unchanged) {
   CHECK_BYTES_EQ(out, expected);
 
   expectSimpleResponse(testutil::send(s, 0x22, {CMD_SET_DEVICE_PARAMETERS, 0, 0}),
-                       0x22, CMD_SET_DEVICE_PARAMETERS, STATUS_CMD_UNKNOWN);
+                       0x22, CMD_SET_DEVICE_PARAMETERS, STATUS_CMD_FAILED);
+  CHECK_EQ((int)s.STKError, CMD_SET_DEVICE_PARAMETERS);
   expectSimpleResponse(testutil::send(s, 0x23, {CMD_OSCCAL, 0}),
-                       0x23, CMD_OSCCAL, STATUS_CMD_UNKNOWN);
+                       0x23, CMD_OSCCAL, STATUS_CMD_FAILED);
+  CHECK_EQ((int)s.STKError, CMD_OSCCAL);
   expectSimpleResponse(testutil::send(s, 0x24, {CMD_FIRMWARE_UPGRADE, 0}),
-                       0x24, CMD_FIRMWARE_UPGRADE, STATUS_CMD_UNKNOWN);
-  CHECK_EQ((int)s.STKError, 0);
+                       0x24, CMD_FIRMWARE_UPGRADE, STATUS_CMD_FAILED);
+  CHECK_EQ((int)s.STKError, CMD_FIRMWARE_UPGRADE);
 }
 
 TEST_CASE(general_get_parameter_defaults_and_readonly_stubs) {

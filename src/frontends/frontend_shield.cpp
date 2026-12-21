@@ -21,6 +21,7 @@ const FrontendCaps g_frontendCaps = {
   true,   // hasZif
   true,   // hasIdc06
   true,   // drivesVcc
+  false,  // hasVccSwitch (shield switches VCC through ZIF VCC pins)
   true,   // hasHvFaultSense
   true,   // hasUi
   true,   // hasClockOut
@@ -111,6 +112,11 @@ bool frontendHvFault() {
 
 void frontendDisconnect() {
   // Stock shield releases all ZIF pins via setupHVxP(false).
+}
+
+void frontendVccSwitch(bool /*on*/) {
+  // The shield switches target VCC through the selected package's ZIF VCC
+  // pins (drivesVcc), never through a dedicated switch pin.
 }
 
 #endif /* ATMEGAPROG_FRONTEND_SHIELD */

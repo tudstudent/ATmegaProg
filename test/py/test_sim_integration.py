@@ -161,15 +161,20 @@ class GeneralCommandSimTests(unittest.TestCase):
                             expect_status=s.STATUS_CMD_FAILED)
             client.transact(s.CMD_SET_CONTROL_STACK, stack + b"\x00",
                             expect_status=s.STATUS_CMD_FAILED)
-            self.assertEqual(client.transact(s.CMD_OSCCAL, b"\x00",
-                                             expect_status=s.STATUS_CMD_UNKNOWN).status,
-                             s.STATUS_CMD_UNKNOWN)
-            self.assertEqual(client.transact(s.CMD_SET_DEVICE_PARAMETERS, bytes(20),
-                                             expect_status=s.STATUS_CMD_UNKNOWN).status,
-                             s.STATUS_CMD_UNKNOWN)
-            self.assertEqual(client.transact(s.CMD_FIRMWARE_UPGRADE, b"\x00",
-                                             expect_status=s.STATUS_CMD_UNKNOWN).status,
-                             s.STATUS_CMD_UNKNOWN)
+            # Known AVR068 general commands: malformed bodies fail with
+            # STATUS_CMD_FAILED; a valid 20-byte SET_DEVICE_PARAMETERS body is
+            # accepted; a valid FIRMWARE_UPGRADE magic honestly fails because
+            # this application has no upgrade/bootloader handoff mode.
+            client.transact(s.CMD_OSCCAL, b"\x00",
+                            expect_status=s.STATUS_CMD_FAILED)
+            self.assertTrue(client.transact(s.CMD_SET_DEVICE_PARAMETERS,
+                                            bytes(20)).is_ok())
+            client.transact(s.CMD_SET_DEVICE_PARAMETERS, bytes(19),
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_FIRMWARE_UPGRADE, b"\x00",
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_FIRMWARE_UPGRADE, b"fwupgrade\x00",
+                            expect_status=s.STATUS_CMD_FAILED)
             frame = client.transact(0x5A, b"\x11\x22", expect_status=s.STATUS_CMD_UNKNOWN)
             self.assertEqual(frame.command, 0x5A)
             self.assertEqual(frame.payload, b"")

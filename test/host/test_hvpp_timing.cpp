@@ -77,9 +77,9 @@ TEST_CASE(hvpp_enter_timing_bare_skips_poweroff_honors_stab) {
   hosthal::clearEvents();
   driveRdy(true);
 
-  // stabDelay=3, progModeDelay=9 (parsed only), latchCycles=6, toggleVtg=1
-  // (parsed only), powerOffDelay=7 (skipped on bare), resetDelayMs=1,
-  // resetDelayUs=5 (x10 us).
+  // stabDelay=3, progModeDelay=9, latchCycles=6, toggleVtg=1 (no switch on
+  // bare -> VCC remains external), powerOffDelay=7 (skipped because VCC
+  // cannot be switched), resetDelayMs=1, resetDelayUs=5 (x10 us).
   std::vector<uint8_t> out = testutil::send(
       s, 0x70, {CMD_ENTER_PROGMODE_PP, 3, 9, 6, 1, 7, 1, 5});
   expectSimpleResponse(out, 0x70, CMD_ENTER_PROGMODE_PP, STATUS_CMD_OK);
@@ -92,10 +92,14 @@ TEST_CASE(hvpp_enter_timing_bare_skips_poweroff_honors_stab) {
   CHECK_EQ((int)s.STKP_resetDelayUs, 5);
 
   const std::vector<hosthal::Event>& ev = hosthal::events();
-  // Bare cannot switch VCC (external supply): powerOffDelay is skipped, no VCC
-  // toggle; progModeDelay/toggleVtg are parsed but unused.
+  // Bare without optional switch cannot switch VCC (external supply stays
+  // present): no powerOffDelay/VCC toggle. progModeDelay is honored after
+  // successful RDY-ready entry.
   CHECK_EQ(findDelayMs(7), -1);
-  CHECK_EQ(findDelayMs(9), -1);
+  const int progModeDelay = findDelayMs(9);
+  CHECK(progModeDelay >= 0);
+  const int wrOeLast = findPortWrite(HAL_PORTC, 0x60, 0x60);
+  CHECK(progModeDelay > wrOeLast);
 
   // Always keep the 100 us stabilization, then add stabDelay ms when nonzero.
   const int resetLow = findPortWrite(HAL_PORTG, 0x06, 0x02);  // D40=1, D39=0
@@ -186,8 +190,8 @@ TEST_CASE(hvpp_enter_timing_shield_power_off_vcc_and_stab) {
   hosthal::clearEvents();
   driveRdy(true);
 
-  // stabDelay=4, progModeDelay=9 (parsed only), latchCycles=6, toggleVtg=1
-  // (parsed only), powerOffDelay=2, resetDelays 0.
+  // stabDelay=4, progModeDelay=9, latchCycles=6, toggleVtg=1,
+  // powerOffDelay=2, resetDelays 0.
   std::vector<uint8_t> out = testutil::send(
       s, 0x73, {CMD_ENTER_PROGMODE_PP, 4, 9, 6, 1, 2, 0, 0});
   expectSimpleResponse(out, 0x73, CMD_ENTER_PROGMODE_PP, STATUS_CMD_OK);
@@ -197,7 +201,11 @@ TEST_CASE(hvpp_enter_timing_shield_power_off_vcc_and_stab) {
   // powerOffDelay ms, then VCC high.
   const int powerOff = findDelayMs(2);
   CHECK(powerOff >= 1);
-  CHECK_EQ(findDelayMs(9), -1);  // progModeDelay parsed but unused
+  // progModeDelay(9) is honored after successful RDY-ready entry.
+  const int progModeDelay = findDelayMs(9);
+  CHECK(progModeDelay > powerOff);
+  const int wrOeReady = findPortWrite(HAL_PORTC, 0x60, 0x60);
+  CHECK(progModeDelay > wrOeReady);
   if (powerOff >= 1) {
     const hosthal::Event& before = ev[powerOff - 1];
     CHECK(before.type == hosthal::EventType::PortWrite);
@@ -223,23 +231,21 @@ TEST_CASE(hvpp_enter_timing_shield_power_off_vcc_and_stab) {
   // VCC remains driven high after entry.
   CHECK_EQ((int)(hosthal::portReg(HAL_PORTL) & 0x08), 0x08);
 
-  // powerOffDelay == 0: explicit VCC low then high with no ms delay at all.
+  // toggleVtg == 0: VCC is powered on once without an off pulse and
+  // powerOffDelay (even if nonzero) is not applied.
   Session s2 = fresh();
   s2.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;
   frontendInit();
   hosthal::clearEvents();
   driveRdy(true);
-  out = testutil::send(s2, 0x74, {CMD_ENTER_PROGMODE_PP, 0, 0, 6, 0, 0, 0, 0});
+  out = testutil::send(s2, 0x74, {CMD_ENTER_PROGMODE_PP, 0, 0, 6, 0, 5, 0, 0});
   expectSimpleResponse(out, 0x74, CMD_ENTER_PROGMODE_PP, STATUS_CMD_OK);
   CHECK_EQ(countDelayMs(), 0);
+  CHECK_EQ(findDelayMs(5), -1);
   const int vccHigh2 = findPortWrite(HAL_PORTL, 0x08, 0x08);
-  CHECK(vccHigh2 >= 1);
-  if (vccHigh2 >= 1) {
-    const hosthal::Event& before = hosthal::events()[vccHigh2 - 1];
-    CHECK(before.type == hosthal::EventType::PortWrite);
-    CHECK_EQ((int)before.a, (int)HAL_PORTL);
-    CHECK_EQ((int)(before.b & 0x08), 0);  // explicit VCC low even with delay 0
-  }
+  CHECK(vccHigh2 >= 0);
+  CHECK_EQ(cmdtest::countBitTransitions(HAL_PORTL, 0x08, 0, (size_t)-1, false),
+           1);  // single low->high edge from setup low; no off/on toggle
 }
 
 #endif  // ATMEGAPROG_FRONTEND_SHIELD
@@ -247,7 +253,8 @@ TEST_CASE(hvpp_enter_timing_shield_power_off_vcc_and_stab) {
 TEST_CASE(hvpp_leave_post_delay_and_short_frame) {
   const uint64_t hwDeadUs = (uint64_t)(g_frontendCaps.drivesVcc ? 0 : 2);  // bare HvOff
 
-  // Nonzero resetDelay (byte 2) is honored after safe idle is restored.
+  // Nonzero stabDelay (byte 1) and resetDelay (byte 2): stabDelay before
+  // shutdown, resetDelay after safe idle is restored.
   Session s = preparedPp(true);
   hosthal::clearEvents();
   uint64_t t0 = hosthal::nowUs();
@@ -257,11 +264,24 @@ TEST_CASE(hvpp_leave_post_delay_and_short_frame) {
   expectSimpleResponse(out, 0x75, CMD_LEAVE_PROGMODE_PP, STATUS_CMD_OK);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
   CHECK_EQ(s.newClear, true);
+  const int pre = findDelayMs(5);
   const int post = findDelayMs(3);
-  CHECK(post >= 0);
-  // Post delay happens after all pin releases; no pin activity follows it.
-  bool pinAfter = false;
+  CHECK(pre >= 0);
+  CHECK(post >= pre);
+  // Stab delay precedes pin shutdown; post delay happens after all pin
+  // releases with no pin activity following it.
+  bool pinAfterPre = false;
   const std::vector<hosthal::Event>& ev = hosthal::events();
+  for (size_t i = (size_t)pre + 1; i < ev.size(); i++) {
+    if (ev[i].type == hosthal::EventType::PortWrite ||
+        ev[i].type == hosthal::EventType::DdrWrite ||
+        ev[i].type == hosthal::EventType::DigitalWrite ||
+        ev[i].type == hosthal::EventType::PinMode) {
+      pinAfterPre = true;
+    }
+  }
+  CHECK(pinAfterPre);
+  bool pinAfter = false;
   for (size_t i = (size_t)post + 1; i < ev.size(); i++) {
     if (ev[i].type == hosthal::EventType::PortWrite ||
         ev[i].type == hosthal::EventType::DdrWrite ||
@@ -271,9 +291,9 @@ TEST_CASE(hvpp_leave_post_delay_and_short_frame) {
     }
   }
   CHECK(!pinAfter);
-  CHECK_EQ(elapsed, (uint64_t)3000 + hwDeadUs);
+  CHECK_EQ(elapsed, (uint64_t)8000 + hwDeadUs);
 
-  // Short frame (len 1): resetDelay treated as 0, no post delay.
+  // Short frame (len 1): both absent fields treated as 0, no delays.
   Session s2 = preparedPp(true);
   hosthal::clearEvents();
   t0 = hosthal::nowUs();
@@ -284,18 +304,19 @@ TEST_CASE(hvpp_leave_post_delay_and_short_frame) {
   CHECK_EQ(elapsed, hwDeadUs);
   CHECK_EQ((int)s2.progMode, (int)STK_PROGMODE_NONE);
 
-  // Len 2 (stabDelay byte only, no resetDelay byte): resetDelay 0, no delay.
+  // Len 2 (stabDelay byte only): stabDelay honored, resetDelay defaults 0.
   Session s3 = preparedPp(true);
   hosthal::clearEvents();
   out = testutil::send(s3, 0x77, {CMD_LEAVE_PROGMODE_PP, 0x05});
   expectSimpleResponse(out, 0x77, CMD_LEAVE_PROGMODE_PP, STATUS_CMD_OK);
-  CHECK_EQ(countDelayMs(), 0);
+  CHECK_EQ(countDelayMs(), 1);
+  CHECK(findDelayMs(5) >= 0);
   CHECK_EQ((int)s3.progMode, (int)STK_PROGMODE_NONE);
 
-  // Len 3 with resetDelay 0: no delay.
+  // Len 3 with stabDelay 0 and resetDelay 0: no delay.
   Session s4 = preparedPp(true);
   hosthal::clearEvents();
-  out = testutil::send(s4, 0x78, {CMD_LEAVE_PROGMODE_PP, 0x05, 0});
+  out = testutil::send(s4, 0x78, {CMD_LEAVE_PROGMODE_PP, 0x00, 0});
   expectSimpleResponse(out, 0x78, CMD_LEAVE_PROGMODE_PP, STATUS_CMD_OK);
   CHECK_EQ(countDelayMs(), 0);
 }

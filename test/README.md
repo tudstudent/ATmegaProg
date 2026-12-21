@@ -7,13 +7,13 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **270** C++ tests in `host_tests_bare` and **263** in
-`host_tests_shield` (0 failed); **31** Python tests in `test/py` (including
-the golden vector suite and XPROG SETMODE simulator checks, 0 skipped); **17**
-tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke; no dedicated UPDI,
-JTAG or debugWIRE smoke helper yet); all PlatformIO size/symbol checks pass
-(with the documented `feature/updi-full` baseline update in
-`tools/check_size.py` `BASELINE_HISTORY`).
+Current host results: **283** C++ tests in `host_tests_bare`, **277** in
+`host_tests_shield`, and **3** in the focused `host_tests_bare_vcc` build
+(`-DATMEGAPROG_BARE_VCC_SWITCH=1`), all 0 failed; **31** Python tests in
+`test/py` (including the golden vector suite and XPROG SETMODE simulator checks,
+0 skipped); **17** tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke;
+no dedicated UPDI, JTAG or debugWIRE smoke helper yet); all PlatformIO
+size/symbol checks pass.
 The bare frontend now enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
 JTAG/debugWIRE/XPROG), so the protocol suites run on both frontends.
 (see [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
@@ -34,7 +34,7 @@ are excluded from the host build and replaced by `test/host/host_hal.cpp` and
 .\test\run_host_tests.ps1 -SkipSize
 ```
 
-The wrapper builds the host binaries, runs both C++ test suites, runs the
+The wrapper builds the host binaries, runs all C++ test suites, runs the
 Python `unittest` simulator/golden-vector tests (`test/py`) and the tools
 unit tests (`tools`: serial smoke + XPROG/PDI read-only smoke), and runs
 `tools/check_size.py --build`
@@ -47,8 +47,8 @@ needed.
 ### Manual steps
 
 ```powershell
-make -C test all            # build host_tests_{bare,shield} + sim_main_{bare,shield}
-make -C test check          # run both C++ test binaries (or filter: .\test\build\host_tests_bare.exe parser)
+make -C test all            # build host_tests_{bare,shield,bare_vcc} + sim_main_{bare,shield}
+make -C test check          # run all C++ test binaries (or filter: .\test\build\host_tests_bare.exe parser)
 python -m unittest discover -s test/py -p "test_*.py" -v
 python -m unittest discover -s tools -p "test_*.py" -v
 python tools/serial_smoke.py --self-test   # safe smoke suite over in-memory pseudo firmware
@@ -63,7 +63,7 @@ Build outputs go to `test/build/` (git-ignored).
 
 ```
 test/
-├── Makefile                  host g++ builds: host_tests_{bare,shield}, sim_main_{bare,shield}
+├── Makefile                  host g++ builds: host_tests_{bare,shield,bare_vcc}, sim_main_{bare,shield}
 ├── run_host_tests.ps1        one-command wrapper (make + C++ + Python/tools tests + size gate)
 ├── host/
 │   ├── host_hal.h/.cpp       fake HAL: virtual/wall time + delay log, port bank
@@ -83,10 +83,12 @@ test/
 │   ├── test_device_db.cpp    signature lookup (ATmega64A 1E 96 02, clones, unknown)
 │   ├── test_package_db.cpp   package profiles, DIP offsets, setupISP/setupHVxP,
 │   │                         SHIELD + BARE pin registers after pin setup
-│   ├── test_frontend_bare.cpp    D22-D40 map, D39/D40 dead-time trace, hooks
+│   ├── test_frontend_bare.cpp    D22-D40 map, D39/D40 dead-time trace, hooks, no-op optional VCC switch
+│   ├── test_frontend_bare_vcc.cpp optional bare D3/PE5 VCC load switch (compiled only in host_tests_bare_vcc with -DATMEGAPROG_BARE_VCC_SWITCH=1)
 │   ├── test_frontend_shield.cpp  ZIF map, 4053 HV_apply table, hooks, xtalSetup
 │   ├── test_commands_baseline.cpp   general commands golden responses + UI trace hooks
 │   ├── test_commands_general.cpp    parameter compat (1/2-byte), validation, control stack, XPROG_SETMODE, LED hook
+│   ├── test_stk500v2_completeness.cpp SET_DEVICE_PARAMETERS validation/storage, OSCCAL AVR053 handshake, FIRMWARE_UPGRADE validation, PARAM_DATA, ISP entry/leave timing, TPI PARAM_DISCHARGEDELAY (both frontends)
 │   ├── hvpp_test_utils.h            shared HVPP trace/decode helpers for the three suites below
 │   ├── test_hvpp_correctness.cpp    HVPP validation/gating, poll timeout, chip erase
 │   ├── test_hvpp_program_sequences.cpp  flash/EEPROM sequencing, fuse/lock BS tables, signature/OSCCAL
@@ -282,9 +284,12 @@ pointed at a real COM port via `SerialTransport`.
   before/between frames, and a deterministic seeded fuzz test (80 rounds)
   that checks parser invariants, Session guard canaries and timeout recovery.
 * Unknown command bytes return `STATUS_CMD_UNKNOWN` (`0xC9`) with
-  `STKError = cmd` (previously `0xC0`); fixed handlers that already returned
-  `0xC9` (`SET_DEVICE_PARAMETERS`, `OSCCAL`, `FIRMWARE_UPGRADE`) are
-  unchanged.
+  `STKError = cmd`. All AVR068 general commands (`0x01`–`0x07`, `0x2D`) are now
+  recognized: `SET_DEVICE_PARAMETERS` (`0x04`) validates/stores its 20-byte
+  body, `OSCCAL` (`0x05`) runs the AVR053 calibration handshake, and
+  `FIRMWARE_UPGRADE` (`0x07`) validates the 10-byte `"fwupgrade"` field and
+  honestly returns `STATUS_CMD_FAILED` because no upgrade/bootloader handoff
+  mode exists. Malformed frames fail with `STKError = cmd` and no pin activity.
 
 **Hardened general commands / parameters (locked by
 `test_commands_general.cpp`, updated baseline tests and Python sim tests):**
@@ -297,16 +302,18 @@ pointed at a real COM port via `SerialTransport`.
   50 mV rejection), `OSC_PSCALE`, `OSC_CMATCH`, `SCK_DURATION` (1-byte SET
   zero-extends into the `uint16_t` storage), `PARAM2_SCK_DURATION` (0xC0,
   full 16-bit SET), `RESET_POLARITY`, `CONTROLLER_INIT`, `DISCHARGEDELAY`
-  (0xA4, STK600 TPI param stored only), `PARAM_SCRATCHMONKEY_STATUS_LEDS`
+  (0xA4, STK600 TPI param: ms delay applied after each TPI RESET toggle in
+  ENTER/LEAVE), `PARAM_SCRATCHMONKEY_STATUS_LEDS`
   (0x2A, vendor mask, see below). Unknown param (1-byte or 2-byte) →
   `STATUS_CMD_FAILED` (0xC0, replacing the old `0x82`).
 * `GET_PARAMETER` validates body length >= 2. 1-byte reads: build/hw/sw ids,
   VTARGET, VADJUST, OSC_PSCALE, OSC_CMATCH, SCK_DURATION (low byte), reset
-  polarity, controller init, explicit `0` stubs `TOPCARD_DETECT` (0x9A),
-  `STATUS` (0x9C), `DATA` (0x9D), `STATUS_TGT_CONN` (0xA1), and read-back of
-  stored `DISCHARGEDELAY` / LED mask. `PARAM2_SCK_DURATION` (0xC0) returns a
-  4-byte body `[cmd, STATUS_CMD_OK, hi, lo]`. Unknown param (incl. unknown
-  2-byte ids and missing param byte) → `[cmd, 0xC0]` + `STKError = cmd`
+  polarity, controller init, `TOPCARD_DETECT` (0x9A), `STATUS` (0x9C),
+  `DATA` (0x9D: live HVPP data-bus byte when an HVPP pin profile is loaded,
+  0 otherwise), `STATUS_TGT_CONN` (0xA1; absent-sensor params read 0), and
+  read-back of stored `DISCHARGEDELAY` / LED mask. `PARAM2_SCK_DURATION` (0xC0)
+  returns a 4-byte body `[cmd, STATUS_CMD_OK, hi, lo]`. Unknown param (incl.
+  unknown 2-byte ids and missing param byte) → `[cmd, 0xC0]` + `STKError = cmd`
   (previously OK with value 0).
 * `LOAD_ADDRESS` validates `msgLength == 5` before reading; malformed frames
   return `[06, 0xC0]` + `STKError` and leave `STKP_address` unchanged.
@@ -331,8 +338,19 @@ pointed at a real COM port via `SerialTransport`.
   (auto behavior before any SET is unchanged). Bare frontend uses inline
   no-op UI stubs (no UI events), still stores/reads back the mask and returns
   OK.
-* `SIGN_ON` (`"STK500_2"`), `SET_DEVICE_PARAMETERS`/`OSCCAL`/`FIRMWARE_UPGRADE`
-  (0xC9) and all other command families are unchanged in this branch.
+* `SIGN_ON` (`"STK500_2"`). `CMD_SET_DEVICE_PARAMETERS` (0x04) exact 21-byte
+  body stores all 20 legacy fields in Session (`deviceParamsLoaded`), malformed
+  lengths fail with no mutation/activity, and ENTER is not gated because
+  avrdude STK500v2 never sends 0x04. `CMD_OSCCAL` (0x05) exact body `[05]`
+  drives the HAL calibration clock on MOSI (Timer1 CTC ISR ~32.787 kHz on AVR,
+  fake start/stop port/mask + 5 us sample loop on host), detects 8 MISO
+  transitions (success) / 32 consecutive low samples (failure) / 32 ms timeout
+  (≈1024 nominal C-clock cycles), releases active ISP first, rejects malformed
+  or conflicting HV/TPI/PDI/UPDI/JTAG/debugWIRE sessions with no activity, and
+  leaves programmer pins released. `CMD_FIRMWARE_UPGRADE` (0x07) requires
+  exact body 11 (`"fwupgrade"` + NUL) and returns `STATUS_CMD_FAILED` with
+  `STKError = cmd` and no pin activity/reset/jump (documented platform/handoff
+  limitation, no fake `OK`).
 
 **XPROG wrapper, TPI/PDI/UPDI/JTAG engines (locked by `test_xprog_wrapper.cpp`,
 `test_tpi_*.cpp`, `test_pdi_*.cpp`, `test_updi_*.cpp`, `test_jtag_*.cpp`,
@@ -415,11 +433,13 @@ updated general/device/package/session tests and Python sim tests):**
   clocks, `SSTCS TPIPCR(0x02) <- 0x07`, `SLDCS TPIIR(0x0F)` must read `0x80`
   (else `FAILED`), `SKEY 0xE0` + key `FF 88 D8 CD 45 AB 89 12`, then poll
   `SLDCS TPISR(0x00)` bit 1 (`NVMEN`) at most 100 tries (exhausted →
-  `TIMEOUT`). Success sets `progMode = STK_PROGMODE_TPI`; any failure calls
-  the TPI leave cleanup (RESET output high, DATA/CLK inputs, `progMode =
-  NONE`; VCC/GND remain driven as set) and returns `FAILED`/`TIMEOUT`.
-* TPI `LEAVE`: no protocol frames; RESET output high, DATA/CLK inputs,
-  `progMode = NONE`, response OK. `xprogMode` stays TPI.
+  `TIMEOUT`). Each RESET edge applies `PARAM_DISCHARGEDELAY` ms when nonzero.
+  Success sets `progMode = STK_PROGMODE_TPI`; any failure calls the TPI leave
+  cleanup (RESET output high, DATA/CLK inputs, `progMode = NONE`; VCC/GND
+  remain driven as set) and returns `FAILED`/`TIMEOUT`.
+* TPI `LEAVE`: no protocol frames; RESET output high (then
+  `PARAM_DISCHARGEDELAY` ms when nonzero), DATA/CLK inputs, `progMode = NONE`,
+  response OK. `xprogMode` stays TPI.
 * TPI `ERASE`: body len >= 7 `[0x50,0x03,eraseType,addr_be32]`. Programs the
   pointer low 16 bits (`SSTPR+0=0x68` + LSB, `SSTPR+1=0x69` + second byte),
   writes NVMCMD (`SOUT` with `SIO_ADDR(x)=((x&0x30)<<1)|(x&0x0F)`) `0x14` for
@@ -814,25 +834,26 @@ tests and Python sim tests):**
   Read fuse: index 0 Low low `0x6a` BS2=0,BS1=0; 1 High ext2 `0x7b`
   BS2=1,BS1=1; 2 Ext ext `0x6b` BS2=1,BS1=0; lock high `0x7a` BS2=0,BS1=1;
   signature low `0x6a`; OSCCAL high `0x7a`.
-* ENTER_PP timing (fields in protocol ms unless noted): `powerOffDelay` is
-  honored only when the frontend drives target VCC (`g_frontendCaps.drivesVcc`
-  true, shield): explicit VCC1/VCC2 low, `DelayMs(powerOffDelay)` if nonzero,
-  VCC high. On bare (`drivesVcc` false, VCC permanently supplied by the external
-target VDD supply)
-  VCC toggling and `powerOffDelay` are skipped entirely. `stabDelay` adds
-  `DelayMs(stabDelay)` when nonzero after the always-kept 100 µs power-up
-  stabilization (both frontends). `progModeDelay` and `toggleVtg` are parsed
-  and stored but unused (ScratchMonkey ignores them too). Ordering preserved:
-  RESET low -> VCC on -> 100 µs + stabDelay -> >=6 XTAL pulses -> `frontendHvOn`
-  (2 µs D40-off dead time) -> 10 µs -> HV fault check -> `resetDelayMs` ->
-  `resetDelayUs * 10 µs` -> WR/OE high -> 50 ms (5000 x 10 µs) RDY wait ->
-  progMode set/response. `kInit` is not applied on entry (default kInit `0x00`
-  would drive WR/OE/PAGEL active); reset/HV sequencing is otherwise retained.
-* LEAVE_PP timing: body `[cmd, stabDelay, resetDelayMs]`; `resetDelayMs`
-  (byte 2) is honored when `msgLength >= 3` as `DelayMs(resetDelayMs)` (if
-  nonzero) after HvOff/setupHVxP(false)/disconnect/`progMode = NONE` and before
-  OK. Short frames (min length 1 kept, including len 2) treat `resetDelayMs`
-  as 0; byte 1 (`stabDelay`) is unused.
+* ENTER_PP timing (fields in protocol ms unless noted): `toggleVtg != 0`
+  power-cycles target VCC off -> `DelayMs(powerOffDelay)` if nonzero -> on via
+  shield ZIF VCC1/VCC2 pins (`drivesVcc=true`) or the optional bare D3/PE5
+  load switch (`hasVccSwitch=true` with `-DATMEGAPROG_BARE_VCC_SWITCH=1`);
+  `toggleVtg == 0` powers VCC on with no off pulse, and bare without the
+  optional switch leaves permanent external VCC untouched (hardware
+  constraint). `stabDelay` adds `DelayMs(stabDelay)` when nonzero after the
+  always-kept 100 µs power-up stabilization (both frontends). `progModeDelay`
+  is honored as `DelayMs(progModeDelay)` after successful RDY-ready entry
+  before OK. Ordering: RESET low -> VCC on -> 100 µs + stabDelay -> >=6 XTAL
+  pulses -> `frontendHvOn` (2 µs D40-off dead time) -> 10 µs -> HV fault check
+  -> `resetDelayMs` -> `resetDelayUs * 10 µs` -> WR/OE high -> 50 ms
+  (5000 x 10 µs) RDY wait -> progModeDelay -> response. `kInit` is not applied
+  on entry during entry (default kInit `0x00` would drive WR/OE/PAGEL active);
+  reset/HV sequencing is otherwise retained.
+* LEAVE_PP timing: body `[cmd, stabDelay, resetDelayMs]`; `stabDelay` (byte 1)
+  is honored before shutdown when `msgLength >= 2` and `resetDelayMs` (byte 2)
+  after HvOff/setupHVxP(false)/disconnect/`progMode = NONE` when
+  `msgLength >= 3`; absent fields default to 0 for short frames (min length 1
+  kept).
 * Atomic data-bus fast path (`frontendFastDataMode/Write/Read` in
   `frontends/frontend.h`): on the bare fixture (`Session::HVPP.DATA` exactly
   logical 1..8 = PA0..PA7) `dataMode(OUTPUT)` is one `DdrWrite` `0xFF`,
@@ -872,7 +893,8 @@ target VDD supply)
   both frontends with the fake HVSP target.
 * Validation before field reads/pin activity (malformed → `STATUS_CMD_FAILED` +
   `STKError = cmd`, no pin activity, `STKP_address` unchanged): ENTER ≥ 9;
-  LEAVE ≥ 1 (body ignored; HVSP LEAVE has no delay fields); CHIP_ERASE ≥ 3;
+  LEAVE ≥ 1 (AVR068 optional stabDelay/resetDelay bytes default 0 for short
+  frames); CHIP_ERASE ≥ 3;
   PROGRAM_FLASH ≥ 5 + even size + `5 + size <= msgLength` (data at 5;
   page mode bit0=1 with bit7 page commit, word mode bit0=0 with high address
   once and per-word write/poll); READ_FLASH ≥ 3 + even size ≤ 272;
@@ -890,19 +912,22 @@ target VDD supply)
   PROGRAM_LOCK all poll/commit through the same helper; failure returns
   `STATUS_RDY_BSY_TOUT` + `STKError = cmd`; flash/EEPROM leave-mode
   (`0x4C`/`0x00`) is sent even after a timeout.
-* ENTER/LEAVE timing and safety: pins/PEN=0 → RESET low → VCC low,
-  `powerOffDelay` ms if nonzero, VCC high → 100 µs stabilization →
-  `synchCycles` SCI sync cycles (one 10 µs high/low pulse via `toggleSCI`, or
-  16 pulses per logical cycle in ATtiny15 mode) → HV on via `frontendHvOn` →
-  10 µs → `frontendHvFault` check (fault: HvOff, `setupHVxP(false)`,
-  `frontendDisconnect`, `FAILED`, `progMode = NONE`) → `resetDelayMs` +
-  `resetDelayUs * 10` µs → 300 µs (≥ 50 µs) wait → release PEN2/SDO to
-  inputs → `progMode = STK_PROGMODE_HVSP`. `stabDelay`, `cmdexeDelay` and
-  `toggleVtg` are parsed/stored only; `latchCycles >= 16` selects the
-  ATtiny15L 16-pulse SCI clock mode (avrdude `t15` sends 16). LEAVE traces
-  `EndSP`, HV off,
-  `setupHVxP(false)` (all ZIF pins inputs), `frontendDisconnect`,
-  `progMode = NONE`, `newClear = true`, OK.
+* ENTER/LEAVE timing and safety: pins/PEN=0 → RESET low; `toggleVtg != 0`
+  cycles VCC off → `powerOffDelay` ms if nonzero → on (shield ZIF VCC pins or
+  optional bare D3/PE5 switch; `toggleVtg == 0` leaves VCC on; bare without the
+  switch uses permanent external VCC) → 100 µs stabilization → `stabDelay` ms
+  if nonzero → `synchCycles` SCI sync cycles (one 10 µs high/low pulse via
+  `toggleSCI`, or 16 pulses per logical cycle in ATtiny15 mode) → HV on via
+  `frontendHvOn` → 10 µs → `frontendHvFault` check (fault: HvOff,
+  `setupHVxP(false)`, `frontendDisconnect`, `FAILED`, `progMode = NONE`) →
+  `resetDelayMs` + `resetDelayUs * 10` µs → 300 µs (≥ 50 µs) wait → release
+  PEN2/SDO to inputs → `cmdexeDelay` ms if nonzero → `progMode =
+  STK_PROGMODE_HVSP`. `latchCycles >= 16` selects the ATtiny15L 16-pulse SCI
+  clock mode (avrdude `t15` sends 16). LEAVE body `[cmd, stabDelay,
+  resetDelay]`: optional stabDelay before shutdown and resetDelay after safe
+  idle (short frames default 0); traces `EndSP`, HV off, `setupHVxP(false)`
+  (all ZIF pins inputs), `frontendDisconnect`, `progMode = NONE`,
+  `newClear = true`, OK.
 * `doubleTransfer` / SDO: standard 11-clock HVSP transfer (leading 0, 8
   instruction bits SII + 8 data bits SDI MSB-first with 4 µs pulse width,
   2 stop zero bits; returned byte initialized to 0 and SDO sampled MSB-first
@@ -965,20 +990,18 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 57,804 B (was 32,158 B at `b12558f`; updated through TPI/HVSP/UPDI/PDI-fast-path/JTAG/debugWIRE to 54,916 B in `integration/complete`, then timing+JTAG merge to 57,178 B and debugWIRE-full to 57,804 B; see `BASELINE_HISTORY`) | 2,189 B (1,825 B at `b12558f`; 1,902 B UPDI, 1,904 B PDI fast path, 1,912 B JTAG, 1,921 B debugWIRE, 1,932 B timing+JTAG merge, 2,189 B debugWIRE-full; see `BASELINE_HISTORY`) |
-| `bare_atmega64a` | 38,898 B (was 11,216 B after `fix/hvpp-command-correctness`; updated through bare-all-protocols/HVSP/UPDI/PDI-fast-path/JTAG/debugWIRE to 36,010 B, then timing+JTAG merge to 38,272 B and debugWIRE-full to 38,898 B; see `BASELINE_HISTORY`) | 926 B (607 B after `fix/general-params-and-compat`, 617 B bare-all-protocols, 639 B UPDI, 641 B PDI fast path, 649 B JTAG, 658 B debugWIRE, 669 B timing+JTAG merge, 926 B debugWIRE-full; see `BASELINE_HISTORY`) |
+| env | baseline flash | baseline RAM |
+|---|---:|---:|
+| `shield` | 60,856 B (updated through TPI/HVSP/UPDI/PDI fast path/JTAG/debugWIRE/timing/STK500v2 to the final combined baseline; see `BASELINE_HISTORY`) | 2,239 B (1,825 B at `b12558f`, 1,979 B STK500v2 branch, final combined 2,239 B; see `BASELINE_HISTORY`) |
+| `bare_atmega64a` | 41,726 B (updated through bare-all-protocols/HVSP/UPDI/PDI fast path/JTAG/debugWIRE/timing/STK500v2 to the final combined baseline; see `BASELINE_HISTORY`) | 978 B (607 B after `fix/general-params-and-compat`, final combined 978 B; see `BASELINE_HISTORY`) |
 
-Current sizes after the combined timing-parameter + JTAG + UPDI-emulation +
-Current sizes after the combined timing-parameter + JTAG + UPDI-emulation +
-debugWIRE-full + TPI-USART merge (within the existing +5% limits over the
-debugWIRE-full baseline documented in `tools/check_size.py`; the UPDI
-geometry/CRC/section-erase emulation adds +1,502 B flash / +24 B RAM and
-the optional TPI USART3 fast path adds +250 B flash / +3 B RAM):
+Current sizes on `integration/complete` after all feature merges (explicit
+combined baseline update documented in `tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 59,562 B (limit 60,694; baseline 57,804) | 2,216 B (limit 2,298; baseline 2,189) |
-| `bare_atmega64a` | 40,656 B (limit 40,842; baseline 38,898) | 953 B (limit 972; baseline 926) |
+| `shield` | 60,856 B (limit 63,898; baseline 60,856) | 2,239 B (limit 2,350; baseline 2,239) |
+| `bare_atmega64a` | 41,726 B (limit 43,812; baseline 41,726) | 978 B (limit 1,026; baseline 978) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

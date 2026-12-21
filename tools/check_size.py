@@ -7,8 +7,8 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         57,804 B flash / 2,189 B RAM (see BASELINE_HISTORY)
-    bare_atmega64a 38,898 B flash /   926 B RAM (see BASELINE_HISTORY)
+    shield         60,856 B flash / 2,239 B RAM (see BASELINE_HISTORY)
+    bare_atmega64a 41,726 B flash /   978 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -179,18 +179,43 @@ TOLERANCE_DEFAULT = 0.05
 #     int(2189*1.05)=2298 B RAM (shield) and int(38898*1.05)=40842 B flash /
 #     int(926*1.05)=972 B RAM (bare). Another UPDI branch will merge later;
 #     the orchestrator reconciles the final combined baseline.
+#   feature/stk500v2-completeness (based on integration/complete @ 1a84e65):
+#     actual sizes are shield 59972 B flash / 1979 B RAM and bare 40842 B flash /
+#     718 B RAM. Adds full STK500v2 general-command/entry-timing completeness:
+#     CMD_SET_DEVICE_PARAMETERS exact 21-byte validation + 20-byte Session
+#     storage (~24 B RAM), CMD_OSCCAL AVR053 clock/handshake engine with HAL
+#     Timer1 calibration clock, CMD_FIRMWARE_UPGRADE exact magic validation +
+#     honest FAILED response, PARAM_DATA live HVPP bus read, PARAM_DISCHARGEDELAY
+#     TPI reset-toggle timing, HVPP progModeDelay/toggleVtg, HVSP
+#     stabDelay/cmdexeDelay/toggleVtg/powerOffDelay, ISP stabDelay/cmdexeDelay/
+#     byteDelay/leave pre/post delays, optional bare D3/PE5 VCC load switch
+#     capability, plus host tests/docs. Old +5% limits (60036 B flash/2028 B
+#     RAM shield; 40185 B flash/702 B RAM bare) were exceeded on bare (40842
+#     flash, 718 RAM) and shield was within only 64 B; explicit baseline update:
+#     new limits int(59972*1.05)=62970 B flash / int(1979*1.05)=2077 B RAM
+#     (shield), int(40842*1.05)=42884 B flash / int(718*1.05)=753 B RAM (bare).
+#   integration/complete final combined baseline (feature/updi-full +
+#     feature/debugwire-full + feature/tpi-usart + feature/stk500v2-completeness):
+#     combined actual sizes are shield 60856 B flash / 2239 B RAM and bare
+#     41726 B flash / 978 B RAM (+884 B flash / +260 B RAM over the
+#     feature/stk500v2-completeness branch baseline, from debugWIRE-full
+#     +626/+257 and TPI-USART +250/+3 plus layout/alignment). Explicit combined
+#     baseline update: baselines set to 60856 / 2239 (shield) and 41726 / 978
+#     (bare); new +5% limits int(60856*1.05)=63898 B flash / int(2239*1.05)=2350 B
+#     RAM (shield) and int(41726*1.05)=43812 B flash / int(978*1.05)=1026 B RAM
+#     (bare).
 ENVS = {
     "shield": {
-        "baseline_flash": 57804,  # feature/debugwire-full actual (see BASELINE_HISTORY)
-        "baseline_ram": 2189,  # feature/debugwire-full actual (see BASELINE_HISTORY)
+        "baseline_flash": 60856,  # final combined baseline (see BASELINE_HISTORY)
+        "baseline_ram": 2239,  # final combined baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 38898,  # feature/debugwire-full actual (see BASELINE_HISTORY)
-        "baseline_ram": 926,  # feature/debugwire-full actual (see BASELINE_HISTORY)
+        "baseline_flash": 41726,  # final combined baseline (see BASELINE_HISTORY)
+        "baseline_ram": 978,  # final combined baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [

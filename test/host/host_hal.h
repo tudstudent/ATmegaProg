@@ -35,7 +35,9 @@ enum class EventType : uint8_t {
   ClockOutStop,
   UiCall,
   PdiUsartBegin,
-  TpiUsartBegin
+  TpiUsartBegin,
+  CalClockStart,
+  CalClockStop
 };
 
 struct Event {
@@ -184,6 +186,13 @@ const std::vector<DelayEvent>& delayEvents();
 void clearEvents();
 void clearUiEvents();
 const std::vector<UiEvent>& uiEvents();
+
+// ---- CMD_OSCCAL calibration clock (halCalClockStart/Stop) ----
+bool calClockActive();
+uint8_t calClockPort();
+uint8_t calClockMask();
+int calClockStartCount();
+int calClockStopCount();
 
 // Used by fake_ui_shield.cpp.
 void recordUi(UiEvent::Kind kind, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0,

@@ -33,8 +33,8 @@ TEST_CASE(hvsp_enter_timing_params_and_pins) {
   frontendInit();
   hosthal::clearEvents();
 
-  // stab=10, cmdexe=9, sync=6, latch=1, toggle=5, powerOff=2, rstMs=3,
-  // rstUs=4 (40 us). stab/cmdexe/latch/toggle are parsed/stored only.
+  // stab=10, cmdexe=9, sync=6, latch=1, toggle=5 (nonzero=yes),
+  // powerOff=2, rstMs=3, rstUs=4 (40 us).
   std::vector<uint8_t> out = testutil::send(
       s, 0x10, enterBody(10, 9, 6, 1, 5, 2, 3, 4));
   expectSimpleResponse(out, 0x10, CMD_ENTER_PROGMODE_HVSP, STATUS_CMD_OK);
@@ -69,6 +69,10 @@ TEST_CASE(hvsp_enter_timing_params_and_pins) {
   CHECK(vccHigh > powerOff);
   const int stab100 = findDelayUs(100, (size_t)powerOff + 1);
   CHECK(stab100 > vccHigh);
+  // stabDelay ms is applied after the always-kept 100 us stabilization and
+  // before the synchronization pulses.
+  const int stabMs = findDelayMs(10, (size_t)stab100 + 1);
+  CHECK(stabMs > stab100);
 
   // synchCycles=6: six SCI high pulses, each high/low 10 us, before HV on.
   CHECK_EQ(countPinEdges(kSciPin, true), 6);
@@ -78,15 +82,14 @@ TEST_CASE(hvsp_enter_timing_params_and_pins) {
     lastSync = findPinEdge(kSciPin, true, (size_t)lastSync + 1);
     CHECK(lastSync >= 0);
   }
-  CHECK(firstSync > stab100);
+  CHECK(firstSync > stabMs);
   const int hvOn = findDigitalWrite(HVxP_ON_12V, HAL_LOW);
   CHECK(hvOn > lastSync);
-  // Ignored params produce no ms delays: only powerOff(2) + resetMs(3).
-  CHECK_EQ(findDelayMs(10), -1);
-  CHECK_EQ(findDelayMs(9), -1);
+  // No bogus delays from raw toggleVtg/latch cycles values.
   CHECK_EQ(findDelayMs(1), -1);
   CHECK_EQ(findDelayMs(5), -1);
-  CHECK_EQ(countDelayMs(), 2);
+  // powerOff(2) + stabDelay(10) + resetMs(3) + cmdexeDelay(9).
+  CHECK_EQ(countDelayMs(), 4);
   // Header 10 us sync delays (6*2) + 10 us HV fault-check delay.
   CHECK_EQ(countDelayUs(10, (size_t)stab100 + 1), 13);
 
@@ -109,6 +112,9 @@ TEST_CASE(hvsp_enter_timing_params_and_pins) {
     }
   }
   CHECK(pen2Release > wait300);
+  // cmdexeDelay (9 ms) is honored after the post-HV wait/PEN2 release.
+  const int cmdExe = findDelayMs(9, (size_t)pen2Release + 1);
+  CHECK(cmdExe > pen2Release);
 
   // Final active pin modes: VCC high/output, GND low/output, RESET low/output,
   // SCI/SDI/SII outputs low, PEN0/PEN1 outputs low, PEN2/SDO inputs.
@@ -139,16 +145,58 @@ TEST_CASE(hvsp_enter_zero_power_off_has_no_ms_delay) {
   CHECK_EQ(countDelayMs(), 0);
   const int vccHigh = findPinEdge(kVccPin, true);
   CHECK(vccHigh >= 0);
-  // Explicit VCC low write occurs before the high edge.
-  int vccLowBefore = -1;
-  const std::vector<hosthal::Event>& ev = hosthal::events();
-  for (int i = 0; i < vccHigh && i < (int)ev.size(); i++) {
-    if (ev[i].type == hosthal::EventType::PortWrite &&
-        ev[i].a == HAL_PORTF && (ev[i].b & 0x02) == 0) {
-      vccLowBefore = i;
-    }
-  }
-  CHECK(vccLowBefore >= 0);
+  // toggleVtg == 0: VCC is powered on once from the setup low state with no
+  // off->delay->on toggle sequence (only one rising edge).
+  CHECK_EQ(countPinEdges(kVccPin, true), 1);
+}
+
+TEST_CASE(hvsp_enter_toggle_vtg_zero_does_not_cycle_vcc) {
+  Session s = fresh();
+  s.currentMCUpackage = kHvspPackage;
+  frontendInit();
+  hosthal::clearEvents();
+  // toggle=0 with a nonzero powerOffDelay: no off pulse and no off delay.
+  std::vector<uint8_t> out = testutil::send(
+      s, 0x12, enterBody(0, 0, 0, 0, 0, 5, 0, 0));
+  expectSimpleResponse(out, 0x12, CMD_ENTER_PROGMODE_HVSP, STATUS_CMD_OK);
+  CHECK_EQ(findDelayMs(5), -1);
+  CHECK_EQ(countPinEdges(kVccPin, true), 1);
+  CHECK_EQ(countPinEdges(kVccPin, false), 0);  // setup low write isn't an edge from high
+}
+
+TEST_CASE(hvsp_leave_timing_fields_and_short_frames) {
+  // AVR068 LEAVE_HVSP [cmd, stabDelay ms, resetDelay ms].
+  Session s = fresh();
+  enterHvsp(s);
+  hosthal::clearEvents();
+  uint64_t t0 = hosthal::nowUs();
+  std::vector<uint8_t> out =
+      testutil::send(s, 0x13, {CMD_LEAVE_PROGMODE_HVSP, 0x04, 0x06});
+  uint64_t elapsed = hosthal::nowUs() - t0;
+  expectSimpleResponse(out, 0x13, CMD_LEAVE_PROGMODE_HVSP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
+  const int pre = findDelayMs(4);
+  const int post = findDelayMs(6);
+  CHECK(pre >= 0);
+  CHECK(post > pre);
+  const int hvOff = findDigitalWrite(HVxP_ON_12V, HAL_HIGH);
+  CHECK(hvOff > pre);
+  CHECK(elapsed >= (uint64_t)10000);
+
+  // Short frame (len 1): absent fields default 0, no delays.
+  Session s2 = fresh();
+  enterHvsp(s2);
+  hosthal::clearEvents();
+  out = testutil::send(s2, 0x14, {CMD_LEAVE_PROGMODE_HVSP});
+  expectSimpleResponse(out, 0x14, CMD_LEAVE_PROGMODE_HVSP, STATUS_CMD_OK);
+  CHECK_EQ(countDelayMs(), 0);
+  // Len 2 with stabDelay 0: resetDelay absent -> no delay.
+  Session s3 = fresh();
+  enterHvsp(s3);
+  hosthal::clearEvents();
+  out = testutil::send(s3, 0x15, {CMD_LEAVE_PROGMODE_HVSP, 0});
+  expectSimpleResponse(out, 0x15, CMD_LEAVE_PROGMODE_HVSP, STATUS_CMD_OK);
+  CHECK_EQ(countDelayMs(), 0);
 }
 
 TEST_CASE(hvsp_enter_fault_path_cleans_up_safely) {
@@ -248,8 +296,9 @@ TEST_CASE(hvsp_bare_enter_leave_profile_and_reset_driver) {
   hosthal::clearEvents();
 
   // ENTER with no package selected: bare auto-selects ATMEGAPROG_BARE_HVSP_PACKAGE.
-  // syncCycles=6, powerOffDelay=2 (ignored: no VCC switching), resetMs=3,
-  // resetUs=4 (40 us); stab=10/cmdexe=9/latch=1/toggle=5 parsed only.
+  // syncCycles=6, stabDelay=10, cmdexeDelay=9, latch=1, toggle=5 (no
+  // switch: VCC cannot be cycled), powerOffDelay=2 (no off pulse so skipped),
+  // resetMs=3, resetUs=4 (40 us).
   std::vector<uint8_t> out =
       testutil::send(s, 0x10, enterBody(10, 9, 6, 1, 5, 2, 3, 4));
   expectSimpleResponse(out, 0x10, CMD_ENTER_PROGMODE_HVSP, STATUS_CMD_OK);
@@ -267,13 +316,18 @@ TEST_CASE(hvsp_bare_enter_leave_profile_and_reset_driver) {
   CHECK_EQ((int)frontendPinMask(kGndPin), 0);
   CHECK(!pinDdrBit(kVccPin));
   CHECK(!pinDdrBit(kGndPin));
-  CHECK_EQ(findDelayMs(2), -1);
-  CHECK_EQ(findDelayMs(10), -1);
-  CHECK_EQ(findDelayMs(9), -1);
+  CHECK_EQ(findDelayMs(2), -1);  // no VCC off pulse -> powerOffDelay unused
   CHECK_EQ(findDelayMs(1), -1);
   CHECK_EQ(findDelayMs(5), -1);
-  CHECK_EQ(countDelayMs(), 1);  // resetDelayMs=3 only
-  CHECK(findDelayMs(3) >= 0);
+  // stabDelay(10) + resetDelayMs(3) + cmdexeDelay(9) = 3 ms delays.
+  CHECK_EQ(countDelayMs(), 3);
+  CHECK(findDelayMs(10) >= 0);   // stabDelay
+  CHECK(findDelayMs(3) >= 0);    // resetDelayMs
+  const int cmdExe = findDelayMs(9);
+  CHECK(cmdExe > findDelayUs(300));
+  const int stabMs = findDelayMs(10);
+  const int stab100 = findDelayUs(100);
+  CHECK(stabMs > stab100);
 
   // Reset driver: D40 sink released -> 2 us dead time -> D39 12 V on, and
   // D39/D40 are never driven high together (HVPP/HVSP reset sequence).
@@ -378,6 +432,29 @@ TEST_CASE(hvsp_bare_then_hvpp_uses_generic_fixture_without_package_change) {
   expectSimpleResponse(out, 0x13, CMD_LEAVE_PROGMODE_PP, STATUS_CMD_OK);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
   CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x02);
+}
+
+TEST_CASE(hvsp_bare_leave_optional_delays) {
+  Session s = fresh();
+  enterHvsp(s);
+  hosthal::clearEvents();
+  std::vector<uint8_t> out =
+      testutil::send(s, 0x20, {CMD_LEAVE_PROGMODE_HVSP, 0x04, 0x06});
+  expectSimpleResponse(out, 0x20, CMD_LEAVE_PROGMODE_HVSP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
+  const int pre = findDelayMs(4);
+  const int post = findDelayMs(6);
+  CHECK(pre >= 0);
+  CHECK(post > pre);
+  const int hvOff = cmdtest::findPortWrite(HAL_PORTG, 0x06, 0x00);
+  CHECK(hvOff > pre);
+  // Short frame: no delays.
+  Session s2 = fresh();
+  enterHvsp(s2);
+  hosthal::clearEvents();
+  out = testutil::send(s2, 0x21, {CMD_LEAVE_PROGMODE_HVSP});
+  expectSimpleResponse(out, 0x21, CMD_LEAVE_PROGMODE_HVSP, STATUS_CMD_OK);
+  CHECK_EQ(countDelayMs(), 0);
 }
 
 #endif  // ATMEGAPROG_FRONTEND_SHIELD

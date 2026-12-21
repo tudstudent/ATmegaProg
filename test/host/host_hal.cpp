@@ -69,6 +69,12 @@ struct State {
   int clockStartCnt = 0;
   int clockStopCnt = 0;
 
+  bool calClockActive = false;
+  uint8_t calClockPort = 0;
+  uint8_t calClockMask = 0;
+  int calClockStartCnt = 0;
+  int calClockStopCnt = 0;
+
   std::vector<PinReadScript> pinReadScripts;
 
   PinObserver pinObserver = nullptr;
@@ -267,6 +273,12 @@ uint8_t clockOutMask() { return detail::st().clockMask; }
 int clockOutStartCount() { return detail::st().clockStartCnt; }
 int clockOutStopCount() { return detail::st().clockStopCnt; }
 
+bool calClockActive() { return detail::st().calClockActive; }
+uint8_t calClockPort() { return detail::st().calClockPort; }
+uint8_t calClockMask() { return detail::st().calClockMask; }
+int calClockStartCount() { return detail::st().calClockStartCnt; }
+int calClockStopCount() { return detail::st().calClockStopCnt; }
+
 const std::vector<Event>& events() { return detail::st().events; }
 const std::vector<DelayEvent>& delayEvents() { return detail::st().delays; }
 void clearEvents() {
@@ -447,4 +459,20 @@ void halClockOutStop(void) {
   s.clockActive = false;
   s.clockStopCnt++;
   hosthal::detail::logEvent(hosthal::EventType::ClockOutStop);
+}
+
+void halCalClockStart(uint8_t port, uint8_t bitMask) {
+  hosthal::detail::State& s = hosthal::detail::st();
+  s.calClockActive = true;
+  s.calClockPort = port;
+  s.calClockMask = bitMask;
+  s.calClockStartCnt++;
+  hosthal::detail::logEvent(hosthal::EventType::CalClockStart, port, bitMask);
+}
+
+void halCalClockStop(void) {
+  hosthal::detail::State& s = hosthal::detail::st();
+  s.calClockActive = false;
+  s.calClockStopCnt++;
+  hosthal::detail::logEvent(hosthal::EventType::CalClockStop);
 }
