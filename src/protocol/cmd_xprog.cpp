@@ -183,6 +183,22 @@ uint8_t handleXprogSetParam(Session& s) {
       s.xprogTpiDelayUs = value;
       return XPRG_ERR_OK;
     }
+    case XPRG_PARAM_TPI_USART: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 1) return XPRG_ERR_ILLEGAL_PARAM;
+      s.xprogTpiUsart = (value != 0);
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_TPI_USART_BAUD_KHZ: {
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      const uint16_t value = readBe16(&s.msgBuffer[3]);
+      // ATtiny4/5/9/10 TPI AC characteristics (DS40002060A Table 17-9)
+      // specify a maximum TPICLK of 2 MHz; 50 kHz is a practical lower bound.
+      if (value < 50 || value > 2000) return XPRG_ERR_ILLEGAL_PARAM;
+      s.xprogTpiUsartBaudKhz = value;
+      return XPRG_ERR_OK;
+    }
     case XPRG_PARAM_DW_DWDR_ADDR: {
       if (s.msgLength != 4) return XPRG_ERR_FAILED;
       const uint8_t value = s.msgBuffer[3];

@@ -31,14 +31,16 @@ uint8_t halSpiTransfer(uint8_t b) {
 }
 
 
-/* ---- ATmega2560 USART3 synchronous PDI fast path ----
+/* ---- ATmega2560 USART3 synchronous XPROG fast path (PDI and TPI) ----
    USART3: TXD3 = PJ1 (Arduino D14), RXD3 = PJ0 (Arduino D15),
    XCK3 = PJ2 (ATmega2560 TQFP-100 pin 65, not on the Arduino headers).
    Synchronous USART master, 8 data bits LSB-first, even parity, 2 stop bits,
-   UCPOL=1 (data changes on falling XCK edge, sampled on rising edge),
-   clock idle low. Sync master baud = F_CPU/(2*(UBRR+1)); the host selects
-   the baud at runtime (default 2 MHz -> UBRR = 3 at 16 MHz).
-   TXD and RXD are tied externally through 220 ohm resistors to PDI_DATA. */
+   UCPOL=1 (data changes on falling XCK edge, sampled on rising edge; clock
+   idle low). Sync master baud = F_CPU/(2*(UBRR+1)), so the ATmega2560 at
+   16 MHz reaches at most 8 MHz (UBRR=0). TXD and RXD are tied externally
+   through 220 ohm resistors to the single-wire PDI/TPI data line; XCK3
+   drives PDI_CLK/TPICLK. Both PDI and TPI use the identical 8E2 frame
+   format (AVRISP-MKII XPROGTarget_EnableTargetPDI/TPI). */
 static bool halPdiUsartRxMode = false;
 
 static void halPdiUsartTxMode(void) {
@@ -53,8 +55,44 @@ static void halPdiUsartTxMode(void) {
   halPdiUsartRxMode = false;
 }
 
-void halPdiUsartBegin(uint32_t baudHz) {
+// Configure USART3 as an 8E2 synchronous master at <= baudHz. UBRR is
+// rounded up (ceil(F_CPU/(2*baudHz))-1) so the actual bit rate never exceeds
+// the requested value; UBRR=0 gives F_CPU/2 (8 MHz at 16 MHz), the hardware
+// maximum for synchronous master operation.
+static void halUsart3Configure(uint32_t baudHz) {
   PRR1 &= (uint8_t)~(1 << PRUSART3);  // ensure USART3 clock is enabled
+  uint32_t ubrr = 0;
+  if (baudHz > 0) {
+    const uint32_t denom = 2UL * baudHz;
+    const uint32_t div = (F_CPU + denom - 1UL) / denom;
+    if (div > 0) ubrr = div - 1UL;
+    if (ubrr > 4095UL) ubrr = 4095UL;
+  }
+  UBRR3 = (uint16_t)ubrr;
+  UCSR3A = (1 << TXC3) | (1 << RXC3);
+  // UMSEL=01 synchronous USART; UPM=10 even parity (UPM31=1, UPM30=0);
+  // USBS=1 two stop bits; UCSZ=11 8 data bits; UCPOL=1 data changes on
+  // falling XCK and is sampled on rising XCK.
+  UCSR3C = (1 << UMSEL30) | (1 << UPM31) |
+           (1 << USBS3) | (1 << UCSZ31) | (1 << UCSZ30) | (1 << UCPOL3);
+  UCSR3B = (1 << TXEN3);
+  PORTJ |= (1 << PJ1);
+  halPdiUsartRxMode = false;
+}
+
+// With TXEN set in synchronous master mode the clock runs continuously; hold
+// TXD high for >= 32 idle clocks (>= 16 required by both PDI and TPI).
+static void halUsart3IdleClocks(uint32_t baudHz, uint16_t minUs) {
+  uint32_t idleUs = minUs;
+  if (baudHz > 0) {
+    const uint32_t scaled = (32000000UL + baudHz - 1UL) / baudHz;
+    if (scaled > idleUs) idleUs = scaled;
+  }
+  if (idleUs > 65535UL) idleUs = 65535UL;
+  halDelayUs((uint16_t)idleUs);
+}
+
+void halPdiUsartBegin(uint32_t baudHz) {
   // Ensure the USART releases the pins while we run the PDI enable sequence.
   UCSR3B = 0;
   UCSR3A = (1 << TXC3) | (1 << RXC3);
@@ -70,34 +108,27 @@ void halPdiUsartBegin(uint32_t baudHz) {
   PORTJ |= (1 << PJ1);
   halDelayUs(20);
 
-  // Synchronous master, 8E2, UCPOL=1. Sync baud = F_CPU/(2*(UBRR+1));
-  // integer UBRR = F_CPU/(2*baud) - 1 when > 0 else 0, clamped to 12 bits.
-  uint32_t ubrr = 0;
-  if (baudHz > 0) {
-    const uint32_t div = F_CPU / (2UL * baudHz);
-    if (div > 0) ubrr = div - 1UL;
-    if (ubrr > 4095UL) ubrr = 4095UL;
-  }
-  UBRR3 = (uint16_t)ubrr;
+  halUsart3Configure(baudHz);
+  // PDI needs >= 24 idle clocks (>= 16 required); keep >= 20 us.
+  halUsart3IdleClocks(baudHz, 20);
+}
+
+void halTpiUsartBegin(uint32_t baudHz) {
+  // TPI enable sequencing (VCC/RESET) is performed by the TPI engine through
+  // the XPROG logical pins; here we only take over the USART3 TXD/RXD/XCK
+  // pins, configure 8E2 synchronous master and provide the >= 16 (32 used)
+  // TPICLK cycles with TPIDATA held high required by the TPI physical layer
+  // (ATtiny4/5/9/10 DS40002060A section 15.3.1).
+  PRR1 &= (uint8_t)~(1 << PRUSART3);
+  UCSR3B = 0;
   UCSR3A = (1 << TXC3) | (1 << RXC3);
-  // UMSEL=01 synchronous USART; UPM=10 even parity (UPM31=1, UPM30=0);
-  // USBS=1 two stop bits; UCSZ=11 8 data bits; UCPOL=1 data changes on
-  // falling XCK and is sampled on rising XCK.
-  UCSR3C = (1 << UMSEL30) | (1 << UPM31) |
-           (1 << USBS3) | (1 << UCSZ31) | (1 << UCSZ30) | (1 << UCPOL3);
-  UCSR3B = (1 << TXEN3);
-  PORTJ |= (1 << PJ1);
-  halPdiUsartRxMode = false;
-  // With TXEN set in synchronous master mode the clock runs continuously;
-  // hold TXD high for >= 24 idle clocks (>= 16 required): at least 20 us,
-  // scaled to ceil(32e6/baudHz) us so every supported baud gets >= 32 clocks.
-  uint32_t idleUs = 20;
-  if (baudHz > 0) {
-    const uint32_t scaled = (32000000UL + baudHz - 1UL) / baudHz;
-    if (scaled > idleUs) idleUs = scaled;
-  }
-  if (idleUs > 65535UL) idleUs = 65535UL;
-  halDelayUs((uint16_t)idleUs);
+  UCSR3C = 0;
+  DDRJ |= (1 << PJ1) | (1 << PJ2);   // TXD3, XCK3 outputs
+  DDRJ &= ~(1 << PJ0);               // RXD3 input
+  PORTJ |= (1 << PJ1) | (1 << PJ2);  // TPIDATA high, clock high
+  PORTJ &= ~(1 << PJ0);
+  halUsart3Configure(baudHz);
+  halUsart3IdleClocks(baudHz, 16);
 }
 
 void halPdiUsartEnd(void) {

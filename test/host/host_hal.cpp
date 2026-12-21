@@ -54,6 +54,10 @@ struct State {
   int pdiUsartBeginCnt = 0;
   int pdiUsartEndCnt = 0;
   int pdiUsartBeginRxCnt = 0;
+  bool tpiUsartActive = false;
+  uint32_t tpiUsartBaudHz = 0;
+  int tpiUsartBeginCnt = 0;
+  int tpiUsartEndCnt = 0;
   std::vector<uint8_t> pdiUsartTx;
   PdiUsartTxHook pdiUsartTxHook = nullptr;
   PdiUsartRxHook pdiUsartRxHook = nullptr;
@@ -252,6 +256,10 @@ uint32_t pdiUsartBaudHz() { return detail::st().pdiUsartBaudHz; }
 int pdiUsartEndCount() { return detail::st().pdiUsartEndCnt; }
 int pdiUsartBeginRxCount() { return detail::st().pdiUsartBeginRxCnt; }
 const std::vector<uint8_t>& pdiUsartTxLog() { return detail::st().pdiUsartTx; }
+bool tpiUsartActive() { return detail::st().tpiUsartActive; }
+int tpiUsartBeginCount() { return detail::st().tpiUsartBeginCnt; }
+uint32_t tpiUsartBaudHz() { return detail::st().tpiUsartBaudHz; }
+int tpiUsartEndCount() { return detail::st().tpiUsartEndCnt; }
 
 bool clockOutActive() { return detail::st().clockActive; }
 uint8_t clockOutPort() { return detail::st().clockPort; }
@@ -391,10 +399,23 @@ void halPdiUsartBegin(uint32_t baudHz) {
   s.pdiUsartBeginCnt++;
   hosthal::detail::logEvent(hosthal::EventType::PdiUsartBegin, baudHz);
 }
+void halTpiUsartBegin(uint32_t baudHz) {
+  hosthal::detail::State& s = hosthal::detail::st();
+  s.tpiUsartActive = true;
+  s.pdiUsartActive = true;
+  s.tpiUsartBaudHz = baudHz;
+  s.tpiUsartBeginCnt++;
+  hosthal::detail::logEvent(hosthal::EventType::TpiUsartBegin, baudHz);
+}
 void halPdiUsartEnd(void) {
   hosthal::detail::State& s = hosthal::detail::st();
+  if (s.tpiUsartActive) {
+    s.tpiUsartActive = false;
+    s.tpiUsartEndCnt++;
+  } else {
+    s.pdiUsartEndCnt++;
+  }
   s.pdiUsartActive = false;
-  s.pdiUsartEndCnt++;
   hosthal::detail::logEvent(hosthal::EventType::PinMode, 0xFE, 0);
 }
 void halPdiUsartSendByte(uint8_t b) {

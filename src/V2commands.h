@@ -192,6 +192,8 @@
 #define XPRG_PARAM_PDI_USART_BAUD_KHZ       0xE2  // vendor 2-byte BE: USART3 PDI baud in kHz (50..8000, default 2000)
 #define XPRG_PARAM_UPDI_BIT_US              0xE3  // vendor 1-byte: UPDI 8E2 bit time us (4..100, default 10)
 #define XPRG_PARAM_TPI_DELAY_US             0xE4  // vendor 1-byte: TPI bit-bang phase delay us (1..20, default 1)
+#define XPRG_PARAM_TPI_USART                0xE5  // vendor 1-byte: 0=bit-bang TPI, 1=USART3 fast path
+#define XPRG_PARAM_TPI_USART_BAUD_KHZ       0xE6  // vendor 2-byte BE: USART3 TPI baud kHz (50..2000, default 1000)
 // Legacy name for parameter 0x05 (AVR Studio sent 2 bytes; now FLPAGESIZE).
 #define XPRG_PARAM_UNKNOWN_1                XPRG_PARAM_FLPAGESIZE
 

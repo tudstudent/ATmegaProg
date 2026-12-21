@@ -87,6 +87,7 @@ TEST_FILES := \
 	test_tpi_enter.cpp \
 	test_tpi_erase.cpp \
 	test_tpi_mem.cpp \
+	test_tpi_usart.cpp \
 	test_pdi_phy.cpp \
 	test_pdi_mem.cpp \
 	test_pdi_erase_crc.cpp \

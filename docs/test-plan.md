@@ -70,7 +70,7 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **258 tests, 0 failed**; shield **251 tests, 0
+- **C++ host tests:** bare **263 tests, 0 failed**; shield **256 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`). Bare runs all ISP, TPI,
   PDI, UPDI, JTAG, debugWIRE, XPROG-wrapper and HVSP memory/poll/validation
   suites on its real frontend pin map, plus bare-specific pin/ISP/HVSP and
@@ -90,15 +90,17 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **58,678 B flash / 1,956 B RAM**
-  (limit 60,036 / 2,028; combined timing + JTAG baseline 57,178 / 1,932, delta
-  +1,500 B flash / +24 B RAM); bare **39,772 B flash / 693 B RAM** (limit
-  40,185 / 702; baseline 38,272 / 669, same +1,500 B flash / +24 B RAM from
-  the UPDI geometry Session fields, CRC and APP/BOOT section-erase
-  emulation). Both remain within the existing +5% limits, so no baseline
-  update is needed; all earlier baseline updates, including the combined
-  integration baseline, are documented in `BASELINE_HISTORY` in
-  `tools/check_size.py`.
+- **Firmware size/symbol gate:** shield **58,928 B flash / 1,959 B RAM**
+  (limit 60,036 / 2,028; combined baseline 57,178 / 1,932, delta +1,750 B
+  flash / +27 B RAM); bare **40,022 B flash / 696 B RAM** (limit 40,185 /
+  702; baseline 38,272 / 669, same +1,750 B flash / +27 B RAM). The delta over
+  the combined timing + JTAG baseline includes the UPDI geometry/CRC/section-
+  erase emulation (+1,500 B flash / +24 B RAM) and the optional TPI USART3
+  fast path (+250 B flash / +3 B RAM: `xprogTpiUsart` + `xprogTpiUsartBaudKhz`
+  fields and HAL/engine transport branches). Both remain within the existing
+  +5% limits, so no baseline update is needed; all earlier baseline updates,
+  including the combined integration baseline, are documented in
+  `BASELINE_HISTORY` in `tools/check_size.py`.
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
 
 ## Coverage map (implemented tests)
@@ -214,6 +216,15 @@ erase/write/program commands exist in the tool).
   timeout; NVMBASE parameter. Bare tests run the same end-to-end flows on
   D41/D42 with the fake XMEGA target (updated to observe separate CLK/DATA
   ports) and verify VCC is never driven; shield tests remain unchanged.
+- `test_tpi_usart.cpp`: optional hardware-USART3 TPI fast path
+  (`XPRG_PARAM_TPI_USART=1`); SET_PARAM validation/default off and runtime
+  baud `XPRG_PARAM_TPI_USART_BAUD_KHZ` 0xE6 (default 1000 kHz / 500/1000/2000/
+  50 kHz reaching `halTpiUsartBegin(baudHz)`), SETMODE TPI + ENTER/READ_MEM/
+  WRITE_MEM/LEAVE through a byte-level fake USART TPI responder, unchanged
+  VCC/RESET entry timing, XPROG DATA/CLK pins left inputs (never driven),
+  VCC never driven on bare, timeout cleanup and hardware RX
+  framing/parity/overrun error mapping to `XPRG_ERR_FAILED`; runs on both
+  frontends.
 - `test_pdi_usart.cpp`: optional hardware-USART3 PDI fast path
   (`XPRG_PARAM_PDI_USART=1`); vendor SET_PARAM validation/default off and
   runtime baud `XPRG_PARAM_PDI_USART_BAUD_KHZ` 0xE2 (default 2 MHz /
@@ -362,6 +373,9 @@ frontends:
 - `test/host/fake_hvsp_target.h`: bit-level HVSP target for shield package 4
   or bare wiring presets 12/13 (11-clock + ATtiny15 16-pulse transfer decode,
   SDO response timing, memory/page buffers, busy read-observer polling).
+- Byte-level USART TPI responder in `test_tpi_usart.cpp`: observes the shared
+  `halPdiUsartSendByte` frames and returns TPI TPIIR/TPISR/NVMCSR/SLD_PI
+  responses through `halPdiUsartRecvByte` to exercise the TPI fast path.
 - Byte-level USART PDI responder in `test_pdi_usart.cpp`: observes
   `halPdiUsartSendByte` frames and returns PDI responses through
   `halPdiUsartRecvByte` (registers/KEY/STS/LDS/ST pointer/LD indirect/
@@ -433,11 +447,13 @@ frontends:
   open-drain 8N1 PHY/auto-baud, ENTER/LEAVE, signature/ID, registers, SRAM,
   flash page programming and EEPROM with a bit-level fake target; debugWIRE
   cannot erase or program fuses/lockbits directly (protocol fact).
-- XMEGA PDI hardware-USART fast path is implemented (`XPRG_PARAM_PDI_USART=1`,
-  USART3 default 2 MHz, runtime baud 50..8000 kHz via
-  `XPRG_PARAM_PDI_USART_BAUD_KHZ=0xE2`); its real-chip timing/level-shifter
-  behavior (including clocks above 2 MHz) remains part of manual hardware
-  bring-up, like the bit-bang path.
+- XMEGA PDI and TPI hardware-USART fast paths are implemented
+  (`XPRG_PARAM_PDI_USART=1`, USART3 default 2 MHz, runtime baud 50..8000 kHz
+  via `XPRG_PARAM_PDI_USART_BAUD_KHZ=0xE2`; 8 MHz = F_CPU/2 is the
+  ATmega2560 synchronous-master ceiling at 16 MHz; TPI: `TPI_USART` 0xE5,
+  `TPI_USART_BAUD_KHZ` 0xE6, 50..2000 kHz default 1 MHz, 2 MHz TPI target
+  limit). Their real-chip timing/level-shifter behavior remains part of
+  manual hardware bring-up, like the bit-bang paths.
 - Real hardware electrical timing, HV current limits, XMEGA/UPDI/JTAG/debugWIRE
   level-shifter behavior and avrdude/Python end-to-end programming are manual
   hardware checklist items, not host tests. Stock avrdude 8.3 cannot use XPROG

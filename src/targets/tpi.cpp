@@ -2,11 +2,14 @@
   tpi.cpp
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
-  ScratchMonkey-parity TPI bit-bang engine on the frontend XPROG logical
-  pins (XPROG_PIN_VCC/CLK/DATA/RESET/GND): 12-bit frames (start low, 8 data
-  bits LSB-first, even parity, 2 stop bits high), half-duplex DATA, bounded
-  response start-bit scan and NVM busy/NVMEN polling. Compiled on both
-  frontends (shield ZIF adapter pins or bare D41/D42/D43 with external VCC).
+  ScratchMonkey-parity TPI engine on the frontend XPROG logical pins
+  (XPROG_PIN_VCC/CLK/DATA/RESET/GND) with an optional ATmega2560 USART3
+  synchronous fast path (XPRG_PARAM_TPI_USART=1; same 8E2 frame format and
+  TXD3/RXD3/XCK3 wiring as the PDI fast path). 12-bit frames (start low, 8
+  data bits LSB-first, even parity, 2 stop bits high), half-duplex DATA,
+  bounded response start-bit scan and NVM busy/NVMEN polling. Compiled on
+  both frontends (shield ZIF adapter pins or bare D41/D42/D43 with external
+  VCC; fast path uses D14/D15/XCK3 plus the normal VCC/RESET wiring).
 */
 
 #include "../config.h"
@@ -89,6 +92,11 @@ bool tpiReadBit(Session& s) {
 // Send one 12-bit TPI frame: start(0), 8 data LSB-first, even parity, 2 stop.
 // Leaves DATA released to input pull-up after the frame (half-duplex).
 void tpiSendByte(Session& s, uint8_t b) {
+  if (s.xprogTpiUsart) {
+    // Optional USART3 fast path: identical 8E2 frame format on TXD3/RXD3/XCK3.
+    halPdiUsartSendByte(b);
+    return;
+  }
   zifMode(XPROG_PIN_DATA, HAL_OUTPUT);
   tpiSendBit(s, false);  // start bit
   uint8_t parity = 0;
@@ -107,6 +115,11 @@ void tpiSendByte(Session& s, uint8_t b) {
 // to 256 clock slots for the low start bit, validates parity and both stop
 // bits. Returns XPRG_ERR_OK / XPRG_ERR_TIMEOUT / XPRG_ERR_FAILED.
 uint8_t tpiReadByte(Session& s, uint8_t& value) {
+  if (s.xprogTpiUsart) {
+    const uint8_t st = halPdiUsartRecvByte(value);
+    if (st == 0) return XPRG_ERR_OK;
+    return st == 2 ? XPRG_ERR_FAILED : XPRG_ERR_TIMEOUT;
+  }
   zifMode(XPROG_PIN_DATA, HAL_INPUT_PULLUP);
   uint16_t slot = 0;
   for (; slot < kTpiStartScanSlots; slot++) {
@@ -174,10 +187,17 @@ uint8_t tpiEnter(Session& s) {
   halDelayMs(150);
 
   zifMode(XPROG_PIN_RESET, HAL_OUTPUT);
-  zifMode(XPROG_PIN_CLK, HAL_OUTPUT);
-  zifMode(XPROG_PIN_DATA, HAL_OUTPUT);
-  zifWrite(XPROG_PIN_CLK, false);
-  zifWrite(XPROG_PIN_DATA, false);
+  if (!s.xprogTpiUsart) {
+    zifMode(XPROG_PIN_CLK, HAL_OUTPUT);
+    zifMode(XPROG_PIN_DATA, HAL_OUTPUT);
+    zifWrite(XPROG_PIN_CLK, false);
+    zifWrite(XPROG_PIN_DATA, false);
+  } else {
+    // Fast path: TPICLK/TPIDATA are carried by USART3 XCK3/TXD3/RXD3, so the
+    // bit-bang header DATA/CLK pins stay released inputs.
+    zifMode(XPROG_PIN_CLK, HAL_INPUT);
+    zifMode(XPROG_PIN_DATA, HAL_INPUT);
+  }
   zifWrite(XPROG_PIN_RESET, true);
   zifWrite(XPROG_PIN_VCC, true);
   halDelayMs(150);
@@ -185,8 +205,14 @@ uint8_t tpiEnter(Session& s) {
   zifWrite(XPROG_PIN_RESET, false);
   halDelayMs(10);
 
-  // Keep TPIDATA high for >= 16 clocks (ScratchMonkey sends 32 HIGH clocks).
-  for (uint8_t i = 0; i < kTpiEntryHighClocks; i++) tpiSendBit(s, true);
+  if (s.xprogTpiUsart) {
+    // Configures USART3 8E2 sync master and holds TPIDATA high for >= 32
+    // TPICLK cycles (>= 16 required by TPI); then frames start with TPIPCR.
+    halTpiUsartBegin((uint32_t)s.xprogTpiUsartBaudKhz * 1000UL);
+  } else {
+    // Keep TPIDATA high for >= 16 clocks (ScratchMonkey sends 32 HIGH clocks).
+    for (uint8_t i = 0; i < kTpiEntryHighClocks; i++) tpiSendBit(s, true);
+  }
 
   // Remove excessive guard bits.
   tpiSendByte(s, (uint8_t)(kTpiCmdSstcs | kTpiRegTpipcr));
@@ -232,6 +258,7 @@ uint8_t tpiEnter(Session& s) {
 
 void tpiLeave(Session& s) {
   // ScratchMonkey Stop: RESET high, DATA/CLK inputs, no protocol frames.
+  if (s.xprogTpiUsart) halPdiUsartEnd();
   zifMode(XPROG_PIN_RESET, HAL_OUTPUT);
   zifWrite(XPROG_PIN_RESET, true);
   zifMode(XPROG_PIN_DATA, HAL_INPUT);

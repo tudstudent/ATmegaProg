@@ -16,8 +16,8 @@ implemented and compiled for shield and bare.
   requires a level-safe adapter (Mega outputs 5 V, XMEGA is 3.3 V)** — see
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
 
-Per-protocol wiring diagrams (SVG/PNG/PDF) for TPI, PDI (bit-bang and USART3
-fast path), UPDI and debugWIRE are indexed in
+Per-protocol wiring diagrams (SVG/PNG/PDF) for TPI (bit-bang and USART3 fast
+path), PDI (bit-bang and USART3 fast path), UPDI and debugWIRE are indexed in
 [`schematics/README.md`](schematics/README.md).
 
 Capabilities in `FrontendCaps` are `hasTpi = true`, `hasPdi = true`,
@@ -98,14 +98,25 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
 * Bit-banged on GPIO with 1 us HAL phase delays by default (roughly 3 us per
   transmitted bit, ~333 kbit/s nominal). The phase delay is runtime-selectable
   with `XPRG_PARAM_TPI_DELAY_US` (0xE4, 1..20 us, default 1). Timing jitter
-  scales with interrupt load. TPI uses this software bit-bang only (no
-  hardware-USART fast path for TPI).
+  scales with interrupt load.
+* Optional ATmega2560 USART3 synchronous fast path (`XPRG_PARAM_TPI_USART`
+  0xE5 = 1; baud `XPRG_PARAM_TPI_USART_BAUD_KHZ` 0xE6, 50..2000 kHz, default
+  1000 kHz = 1 MHz): the TPI 8E2 frame is identical to PDI, so the same
+  USART3 synchronous master (UCPOL=1) is used. The 2 MHz upper bound is the
+  TPI target AC limit (ATtiny4/5/9/10 DS40002060A Table 17-9, 1/tCLCL max
+  2 MHz), not an ATmega2560 limit. Wiring is described in "Optional
+  hardware-USART TPI fast path" below and shown in
+  `schematics/tpi_usart_fast_path.svg`; the default bit-bang wiring remains
+  unchanged when the parameter is 0.
 * Entry sequence: drive GND low, VCC low, wait 150 ms, drive RESET/DATA/CLK
   low, RESET high, VCC high, wait 150 ms, RESET low, wait 10 ms, clock 32
   HIGH bits on DATA, write `TPIPCR(0x02) <- 0x07`, read `TPIIR(0x0F)` and
   require `0x80`, send `SKEY 0xE0` + key `FF 88 D8 CD 45 AB 89 12`, then
   poll `TPISR(0x00)` bit 1 (`NVMEN`). Any failure drives RESET high and
-  releases DATA/CLK.
+  releases DATA/CLK. In USART3 fast-path mode the VCC/GND/RESET sequencing
+  is unchanged; `halTpiUsartBegin()` configures USART3 on TXD3/RXD3/XCK3 and
+  supplies the 32 high TPIDATA clocks, while the XPROG DATA/CLK pins stay
+  inputs.
 * TPI bounds: `NVMEN` poll 100 `TPISR` reads, `NVMCSR` busy poll (bit 7) 200
   reads, response start-bit scan 256 clock slots. Exhausted polls and missing
   responses return `XPRG_ERR_TIMEOUT`; parity/stop framing errors and bad
@@ -124,8 +135,8 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
   above the PDI minimum clock (~10 kHz). The half-bit delay is runtime-selectable
   with `XPRG_PARAM_PDI_BIT_US` (0xE1, 1..50 us, default 1 us -> ~500 kHz nominal);
   the enable phases stay 100 us / 20 us with 24 idle clocks. This is the default
-  software bit-bang transport; an optional hardware-USART3 fast path (2 MHz
-  default, selectable baud) is described below.
+  software bit-bang transport; an optional hardware-USART3 fast path
+  (default 2 MHz, selectable 50..8000 kHz) is described below.
 * Half-duplex DATA: output during TX, input pull-up during RX. `pdiSendByte`
   emits one leading IDLE high bit before every TX frame, guaranteeing at
   least one idle bit for RX->TX turnaround. Response reads scan up to 256
@@ -185,9 +196,13 @@ parameter `XPRG_PARAM_PDI_USART (0xE0) = 1` (default `0` keeps the standard
 XPROG adapter wiring unchanged). It runs at 2 MHz by default (8 data bits,
 even parity, 2 stop bits, UCPOL=1; 8E2 PDI frames); the baud is selectable
 with `XPRG_PARAM_PDI_USART_BAUD_KHZ` (0xE2, 2-byte big-endian kHz, 50..8000 kHz,
-default 2000). The firmware sets `UBRR3 = F_CPU/(2*baud) - 1` (clamped to
-0..4095) and scales the post-config idle delay to `max(20 us, ceil(32e6/baud))`
-so at least 24 idle clocks are generated at any legal baud.
+default 2000; optional, not a cap: the fast path can be set anywhere in
+50..8000 kHz). The firmware sets `UBRR3 = ceil(F_CPU/(2*baud)) - 1` (clamped
+to 0..4095, so the actual baud never exceeds the requested value) and scales
+the post-config idle delay to `max(20 us, ceil(32e6/baud))` so at least 24
+idle clocks are generated at any legal baud. The 8000 kHz upper bound is the
+ATmega2560 synchronous-master hardware maximum at 16 MHz (`UBRR=0` gives
+`F_CPU/2 = 8 MHz`); 2 MHz is only the conservative default.
 
 | USART3 signal | ATmega2560 pin | Connect to | Notes |
 |---|---|---|---|
@@ -210,6 +225,43 @@ so at least 24 idle clocks are generated at any legal baud.
   PDI datasheet sections, AVRISP-MKII `XPROGTarget` hardware-USART method and
   ATmega2560 datasheet USART synchronous timing/alternate functions (PD5/PH2/
   PJ2 are XCK1/XCK2/XCK3; only PJ2 is wired as XCK3 here).
+
+## Optional hardware-USART TPI fast path
+
+The default TPI transport is the software bit-bang on the XPROG adapter pins
+(~333 kbit/s nominal). An equivalent ATmega2560 USART3 synchronous fast path
+is implemented for both frontends, selected by vendor XPROG parameter
+`XPRG_PARAM_TPI_USART (0xE5) = 1` (default `0` keeps the standard bit-bang
+wiring unchanged), with runtime baud `XPRG_PARAM_TPI_USART_BAUD_KHZ (0xE6,
+50..2000 kHz, default 1000 = 1 MHz)`. TPI frames are 8E2 with the same timing
+as PDI, so the USART setup is the same 8E2 synchronous master (UCPOL=1). The
+2 MHz maximum is the TPI target limit (ATtiny4/5/9/10 DS40002060A Table 17-9);
+1 MHz default leaves margin.
+
+| USART3 signal | ATmega2560 pin | Connect to | Notes |
+|---|---|---|---|
+| TXD3 | PJ1 = Arduino D14 | TPIDATA through a 220 Ω resistor | Released (input) in RX mode |
+| RXD3 | PJ0 = Arduino D15 | TPIDATA through a second 220 Ω resistor | Receives target responses |
+| XCK3 | PJ2 = TQFP-100 pin 65 | TPICLK | **Not on the Arduino Mega headers**; requires a solder wire to the ATmega2560 pin (or an equivalent direct connection) |
+| XPROG RESET | shield ZIF pin 4 (PF4) / bare D43 (PL6) | Target RESET | Still driven by the TPI engine for ENTER/LEAVE |
+| XPROG VCC/GND | shield ZIF pin 1 / GND pin 40; bare external 5 V + common GND | Target VCC/GND | TPI needs 5 V for NVM programming; shield drives 5 V on pin 1, bare uses the external target supply |
+| XPROG CLK/DATA | shield ZIF pins 2/3, bare D41/D42 | Not connected in this mode | Firmware leaves them inputs/high-Z |
+
+- Wire both 220 Ω resistors from D14 and D15 to the single TPIDATA line and
+  keep the external 4.7-10 kΩ TPIDATA pull-up to target VDD; XCK3 drives
+  TPICLK. Add 100 nF decoupling at the target.
+- Mega 2560 I/O is 5 V; 5 V TPI tinyAVRs (ATtiny4/5/9/10/20/40/102/104)
+  accept this directly. For a TPI target powered below 5 V use a level-safe
+  adapter; shield pin 1 must not be used to power a non-5 V target.
+- In fast-path mode the TPI engine leaves XPROG DATA/CLK as inputs, performs
+  the normal VCC/RESET entry sequencing, configures USART3 and holds TPIDATA
+  high for >= 32 TPICLK cycles (>= 16 required), then runs TPIPCR/TPIIR,
+  SKEY, NVMEN polling and all memory commands over USART3. LEAVE tristates
+  TXD3/RXD3/XCK3, drives RESET high and leaves VCC/GND as set.
+- Protocol facts and timing: Microchip ATtiny4/5/9/10 datasheet DS40002060A
+  section 15.3 (TPI physical layer/enabling) and Table 17-9 (TPICLK max
+  2 MHz), ATmega2560 datasheet USART synchronous master timing, and
+  AVRISP-MKII `XPROGTarget_EnableTargetTPI` (same USART3 8E2 method).
 
 ## UPDI physical layer and engine
 

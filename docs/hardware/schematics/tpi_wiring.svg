@@ -102,10 +102,11 @@
 <text x="74" y="907" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">TPI tinyAVRs accept 1.8-5.5 V. For targets below 5 V use a level-safe adapter because a bare Mega 2560 outputs 5 V logic; never power the target from</text>
 <text x="74" y="925" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">a Mega GPIO.</text>
 <text x="58" y="947" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="947" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">The TPI engine is software bit-banged (~333 kbit/s nominal default, 1 us phase delay selectable via XPRG_PARAM_TPI_DELAY_US 0xE4 1..20 us) and</text>
-<text x="74" y="965" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">supports ATtiny4/5/9/10/20/40/102/104; see docs/protocol-reference.md.</text>
-<text x="58" y="987" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="987" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Target VCC must be present before TPI ENTER; reference docs/hardware/bare_all_protocols_wiring.md §3 and docs/hardware/xprog_adapter.md.</text>
+<text x="74" y="947" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">TPI default transport is software bit-banged (~333 kbit/s nominal default, 1 us phase delay selectable via XPRG_PARAM_TPI_DELAY_US 0xE4 1..20 us);</text>
+<text x="74" y="965" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">optional ATmega2560 USART3 sync fast path (XPRG_PARAM_TPI_USART 0xE5=1, baud 50..2000 kHz via XPRG_PARAM_TPI_USART_BAUD_KHZ 0xE6) is shown in</text>
+<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">tpi_usart_fast_path.svg. Supports ATtiny4/5/9/10/20/40/102/104; see docs/protocol-reference.md.</text>
+<text x="58" y="1005" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1005" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Target VCC must be present before TPI ENTER; reference docs/hardware/bare_all_protocols_wiring.md §3 and docs/hardware/xprog_adapter.md.</text>
 <text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/tpi_wiring.svg</text>
 <text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
 </svg>

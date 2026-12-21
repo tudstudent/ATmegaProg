@@ -355,8 +355,60 @@ def draw_tpi():
         "Bare: connect D41=TPICLK, D42=TPIDATA, D43=target RESET, external target VDD and common ground; add a 4.7-10 k\u03a9 pull-up from TPIDATA to target VDD.",
         "Shield: wire the XPROG adapter to logical ZIF pins 2 (CLK), 3 (DATA), 4 (RESET), 40 (GND); shield pin 1 provides 5 V for 5 V TPI tinyAVRs.",
         "TPI tinyAVRs accept 1.8-5.5 V. For targets below 5 V use a level-safe adapter because a bare Mega 2560 outputs 5 V logic; never power the target from a Mega GPIO.",
-        "The TPI engine is software bit-banged (~333 kbit/s nominal default, 1 us phase delay selectable via XPRG_PARAM_TPI_DELAY_US 0xE4 1..20 us) and supports ATtiny4/5/9/10/20/40/102/104; see docs/protocol-reference.md.",
+        "TPI default transport is software bit-banged (~333 kbit/s nominal default, 1 us phase delay selectable via XPRG_PARAM_TPI_DELAY_US 0xE4 1..20 us); optional ATmega2560 USART3 sync fast path (XPRG_PARAM_TPI_USART 0xE5=1, baud 50..2000 kHz via XPRG_PARAM_TPI_USART_BAUD_KHZ 0xE6) is shown in tpi_usart_fast_path.svg. Supports ATtiny4/5/9/10/20/40/102/104; see docs/protocol-reference.md.",
         "Target VCC must be present before TPI ENTER; reference docs/hardware/bare_all_protocols_wiring.md \u00a73 and docs/hardware/xprog_adapter.md.",
+    ])
+
+
+def draw_tpi_usart():
+    svg = Svg("TPI hardware-USART3 fast path \u2014 optional sync transport (1 MHz default, max 2 MHz)",
+              "ATmega2560 USART3 synchronous master: D14/TXD3 and D15/RXD3 via 220 \u03a9 to TPIDATA; XCK3 (TQFP-100 pin 65) to TPICLK; normal RESET/VCC wiring kept")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 USART3 TPI FAST PATH", ["Mega pin", "Signal / net", "Notes"], [
+        ("D14 (PJ1, TXD3)", "USART_TXD3", "220 \u03a9 to TPIDATA"),
+        ("D15 (PJ0, RXD3)", "USART_RXD3", "220 \u03a9 to TPIDATA"),
+        ("PJ2 (TQFP pin 65)", "USART_XCK3", "NOT on headers; solder wire"),
+        ("D43 / shield ZIF4", "TPI_RESET", "target RESET (still used)"),
+        ("GND", "GND (common)", "board ground"),
+        ("XPROG CLK/DATA", "inputs / high-Z", "D41/D42 unused in this mode"),
+        ("VCC", "5 V target VDD", "external; shield pin 1 may drive 5 V"),
+    ], [0.29, 0.29, 0.42])
+    connector(svg, 1035, 140, 520, "TARGET \u2014 TPI tinyAVR", ["Target pin", "Net / connect", "Notes"], [
+        ("TPIDATA", "TPI_DATA_TGT", "single half-duplex data line"),
+        ("TPICLK", "TPI_CLK_TGT", "clock input, max 2 MHz"),
+        ("RESET", "TPI_RESET", "driven by TPI engine"),
+        ("VCC / AVCC", "VDD_TPI", "5 V for NVM programming"),
+        ("GND", "GND", "common ground"),
+    ], [0.29, 0.29, 0.42])
+    net_tag(svg, 610, 290, "USART_TXD3 (D14)")
+    svg.line(770, 290, 790, 290, "#111111", 2)
+    hres(svg, 790, 890, 290, "220 \u03a9")
+    svg.line(890, 290, 950, 290, "#111111", 2)
+    net_tag(svg, 610, 390, "USART_RXD3 (D15)")
+    svg.line(770, 390, 790, 390, "#111111", 2)
+    hres(svg, 790, 890, 390, "220 \u03a9")
+    svg.line(890, 390, 950, 390, "#111111", 2)
+    svg.line(950, 280, 950, 420, "#111111", 2)
+    svg.circle(950, 340, 3.5, "#111111", "#111111", 1)
+    net_tag(svg, 755, 340, "TPI_DATA_TGT")
+    svg.line(869, 340, 950, 340, "#111111", 2)
+    net_tag(svg, 610, 490, "XCK3 (PJ2/TQFP 65)")
+    svg.line(790, 490, 1010, 490, "#111111", 2)
+    svg.text(900, 478, "\u2192 TPI_CLK_TGT", 11.5, fill="#1d4e89", weight="bold", anchor="middle")
+    block(svg, 610, 540, 380, "TPI FAST-PATH NOTES", [
+        "D43 (bare) / ZIF pin 4 (shield) still drives",
+        "target RESET; shield pin 1 can supply 5 V.",
+        "Keep 4.7-10 k\u03a9 TPIDATA pull-up to target VDD.",
+        "Add 100 nF decoupling at the target.",
+        "For <5 V targets use a level-safe adapter.",
+    ])
+    supply(svg, 610, 705, 380, 86, "+5 V", "External target VDD (TPI NVM needs 5 V); common ground.")
+    finish("tpi_usart_fast_path", svg, "TPI USART", [
+        "Enable with XPROG SET_PARAM XPRG_PARAM_TPI_USART (0xE5) = 1 before TPI ENTER; default 0 keeps the D41/D42/D43 bit-bang wiring.",
+        "Wiring: D14 (TXD3/PJ1) through 220 \u03a9 to TPIDATA, D15 (RXD3/PJ0) through a second 220 \u03a9 to TPIDATA, and XCK3 (PJ2 = ATmega2560 TQFP-100 pin 65) to TPICLK; RESET stays on D43 (bare) / XPROG pin 4 (shield); common GND.",
+        "XCK3 is NOT on the Arduino Mega headers: this option requires a solder wire to the ATmega2560 TQFP pin 65 (or an equivalent direct connection to that MCU pad).",
+        "The firmware runs USART3 synchronous master at a runtime-selectable baud (XPRG_PARAM_TPI_USART_BAUD_KHZ 0xE6, 50..2000 kHz, default 1000 kHz = 1 MHz), 8 data bits, even parity, 2 stop bits, UCPOL=1. 2000 kHz is the TPI target limit (ATtiny4/5/9/10 DS40002060A Table 17-9).",
+        "ENTER keeps the normal VCC/RESET sequencing and generates >= 32 TPICLK cycles with TPIDATA high through USART3; XPROG DATA/CLK pins stay inputs. LEAVE tristates TXD3/RXD3/XCK3 and drives RESET high.",
+        "Host-tested with a byte-level TPI responder; real-chip USART/XCK timing remains bench-validation work (docs/hardware/xprog_adapter.md).",
     ])
 
 
@@ -705,6 +757,7 @@ def main():
         ("hvpp_wiring", draw_hvpp),
         ("hvsp_wiring", draw_hvsp),
         ("tpi_wiring", draw_tpi),
+        ("tpi_usart_fast_path", draw_tpi_usart),
         ("pdi_wiring", draw_pdi),
         ("pdi_usart_fast_path", draw_pdi_usart),
         ("updi_wiring", draw_updi),
