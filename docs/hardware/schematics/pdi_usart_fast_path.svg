@@ -2,7 +2,7 @@
 <style>text{font-family:Arial,Helvetica,sans-serif}</style>
 <rect x="0" y="0" width="1600" height="1180" rx="6" fill="#ffffff" stroke="#335" stroke-width="1.6"/>
 <rect x="14" y="14" width="1572" height="1152" rx="10" fill="none" stroke="#333333" stroke-width="2"/>
-<text x="36" y="52" font-size="22" font-weight="bold" text-anchor="start" fill="#111111">PDI hardware-USART3 fast path — optional 2 MHz transport</text>
+<text x="36" y="52" font-size="22" font-weight="bold" text-anchor="start" fill="#111111">PDI hardware-USART3 fast path — optional sync transport (2 MHz default)</text>
 <text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">ATmega2560 USART3 synchronous master: D14/TXD3 and D15/RXD3 via 220 Ω to PDI_DATA; XCK3 (TQFP-100 pin 65) to PDI_CLK</text>
 <line x1="36" y1="94" x2="1564" y2="94" stroke="#999999" stroke-width="1" stroke-linecap="round"/>
 <rect x="45" y="140" width="520" height="232" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
@@ -118,12 +118,13 @@
 <text x="74" y="925" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">XCK3 is NOT on the Arduino Mega headers: this option requires a solder wire to the ATmega2560 TQFP pin 65 (or an equivalent direct connection to that</text>
 <text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">MCU pad).</text>
 <text x="58" y="965" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="965" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">The firmware runs USART3 synchronous master at a fixed 2 MHz, 8 data bits, even parity, 2 stop bits, UCPOL=1; target VCC must still be external 3.30 V</text>
-<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">and XMEGA 3.3 V pins require level-safe wiring (Mega outputs are 5 V).</text>
-<text x="58" y="1005" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1005" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">In this mode all XPROG header pins remain inputs/high-Z; use the normal bit-bang schematic for the standard adapter wiring.</text>
-<text x="58" y="1027" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1027" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host-tested with a byte-level PDI responder; real-chip USART/XCK timing and level shifting remain bench-validation items (docs/hardware/xprog_adapter.md).</text>
+<text x="74" y="965" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">The firmware runs USART3 synchronous master at a runtime-selectable baud (XPRG_PARAM_PDI_USART_BAUD_KHZ 0xE2, 50..8000 kHz, default 2 MHz), 8 data</text>
+<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">bits, even parity, 2 stop bits, UCPOL=1; target VCC must still be external 3.30 V and XMEGA 3.3 V pins require level-safe wiring (Mega outputs are 5</text>
+<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">V).</text>
+<text x="58" y="1023" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">In this mode all XPROG header pins remain inputs/high-Z; use the normal bit-bang schematic for the standard adapter wiring.</text>
+<text x="58" y="1045" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1045" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host-tested with a byte-level PDI responder; real-chip USART/XCK timing and level shifting remain bench-validation items (docs/hardware/xprog_adapter.md).</text>
 <text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/pdi_usart_fast_path.svg</text>
 <text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
 </svg>

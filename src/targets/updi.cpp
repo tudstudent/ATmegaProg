@@ -61,15 +61,15 @@ bool addr24(const Session& s) {
   return (s.xprogUpdiFlags & XPROG_UPDI_FLAG_ADDR24) != 0;
 }
 
-void sendAddrBytes(const Session& s, uint32_t addr) {
-  updiSendByte((uint8_t)(addr & 0xFF));
-  updiSendByte((uint8_t)((addr >> 8) & 0xFF));
-  if (addr24(s)) updiSendByte((uint8_t)((addr >> 16) & 0xFF));
+void sendAddrBytes(Session& s, uint32_t addr) {
+  updiSendByte(s, (uint8_t)(addr & 0xFF));
+  updiSendByte(s, (uint8_t)((addr >> 8) & 0xFF));
+  if (addr24(s)) updiSendByte(s, (uint8_t)((addr >> 16) & 0xFF));
 }
 
-uint8_t expectAck() {
+uint8_t expectAck(Session& s) {
   uint8_t value = 0;
-  const uint8_t err = updiReceiveByte(value);
+  const uint8_t err = updiReceiveByte(s, value);
   if (err != XPRG_ERR_OK) return err;
   return value == kUpdiPhyAck ? XPRG_ERR_OK : XPRG_ERR_FAILED;
 }
@@ -85,31 +85,33 @@ void releaseHigh() { zifMode(XPROG_PIN_DATA, HAL_INPUT_PULLUP); }
 
 }  // namespace
 
-void updiSendByte(uint8_t b) {
+void updiSendByte(Session& s, uint8_t b) {
+  const uint8_t bitUs = s.xprogUpdiBitUs;
   zifMode(XPROG_PIN_DATA, HAL_INPUT_PULLUP);  // idle/release high
   uint8_t parity = 0;
   // Start bit (low).
   driveLow();
-  halDelayUs(kUpdiBitUs);
+  halDelayUs(bitUs);
   for (uint8_t i = 0; i < 8; i++) {
     const bool bit = ((b >> i) & 1) != 0;
     if (bit) releaseHigh();
     else driveLow();
     if (bit) parity ^= 1;
-    halDelayUs(kUpdiBitUs);
+    halDelayUs(bitUs);
   }
   // Even parity.
   if (parity != 0) releaseHigh();
   else driveLow();
-  halDelayUs(kUpdiBitUs);
+  halDelayUs(bitUs);
   // Two stop bits (high/released).
   releaseHigh();
-  halDelayUs(kUpdiBitUs);
+  halDelayUs(bitUs);
   releaseHigh();
-  halDelayUs(kUpdiBitUs);
+  halDelayUs(bitUs);
 }
 
-uint8_t updiReceiveByte(uint8_t& out) {
+uint8_t updiReceiveByte(Session& s, uint8_t& out) {
+  const uint8_t bitUs = s.xprogUpdiBitUs;
   zifMode(XPROG_PIN_DATA, HAL_INPUT_PULLUP);
   uint16_t waited = 0;
   while (zifRead(XPROG_PIN_DATA)) {
@@ -119,7 +121,7 @@ uint8_t updiReceiveByte(uint8_t& out) {
   }
   // Detect the low start edge within one poll step, then sample data bit 0 at
   // its centre and every following bit one bit time apart.
-  halDelayUs(kUpdiBitUs + kUpdiBitUs / 2 - kPollUs / 2);
+  halDelayUs((uint16_t)(bitUs + bitUs / 2 - kPollUs / 2));
   uint8_t data = 0;
   uint8_t parity = 0;
   for (uint8_t i = 0; i < 8; i++) {
@@ -128,16 +130,16 @@ uint8_t updiReceiveByte(uint8_t& out) {
       data |= (uint8_t)(1u << i);
       parity ^= 1;
     }
-    if (i < 7) halDelayUs(kUpdiBitUs);
+    if (i < 7) halDelayUs(bitUs);
   }
-  halDelayUs(kUpdiBitUs);
+  halDelayUs(bitUs);
   const bool parityBit = zifRead(XPROG_PIN_DATA);
-  halDelayUs(kUpdiBitUs);
+  halDelayUs(bitUs);
   const bool stop1 = zifRead(XPROG_PIN_DATA);
-  halDelayUs(kUpdiBitUs);
+  halDelayUs(bitUs);
   const bool stop2 = zifRead(XPROG_PIN_DATA);
   // Leave a half-bit guard after the second stop bit before the next host TX.
-  halDelayUs(kUpdiBitUs / 2 + 1);
+  halDelayUs((uint16_t)(bitUs / 2 + 1));
   if (parityBit != (parity != 0) || !stop1 || !stop2) {
     return XPRG_ERR_FAILED;
   }
@@ -165,11 +167,12 @@ void updiPinsLeave() {
   zifWrite(XPROG_PIN_GND, false);
 }
 
-void updiSendBreak() {
+void updiSendBreak(Session& s) {
+  const uint8_t bitUs = s.xprogUpdiBitUs;
   driveLow();
-  halDelayUs((uint16_t)(kBreakBitTimes * kUpdiBitUs));
+  halDelayUs((uint16_t)(kBreakBitTimes * bitUs));
   releaseHigh();
-  halDelayUs((uint16_t)(2 * kUpdiBitUs));
+  halDelayUs((uint16_t)(2 * bitUs));
 }
 
 void updiSendDoubleBreak() {
@@ -186,29 +189,28 @@ void updiSendDoubleBreak() {
   halDelayMs(4);
 }
 
-uint8_t updiLdcs(uint8_t reg, uint8_t& value) {
-  updiSendByte(kUpdiPhySync);
-  updiSendByte((uint8_t)(kUpdiLdcs | (reg & 0x0F)));
-  return updiReceiveByte(value);
+uint8_t updiLdcs(Session& s, uint8_t reg, uint8_t& value) {
+  updiSendByte(s, kUpdiPhySync);
+  updiSendByte(s, (uint8_t)(kUpdiLdcs | (reg & 0x0F)));
+  return updiReceiveByte(s, value);
 }
 
-void updiStcs(uint8_t reg, uint8_t value) {
-  updiSendByte(kUpdiPhySync);
-  updiSendByte((uint8_t)(kUpdiStcs | (reg & 0x0F)));
-  updiSendByte(value);
+void updiStcs(Session& s, uint8_t reg, uint8_t value) {
+  updiSendByte(s, kUpdiPhySync);
+  updiSendByte(s, (uint8_t)(kUpdiStcs | (reg & 0x0F)));
+  updiSendByte(s, value);
 }
 
 uint8_t updiLinkInit(Session& s) {
-  (void)s;
-  updiStcs(kRegCtrlB, kCtrlBCcdetDis);
-  updiStcs(kRegCtrlA, kCtrlAIbdly);
+  updiStcs(s, kRegCtrlB, kCtrlBCcdetDis);
+  updiStcs(s, kRegCtrlA, kCtrlAIbdly);
   uint8_t statA = 0;
-  uint8_t err = updiLdcs(kRegStatusA, statA);
+  uint8_t err = updiLdcs(s, kRegStatusA, statA);
   if (err != XPRG_ERR_OK || statA == 0) {
     updiSendDoubleBreak();
-    updiStcs(kRegCtrlB, kCtrlBCcdetDis);
-    updiStcs(kRegCtrlA, kCtrlAIbdly);
-    err = updiLdcs(kRegStatusA, statA);
+    updiStcs(s, kRegCtrlB, kCtrlBCcdetDis);
+    updiStcs(s, kRegCtrlA, kCtrlAIbdly);
+    err = updiLdcs(s, kRegStatusA, statA);
     if (err != XPRG_ERR_OK) return err;
     if (statA == 0) return XPRG_ERR_FAILED;
   }
@@ -216,21 +218,19 @@ uint8_t updiLinkInit(Session& s) {
 }
 
 uint8_t updiWriteKey(Session& s, const uint8_t key[8]) {
-  (void)s;
-  updiSendByte(kUpdiPhySync);
-  updiSendByte((uint8_t)(kUpdiKey | kUpdiKeyKey | kUpdiKey64));
+  updiSendByte(s, kUpdiPhySync);
+  updiSendByte(s, (uint8_t)(kUpdiKey | kUpdiKeyKey | kUpdiKey64));
   // Key is shifted in LSB-first: send the 8 key bytes in reverse order.
-  for (uint8_t i = 0; i < 8; i++) updiSendByte(key[7 - i]);
+  for (uint8_t i = 0; i < 8; i++) updiSendByte(s, key[7 - i]);
   return XPRG_ERR_OK;
 }
 
 uint8_t updiReadSib(Session& s, uint8_t out[32]) {
-  (void)s;
-  updiSendByte(kUpdiPhySync);
-  updiSendByte((uint8_t)(kUpdiKey | kUpdiKeySib | kUpdiSib32));
+  updiSendByte(s, kUpdiPhySync);
+  updiSendByte(s, (uint8_t)(kUpdiKey | kUpdiKeySib | kUpdiSib32));
   for (uint8_t i = 0; i < 32; i++) {
     uint8_t v = 0;
-    const uint8_t err = updiReceiveByte(v);
+    const uint8_t err = updiReceiveByte(s, v);
     if (err != XPRG_ERR_OK) return err;
     out[i] = v;
   }
@@ -238,37 +238,36 @@ uint8_t updiReadSib(Session& s, uint8_t out[32]) {
 }
 
 uint8_t updiLd(Session& s, uint32_t address, uint8_t& value) {
-  updiSendByte(kUpdiPhySync);
-  updiSendByte((uint8_t)(kUpdiLds | (addr24(s) ? kUpdiAddr24 : kUpdiAddr16)));
+  updiSendByte(s, kUpdiPhySync);
+  updiSendByte(s, (uint8_t)(kUpdiLds | (addr24(s) ? kUpdiAddr24 : kUpdiAddr16)));
   sendAddrBytes(s, address);
-  return updiReceiveByte(value);
+  return updiReceiveByte(s, value);
 }
 
 uint8_t updiSt(Session& s, uint32_t address, uint8_t value) {
-  updiSendByte(kUpdiPhySync);
-  updiSendByte((uint8_t)(kUpdiSts | (addr24(s) ? kUpdiAddr24 : kUpdiAddr16)));
+  updiSendByte(s, kUpdiPhySync);
+  updiSendByte(s, (uint8_t)(kUpdiSts | (addr24(s) ? kUpdiAddr24 : kUpdiAddr16)));
   sendAddrBytes(s, address);
-  uint8_t err = expectAck();
+  uint8_t err = expectAck(s);
   if (err != XPRG_ERR_OK) return err;
-  updiSendByte(value);
-  return expectAck();
+  updiSendByte(s, value);
+  return expectAck(s);
 }
 
 uint8_t updiStPtr(Session& s, uint32_t address) {
-  updiSendByte(kUpdiPhySync);
-  updiSendByte((uint8_t)(kUpdiSt | 0x08 |
-                         (addr24(s) ? kUpdiData24 : kUpdiData16)));
+  updiSendByte(s, kUpdiPhySync);
+  updiSendByte(s, (uint8_t)(kUpdiSt | 0x08 |
+                            (addr24(s) ? kUpdiData24 : kUpdiData16)));
   sendAddrBytes(s, address);
-  return expectAck();
+  return expectAck(s);
 }
 
 void updiRepeat(Session& s, uint16_t count) {
-  (void)s;
   if (count == 0) return;
   if (count > 256) count = 256;
-  updiSendByte(kUpdiPhySync);
-  updiSendByte((uint8_t)(kUpdiRepeat | 0x00));  // repeat byte counter
-  updiSendByte((uint8_t)(count - 1));
+  updiSendByte(s, kUpdiPhySync);
+  updiSendByte(s, (uint8_t)(kUpdiRepeat | 0x00));  // repeat byte counter
+  updiSendByte(s, (uint8_t)(count - 1));
 }
 
 uint8_t updiReadData(Session& s, uint32_t address, uint8_t* out,
@@ -279,10 +278,10 @@ uint8_t updiReadData(Session& s, uint32_t address, uint8_t* out,
   uint8_t err = updiStPtr(s, address);
   if (err != XPRG_ERR_OK) return err;
   updiRepeat(s, len);
-  updiSendByte(kUpdiPhySync);
-  updiSendByte((uint8_t)(kUpdiLd | kUpdiPtrInc | 0x00));  // data 8-bit
+  updiSendByte(s, kUpdiPhySync);
+  updiSendByte(s, (uint8_t)(kUpdiLd | kUpdiPtrInc | 0x00));  // data 8-bit
   for (uint16_t i = 0; i < len; i++) {
-    err = updiReceiveByte(out[i]);
+    err = updiReceiveByte(s, out[i]);
     if (err != XPRG_ERR_OK) return err;
   }
   return XPRG_ERR_OK;
@@ -301,14 +300,14 @@ uint8_t updiWriteData(Session& s, uint32_t address, const uint8_t* data,
   uint8_t err = updiStPtr(s, address);
   if (err != XPRG_ERR_OK) return err;
   updiRepeat(s, len);
-  updiSendByte(kUpdiPhySync);
-  updiSendByte((uint8_t)(kUpdiSt | kUpdiPtrInc | 0x00));  // data 8-bit
-  updiSendByte(data[0]);
-  err = expectAck();
+  updiSendByte(s, kUpdiPhySync);
+  updiSendByte(s, (uint8_t)(kUpdiSt | kUpdiPtrInc | 0x00));  // data 8-bit
+  updiSendByte(s, data[0]);
+  err = expectAck(s);
   if (err != XPRG_ERR_OK) return err;
   for (uint16_t i = 1; i < len; i++) {
-    updiSendByte(data[i]);
-    err = expectAck();
+    updiSendByte(s, data[i]);
+    err = expectAck(s);
     if (err != XPRG_ERR_OK) return err;
   }
   return XPRG_ERR_OK;
@@ -319,25 +318,25 @@ uint8_t updiWriteDataWords(Session& s, uint32_t address,
   if (len == 0) return XPRG_ERR_OK;
   if (len > 256 || (len & 1) != 0) return XPRG_ERR_FAILED;
   if (len == 2) {
-    updiSendByte(kUpdiPhySync);
-    updiSendByte((uint8_t)(kUpdiSts | (addr24(s) ? kUpdiAddr24 : kUpdiAddr16) |
-                           kUpdiData16));
+    updiSendByte(s, kUpdiPhySync);
+    updiSendByte(s, (uint8_t)(kUpdiSts | (addr24(s) ? kUpdiAddr24 : kUpdiAddr16) |
+                              kUpdiData16));
     sendAddrBytes(s, address);
-    uint8_t err = expectAck();
+    uint8_t err = expectAck(s);
     if (err != XPRG_ERR_OK) return err;
-    updiSendByte(data[0]);
-    updiSendByte(data[1]);
-    return expectAck();
+    updiSendByte(s, data[0]);
+    updiSendByte(s, data[1]);
+    return expectAck(s);
   }
   uint8_t err = updiStPtr(s, address);
   if (err != XPRG_ERR_OK) return err;
   // avrdude-compatible RSD streaming: CTRLA RSD=1 (suppresses ACKs), REPEAT
   // words, ST PTR++ DATA_16 + data stream, restore CTRLA RSD=0/GTVAL=6.
-  updiStcs(kRegCtrlA, kCtrlARsdGt6);
+  updiStcs(s, kRegCtrlA, kCtrlARsdGt6);
   updiRepeat(s, (uint16_t)(len >> 1));
-  updiSendByte(kUpdiPhySync);
-  updiSendByte((uint8_t)(kUpdiSt | kUpdiPtrInc | kUpdiData16));
-  for (uint16_t i = 0; i < len; i++) updiSendByte(data[i]);
-  updiStcs(kRegCtrlA, kCtrlAGt6);
+  updiSendByte(s, kUpdiPhySync);
+  updiSendByte(s, (uint8_t)(kUpdiSt | kUpdiPtrInc | kUpdiData16));
+  for (uint16_t i = 0; i < len; i++) updiSendByte(s, data[i]);
+  updiStcs(s, kRegCtrlA, kCtrlAGt6);
   return XPRG_ERR_OK;
 }

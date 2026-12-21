@@ -121,6 +121,34 @@ uint8_t handleXprogSetParam(Session& s) {
       s.xprogPdiUsart = (value != 0);
       return XPRG_ERR_OK;
     }
+    case XPRG_PARAM_PDI_BIT_US: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value < 1 || value > 50) return XPRG_ERR_ILLEGAL_PARAM;
+      s.xprogPdiBitUs = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_PDI_USART_BAUD_KHZ: {
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      const uint16_t value = readBe16(&s.msgBuffer[3]);
+      if (value < 50 || value > 8000) return XPRG_ERR_ILLEGAL_PARAM;
+      s.xprogPdiUsartBaudKhz = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_UPDI_BIT_US: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value < 4 || value > 100) return XPRG_ERR_ILLEGAL_PARAM;
+      s.xprogUpdiBitUs = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_TPI_DELAY_US: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value < 1 || value > 20) return XPRG_ERR_ILLEGAL_PARAM;
+      s.xprogTpiDelayUs = value;
+      return XPRG_ERR_OK;
+    }
     case XPRG_PARAM_DW_DWDR_ADDR: {
       if (s.msgLength != 4) return XPRG_ERR_FAILED;
       const uint8_t value = s.msgBuffer[3];
@@ -148,6 +176,20 @@ uint8_t handleXprogSetParam(Session& s) {
       const uint16_t value = readBe16(&s.msgBuffer[3]);
       if (value > 0x7FFF) return XPRG_ERR_ILLEGAL_PARAM;
       s.dwSpmPc = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_DW_SPM_DELAY_MS: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 50) return XPRG_ERR_ILLEGAL_PARAM;
+      s.dwSpmDelayMs = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_DW_EEPROM_DELAY_MS: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 50) return XPRG_ERR_ILLEGAL_PARAM;
+      s.dwEepromDelayMs = value;
       return XPRG_ERR_OK;
     }
     default:

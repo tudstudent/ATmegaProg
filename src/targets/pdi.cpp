@@ -7,8 +7,10 @@
   is an independent HAL bit-bang):
     frame: start 0, 8 data bits LSB-first, even parity, two stop bits high;
     clock idle low, data changes on falling edge and is sampled on rising
-    edge; half-bit delay = 1 us (~500 kHz nominal, well above PDI's 10 kHz
-    minimum). DATA is half-duplex; VCC logical pin 1 is never driven.
+    edge; half-bit delay defaults to 1 us (~500 kHz nominal, well above
+    PDI's 10 kHz minimum) and is runtime-selectable via
+    XPRG_PARAM_PDI_BIT_US. DATA is half-duplex; VCC logical pin 1 is never
+    driven.
   Compiled on both frontends (shield XPROG adapter pins or bare
   D41/D42 with external 3.3 V XMEGA supply and level-safe adapter).
 */
@@ -24,7 +26,6 @@
 
 namespace {
 
-const uint8_t kPdiHalfBitUs = 1;
 const uint16_t kPdiStartScanSlots = 256;
 const uint8_t kPdiEnableIdleClocks = 24;  // two 12-bit IDLE frames
 const uint16_t kPdiEnableLowUs = 100;
@@ -32,22 +33,22 @@ const uint16_t kPdiEnableHighUs = 20;
 
 // One transmitted bit: change DATA while CLK is low, half-bit setup delay,
 // rising CLK edge, half-bit high time, falling CLK edge.
-void pdiTxBit(bool bit) {
+void pdiTxBit(Session& s, bool bit) {
   zifWrite(XPROG_PIN_DATA, bit);
-  halDelayUs(kPdiHalfBitUs);
+  halDelayUs(s.xprogPdiBitUs);
   zifWrite(XPROG_PIN_CLK, true);
-  halDelayUs(kPdiHalfBitUs);
+  halDelayUs(s.xprogPdiBitUs);
   zifWrite(XPROG_PIN_CLK, false);
 }
 
 // One received bit: rising CLK edge, half-bit delay, sample DATA, falling
 // CLK edge, half-bit low time.
-bool pdiRxBit() {
+bool pdiRxBit(Session& s) {
   zifWrite(XPROG_PIN_CLK, true);
-  halDelayUs(kPdiHalfBitUs);
+  halDelayUs(s.xprogPdiBitUs);
   const bool bit = zifRead(XPROG_PIN_DATA);
   zifWrite(XPROG_PIN_CLK, false);
-  halDelayUs(kPdiHalfBitUs);
+  halDelayUs(s.xprogPdiBitUs);
   return bit;
 }
 
@@ -64,7 +65,7 @@ void pdiEnablePhysical(Session& s) {
     zifMode(XPROG_PIN_DATA, HAL_INPUT);
     zifMode(XPROG_PIN_RESET, HAL_INPUT);
     zifMode(XPROG_PIN_GND, HAL_INPUT);
-    halPdiUsartBegin();
+    halPdiUsartBegin((uint32_t)s.xprogPdiUsartBaudKhz * 1000UL);
     return;
   }
 
@@ -85,7 +86,7 @@ void pdiEnablePhysical(Session& s) {
   // Clock idle low, then two IDLE frames (24 clocks with DATA high) to
   // complete PDI physical enable (>= 16 clocks required).
   zifWrite(XPROG_PIN_CLK, false);
-  for (uint8_t i = 0; i < kPdiEnableIdleClocks; i++) pdiTxBit(true);
+  for (uint8_t i = 0; i < kPdiEnableIdleClocks; i++) pdiTxBit(s, true);
   zifMode(XPROG_PIN_DATA, HAL_INPUT_PULLUP);  // RX mode
 }
 
@@ -114,17 +115,17 @@ void pdiSendByte(Session& s, uint8_t b) {
   zifWrite(XPROG_PIN_DATA, true);
   // At least one IDLE high bit before every frame: guarantees the RX->TX
   // turnaround guard and is harmless between back-to-back TX frames.
-  pdiTxBit(true);
-  pdiTxBit(false);  // start bit
+  pdiTxBit(s, true);
+  pdiTxBit(s, false);  // start bit
   uint8_t parity = 0;
   for (uint8_t i = 0; i < 8; i++) {
     const bool bit = ((b >> i) & 1) != 0;
-    pdiTxBit(bit);
+    pdiTxBit(s, bit);
     if (bit) parity ^= 1;
   }
-  pdiTxBit(parity != 0);
-  pdiTxBit(true);  // stop 1
-  pdiTxBit(true);  // stop 2
+  pdiTxBit(s, parity != 0);
+  pdiTxBit(s, true);  // stop 1
+  pdiTxBit(s, true);  // stop 2
   // DATA remains output high until pdiReceiveByte switches to RX.
 }
 
@@ -135,25 +136,25 @@ uint8_t pdiReceiveByte(Session& s, uint8_t& out) {
     return st == 2 ? XPRG_ERR_FAILED : XPRG_ERR_TIMEOUT;
   }
   zifMode(XPROG_PIN_DATA, HAL_INPUT_PULLUP);
-  halDelayUs(kPdiHalfBitUs);
+  halDelayUs(s.xprogPdiBitUs);
   uint16_t slot = 0;
   for (; slot < kPdiStartScanSlots; slot++) {
-    if (!pdiRxBit()) break;  // low start bit after guard/idle high bits
+    if (!pdiRxBit(s)) break;  // low start bit after guard/idle high bits
   }
   if (slot >= kPdiStartScanSlots) return XPRG_ERR_TIMEOUT;
 
   uint8_t data = 0;
   uint8_t parity = 0;
   for (uint8_t i = 0; i < 8; i++) {
-    const bool bit = pdiRxBit();
+    const bool bit = pdiRxBit(s);
     if (bit) {
       data |= (uint8_t)(1u << i);
       parity ^= 1;
     }
   }
-  const bool parityBit = pdiRxBit();
-  const bool stop1 = pdiRxBit();
-  const bool stop2 = pdiRxBit();
+  const bool parityBit = pdiRxBit(s);
+  const bool stop1 = pdiRxBit(s);
+  const bool stop2 = pdiRxBit(s);
   if (parityBit != (parity != 0) || !stop1 || !stop2) {
     return XPRG_ERR_FAILED;
   }

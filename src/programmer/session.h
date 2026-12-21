@@ -66,6 +66,10 @@ struct Session {
   uint8_t xprogUpdiNvmVer;        // SIB NVM version char ('0','2'..'6'); 0xFF unknown
   uint8_t xprogUpdiFlags;         // XPROG_UPDI_FLAG_*
   bool    xprogPdiUsart;          // PDI fast path over ATmega2560 USART3 (XPROG vendor param 0xE0)
+  uint8_t xprogPdiBitUs;          // PDI bit-bang half-bit delay us (0xE1, default 1)
+  uint16_t xprogPdiUsartBaudKhz;  // PDI USART3 sync baud kHz (0xE2, default 2000)
+  uint8_t xprogUpdiBitUs;         // UPDI 8E2 bit time us (0xE3, default 10 = ~100 kbaud)
+  uint8_t xprogTpiDelayUs;        // TPI bit-bang phase delay us (0xE4, default 1)
   uint8_t xprogJtagVariant;       // default 2 = XMEGA (1 = classic AVR JTAG)
   uint8_t jtagActiveVariant;      // 0 none, 1 classic AVR, 2 XMEGA (JTAG ENTER)
   uint16_t xprogJtagPageSize;     // default 256 (classic AVR flash page bytes)
@@ -76,6 +80,8 @@ struct Session {
   uint8_t dwSpmcsrAddr;           // SPMCSR I/O address (XPRG_PARAM_DW_SPMCSR_ADDR)
   uint8_t dwEepRegs[4];           // EEARH, EEARL, EECR, EEDR I/O addresses
   uint16_t dwSpmPc;               // word PC in boot/NRWW section for SPM
+  uint8_t dwSpmDelayMs;           // post-SPM delay ms (0x15, default 5)
+  uint8_t dwEepromDelayMs;        // EEPROM byte-write delay ms (0x16, default 5)
 
   /* ---- Writeable parameter values ---- */
   uint8_t PARAM_VTARGET_VAL;          // default 50

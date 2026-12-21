@@ -36,7 +36,8 @@ uint8_t halSpiTransfer(uint8_t b) {
    XCK3 = PJ2 (ATmega2560 TQFP-100 pin 65, not on the Arduino headers).
    Synchronous USART master, 8 data bits LSB-first, even parity, 2 stop bits,
    UCPOL=1 (data changes on falling XCK edge, sampled on rising edge),
-   clock idle low, 2 MHz nominal (UBRR = F_CPU/2/2MHz - 1 = 3 at 16 MHz).
+   clock idle low. Sync master baud = F_CPU/(2*(UBRR+1)); the host selects
+   the baud at runtime (default 2 MHz -> UBRR = 3 at 16 MHz).
    TXD and RXD are tied externally through 220 ohm resistors to PDI_DATA. */
 static bool halPdiUsartRxMode = false;
 
@@ -52,7 +53,7 @@ static void halPdiUsartTxMode(void) {
   halPdiUsartRxMode = false;
 }
 
-void halPdiUsartBegin(void) {
+void halPdiUsartBegin(uint32_t baudHz) {
   PRR1 &= (uint8_t)~(1 << PRUSART3);  // ensure USART3 clock is enabled
   // Ensure the USART releases the pins while we run the PDI enable sequence.
   UCSR3B = 0;
@@ -69,8 +70,15 @@ void halPdiUsartBegin(void) {
   PORTJ |= (1 << PJ1);
   halDelayUs(20);
 
-  // 2 MHz synchronous master, 8E2, UCPOL=1.
-  UBRR3 = (uint16_t)((F_CPU / 2UL / 2000000UL) - 1UL);
+  // Synchronous master, 8E2, UCPOL=1. Sync baud = F_CPU/(2*(UBRR+1));
+  // integer UBRR = F_CPU/(2*baud) - 1 when > 0 else 0, clamped to 12 bits.
+  uint32_t ubrr = 0;
+  if (baudHz > 0) {
+    const uint32_t div = F_CPU / (2UL * baudHz);
+    if (div > 0) ubrr = div - 1UL;
+    if (ubrr > 4095UL) ubrr = 4095UL;
+  }
+  UBRR3 = (uint16_t)ubrr;
   UCSR3A = (1 << TXC3) | (1 << RXC3);
   // UMSEL=01 synchronous USART; UPM=10 even parity (UPM31=1, UPM30=0);
   // USBS=1 two stop bits; UCSZ=11 8 data bits; UCPOL=1 data changes on
@@ -81,9 +89,15 @@ void halPdiUsartBegin(void) {
   PORTJ |= (1 << PJ1);
   halPdiUsartRxMode = false;
   // With TXEN set in synchronous master mode the clock runs continuously;
-  // hold TXD high for >= 24 idle clocks (>= 16 required) at 2 MHz (0.5 us per
-  // bit -> 20 us gives ~40 clocks).
-  halDelayUs(20);
+  // hold TXD high for >= 24 idle clocks (>= 16 required): at least 20 us,
+  // scaled to ceil(32e6/baudHz) us so every supported baud gets >= 32 clocks.
+  uint32_t idleUs = 20;
+  if (baudHz > 0) {
+    const uint32_t scaled = (32000000UL + baudHz - 1UL) / baudHz;
+    if (scaled > idleUs) idleUs = scaled;
+  }
+  if (idleUs > 65535UL) idleUs = 65535UL;
+  halDelayUs((uint16_t)idleUs);
 }
 
 void halPdiUsartEnd(void) {

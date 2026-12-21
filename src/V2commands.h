@@ -167,7 +167,14 @@
 #define XPRG_PARAM_DW_SPMCSR_ADDR           0x11  // 1 byte I/O address of SPMCSR
 #define XPRG_PARAM_DW_EEPROM_REGS           0x12  // 4 bytes I/O: EEARH,EEARL,EECR,EEDR
 #define XPRG_PARAM_DW_SPM_PC                0x13  // 2 bytes big-endian word PC for SPM
+#define XPRG_PARAM_DW_SPM_DELAY_MS          0x15  // 1 byte: post-SPM delay in ms (0..50, default 5)
+#define XPRG_PARAM_DW_EEPROM_DELAY_MS       0x16  // 1 byte: debugWIRE EEPROM byte delay in ms (0..50, default 5)
+// Vendor runtime transport-timing parameters.
 #define XPRG_PARAM_PDI_USART                0xE0  // vendor 1-byte: 0=bit-bang PDI, 1=USART3 fast path
+#define XPRG_PARAM_PDI_BIT_US               0xE1  // vendor 1-byte: PDI bit-bang half-bit delay us (1..50, default 1)
+#define XPRG_PARAM_PDI_USART_BAUD_KHZ       0xE2  // vendor 2-byte BE: USART3 PDI baud in kHz (50..8000, default 2000)
+#define XPRG_PARAM_UPDI_BIT_US              0xE3  // vendor 1-byte: UPDI 8E2 bit time us (4..100, default 10)
+#define XPRG_PARAM_TPI_DELAY_US             0xE4  // vendor 1-byte: TPI bit-bang phase delay us (1..20, default 1)
 // Legacy name for parameter 0x05 (AVR Studio sent 2 bytes; now FLPAGESIZE).
 #define XPRG_PARAM_UNKNOWN_1                XPRG_PARAM_FLPAGESIZE
 

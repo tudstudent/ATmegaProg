@@ -17,7 +17,8 @@ struct Session;
 // Physical PDI enable sequence (LUFA/AN127): GND low, VCC input, CLK high +
 // DATA output low 100 us, DATA high 20 us, two IDLE frames (24 high clocks),
 // then DATA input pull-up (RX). Clock idle low; data changes on falling edge
-// and is sampled on rising edge, half-bit delay 1 us.
+// and is sampled on rising edge, half-bit delay Session::xprogPdiBitUs
+// (default 1 us).
 void pdiEnablePhysical(Session& s);
 
 // Safe idle after LEAVE or failed ENTER: DATA/CLK/VCC inputs; GND stays as

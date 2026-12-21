@@ -44,6 +44,7 @@ class FakeUpdiTarget {
   }
 
   // ---- configuration ----
+  void setBitUs(uint8_t us) { bitUs_ = us; }
   void setSibVersion(char v) {
     version_ = v;
     addr24_ = (v != '0');
@@ -177,7 +178,7 @@ class FakeUpdiTarget {
     if (rxActive_) {
       while (rxActive_ && now >= rxNextSample_) {
         sampleRxBit(hostDriveBit());
-        rxNextSample_ += kUpdiBitUs;
+        rxNextSample_ += bitUs_;
       }
     }
     updateTargetLine(now);
@@ -193,10 +194,10 @@ class FakeUpdiTarget {
     } else if (!low && prevLow_) {
       prevLow_ = false;
       const uint64_t dur = now - lowStart_;
-      if (dur >= (uint64_t)12 * kUpdiBitUs) handleBreak();
+      if (dur >= (uint64_t)12 * bitUs_) handleBreak();
       lowStart_ = 0;
     }
-    if (low && rxActive_ && now - lowStart_ >= (uint64_t)12 * kUpdiBitUs) {
+    if (low && rxActive_ && now - lowStart_ >= (uint64_t)12 * bitUs_) {
       rxActive_ = false;  // long low is a BREAK; discard frame samples
     }
   }
@@ -208,7 +209,7 @@ class FakeUpdiTarget {
     rxParity_ = 0;
     rxStop1_ = 0;
     rxStop2_ = 0;
-    rxNextSample_ = now + kUpdiBitUs + kUpdiBitUs / 2;
+    rxNextSample_ = now + bitUs_ + bitUs_ / 2;
   }
   void sampleRxBit(uint8_t bit) {
     if (rxSamples_ < 8) {
@@ -259,7 +260,7 @@ class FakeUpdiTarget {
     }
     const uint64_t now = hosthal::nowUs();
     if (!txBits_.empty() &&
-        now >= txStart_ + txBits_.size() * (uint64_t)kUpdiBitUs) {
+        now >= txStart_ + txBits_.size() * (uint64_t)bitUs_) {
       txBits_.clear();
     }
     std::vector<uint8_t> bits;
@@ -282,7 +283,7 @@ class FakeUpdiTarget {
       bits[11] = 0;
       corruptStop_ = false;
     }
-    if (txBits_.empty()) txStart_ = now + kUpdiBitUs;
+    if (txBits_.empty()) txStart_ = now + bitUs_;
     txBits_.insert(txBits_.end(), bits.begin(), bits.end());
   }
   void queueAck() {
@@ -301,7 +302,7 @@ class FakeUpdiTarget {
     bool level = true;
     if (!txBits_.empty()) {
       if (now >= txStart_) {
-        const uint64_t idx = (now - txStart_) / kUpdiBitUs;
+        const uint64_t idx = (now - txStart_) / bitUs_;
         if (idx >= txBits_.size()) {
           txBits_.clear();
           level = true;
@@ -820,6 +821,7 @@ class FakeUpdiTarget {
   }
 
   Pin data_, clk_, reset_, vcc_, gnd_;
+  uint8_t bitUs_ = kUpdiBitUs;
   char version_ = '0';
   bool addr24_ = false;
   uint8_t sib_[32];

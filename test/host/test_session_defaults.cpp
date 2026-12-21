@@ -35,6 +35,12 @@ TEST_CASE(session_defaults_parameter_values) {
   CHECK_EQ((int)s.jtagActiveVariant, 0);
   CHECK_EQ((int)s.xprogJtagPageSize, 256);
   CHECK_EQ(s.jtagIdcode, (uint32_t)0);
+  CHECK_EQ((int)s.xprogPdiBitUs, 1);
+  CHECK_EQ((int)s.xprogPdiUsartBaudKhz, 2000);
+  CHECK_EQ((int)s.xprogUpdiBitUs, 10);
+  CHECK_EQ((int)s.xprogTpiDelayUs, 1);
+  CHECK_EQ((int)s.dwSpmDelayMs, 5);
+  CHECK_EQ((int)s.dwEepromDelayMs, 5);
 }
 
 TEST_CASE(session_defaults_state_flags) {
@@ -118,6 +124,12 @@ TEST_CASE(session_defaults_all_bytes_zero_then_defaults) {
   CHECK_EQ((int)s.xprogUpdiFlags, 0);
   CHECK_EQ((int)s.ispLimpStep, 0);
   CHECK_EQ(s.controlStackLoaded, false);
+  CHECK_EQ((int)s.xprogPdiBitUs, 1);
+  CHECK_EQ((int)s.xprogPdiUsartBaudKhz, 2000);
+  CHECK_EQ((int)s.xprogUpdiBitUs, 10);
+  CHECK_EQ((int)s.xprogTpiDelayUs, 1);
+  CHECK_EQ((int)s.dwSpmDelayMs, 5);
+  CHECK_EQ((int)s.dwEepromDelayMs, 5);
 }
 
 TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
@@ -154,6 +166,12 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   s.xprogUpdiNvmBase = 0x2000;
   s.xprogUpdiNvmVer = '3';
   s.xprogUpdiFlags = 0xFF;
+  s.xprogPdiBitUs = 7;
+  s.xprogPdiUsartBaudKhz = 500;
+  s.xprogUpdiBitUs = 25;
+  s.xprogTpiDelayUs = 9;
+  s.dwSpmDelayMs = 33;
+  s.dwEepromDelayMs = 44;
   for (int i = 0; i < 32; i++) s.controlStack[i] = (uint8_t)(0xA0 + i);
 
   sessionInitDefaults(s);
@@ -188,6 +206,12 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   CHECK_EQ((int)s.xprogUpdiNvmBase, 0x1000);
   CHECK_EQ((int)s.xprogUpdiNvmVer, 0xFF);
   CHECK_EQ((int)s.xprogUpdiFlags, 0);
+  CHECK_EQ((int)s.xprogPdiBitUs, 1);
+  CHECK_EQ((int)s.xprogPdiUsartBaudKhz, 2000);
+  CHECK_EQ((int)s.xprogUpdiBitUs, 10);
+  CHECK_EQ((int)s.xprogTpiDelayUs, 1);
+  CHECK_EQ((int)s.dwSpmDelayMs, 5);
+  CHECK_EQ((int)s.dwEepromDelayMs, 5);
   for (int i = 0; i < 32; i++) CHECK_EQ((int)s.controlStack[i], 0);
 }
 

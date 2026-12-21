@@ -76,7 +76,9 @@ power-cycled). Hardware/electrical requirements for the direct-wire setups:
   The optional hardware-USART PDI fast path uses USART3 TXD3=D14 and RXD3=D15
   (each through 220 Ω to PDI_DATA) plus XCK3=PJ2 (ATmega2560 TQFP-100 pin 65,
   not on Arduino headers) to PDI_CLK; enable it with XPROG vendor parameter
-  `PDI_USART (0xE0) = 1` (default 0 = bit-bang on the XPROG header).
+  `PDI_USART (0xE0) = 1` (default 0 = bit-bang on the XPROG header; bit-bang
+  half-bit delay `PDI_BIT_US` 0xE1 and USART baud
+  `PDI_USART_BAUD_KHZ` 0xE2 are runtime-selectable, defaults 1 us / 2000 kHz).
 - JTAG on either frontend requires external target VCC (never driven by the
   Mega; shield JTAG VCC pin 1 is forced input/high-Z) and common ground.
   Classic 5 V AVR JTAG can be wired directly; 3.3 V XMEGA JTAG needs a
@@ -192,7 +194,8 @@ XPROG adapter macros on bare: `XPROG_PIN_VCC=19`, `XPROG_PIN_CLK=21`,
 DATA 22/D42; VCC/GND are no-op placeholders; external supply required).
 Shield keeps its own 1/2/3/4/40 macros unchanged and JTAG 5/6/7/8/40 macros.
 The optional PDI hardware-USART fast path is selected by XPROG SET_PARAM
-`PDI_USART (0xE0)=1` and uses USART3 pins D14/D15 plus XCK3 (ATmega2560 TQFP
+`PDI_USART (0xE0)=1` (with selectable baud `PDI_USART_BAUD_KHZ` 0xE2,
+50..8000 kHz, default 2 MHz) and uses USART3 pins D14/D15 plus XCK3 (ATmega2560 TQFP
 pin 65) on either frontend; all XPROG header pins are inputs in that mode.
 JTAG macros on bare: `JTAG_PIN_TCK=41/D4`, `JTAG_PIN_TMS=42/D5`,
 `JTAG_PIN_TDI=43/D6`, `JTAG_PIN_TDO=44/D7`; `JTAG_PIN_VCC`/`JTAG_PIN_GND`

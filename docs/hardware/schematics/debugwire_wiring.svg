@@ -104,8 +104,9 @@
 <text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">cannot program fuses/lock bits/user signature and has no chip erase: LEAVE sends 0x06 to restore RESET/ISP, then use ISP/HVSP/HVPP and power-cycle</text>
 <text x="74" y="1019" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">after clearing DWEN.</text>
 <text x="58" y="1041" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host supplies FLPAGESIZE and the per-part DW_DWDR_ADDR/DW_SPMCSR_ADDR/DW_EEPROM_REGS/DW_SPM_PC parameters; stock avrdude has no serial STK500v2</text>
-<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">debugWIRE programmer type. Reference: docs/hardware/xprog_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.</text>
+<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host supplies FLPAGESIZE and the per-part DW_DWDR_ADDR/DW_SPMCSR_ADDR/DW_EEPROM_REGS/DW_SPM_PC parameters, plus optional DW_SPM_DELAY_MS (0x15) /</text>
+<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">DW_EEPROM_DELAY_MS (0x16) 0..50 ms delays (default 5 ms); stock avrdude has no serial STK500v2 debugWIRE programmer type. Reference:</text>
+<text x="74" y="1077" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">docs/hardware/xprog_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.</text>
 <text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/debugwire_wiring.svg</text>
 <text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
 </svg>

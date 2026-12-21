@@ -18,8 +18,10 @@
 
 struct Session;
 
-// Nominal bit time: 10 us (~100 kbaud), comfortably inside the UPDI auto-baud
-// range; each byte is 12 bit times (120 us). Shared with fake UPDI tests.
+// Default nominal bit time: 10 us (~100 kbaud), comfortably inside the UPDI
+// auto-baud range; each byte is 12 bit times (120 us). Runtime-selectable via
+// Session::xprogUpdiBitUs (XPRG_PARAM_UPDI_BIT_US, 4..100 us). Shared as the
+// default with fake UPDI tests.
 const uint8_t kUpdiBitUs = 10;
 
 // Safe pin setup/release for UPDI sessions: GND low, VCC/CLK/RESET inputs
@@ -27,21 +29,23 @@ const uint8_t kUpdiBitUs = 10;
 void updiPinsEnter();
 void updiPinsLeave();
 
-// BREAK pulse(s): single initial BREAK (>=12 low bit times) and the 300-baud
-// style double BREAK with a 100 ms gap used for link recovery.
-void updiSendBreak();
+// BREAK pulse(s): single initial BREAK (16 low bit times at the configured
+// bit time) and the fixed 300-baud style double BREAK with a 100 ms gap used
+// for link recovery.
+void updiSendBreak(Session& s);
 void updiSendDoubleBreak();
 
 // Session init: STCS CTRLB=CCDETDIS, STCS CTRLA=IBDLY, LDCS STATUSA != 0;
 // on error/zero falls back to double BREAK + re-init once.
 uint8_t updiLinkInit(Session& s);
 
-// Raw 8E2 UART byte TX/RX on the single-wire DATA line (open-drain TX).
-void updiSendByte(uint8_t b);
-uint8_t updiReceiveByte(uint8_t& out);
+// Raw 8E2 UART byte TX/RX on the single-wire DATA line (open-drain TX) at
+// Session::xprogUpdiBitUs.
+void updiSendByte(Session& s, uint8_t b);
+uint8_t updiReceiveByte(Session& s, uint8_t& out);
 
-uint8_t updiLdcs(uint8_t reg, uint8_t& value);
-void updiStcs(uint8_t reg, uint8_t value);
+uint8_t updiLdcs(Session& s, uint8_t reg, uint8_t& value);
+void updiStcs(Session& s, uint8_t reg, uint8_t value);
 
 // Write an 8-byte key ("NVMProg ", "NVMErase" or "NVMUs&te"), LSB-first.
 uint8_t updiWriteKey(Session& s, const uint8_t key[8]);

@@ -54,9 +54,10 @@ const uint16_t kSyncFrameMaxUs = 6000;
 const uint8_t kMinBitUs = 4;
 const uint8_t kMaxBitUs = 200;
 const uint8_t kBreakWaitMs = 50;      // bounded wait for 0x33 BREAK/0x55
-const uint16_t kSpmDelayMs = 5;
-const uint16_t kEepromWriteMs = 5;
 const uint16_t kDisableDelayMs = 2;
+// Post-SPM and EEPROM byte-write delays come from Session::dwSpmDelayMs /
+// Session::dwEepromDelayMs (XPRG_PARAM_DW_SPM_DELAY_MS=0x15 and
+// XPRG_PARAM_DW_EEPROM_DELAY_MS=0x16, 0..50 ms, default 5 ms).
 
 // debugWIRE wire command bytes (derived from avrdude pickit5_lut_dw.c).
 const uint8_t kCmdGoMem = 0x20;        // GO in memory/register mode
@@ -456,7 +457,7 @@ uint8_t writeEepromByte(Session& s, uint16_t addr, uint8_t value) {
   if (err != XPRG_ERR_OK) return err;
   err = execInstr(s, instrOut(s.dwEepRegs[2], 27));
   if (err != XPRG_ERR_OK) return err;
-  halDelayMs(kEepromWriteMs);
+  if (s.dwEepromDelayMs) halDelayMs(s.dwEepromDelayMs);
   return XPRG_ERR_OK;
 }
 
@@ -491,7 +492,7 @@ uint8_t writeFlashPage(Session& s, uint32_t address, const uint8_t* data,
   if (err != XPRG_ERR_OK) return err;
   err = execInstrSync(s, kInstrSpm);
   if (err != XPRG_ERR_OK) return err;
-  halDelayMs(kSpmDelayMs);
+  if (s.dwSpmDelayMs) halDelayMs(s.dwSpmDelayMs);
 
   // 2. Fill temporary page buffer: r27 = SPMEN (0x01); per word IN DWDR
   // low/high into r0/r1, out SPMCSR,r27, SPM (0x23), adiw r30,2.
@@ -527,7 +528,7 @@ uint8_t writeFlashPage(Session& s, uint32_t address, const uint8_t* data,
   if (err != XPRG_ERR_OK) return err;
   err = execInstrSync(s, kInstrSpm);
   if (err != XPRG_ERR_OK) return err;
-  halDelayMs(kSpmDelayMs);
+  if (s.dwSpmDelayMs) halDelayMs(s.dwSpmDelayMs);
 
   // 4. Re-enable RWW section: r28 = SPMEN|RWWSRE (0x11), SPM sync.
   {
@@ -539,7 +540,7 @@ uint8_t writeFlashPage(Session& s, uint32_t address, const uint8_t* data,
   if (err != XPRG_ERR_OK) return err;
   err = execInstrSync(s, kInstrSpm);
   if (err != XPRG_ERR_OK) return err;
-  halDelayMs(kSpmDelayMs);
+  if (s.dwSpmDelayMs) halDelayMs(s.dwSpmDelayMs);
   return XPRG_ERR_OK;
 }
 

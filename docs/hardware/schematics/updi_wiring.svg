@@ -97,8 +97,8 @@
 <text x="74" y="925" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">UPDI is open-drain single-wire. For 3.3 V-class parts use a bidirectional level-safe adapter because bare/shield Mega I/O is 5 V; never drive the UPDI</text>
 <text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">line high push-pull.</text>
 <text x="58" y="965" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="965" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">The firmware uses a fixed ~100 kbaud 8E2 UPDI PHY and supports SIB NVM versions 0 and 2-6 (flash/EEPROM/user row/fuses/lockbits, DATA/SIB reads,</text>
-<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">chip/page/EEPROM/user-row erase, software chip-erase-to-enter unlock).</text>
+<text x="74" y="965" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">The firmware uses an 8E2 UPDI PHY defaulting to ~100 kbaud (10 us bit time, selectable 4..100 us via XPRG_PARAM_UPDI_BIT_US 0xE3) and supports SIB NVM</text>
+<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">versions 0 and 2-6 (flash/EEPROM/user row/fuses/lockbits, DATA/SIB reads, chip/page/EEPROM/user-row erase, software chip-erase-to-enter unlock).</text>
 <text x="58" y="1005" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="1005" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">UPDI NVMCTRL has no CRC or APP/BOOT/CONFIG section erase; 12 V HV-UPDI activation is not implemented (XPRG_PARAM_12V_UPDI_ACTIVATION=1 is rejected). A</text>
 <text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">fuse-disabled UPDI part needs a separate external HV-UPDI programmer; never connect 12 V to D42.</text>
