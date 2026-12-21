@@ -70,11 +70,11 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **233 tests, 0 failed**; shield **226 tests, 0
+- **C++ host tests:** bare **242 tests, 0 failed**; shield **235 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`). Bare runs all ISP, TPI,
   PDI, UPDI, JTAG, debugWIRE, XPROG-wrapper and HVSP memory/poll/validation
   suites on its real frontend pin map, plus bare-specific pin/ISP/HVSP and
-  ATtiny15L tests. The UPDI suites add 17 tests per frontend, JTAG adds 10,
+  ATtiny15L tests. The UPDI suites add 17 tests per frontend, JTAG adds 19,
   debugWIRE adds 8 and the PDI USART fast path adds 4 per frontend.
 - **Tools unit tests:** **17 tests, 0 failed** (8 `test_serial_smoke.py` +
   9 `test_xprog_pdi_smoke.py`); there is no dedicated UPDI smoke tool yet.
@@ -88,12 +88,14 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **54,916 B flash / 1,921 B RAM**
-  (limit 57,661 / 2,017; combined baseline after PDI USART fast path/AT89
-  removal, JTAG and debugWIRE engines); bare **36,010 B flash / 658 B RAM**
-  (limit 37,810 / 690; same combined baseline). All baseline updates,
-  including the combined integration baseline, are documented in
-  `BASELINE_HISTORY` in `tools/check_size.py`.
+- **Firmware size/symbol gate:** shield **56,440 B flash / 1,925 B RAM**
+  (limit 57,661 / 2,017; baseline 54,916 / 1,921, +1,524 B flash / +4 B RAM
+  for JTAG half-period/chain/FDBR completeness); bare **37,534 B flash /
+  662 B RAM** (limit 37,810 / 690; baseline 36,010 / 658, same +1,524 B
+  flash / +4 B RAM). Both remain within the existing +5% tolerance, so no
+  baseline update is needed; all earlier baseline updates, including the
+  combined integration baseline, are documented in `BASELINE_HISTORY` in
+  `tools/check_size.py`.
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
 
 ## Coverage map (implemented tests)
@@ -189,8 +191,9 @@ erase/write/program commands exist in the tool).
 - `test_xprog_wrapper.cpp`: SETMODE PDI/JTAG/TPI/UPDI accept, unknown/missing
   mode reject; XPROG framing `[0x50, subcmd, status, data...]`; unknown/
   malformed behavior; shared SET_PARAM exact lengths/values (`FLPAGESIZE`,
-  NVMCMD_ADDRX, JTAG_VARIANT/JTAG_PAGESIZE and legacy id 0x05); runs on both
-  frontends.
+  NVMCMD_ADDRX, JTAG_VARIANT/JTAG_PAGESIZE and legacy id 0x05); additional
+  JTAG chain/page-mode/half-us SET_PARAM validation is covered in the JTAG
+  suites; runs on both frontends.
 - `test_tpi_enter/erase/mem.cpp`: enable sequence/timing/key/identity
   failures/NVMEN timeout/LEAVE; erase pointer/NVMCMD/poll/config-section;
   word write/read, limits, malformed, PHY parity/stop/timeout. Bare tests
@@ -230,15 +233,32 @@ erase/write/program commands exist in the tool).
   errors and CRC failure. All suites run on shield and bare through the
   frontend-agnostic XPROG pin helpers; `fake_updi_target.h` asserts VCC is
   never driven and checks D41/D43 stay unused.
-- **JTAG (`test_jtag_tap_classic.cpp`, `test_jtag_xmega.cpp`, both
-  frontends):** capability/SETMODE/vendor SET_PARAM validation; direct TAP
-  reset/IDCODE/default-IR/IR scan/BYPASS delay/DR scan checks; classic AVR
-  ENTER (AVR_RESET/PROG_ENABLE 0xA370)/LEAVE, bad-IDCODE failure, chip erase,
-  flash 256-byte page load/write/read/verify plus partial slice and
-  non-default 64-byte page, EEPROM page split/write/read, fuse low/high/ext
-  write/read, lock write/read, signature/OSCCAL reads and read-only rejection,
-  bounded busy-forever timeout, malformed/range/write-mode gating with no pin
-  activity, GET_IDCODE, pin/VCC safety; XMEGA JTAG ENTER/LEAVE, IDCODE,
+- **JTAG (`test_jtag_tap_classic.cpp`, `test_jtag_chain.cpp`,
+  `test_jtag_xmega.cpp`, both frontends):** capability/SETMODE/vendor
+  SET_PARAM validation including `JTAG_CHAIN_LEN`/`JTAG_CHAIN_POS` range and
+  pos<len invariant, `JTAG_PAGE_MODE` 1/2 and `JTAG_HALF_US` 1..50 with exact
+  body lengths and no-activity rejection; direct TAP reset/IDCODE/default-IR/
+  IR scan/BYPASS delay/DR scan checks and recorded HAL delay values for 1/2/
+  5/7/50 µs half-periods on classic and XMEGA paths; classic AVR ENTER
+  (AVR_RESET/PROG_ENABLE 0xA370)/LEAVE, bad-IDCODE failure, chip erase,
+  flash page load/write/read/verify in mode 1 (256-byte page, partial slice,
+  non-default 64-byte page) and mode 2 FDBR (one 8-bit scan per byte, low/high
+  Update-DR alternation, 13 TCK cycles between Update-DRs, immediate
+  Capture-DR reads, odd start offsets/unaligned lengths scanning from page
+  base, 0xFF padding of short pages, non-default 64-byte page, busy-forever
+  timeout), EEPROM page split/write/read, fuse low/high/ext write/read, lock
+  write/read, signature/OSCCAL reads and read-only rejection, bounded
+  busy-forever timeout, malformed/range/write-mode gating with no pin
+  activity, GET_IDCODE, pin/VCC safety; multi-device `FakeJtagChain` tests
+  for N=2 and N=3 at every target position verify 32*N reset IDCODE
+  extraction at 32*pos (other devices' non-Atmel IDs ignored and not
+  rejected), 4*N IR scans placing target instruction at 4*pos and BYPASS=0xF
+  elsewhere, W+(N-1) DR scans with target input/output at offset pos for
+  16-bit PROG_ENABLE, 1-bit AVR_RESET and 15-bit PROG_COMMANDS/fuse reads,
+  target-vs-filler IDCODE validation, classic mode-1 streaming and mode-2
+  FDBR flash/fuse access through chains, and XMEGA 9-bit PDICOM frames
+  (ENTER/write/read/CRC, full app page on N=3) through chains with filler
+  BYPASS devices receiving no PDICOM frames; XMEGA JTAG ENTER/LEAVE, IDCODE,
   PDICOM frame/parity/BREAK count, custom `NVMBASE`/`EEPPAGESIZE`, chip and
   page erase, flash/EEPROM/usersig/fuse/lock write+read, CRC byte order,
   malformed/gating with no frames, DELAY retries, excessive DELAY timeout,
@@ -312,13 +332,17 @@ frontends:
   `halPdiUsartRecvByte` (registers/KEY/STS/LDS/ST pointer/LD indirect/
   REPEAT/ST indirect) to exercise the hardware-USART PDI fast path.
 - `test/host/fake_jtag_tap.h` / `fake_xmega_jtag_target.h`: bit-level IEEE
-  1149.1 TAP model (16-state TAP, 4-bit IR, TCK rising sampling, TDO driven
-  on falling edges) plus classic AVR target (IDCODE, PROG_ENABLE 0xA370,
-  15-bit PROG_COMMANDS instructions/polling, flash virtual page load/read,
-  EEPROM/fuse/lock/signature/OSCCAL, busy injection) and XMEGA JTAG target
-  (IDCODE=3, PDICOM=7, 9-bit even-parity frames, BREAK/DELAY/EMPTY, PDI
-  controller instructions, NVM controller/memory/page buffers, busy/delay/
-  drop/key rejection injection).
+  1149.1 TAP model (16-state TAP, 4-bit IR true shift register, TCK rising
+  sampling, TDO driven on falling edges) plus `FakeJtagChain` (series devices
+  in TDO-to-TDI order with per-device TDI/TDO routing and stream/bypass
+  window handling), classic AVR target (IDCODE, PROG_ENABLE 0xA370, 15-bit
+  PROG_COMMANDS instructions/polling, virtual page load/read, FDBR 8-bit
+  page register with Update-DR/Capture-DR alternation, PC tracking, minimum
+  Update-DR cycle-gap observation, EEPROM/fuse/lock/signature/OSCCAL, busy
+  injection) and XMEGA JTAG target (IDCODE=3, PDICOM=7, 9-bit even-parity
+  frames, BREAK/DELAY/EMPTY, PDI controller instructions, NVM controller/
+  memory/page buffers, busy/delay/drop/key rejection injection; usable as a
+  chain member with BYPASS).
 - `test/host/fake_updi_target.h`: virtual-time bit-level UPDI target on
   XPROG DATA (shield pin 3 / bare D42) using pin/time/read observers: open-drain
   8E2 host frame decode, BREAK/double-BREAK detection, target response bit
@@ -360,12 +384,14 @@ frontends:
 ## Out-of-scope / intentionally not tested here
 
 - JTAG, UPDI and debugWIRE are implemented and host-tested only; real-chip
-  hardware validation, level-shifter behavior and fuse-disabled UPDI recovery
-  need manual bench work / external HV equipment (UPDI NVMCTRL has no CRC or
-  section erase command; 12 V HV-UPDI activation needs external hardware).
-  Classic AVR JTAG tests cover the ATmega128-style virtual page register
-  protocol; parts using the newer 8-bit Flash Data Byte Register page sequence
-  (ATmega16U4/32U4-class) use ISP. debugWIRE tests cover the
+  hardware validation (including multi-device chain signal integrity and
+  timing/level-shifter behavior), and fuse-disabled UPDI recovery need manual
+  bench work / external HV equipment (UPDI NVMCTRL has no CRC or section
+  erase command; 12 V HV-UPDI activation needs external hardware). Classic
+  AVR JTAG tests cover both the ATmega128-style virtual page register
+  protocol (`JTAG_PAGE_MODE=1`) and the ATmega16U4/32U4/AT90USB-class 8-bit
+  Flash Data Byte Register protocol (`JTAG_PAGE_MODE=2`), plus multi-device
+  scan chains and runtime `JTAG_HALF_US` timing. debugWIRE tests cover the
   open-drain 8N1 PHY/auto-baud, ENTER/LEAVE, signature/ID, registers, SRAM,
   flash page programming and EEPROM with a bit-level fake target; debugWIRE
   cannot erase or program fuses/lockbits directly (protocol fact).

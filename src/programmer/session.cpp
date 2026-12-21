@@ -63,5 +63,9 @@ void sessionInitDefaults(Session& s) {
   s.xprogJtagVariant = XPRG_JTAG_VARIANT_XMEGA;
   s.jtagActiveVariant = 0;
   s.xprogJtagPageSize = 256;
+  s.xprogJtagPageMode = XPRG_JTAG_PAGE_MODE_VIRTUAL;
+  s.xprogJtagChainLen = 1;
+  s.xprogJtagChainPos = 0;
+  s.xprogJtagHalfUs = 2;
   s.jtagIdcode = 0;
 }

@@ -10,8 +10,14 @@
   device timing). Target VCC is never driven; VCC is forced to input at
   every pin entry.
 
-  TCK idles low; half-period delay 2 us (~250 kHz worst-case bit clock),
-  conservative for classic AVR JTAG (TCK <= target clock/4) and XMEGA.
+  TCK idles low; the half-period delay comes from Session::xprogJtagHalfUs
+  (default 2 us, ~250 kHz; XPRG_PARAM_JTAG_HALF_US 1..50).
+
+  Multi-device scan chains use Session::xprogJtagChainLen (1..16) and
+  xprogJtagChainPos (0 = device closest to TDO whose data shifts out first).
+  Target data is placed/extracted at TDO-offset pos; all other devices are
+  treated as BYPASS (4-bit IR 0xF, 1-bit DR except the post-reset 32-bit
+  IDCODE read where every device is assumed to expose IDCODE).
 */
 
 #pragma once
@@ -26,25 +32,34 @@ void jtagPinsEnter();
 void jtagPinsLeave();
 
 // Hold TMS high for 6 TCK clocks (Test-Logic-Reset) then clock TMS low to
-// Run-Test/Idle. TCK idle low afterwards.
-void jtagTapReset();
+// Run-Test/Idle. TCK idle low afterwards. Clocked to every device in chain.
+void jtagTapReset(Session& s);
 
-// Load the 4-bit instruction register (LSB first) and return to Idle.
-void jtagIrScan(uint8_t ir);
+// Load the 4-bit instruction register (LSB first) and return to Idle. In a
+// chain of N devices, clocks 4*N bits: the target at chainPos gets `ir`;
+// every other device's 4-bit IR slice gets BYPASS (0xF).
+void jtagIrScan(Session& s, uint8_t ir);
 
 // Shift `bits` (1..32) through the currently selected data register, LSB
-// first. Returns the captured TDO value in *out when out is non-null.
-void jtagDrScan(uint32_t in, uint8_t bits, uint32_t* out);
+// first, returning the target's captured TDO value in *out when non-null.
+// In a chain of N devices, clocks bits + (N-1) bits (other devices BYPASS).
+void jtagDrScan(Session& s, uint32_t in, uint8_t bits, uint32_t* out);
 
-// Stream arbitrary-length DR scan (used by classic PROG_PAGELOAD/PAGEREAD).
-// inBits supplies TDI LSB-first; out receives TDO bits after skipping the
-// first outSkipBits clocks (for the classic virtual page-read latency).
-void jtagDrStream(const uint8_t* in, uint32_t totalBits,
+// Stream arbitrary-length target DR scan (used by classic PROG_PAGELOAD/
+// PROG_PAGEREAD). inBits supplies target TDI LSB-first; out receives target
+// TDO bits after skipping the first outSkipBits target bits (for the classic
+// virtual page-read latency). In a chain, total clocks are
+// totalBits + (N-1) with target data at offset chainPos and other devices in
+// BYPASS.
+void jtagDrStream(Session& s, const uint8_t* in, uint32_t totalBits,
                   uint8_t* out, uint32_t outSkipBits);
 
-// Read the default 32-bit IDCODE after TAP reset (no IR load). Both classic
-// AVR and XMEGA select IDCODE as the default instruction after TAP reset.
-uint32_t jtagReadIdcode();
+// Read the target's default 32-bit IDCODE after TAP reset (no IR load).
+// Both classic AVR and XMEGA select IDCODE as the default instruction after
+// TAP reset. In a chain every device is assumed to expose a 32-bit IDCODE;
+// total clocked bits = 32*chainLen and the target's IDCODE is extracted at
+// offset 32*chainPos. Other devices' IDCODE values are ignored.
+uint32_t jtagReadIdcode(Session& s);
 
 // True when an IDCODE has the mandatory LSB=1 and Atmel manufacturer 0x01F.
 bool jtagIdcodeIsAtmel(uint32_t idcode);

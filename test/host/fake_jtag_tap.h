@@ -7,8 +7,15 @@
   rising edge like AVR/XMEGA hardware), and models the classic AVR JTAG
   programming instructions from ATmega128 datasheet Table 130 and avrftdi.c:
   IDCODE, PROG_ENABLE (0xA370), PROG_COMMANDS (15-bit instruction set),
-  PROG_PAGELOAD/PROG_PAGEREAD virtual page registers with 8-bit read latency,
-  AVR_RESET, chip erase, flash/EEPROM/fuse/lock/signature/OSCCAL.
+  PROG_PAGELOAD/PROG_PAGEREAD virtual page registers (default, with 8-bit
+  read latency) or the 8-bit Flash Data Byte Register (FDBR, ATmega16U4/32U4
+  class: one 8-bit DR scan per byte, Update-DR load with low/high
+  alternation, Capture-DR read), AVR_RESET, chip erase,
+  flash/EEPROM/fuse/lock/signature/OSCCAL.
+
+  FakeJtagChain simulates multiple FakeJtagTap devices in series (index 0
+  closest to TDO, last index closest to TDI). Devices in a chain must not be
+  attach()ed individually; call chain.attach() instead.
 */
 
 #pragma once
@@ -24,8 +31,11 @@
 #include "hal/hal.h"
 #include "host_hal.h"
 
+class FakeJtagChain;
+
 class FakeJtagTap {
  public:
+  friend class FakeJtagChain;
   enum State : uint8_t {
     TLR, RTI, SEL_DR, CAP_DR, SHIFT_DR, EXIT1_DR, PAUSE_DR, EXIT2_DR,
     UPDATE_DR, SEL_IR, CAP_IR, SHIFT_IR, EXIT1_IR, PAUSE_IR, EXIT2_IR,
@@ -133,6 +143,15 @@ class FakeJtagTap {
   void onTckRise() {
     const bool tms = drivenLevel(tms_);
     const bool tdi = drivenLevel(tdi_);
+    coreRise(tms, tdi);
+  }
+
+  void onTckFall() { driveTdo(coreFall()); }
+
+  // Device core: one TAP clock edge with explicit TDI/TMS. In a chain,
+  // chainBypassCount_ = chainLen-1 tells stream/bit callbacks to skip the
+  // leading transport bits so each device sees only its own data window.
+  void coreRise(bool tms, bool tdi) {
     const State cur = state_;
     if (cur == CAP_IR) {
       shift_ = 0x1;  // IEEE 1149.1 capture pattern low bits "01"
@@ -143,29 +162,39 @@ class FakeJtagTap {
     if (cur == CAP_DR) {
       input_ = 0;
       bitCount_ = 0;
+      drWidth_ = 0;
       drCapture();
     }
     if (cur == SHIFT_IR) {
-      input_ |= ((uint32_t)(tdi ? 1 : 0) << bitCount_);
-      shift_ >>= 1;
+      // True 4-bit shift register: TDI enters bit3 (LSB shifted first).
+      shift_ = (shift_ >> 1) | ((tdi ? 1u : 0u) << 3);
       bitCount_++;
     }
     if (cur == SHIFT_DR) {
-      if (bitCount_ < 32 && tdi) input_ |= ((uint32_t)1u << bitCount_);
-      drShiftBit(tdi, bitCount_);
-      shift_ >>= 1;
-      if (drWidth_ > 0 && drWidth_ <= 32 && tdi) {
-        shift_ |= ((uint32_t)1u << (drWidth_ - 1));
+      if (bitCount_ >= chainBypassCount_) {
+        drShiftBit(tdi, bitCount_ - chainBypassCount_);
+      }
+      if (drWidth_ > 0 && drWidth_ <= 32) {
+        shift_ >>= 1;
+        if (tdi) shift_ |= ((uint32_t)1u << (drWidth_ - 1));
+      } else {
+        shift_ >>= 1;
       }
       bitCount_++;
     }
     state_ = nextState(cur, tms);
     if (state_ == UPDATE_IR) {
-      ir_ = (uint8_t)(input_ & 0x0F);
+      ir_ = (uint8_t)(shift_ & 0x0F);
       onIrUpdate(ir_);
     }
     if (state_ == UPDATE_DR) {
-      drUpdate(input_, bitCount_);
+      if (drWidth_ > 0 && drWidth_ <= 32) {
+        const uint32_t mask =
+            (drWidth_ >= 32) ? 0xFFFFFFFFu : ((1u << drWidth_) - 1u);
+        drUpdate(shift_ & mask, drWidth_);
+      } else {
+        drUpdate(input_, bitCount_);
+      }
     }
     if (state_ == TLR) {
       ir_ = defaultIr();
@@ -173,11 +202,10 @@ class FakeJtagTap {
     }
   }
 
-  void onTckFall() {
-    bool bit = false;
-    if (state_ == SHIFT_IR) bit = (shift_ & 1u) != 0;
-    else if (state_ == SHIFT_DR) bit = drTdoBit();
-    driveTdo(bit);
+  bool coreFall() {
+    if (state_ == SHIFT_IR) return (shift_ & 1u) != 0;
+    if (state_ == SHIFT_DR) return drTdoBit();
+    return false;
   }
 
   virtual uint8_t defaultIr() const = 0;
@@ -196,6 +224,102 @@ class FakeJtagTap {
   uint32_t input_ = 0;
   uint32_t drWidth_ = 0;
   uint32_t bitCount_ = 0;
+  uint8_t chainBypassCount_ = 0;
+  bool prevTck_ = false;
+  bool vccEverOutput_ = false;
+  int tckEdges_ = 0;
+};
+
+// Multi-device IEEE 1149.1 chain. Devices are added in TDO-to-TDI order:
+// index 0 drives the programmer's TDO pin, index N-1 receives host TDI.
+class FakeJtagChain {
+ public:
+  FakeJtagChain() {
+    tck_ = FakeJtagTap::pinOf(JTAG_PIN_TCK);
+    tms_ = FakeJtagTap::pinOf(JTAG_PIN_TMS);
+    tdi_ = FakeJtagTap::pinOf(JTAG_PIN_TDI);
+    tdo_ = FakeJtagTap::pinOf(JTAG_PIN_TDO);
+    vcc_ = FakeJtagTap::pinOf(JTAG_PIN_VCC);
+  }
+
+  void addDevice(FakeJtagTap* dev) {
+    devices_.push_back(dev);
+    out_.push_back(false);
+  }
+
+  void attach() {
+    const uint8_t bypass = devices_.empty()
+                               ? 0
+                               : (uint8_t)(devices_.size() - 1);
+    for (size_t i = 0; i < devices_.size(); i++) {
+      devices_[i]->chainBypassCount_ = bypass;
+      devices_[i]->prevTck_ = false;
+    }
+    hosthal::setPinObserver(&FakeJtagChain::observerThunk, this);
+  }
+
+  bool vccEverOutput() const { return vccEverOutput_; }
+  int tckRisingEdges() const { return tckEdges_; }
+  size_t deviceCount() const { return devices_.size(); }
+
+ private:
+  static void observerThunk(void* ctx, uint8_t port, bool isDdr,
+                            uint8_t value) {
+    (void)isDdr;
+    (void)value;
+    static_cast<FakeJtagChain*>(ctx)->onAnyWrite(port);
+  }
+
+  void onAnyWrite(uint8_t port) {
+    if (vcc_.mask != 0 && port == vcc_.port &&
+        (hosthal::ddrReg(vcc_.port) & vcc_.mask) != 0) {
+      vccEverOutput_ = true;
+      for (size_t i = 0; i < devices_.size(); i++) {
+        devices_[i]->vccEverOutput_ = true;
+      }
+    }
+    if (port != tck_.port && port != tms_.port &&
+        port != tdi_.port && port != tdo_.port) {
+      return;
+    }
+    const bool tck = FakeJtagTap::drivenLevel(tck_);
+    if (tck && !prevTck_) {
+      tckEdges_++;
+      for (size_t i = 0; i < devices_.size(); i++) {
+        devices_[i]->tckEdges_++;
+      }
+      onTckRise();
+    } else if (!tck && prevTck_) {
+      onTckFall();
+    }
+    prevTck_ = tck;
+  }
+
+  void onTckRise() {
+    if (devices_.empty()) return;
+    const bool tms = FakeJtagTap::drivenLevel(tms_);
+    const bool tdiHost = FakeJtagTap::drivenLevel(tdi_);
+    const std::vector<bool> oldOut = out_;
+    for (size_t i = 0; i < devices_.size(); i++) {
+      const bool tdi = (i + 1 < devices_.size()) ? oldOut[i + 1] : tdiHost;
+      devices_[i]->coreRise(tms, tdi);
+    }
+  }
+
+  void onTckFall() {
+    if (devices_.empty()) return;
+    for (size_t i = 0; i < devices_.size(); i++) {
+      out_[i] = devices_[i]->coreFall();
+    }
+    if (tdo_.mask != 0) {
+      hosthal::driveExternal(tdo_.port, tdo_.mask,
+                             out_[0] ? tdo_.mask : 0);
+    }
+  }
+
+  std::vector<FakeJtagTap*> devices_;
+  std::vector<bool> out_;
+  FakeJtagTap::Pin tck_, tms_, tdi_, tdo_, vcc_;
   bool prevTck_ = false;
   bool vccEverOutput_ = false;
   int tckEdges_ = 0;
@@ -231,6 +355,9 @@ class FakeClassicJtagTarget : public FakeJtagTap {
   void setBusyPolls(int polls) { busyPolls_ = polls; }
   void setBusyForever(bool forever) { busyForever_ = forever; }
   void setPageSize(uint16_t bytes) { pageSize_ = bytes; }
+  // false (default): ATmega128-style virtual page register stream.
+  // true: ATmega16U4/32U4-class 8-bit Flash Data Byte Register page mode.
+  void setFdbrMode(bool on) { fdbr_ = on; }
   void setFlash(uint32_t addr, uint8_t v) {
     if (addr < flash_.size()) flash_[addr] = v;
   }
@@ -276,6 +403,18 @@ class FakeClassicJtagTarget : public FakeJtagTap {
   int drUpdates() const { return drUpdates_; }
   uint8_t lastIr() const { return lastIr_; }
   uint32_t lastProgCommand() const { return lastProg_; }
+  uint8_t pageLoadByteAt(uint16_t i) const {
+    return i < sizeof(pageBuf_) ? pageBuf_[i] : 0xFF;
+  }
+  int fdbrLoadUpdates() const { return fdbrLoadUpdates_; }
+  int fdbrReadUpdates() const { return fdbrReadUpdates_; }
+  int fdbrCaptures() const { return fdbrCaptureCount_; }
+  int fdbrLowUpdates() const { return fdbrLowUpdates_; }
+  int fdbrHighUpdates() const { return fdbrHighUpdates_; }
+  int fdbrBadWidthCount() const { return fdbrBadWidthCount_; }
+  int fdbrMinUpdateGap() const { return fdbrMinUpdateGap_; }
+  uint32_t fdbrLoadWord() const { return fdbrLoadWord_; }
+  uint32_t fdbrReadWord() const { return fdbrReadWord_; }
 
  protected:
   uint8_t defaultIr() const override { return kIrIdcode; }
@@ -289,9 +428,25 @@ class FakeClassicJtagTarget : public FakeJtagTap {
     irUpdates_++;
     lastIr_ = ir;
     ir_ = ir;
-    // Entering PROG_PAGELOAD/PAGEREAD resets the internal stream state.
-    if (ir == kIrProgPageLoad) { pageLoadPos_ = 0; pageLoadByte_ = 0; pageLoadBit_ = 0; }
-    if (ir == kIrProgPageRead) { pageReadLatency_ = 8; pageReadByte_ = 0; pageReadBit_ = 0; }
+    // Entering PROG_PAGELOAD/PAGEREAD resets the internal stream/byte state.
+    if (ir == kIrProgPageLoad) {
+      pageLoadPos_ = 0;
+      pageLoadByte_ = 0;
+      pageLoadBit_ = 0;
+      fdbrLoadWord_ = wordAddr();
+      fdbrLoadLow_ = true;
+      fdbrScanBitCount_ = 0;
+      fdbrLastUpdateEdge_ = -1;
+      fdbrMinUpdateGap_ = -1;
+    }
+    if (ir == kIrProgPageRead) {
+      pageReadLatency_ = 8;
+      pageReadByte_ = 0;
+      pageReadBit_ = 0;
+      fdbrReadWord_ = wordAddr();
+      fdbrReadLow_ = true;
+      fdbrScanBitCount_ = 0;
+    }
   }
 
   void drCapture() override {
@@ -305,12 +460,31 @@ class FakeClassicJtagTarget : public FakeJtagTap {
       case kIrProgCommands:
         shift_ = progResult_ & 0x7FFFu; drWidth_ = 15; break;
       case kIrProgPageLoad:
-        shift_ = 0; drWidth_ = 0; pageLoadByte_ = 0; pageLoadBit_ = 0;
+        if (fdbr_) {
+          shift_ = 0; drWidth_ = 8; fdbrScanBitCount_ = 0;
+        } else {
+          shift_ = 0; drWidth_ = 0; pageLoadByte_ = 0; pageLoadBit_ = 0;
+        }
         break;
       case kIrProgPageRead:
-        shift_ = 0; drWidth_ = 0;
-        pageReadLatency_ = 8; pageReadByte_ = 0; pageReadBit_ = 0;
-        pageReadBase_ = (uint32_t)wordAddr() * 2u;
+        if (fdbr_) {
+          const uint32_t addr =
+              fdbrReadWord_ * 2u + (fdbrReadLow_ ? 0u : 1u);
+          shift_ = addr < flash_.size() ? flash_[addr] : 0xFF;
+          drWidth_ = 8;
+          fdbrCaptureCount_++;
+          fdbrScanBitCount_ = 0;
+          if (fdbrReadLow_) {
+            fdbrReadLow_ = false;
+          } else {
+            fdbrReadLow_ = true;
+            fdbrReadWord_++;  // PC post-increments after reading high byte
+          }
+        } else {
+          shift_ = 0; drWidth_ = 0;
+          pageReadLatency_ = 8; pageReadByte_ = 0; pageReadBit_ = 0;
+          pageReadBase_ = (uint32_t)wordAddr() * 2u;
+        }
         break;
       default:
         shift_ = 0; drWidth_ = 1; break;  // BYPASS
@@ -321,6 +495,10 @@ class FakeClassicJtagTarget : public FakeJtagTap {
     (void)index;
     if (ir_ == kIrProgPageLoad) {
       pageLoadBits_++;
+      if (fdbr_) {
+        fdbrScanBitCount_++;
+        return;
+      }
       if (tdiBit) pageLoadByte_ |= (uint8_t)(1u << pageLoadBit_);
       pageLoadBit_++;
       if (pageLoadBit_ == 8) {
@@ -334,11 +512,13 @@ class FakeClassicJtagTarget : public FakeJtagTap {
       }
     } else if (ir_ == kIrProgPageRead) {
       pageReadBits_++;
+      if (fdbr_) fdbrScanBitCount_++;
     }
   }
 
   bool drTdoBit() override {
     if (ir_ == kIrProgPageRead) {
+      if (fdbr_) return (shift_ & 1u) != 0;
       if (pageReadLatency_ > 0) {
         pageReadLatency_--;
         return false;  // first 8 bits ignored by host
@@ -353,7 +533,9 @@ class FakeClassicJtagTarget : public FakeJtagTap {
       }
       return bit;
     }
-    if (ir_ == kIrProgPageLoad) return false;
+    if (ir_ == kIrProgPageLoad) {
+      return fdbr_ ? ((shift_ & 1u) != 0) : false;
+    }
     return (shift_ & 1u) != 0;
   }
 
@@ -379,10 +561,41 @@ class FakeClassicJtagTarget : public FakeJtagTap {
         break;
       }
       case kIrProgPageLoad:
-        // Update-DR is unused for the virtual page-load chain; bytes were
-        // accumulated in Shift-DR.
+        if (fdbr_) {
+          fdbrLoadUpdates_++;
+          if (width != 8 || fdbrScanBitCount_ != 8) fdbrBadWidthCount_++;
+          fdbrScanBitCount_ = 0;
+          if (fdbrLastUpdateEdge_ >= 0) {
+            const int gap = tckEdges_ - fdbrLastUpdateEdge_;
+            if (fdbrMinUpdateGap_ < 0 || gap < fdbrMinUpdateGap_) {
+              fdbrMinUpdateGap_ = gap;
+            }
+          }
+          fdbrLastUpdateEdge_ = tckEdges_;
+          const uint8_t b = (uint8_t)(input & 0xFFu);
+          if (pageLoadPos_ < (uint16_t)sizeof(pageBuf_)) {
+            pageBuf_[pageLoadPos_] = b;
+          }
+          pageLoadPos_++;
+          pageLoadBytes_++;
+          if (fdbrLoadLow_) {
+            fdbrLoadLow_ = false;
+            fdbrLowUpdates_++;
+          } else {
+            fdbrLoadLow_ = true;
+            fdbrHighUpdates_++;
+            fdbrLoadWord_++;
+          }
+        }
+        // Mode 1: Update-DR is unused for the virtual page-load chain;
+        // bytes were accumulated in Shift-DR.
         break;
       case kIrProgPageRead:
+        if (fdbr_) {
+          fdbrReadUpdates_++;
+          if (width != 8 || fdbrScanBitCount_ != 8) fdbrBadWidthCount_++;
+          fdbrScanBitCount_ = 0;
+        }
         break;
       default:
         break;
@@ -593,6 +806,7 @@ class FakeClassicJtagTarget : public FakeJtagTap {
  private:
   uint32_t idcode_ = (0x9702u << 12) | (0x01Fu << 1) | 1u;
   uint16_t pageSize_ = 256;
+  bool fdbr_ = false;
   int busyPolls_ = 0;
   bool busyForever_ = false;
   int busyLeft_ = 0;
@@ -620,6 +834,21 @@ class FakeClassicJtagTarget : public FakeJtagTap {
   uint32_t pageReadByte_ = 0;
   uint8_t pageReadBit_ = 0;
   std::map<uint16_t, uint8_t> pending_;
+
+  // FDBR (8-bit Flash Data Byte Register) state.
+  uint32_t fdbrLoadWord_ = 0;
+  bool fdbrLoadLow_ = true;
+  uint32_t fdbrReadWord_ = 0;
+  bool fdbrReadLow_ = true;
+  int fdbrScanBitCount_ = 0;
+  int fdbrLoadUpdates_ = 0;
+  int fdbrReadUpdates_ = 0;
+  int fdbrCaptureCount_ = 0;
+  int fdbrLowUpdates_ = 0;
+  int fdbrHighUpdates_ = 0;
+  int fdbrBadWidthCount_ = 0;
+  int fdbrLastUpdateEdge_ = -1;
+  int fdbrMinUpdateGap_ = -1;
 
   uint16_t progResult_ = 0x0200;
   uint16_t lastProg_ = 0;

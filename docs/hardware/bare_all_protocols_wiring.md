@@ -437,7 +437,7 @@ pending.**
 
 | Mega pin | Logical ID | Signal | Direction | Notes |
 |---|---:|---|---|---|
-| D4 | 41 | JTAG_TCK | Mega output | Test clock (idle low, ~250 kHz bit-bang) |
+| D4 | 41 | JTAG_TCK | Mega output | Test clock (idle low; bit-bang half-period `JTAG_HALF_US` 1..50 µs, default 2 µs ≈ 250 kHz) |
 | D5 | 42 | JTAG_TMS | Mega output | Test mode select (idle high; 5+ clocks HIGH = TAP reset) |
 | D6 | 43 | JTAG_TDI | Mega output | Test data in, LSB first |
 | D7 | 44 | JTAG_TDO | Mega input | Test data out sampled at rising TCK |

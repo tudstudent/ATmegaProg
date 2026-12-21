@@ -159,8 +159,14 @@
 // standard STK600 XPROG JTAG target); classic AVR JTAG hosts send 1.
 #define XPRG_PARAM_JTAG_VARIANT             0x09  // 1 byte: 1=classic AVR, 2=XMEGA
 #define XPRG_PARAM_JTAG_PAGESIZE            0x0A  // 2 bytes big-endian classic flash page size
+#define XPRG_PARAM_JTAG_CHAIN_LEN           0x0B  // 1 byte: devices in scan chain 1..16 (default 1)
+#define XPRG_PARAM_JTAG_CHAIN_POS           0x0C  // 1 byte: target position from TDO 0..len-1 (default 0)
+#define XPRG_PARAM_JTAG_PAGE_MODE           0x0D  // 1 byte: 1=virtual page regs, 2=8-bit FDBR
+#define XPRG_PARAM_JTAG_HALF_US             0x0E  // 1 byte: TCK half-period us 1..50 (default 2)
 #define XPRG_JTAG_VARIANT_CLASSIC           1
 #define XPRG_JTAG_VARIANT_XMEGA             2
+#define XPRG_JTAG_PAGE_MODE_VIRTUAL         1  // ATmega128/64/32/16/162-class PROG_PAGE*
+#define XPRG_JTAG_PAGE_MODE_FDBR            2  // ATmega16U4/32U4/AT90USB 8-bit Flash Data Byte Reg
 // debugWIRE vendor configuration parameters (host supplies the classic-AVR
 // register addresses for the target part; see docs/protocol-reference.md).
 #define XPRG_PARAM_DW_DWDR_ADDR             0x10  // 1 byte I/O address of DWDR

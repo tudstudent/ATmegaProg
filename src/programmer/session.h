@@ -69,6 +69,10 @@ struct Session {
   uint8_t xprogJtagVariant;       // default 2 = XMEGA (1 = classic AVR JTAG)
   uint8_t jtagActiveVariant;      // 0 none, 1 classic AVR, 2 XMEGA (JTAG ENTER)
   uint16_t xprogJtagPageSize;     // default 256 (classic AVR flash page bytes)
+  uint8_t xprogJtagPageMode;      // default 1 = virtual page regs, 2 = 8-bit FDBR
+  uint8_t xprogJtagChainLen;      // default 1 (devices in JTAG scan chain, 1..16)
+  uint8_t xprogJtagChainPos;      // default 0 (target position counted from TDO)
+  uint8_t xprogJtagHalfUs;        // default 2 (TCK half-period in us, 1..50)
   uint32_t jtagIdcode;            // last IDCODE read at JTAG ENTER
   /* ---- XPROG/debugWIRE state ---- */
   uint8_t dwBitUs;                // measured debugWIRE bit time (0 = unsynced)

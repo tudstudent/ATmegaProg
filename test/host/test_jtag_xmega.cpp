@@ -251,3 +251,38 @@ TEST_CASE(jtag_xmega_gating_malformed_delay_and_errors) {
   CHECK(!xprogtest::pinDdrBit(JTAG_PIN_TCK));
   CHECK(!noKey.vccEverOutput());
 }
+
+TEST_CASE(jtag_xmega_half_us_param_controls_tap_clocks) {
+  Session s = fresh();
+  FakeXmegaJtagTarget target;
+  setModeJtag(s, 0x80);
+  std::vector<uint8_t> out =
+      testutil::send(s, 0x81, param8Body(XPRG_PARAM_JTAG_HALF_US, 5));
+  xprogtest::expectXprog(out, 0x81, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  CHECK_EQ((int)s.xprogJtagHalfUs, 5);
+  target.attach();
+  hosthal::clearEvents();
+  out = testutil::send(s, 0x82, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
+  xprogtest::expectXprog(out, 0x82, XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
+  CHECK_EQ(s.jtagIdcode, target.idcode());
+  CHECK(!hosthal::delayEvents().empty());
+  for (const hosthal::DelayEvent& d : hosthal::delayEvents()) {
+    CHECK_EQ(d.value, (uint32_t)5);
+  }
+  CHECK_EQ(s.xprogJtagHalfUs, 5);
+  // Vendor IDCODE query while the session is active (no extra TAP clocks).
+  uint32_t id = target.idcode();
+  out = testutil::send(s, 0x83, {CMD_XPROG, XPRG_CMD_JTAG_GET_IDCODE});
+  xprogtest::expectXprog(out, 0x83, XPRG_CMD_JTAG_GET_IDCODE, XPRG_ERR_OK,
+                         {(uint8_t)(id >> 24), (uint8_t)(id >> 16),
+                          (uint8_t)(id >> 8), (uint8_t)id});
+  hosthal::clearEvents();
+  out = testutil::send(s, 0x84, {CMD_XPROG, XPRG_CMD_LEAVE_PROGMODE});
+  xprogtest::expectXprog(out, 0x84, XPRG_CMD_LEAVE_PROGMODE, XPRG_ERR_OK);
+  CHECK(!hosthal::delayEvents().empty());
+  for (const hosthal::DelayEvent& d : hosthal::delayEvents()) {
+    CHECK_EQ(d.value, (uint32_t)5);
+  }
+  CHECK(target.resetCleared());
+  CHECK(!target.vccEverOutput());
+}
