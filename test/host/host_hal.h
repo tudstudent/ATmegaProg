@@ -34,7 +34,8 @@ enum class EventType : uint8_t {
   ClockOutStart,
   ClockOutStop,
   UiCall,
-  PdiUsartBegin
+  PdiUsartBegin,
+  TpiUsartBegin
 };
 
 struct Event {
@@ -150,7 +151,10 @@ int spiEndCount();
 // Last clock rate (Hz) passed to halSpiBeginTransaction(clockHz).
 uint32_t spiBeginTransactionClockHz();
 
-// ---- optional hardware-USART PDI fast path (halPdiUsart*) ----
+// ---- optional hardware-USART XPROG fast paths (PDI and TPI) ----
+// Both fast paths share the ATmega2560 USART3 synchronous 8E2 transport, so
+// the TX/RX hooks and TX log are shared; begin/end/baud are tracked per
+// protocol.
 typedef void (*PdiUsartTxHook)(void* ctx, uint8_t value);
 typedef uint8_t (*PdiUsartRxHook)(void* ctx, uint8_t* value); // 0 OK, 1 timeout, 2 framing error
 void setPdiUsartHooks(PdiUsartTxHook tx, PdiUsartRxHook rx, void* ctx);
@@ -161,6 +165,11 @@ uint32_t pdiUsartBaudHz();
 int pdiUsartEndCount();
 int pdiUsartBeginRxCount();
 const std::vector<uint8_t>& pdiUsartTxLog();
+bool tpiUsartActive();
+int tpiUsartBeginCount();
+// Last baud rate (Hz) passed to halTpiUsartBegin(baudHz).
+uint32_t tpiUsartBaudHz();
+int tpiUsartEndCount();
 
 // ---- clock output (shield Timer2 stand-in) ----
 bool clockOutActive();

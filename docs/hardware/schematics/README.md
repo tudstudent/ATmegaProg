@@ -12,9 +12,10 @@ spare targets only.
 | ISP (STK500v2 / AVR ISP) | [SVG](isp_wiring.svg) · [PNG](isp_wiring.png) · [PDF](isp_wiring.pdf) | Bare D50–D53 + external target VDD; shield IDC06 6-pin header |
 | HVPP (classic AVR high-voltage parallel) | [SVG](hvpp_wiring.svg) · [PNG](hvpp_wiring.png) · [PDF](hvpp_wiring.pdf) | Bare fixed-signal fixture D22–D40 + passive package adapter + external D39/D40 reset driver |
 | HVSP (classic AVR high-voltage serial) | [SVG](hvsp_wiring.svg) · [PNG](hvsp_wiring.png) · [PDF](hvsp_wiring.pdf) | Bare D44–D49/A8 (8-pin profile 12 or 14-pin profile 13) + `HVPP_Reset` driver |
-| TPI (reduced-core tinyAVR, XPROG) | [SVG](tpi_wiring.svg) · [PNG](tpi_wiring.png) · [PDF](tpi_wiring.pdf) | Bare D41/D42/D43; shield XPROG adapter pins 2/3/4/40; external target VDD |
+| TPI (reduced-core tinyAVR, XPROG, default bit-bang) | [SVG](tpi_wiring.svg) · [PNG](tpi_wiring.png) · [PDF](tpi_wiring.pdf) | Bare D41/D42/D43; shield XPROG adapter pins 2/3/4/40; external target VDD |
+| TPI hardware-USART3 fast path (optional, 1 MHz default, baud selectable 50..2000 kHz) | [SVG](tpi_usart_fast_path.svg) · [PNG](tpi_usart_fast_path.png) · [PDF](tpi_usart_fast_path.pdf) | D14/TXD3 + D15/RXD3 via two 220 Ω to TPIDATA, XCK3 (TQFP-100 pin 65) to TPICLK, RESET still on D43 / shield ZIF pin 4; opt-in `XPRG_PARAM_TPI_USART=1`; 5 V target VDD |
 | PDI (XMEGA, default bit-bang) | [SVG](pdi_wiring.svg) · [PNG](pdi_wiring.png) · [PDF](pdi_wiring.pdf) | Bare D41/D42; shield XPROG pins 2/3/40; external 3.3 V XMEGA VCC + mandatory level-safe adapter |
-| PDI hardware-USART3 fast path (optional, 2 MHz default, baud selectable 50..8000 kHz) | [SVG](pdi_usart_fast_path.svg) · [PNG](pdi_usart_fast_path.png) · [PDF](pdi_usart_fast_path.pdf) | D14/TXD3 + D15/RXD3 via two 220 Ω to PDI_DATA, XCK3 (TQFP-100 pin 65) to PDI_CLK; opt-in `XPRG_PARAM_PDI_USART=1`; external 3.3 V + level-safe adapter |
+| PDI hardware-USART3 fast path (optional, 2 MHz default, baud selectable 50..8000 kHz; 8 MHz ATmega2560 max) | [SVG](pdi_usart_fast_path.svg) · [PNG](pdi_usart_fast_path.png) · [PDF](pdi_usart_fast_path.pdf) | D14/TXD3 + D15/RXD3 via two 220 Ω to PDI_DATA, XCK3 (TQFP-100 pin 65) to PDI_CLK; opt-in `XPRG_PARAM_PDI_USART=1`; external 3.3 V + level-safe adapter |
 | UPDI (tinyAVR 0/1/2, megaAVR 0, AVR-Dx, XPROG) | [SVG](updi_wiring.svg) · [PNG](updi_wiring.png) · [PDF](updi_wiring.pdf) | Bare D42 (XPROG DATA) only; shield XPROG pin 3 + GND pin 40; external target VCC + 4.7 kΩ pull-up; level-safe adapter for 3.3 V parts |
 | JTAG (classic AVR + XMEGA, XPROG mode 1) | [SVG](jtag_wiring.svg) · [PNG](jtag_wiring.png) · [PDF](jtag_wiring.pdf) | Bare D4/D5/D6/D7 = TCK/TMS/TDI/TDO; shield logical ZIF pins 5/6/7/8/40; external target VCC; 3.3 V level shifter for XMEGA |
 | debugWIRE (XPROG mode 4) | [SVG](debugwire_wiring.svg) · [PNG](debugwire_wiring.png) · [PDF](debugwire_wiring.pdf) | Bare D2/PE4 (logical 39) or shield IDC06 RESET (logical 41); external target VCC + external 10–20 kΩ pull-up; remove RESET capacitor/external reset source |
@@ -46,7 +47,7 @@ The shared bare HVPP/HVSP reset driver is documented separately in
   bare Mega 2560 pin allocation, HVPP/HVSP package adapter tables and
   protocol wiring tables.
 - [`../xprog_adapter.md`](../xprog_adapter.md) — shield XPROG adapter pin
-  mapping, TPI/PDI/UPDI/debugWIRE safety and PDI USART fast-path details.
+  mapping, TPI/PDI/UPDI/debugWIRE safety and TPI/PDI USART fast-path details.
 - [`../jtag_adapter.md`](../jtag_adapter.md) — JTAG pin maps, classic
   AVR/XMEGA variants and level-safety rules.
 - [`../bare_reset_driver.md`](../bare_reset_driver.md) — all-MOSFET

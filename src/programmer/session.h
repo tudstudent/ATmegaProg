@@ -76,6 +76,8 @@ struct Session {
   uint16_t xprogPdiUsartBaudKhz;  // PDI USART3 sync baud kHz (0xE2, default 2000)
   uint8_t xprogUpdiBitUs;         // UPDI 8E2 bit time us (0xE3, default 10 = ~100 kbaud)
   uint8_t xprogTpiDelayUs;        // TPI bit-bang phase delay us (0xE4, default 1)
+  bool    xprogTpiUsart;          // TPI fast path over ATmega2560 USART3 (0xE5)
+  uint16_t xprogTpiUsartBaudKhz;  // TPI USART3 sync baud kHz (0xE6, default 1000)
   uint8_t xprogJtagVariant;       // default 2 = XMEGA (1 = classic AVR JTAG)
   uint8_t jtagActiveVariant;      // 0 none, 1 classic AVR, 2 XMEGA (JTAG ENTER)
   uint16_t xprogJtagPageSize;     // default 256 (classic AVR flash page bytes)

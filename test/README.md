@@ -7,7 +7,7 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **265** C++ tests in `host_tests_bare` and **258** in
+Current host results: **270** C++ tests in `host_tests_bare` and **263** in
 `host_tests_shield` (0 failed); **31** Python tests in `test/py` (including
 the golden vector suite and XPROG SETMODE simulator checks, 0 skipped); **17**
 tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke; no dedicated UPDI,
@@ -112,6 +112,7 @@ test/
 │   ├── test_pdi_mem.cpp             PDI LDS/repeat reads, page/EEPROM/usersig/fuse/lock writes, 256 limits, malformed
 │   ├── test_pdi_erase_crc.cpp       PDI erase commands/EEPROM page-size sequence, CRC mapping/byte order/errors, NVMBASE
 │   ├── test_pdi_usart.cpp           optional hardware-USART3 PDI fast path, PDI_USART/baud params, byte-level responder
+│   ├── test_tpi_usart.cpp           optional hardware-USART3 TPI fast path, TPI_USART/baud params, byte-level responder
 │   ├── test_xprog_timing_params.cpp PDI_BIT_US/USART baud/UPDI_BIT_US/TPI_DELAY_US/DW delay params: defaults, lengths, ranges, virtual-time effects
 │   ├── updi_test_utils.h            UPDI/XPROG request builders, SET_PARAM/ENTER helpers, read assertion helper
 │   ├── fake_updi_target.h           virtual-time bit-level fake UPDI target on XPROG DATA (8E2/ACK/BREAK/SIB/keys/CS/ASI,
@@ -516,6 +517,15 @@ updated general/device/package/session tests and Python sim tests):**
   12 V UPDI activation returns `XPRG_ERR_ILLEGAL_PARAM`; no pin is ever driven
   12 V. NVM polling is bounded (500 reads/200 ms) and ASI status polls
   bounded (1200 read cap).
+* TPI hardware-USART fast path (`test_tpi_usart.cpp`): vendor XPROG SET_PARAM
+  `TPI_USART (0xE5)` accepts 0 (default bit-bang) / 1 (USART3 sync 8E2
+  master on D14/D15 + XCK3 TQFP pin 65) and rejects other values/lengths;
+  `TPI_USART_BAUD_KHZ (0xE6)` selects 50..2000 kHz (default 1000 kHz) and the
+  configured Hz reaches `halTpiUsartBegin(baudHz)`. Tests cover default and
+  500/1000/2000/50 kHz calls, ENTER / READ_MEM / WRITE_MEM / LEAVE through a
+  byte-level USART TPI responder, XPROG DATA/CLK pins left inputs, timeout
+  cleanup and RX framing/parity/overrun error mapping to FAILED; runs on both
+  frontends.
 * PDI hardware-USART fast path (`test_pdi_usart.cpp`): vendor XPROG SET_PARAM
   `PDI_USART (0xE0)` accepts 0 (default bit-bang) / 1 (USART3 sync 8E2
   master on D14/D15 + XCK3 TQFP pin 65) and rejects other values/lengths;
@@ -959,14 +969,16 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 | `bare_atmega64a` | 38,898 B (was 11,216 B after `fix/hvpp-command-correctness`; updated through bare-all-protocols/HVSP/UPDI/PDI-fast-path/JTAG/debugWIRE to 36,010 B, then timing+JTAG merge to 38,272 B and debugWIRE-full to 38,898 B; see `BASELINE_HISTORY`) | 926 B (607 B after `fix/general-params-and-compat`, 617 B bare-all-protocols, 639 B UPDI, 641 B PDI fast path, 649 B JTAG, 658 B debugWIRE, 669 B timing+JTAG merge, 926 B debugWIRE-full; see `BASELINE_HISTORY`) |
 
 Current sizes after the combined timing-parameter + JTAG + UPDI-emulation +
-debugWIRE-full merge (within the remaining +5% limits over the
+Current sizes after the combined timing-parameter + JTAG + UPDI-emulation +
+debugWIRE-full + TPI-USART merge (within the existing +5% limits over the
 debugWIRE-full baseline documented in `tools/check_size.py`; the UPDI
-geometry/CRC/section-erase emulation adds +1,502 B flash / +24 B RAM):
+geometry/CRC/section-erase emulation adds +1,502 B flash / +24 B RAM and
+the optional TPI USART3 fast path adds +250 B flash / +3 B RAM):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 59,306 B (limit 60,694; baseline 57,804) | 2,213 B (limit 2,298; baseline 2,189) |
-| `bare_atmega64a` | 40,400 B (limit 40,842; baseline 38,898) | 950 B (limit 972; baseline 926) |
+| `shield` | 59,562 B (limit 60,694; baseline 57,804) | 2,216 B (limit 2,298; baseline 2,189) |
+| `bare_atmega64a` | 40,656 B (limit 40,842; baseline 38,898) | 953 B (limit 972; baseline 926) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

@@ -344,7 +344,14 @@ pin numbers for its package.
 Optional 100-330 ohm series resistors on D41/D42/D43 and a 100 nF VCC
 decoupling capacitor are recommended. TPI is bit-banged at ~333 kbps nominal
 by default (1 us HAL phase delays; selectable 1..20 us with
-`XPRG_PARAM_TPI_DELAY_US` 0xE4).
+`XPRG_PARAM_TPI_DELAY_US` 0xE4). An optional ATmega2560 USART3 synchronous
+fast path (`XPRG_PARAM_TPI_USART` 0xE5 = 1, baud `XPRG_PARAM_TPI_USART_BAUD_KHZ`
+0xE6 50..2000 kHz, default 1000 kHz) uses D14/TXD3 + D15/RXD3 through two
+220 ohm resistors to TPIDATA and XCK3 (TQFP-100 pin 65) to TPICLK, while
+TPI RESET stays on D43 and target VDD remains external 5 V; the 2 MHz upper
+bound is the TPI target limit (ATtiny4/5/9/10 DS40002060A Table 17-9). D41
+and D42 stay inputs in fast-path mode; see
+[`xprog_adapter.md`](xprog_adapter.md) for the pin table.
 
 ### PDI XMEGA128 wiring (external 3.3 V, **level shifting required**)
 
@@ -388,6 +395,17 @@ maximum). Never connect Mega D41/D42 directly to an XMEGA.** Use an external
   [`bringup_checklist.md`](bringup_checklist.md)); use
   `python tools/xprog_pdi_smoke.py --port COMx --allow-pdi-read` for a
   read-only PDI ENTER + READ_MEM + LEAVE check.
+
+### Optional hardware-USART TPI fast path (D14/D15 + XCK3, TQFP pin 65)
+
+Same USART3 wiring as the PDI fast path below, with TPI target connections:
+D14 (TXD3) through 220 ohm -> TPIDATA, D15 (RXD3) through 220 ohm -> TPIDATA,
+XCK3 (PJ2, ATmega2560 TQFP-100 pin 65) -> TPICLK, D43 (XPROG RESET) ->
+target RESET, common ground, external target VDD at 5 V (TPI NVM requires
+5 V). Keep the 4.7-10 kohm TPIDATA pull-up to target VDD. Enable with
+`XPRG_PARAM_TPI_USART (0xE5) = 1` before TPI ENTER; default 0 keeps the
+D41/D42/D43 bit-bang wiring. Baud is selectable 50..2000 kHz via
+`XPRG_PARAM_TPI_USART_BAUD_KHZ` (0xE6), default 1 MHz.
 
 ### Optional hardware-USART PDI fast path (D14/D15 + XCK3 TQFP pin 65)
 

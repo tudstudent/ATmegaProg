@@ -78,11 +78,12 @@ void    halClockOutStop(void);
    the target PDI_DATA line, and XCK3 directly to PDI_CLK, with a common
    ground. Target VCC is always supplied externally; 3.3 V XMEGA targets
    require level-safe wiring. */
-void    halPdiUsartBegin(uint32_t baudHz); // pin enable sequence + configure sync 8E2 master at baudHz + >=24 idle clocks
-void    halPdiUsartEnd(void);              // disable USART, tristate TXD/RXD/XCK
-void    halPdiUsartSendByte(uint8_t b);    // transmit one 8E2 frame
-void    halPdiUsartBeginRx(void);          // switch USART to RX (release TXD)
-uint8_t halPdiUsartRecvByte(uint8_t& out); // 0=OK, 1=timeout, 2=framing/parity/overrun error
+void    halPdiUsartBegin(uint32_t baudHz); // PDI enable sequence + configure sync 8E2 master at baudHz + >=24 idle clocks
+void    halTpiUsartBegin(uint32_t baudHz); // TPI: configure sync 8E2 master at baudHz + >=32 idle clocks (no PDI enable sequence)
+void    halPdiUsartEnd(void);              // disable USART, tristate TXD/RXD/XCK (shared by PDI and TPI fast paths)
+void    halPdiUsartSendByte(uint8_t b);    // transmit one 8E2 frame (shared by PDI and TPI fast paths)
+void    halPdiUsartBeginRx(void);          // switch USART to RX (release TXD; shared by PDI and TPI fast paths)
+uint8_t halPdiUsartRecvByte(uint8_t& out); // 0=OK, 1=timeout, 2=framing/parity/overrun error (shared)
 
 #if defined(__AVR__)
 #include "hal_avr.h"
