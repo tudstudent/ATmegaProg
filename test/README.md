@@ -7,14 +7,15 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke,
 read-only XPROG/PDI smoke and debugWIRE GDB stub tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **314** C++ tests in `host_tests_bare`, **308** in
+Current host results: **338** C++ tests in `host_tests_bare`, **332** in
 `host_tests_shield`, and **3** in the focused `host_tests_bare_vcc` build
 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), all 0 failed; **31** Python tests in
 `test/py` (including the golden vector suite and XPROG SETMODE simulator checks,
-0 skipped); **25** tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke +
-8 debugWIRE GDB stub/XPROG client suite; no dedicated UPDI or JTAG smoke helper
-yet); all PlatformIO size/symbol checks pass (see current sizes in
-`docs/test-plan.md` / `docs/architecture.md`).
+0 skipped); **29** tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke +
+8 debugWIRE GDB stub/XPROG client suite + 4 device-table generator/checker
+suite; no dedicated UPDI or JTAG smoke helper yet); all PlatformIO size/symbol
+checks pass (shield 93,468 B flash / 2,350 B RAM; bare 73,854 B flash / 1,043 B
+RAM; see current sizes in `docs/test-plan.md` / `docs/architecture.md`).
 The bare frontend now enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
 JTAG/debugWIRE/XPROG), so the protocol suites run on both frontends.
 (see [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
@@ -37,8 +38,8 @@ are excluded from the host build and replaced by `test/host/host_hal.cpp` and
 
 The wrapper builds the host binaries, runs all C++ test suites, runs the
 Python `unittest` simulator/golden-vector tests (`test/py`) and the tools
-unit tests (`tools`: serial smoke + XPROG/PDI read-only smoke), and runs
-`tools/check_size.py --build`
+unit tests (`tools`: serial smoke + XPROG/PDI read-only smoke + GDB stub +
+device-table checker tests), and runs `tools/check_size.py --build`
 (PlatformIO `pio run -e shield -e bare_atmega64a`, offline via cached deps).
 
 Prerequisites: MinGW `g++` (tested 16.2.0), GNU `make`, Python 3 (stdlib
@@ -52,6 +53,8 @@ make -C test all            # build host_tests_{bare,shield,bare_vcc} + sim_main
 make -C test check          # run all C++ test binaries (or filter: .\test\build\host_tests_bare.exe parser)
 python -m unittest discover -s test/py -p "test_*.py" -v
 python -m unittest discover -s tools -p "test_*.py" -v
+python tools/gen_device_tables.py --check  # generated table matches avrdude sources
+python tools/check_device_tables.py        # table integrity/coverage/source checks
 python tools/serial_smoke.py --self-test   # safe smoke suite over in-memory pseudo firmware
 python tools/xprog_pdi_smoke.py --self-test   # read-only PDI smoke over in-memory pseudo firmware
 python tools/avr_dw_gdbstub.py --self-test    # debugWIRE GDB stub over fake target
@@ -83,6 +86,8 @@ test/
 │   ├── test_parser.cpp       hardened parser spec (275-byte limit, error responses, resync, timeout, fuzz)
 │   ├── test_session_defaults.cpp  Session defaults + type layout invariants
 │   ├── test_device_db.cpp    signature lookup (ATmega64A 1E 96 02, clones, unknown)
+│   ├── test_prog_device_db.cpp   built-in PROGMEM table counts/names, signature+JTAG uniqueness, page powers of two, ranges, known rows, apply override precedence (8 tests)
+│   ├── test_prog_device_auto.cpp per-device auto-config at ENTER for XMEGA PDI/JTAG, UPDI and debugWIRE: zero SET_PARAM, GET_DEVICE, ops/CRC/erase, host overrides, unknown/SIB-mismatch fallback, ATtiny2313/A DWDR probe, EEARH-absent EEPROM (16 tests)
 │   ├── test_package_db.cpp   package profiles, DIP offsets, setupISP/setupHVxP,
 │   │                         SHIELD + BARE pin registers after pin setup
 │   ├── test_frontend_bare.cpp    D22-D40 map, D39/D40 dead-time trace, hooks, D13/PB7 clock-out, no-op optional VCC switch
@@ -182,7 +187,12 @@ ENTER/READ_MEM/LEAVE smoke + `--self-test`; no erase/write commands),
 `test_xprog_pdi_smoke.py` (9 unit tests), `avr_dw_gdbstub.py` (debugWIRE GDB
 RSP stub + XPROG mode-4 debug client + `--self-test`; hardware requires
 `--allow-debug`), `test_avr_dw_gdbstub.py` (8 unit tests),
-`avrdude_preflight.ps1` (read-only `stk500pp` preflight wrapper) and
+`avrdude_preflight.ps1` (read-only `stk500pp` preflight wrapper),
+`gen_device_tables.py` (regenerates `src/targets/prog_device_db.cpp` from
+avrdude primary sources; `--check` verifies up-to-date), `check_device_tables.py`
+(integrity/uniqueness/range/source-consistency gate; currently 38 XMEGA
+rows/50 parts, 131 UPDI rows/140 parts, 54 debugWIRE rows/87 parts),
+`test_device_tables.py` (4 unit tests for the generator/checker) and
 `check_size.py`.
 
 ## How the host build selects the frontend
@@ -197,7 +207,7 @@ test binary / simulator twice:
 
 Common sources compiled into every host binary: `programmer/session.cpp`,
 `protocol/{frame,parser,commands,cmd_general,cmd_xprog,cmd_isp,cmd_hvpp,cmd_hvsp}.cpp`,
-`targets/{device_db,package_db,hvpp,hvsp,isp,bitbang_spi,tpi,pdi,xmega_nvm,updi,updi_nvm,jtag_tap,jtag,classic_jtag}.cpp`,
+`targets/{device_db,prog_device_db,prog_device_apply,package_db,hvpp,hvsp,isp,bitbang_spi,tpi,pdi,xmega_nvm,updi,updi_nvm,jtag_tap,jtag,classic_jtag,debugwire}.cpp`,
 `frontends/frontend_{bare,shield}.cpp` (the non-selected one compiles to an
 empty TU; all protocol handlers/engines are compiled on both frontends, with
 bare-only package profiles 12/13 conditionally included) plus
@@ -390,8 +400,31 @@ pointed at a real COM port via `SerialTransport`.
 
 **XPROG wrapper, TPI/PDI/UPDI/JTAG engines (locked by `test_xprog_wrapper.cpp`,
 `test_tpi_*.cpp`, `test_pdi_*.cpp`, `test_updi_*.cpp`, `test_jtag_*.cpp`,
+`test_prog_device_db.cpp`, `test_prog_device_auto.cpp`,
 updated general/device/package/session tests and Python sim tests):**
 
+* Built-in per-device tables (`targets/prog_device_db.*`, generated;
+`targets/prog_device_apply.*`): XMEGA PDI/JTAG 38 unique signatures / 50
+  avrdude parts (16 JTAG-flagged rows, 12 merged alias pairs), UPDI 131 / 140
+  parts (85 AVR, 47 tinyAVR incl. 9 `*auto`, 8 megaAVR; 9 merged aliases),
+  debugWIRE 54 / 87 parts (25 merged alias groups). At `ENTER_PROGMODE`:
+  PDI reads the signature at `0x01000090` using NVM CMD `READNVM 0x43` +
+  `LDS`; JTAG maps IDCODE part bits 27:12 (revision ignored) to the shared
+  XMEGA table; UPDI uses SIB NVM version (`'0'`/`'2'`/`'3'` -> sig `0x1100`,
+  `'4'`/`'5'`/`'6'` -> `0x1080`) and applies only when table `nvmVer` equals
+  the SIB version; debugWIRE reads `0xF3` and applies table row (probing DWDR
+  `0x1F`/`0x27` for shared-signature ATtiny2313/A, skipping EEARH write when
+  `dwEepRegs[0]==0`, where EEPROM config requires DWDR+EEARL+EECR+EEDR).
+  Table application fills fields not overridden by host `SET_PARAM`
+  (`Session::xprogParamOverrides` bitmask), records
+  `xprogDevKind`/`xprogDevIndex`, clears on LEAVE/failed ENTER, and
+  `XPRG_CMD_GET_DEVICE` (0x11, exact `[0x50,0x11]`) returns
+  `[0x50,0x11,OK,kind,index_be16,name[20]]` (26 bytes; FAILED when no row /
+  inactive). Unknown/SIB-mismatched parts leave selection empty and keep the
+  legacy host-supplied flow. New tests: 8 + 16 per frontend
+  (`test_prog_device_db.cpp`, `test_prog_device_auto.cpp`); tools
+  `check_device_tables.py`/`test_device_tables.py` verify source consistency
+  and `gen_device_tables.py --check`.
 * Shared XPROG state (`Session`): `xprogNvmBase` default `0x010001C0`,
   `xprogEepPageSize` default `32`, `xprogNvmCmdReg` default `0x33`,
   `xprogNvmCsrReg` default `0x32`, `xprogFlashPageSize` default `64`,
@@ -405,6 +438,8 @@ updated general/device/package/session tests and Python sim tests):**
  `dwSpmcsrAddr=0`, `dwEepRegs[4]=0`, `dwRampzAddr=0`, `dwSpmPc=0`, `dwSpmDelayMs=5`,
  `dwEepromDelayMs=5`, `dwEepPageSize=1`, `dwEepMode=0`, `dwEepReadyTimeoutMs=20`,
  `dwPc=0`, `dwHwbp=0`, `dwState=0`, `dwStopCause=0`,
+ `xprogParamOverrides=0`, `xprogDevKind=0`, `xprogDevIndex=0xFFFF`,
+ `dwDwdrAltAddr=0`,
  `xprogPdiBitUs=1`, `xprogPdiUsartBaudKhz=2000`,
  `xprogUpdiBitUs=10`, `xprogTpiDelayUs=1`, `xprogJtagPageMode` default `1`
  (virtual page registers; `2` = FDBR), `xprogJtagChainLen` default `1`,
@@ -564,9 +599,10 @@ many ms and releases it before driving the new RESET level (delay 0 bypasses).
   DATA/SIB, `WRITE_MEM` DATA/flash/EEPROM/userrow/fuse/lock (including
   256-byte chunking for >256-byte flash pages), `ERASE` chip/pages/EEPROM/
   EEPROM page/userrow. Native UPDI NVMCTRL has no CRC or section-erase
-  command, so the firmware emulates them using host-supplied section
-  geometry (`UPDI_{APP,BOOT,FLASH}_{BASE,SIZE}` 0x18..0x1D, body length 7,
-  defaults 0): `ERASE` APP/BOOT validates geometry/page alignment before pin
+  command, so the firmware emulates them using section geometry
+  (`UPDI_{APP,BOOT,FLASH}_{BASE,SIZE}` 0x18..0x1D, body length 7, defaults 0;
+  auto-populated from the per-device table at ENTER for table parts,
+  host-supplied for unknown parts/overrides): `ERASE` APP/BOOT validates geometry/page alignment before pin
   activity, ignores the request address, and performs normal per-version NVM
   page erases in ascending order, stopping on first error; `CONFIG` remains
   FAILED with no activity (no UPDI CONFIG section). `CRC` APP/BOOT/FLASH
@@ -634,7 +670,11 @@ many ms and releases it before driving the new RESET level (delay 0 bypasses).
   active JTAG session, clears programming state/reset and releases pins
   (VCC never driven).
 * debugWIRE (`targets/debugwire.cpp`, selected by `XPRG_MODE_DEBUGWIRE=4`,
-  `STK_PROGMODE_DEBUGWIRE`): dedicated open-drain pin `DEBUGWIRE_PIN_DATA`
+  `STK_PROGMODE_DEBUGWIRE`): ENTER auto-detects the `0xF3` signature and
+  populates `FLPAGESIZE`/DWDR/SPMCSR/EEPROM regs/SPM PC/RAMPZ/EEPROM page+mode
+  from the built-in table (host overrides win; unknown signatures keep
+  host-supplied values; EEARH=0 skips the EEARH write; ATtiny2313/2313A probe
+  DWDR `0x1F`/`0x27`); dedicated open-drain pin `DEBUGWIRE_PIN_DATA`
   (shield IDC06 RESET logical 41 / bare D2/PE4 logical 39), VCC/CLK unused
   inputs (never drive VCC/high), 3 ms BREAK + bounded 0x55 auto-baud
   (4..200 us bit time, 2 attempts), 8N1 TX/RX with collision-on-release and
@@ -1047,18 +1087,16 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| env | baseline flash | baseline RAM |
-|---|---:|---:|
-| `shield` | 71,104 B (`feature/full-stk500-protocol` combined baseline update; see `BASELINE_HISTORY`) | 2,342 B (`feature/full-stk500-protocol` combined baseline update; see `BASELINE_HISTORY`) |
-| `bare_atmega64a` | 51,470 B (`feature/full-stk500-protocol` combined baseline update; see `BASELINE_HISTORY`) | 1,035 B (`feature/full-stk500-protocol` combined baseline update; see `BASELINE_HISTORY`) |
+| `shield` | 93,468 B (`feature/per-device-tables` baseline update; see `BASELINE_HISTORY`) | 2,350 B (`feature/per-device-tables` baseline update; see `BASELINE_HISTORY`) |
+| `bare_atmega64a` | 73,854 B (`feature/per-device-tables` baseline update; see `BASELINE_HISTORY`) | 1,043 B (`feature/per-device-tables` baseline update; see `BASELINE_HISTORY`) |
 
-Current sizes on `feature/full-stk500-protocol` (explicit baseline update
+Current sizes on `feature/per-device-tables` (explicit baseline update
 documented in `tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 71,104 B (limit 74,659; baseline 71,104) | 2,342 B (limit 2,459; baseline 2,342) |
-| `bare_atmega64a` | 51,470 B (limit 54,043; baseline 51,470) | 1,035 B (limit 1,086; baseline 1,035) |
+| `shield` | 93,468 B (limit 98,141; baseline 93,468) | 2,350 B (limit 2,467; baseline 2,350) |
+| `bare_atmega64a` | 73,854 B (limit 77,546; baseline 73,854) | 1,043 B (limit 1,095; baseline 1,043) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

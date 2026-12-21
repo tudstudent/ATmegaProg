@@ -43,11 +43,20 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | STK600 status/board-management emulation | yes — shield VTG_PIN ADC target voltage/connection status, virtual card IDs/periphery/table revisions, validated AREF0/1, CLOCK_CONF mapped to D13/PB7, PARAM_RESET, CHECK_TARGET_CONNECTION, LOAD_RC/EC_ID_TABLE | yes — same protocol emulation with documented deterministic `PARAM_VTARGET` emulation for connection status (no VTG ADC circuit wired on bare) |
 | `PARAM_DISCHARGEDELAY` 510 Ω reset discharge sink (D17/PH0) | yes — external NPN/MOSFET + 510 Ω circuit on D17/PH0, switched for the programmed ms before each TPI RESET level | yes — same D17/PH0 control and external circuit |
 
-UPDI, JTAG and debugWIRE are implemented on both frontends. UPDI is
-host-tested only (hardware bring-up pending); native UPDI NVMCTRL has no
-CRC/section-erase instruction, so CRC and APP/BOOT section erase are
-firmware-emulated over real UPDI reads/page erases with host-supplied geometry
-(0x18..0x1D), and CONFIG erase is not applicable to UPDI (TPI-only). 12 V
+UPDI, JTAG and debugWIRE are implemented on both frontends. All three now have
+built-in PROGMEM per-device tables (shared XMEGA PDI/JTAG table: 38 unique
+signatures / 50 avrdude parts; UPDI: 131 / 140 parts; debugWIRE: 54 / 87
+parts). At `ENTER_PROGMODE` the firmware reads the part identity (PDI
+signature, JTAG IDCODE part number, UPDI SIB NVM version + signature,
+debugWIRE `0xF3` signature), selects the table row and populates the Session
+parameters with zero per-device `SET_PARAM` calls. Explicit host `SET_PARAM`
+values override table fields, and unknown/new parts or UPDI SIB-version
+mismatches keep the legacy host-supplied fallback. `XPRG_CMD_GET_DEVICE`
+(`0x11`) returns the selected row. UPDI is host-tested only (hardware bring-up
+pending); native UPDI NVMCTRL has no CRC/section-erase instruction, so CRC and
+APP/BOOT section erase are firmware-emulated over real UPDI reads/page erases
+using table-populated section geometry (0x18..0x1D; host-supplied for unknown
+parts or overrides), and CONFIG erase is not applicable to UPDI (TPI-only). 12 V
 HV-UPDI activation is implemented via the one-shot
 `XPRG_PARAM_12V_UPDI_ACTIVATION` (0x07) flag and `UPDI_HV_PULSE_US` (0x1E,
 100..1000 us, default 500): shield routes the built-in 12 V switch through the
@@ -382,21 +391,31 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
 - Never connect the original chip; follow
   [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
 - **JTAG** is driven through XPROG mode `1` with a STK500v2/XPROG client:
-  XMEGA uses the default variant `2` and standard `NVMBASE`/`EEPPAGESIZE`
-  commands (PDICOM over the JTAG header); classic AVR sets
+  XMEGA uses the default variant `2` and PDICOM over the JTAG header; its
+  IDCODE part number selects the built-in XMEGA table row and auto-populates
+  `NVMBASE`/`EEPPAGESIZE`/`FLPAGESIZE` (host `SET_PARAM` overrides win;
+  unknown part numbers keep host-supplied values). Classic AVR sets
   `XPRG_PARAM_JTAG_VARIANT=1` and optionally `XPRG_PARAM_JTAG_PAGESIZE`, then
   uses the documented `APPL`/`EEPROM`/`FUSE`/`LOCKBITS`/`FACTORY_CALIBRATION`
   mapping. Wiring and level safety are in
   [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md).
-- **debugWIRE** uses XPROG mode `4` (`XPRG_MODE_DEBUGWIRE`) with host-supplied
-  per-part `DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/`DW_EEPROM_REGS`/`DW_SPM_PC`
-  (plus `DW_RAMPZ_ADDR`, `DW_EEPROM_PAGE_SIZE`, `DW_EEPROM_MODE`,
-  `DW_EEPROM_READY_TIMEOUT_MS`) parameters and the `DW_*` debugger commands
-  0x20–0x2B; the GDB stub is `tools/avr_dw_gdbstub.py`. See
+- **debugWIRE** uses XPROG mode `4` (`XPRG_MODE_DEBUGWIRE`). The `0xF3`
+  signature at ENTER selects the built-in debugWIRE table row and
+  auto-populates `FLPAGESIZE`, `DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/
+  `DW_EEPROM_REGS`/`DW_SPM_PC`/`DW_RAMPZ_ADDR`, `DW_EEPROM_PAGE_SIZE` and
+  `DW_EEPROM_MODE` with zero per-device `SET_PARAM` calls; explicit host
+  values (including `DW_EEPROM_READY_TIMEOUT_MS` and the SPM/EEPROM delays)
+  override table defaults, and unknown parts keep host-supplied values
+  (ATtiny2313 vs ATtiny2313A are disambiguated by probing DWDR `0x1F`/`0x27`).
+  The `DW_*` debugger commands 0x20–0x2B are unchanged; the GDB stub is
+  `tools/avr_dw_gdbstub.py`. See
   [`docs/protocol-reference.md`](docs/protocol-reference.md)
   and the wiring notes in
   [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
   / [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
+- **Test counts:** 338 C++ tests bare / 332 shield / 3 bare VCC switch, 31
+  Python tests, 29 tools tests; firmware sizes shield 93,468 B flash / 2,350 B
+  RAM, bare 73,854 B flash / 1,043 B RAM.
 - **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/JTAG/debugWIRE over the
   serial STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to
   `PGMTYPE_STK500`; `stk500v2_use_xprog()` only enables XPROG for
@@ -433,5 +452,7 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   matrix, stop rules and sign-off
 - `test/` - host C++ tests, simulator, Python client/integration/golden vector
   tests, fake targets; see [`test/README.md`](test/README.md)
-- `tools/` - `check_size.py`, `serial_smoke.py`, `test_serial_smoke.py`,
-  `xprog_pdi_smoke.py`, `test_xprog_pdi_smoke.py`, `avrdude_preflight.ps1`
+- `tools/` - `check_size.py`, `gen_device_tables.py`,
+  `check_device_tables.py`, `test_device_tables.py`, `serial_smoke.py`,
+  `test_serial_smoke.py`, `xprog_pdi_smoke.py`,
+  `test_xprog_pdi_smoke.py`, `avrdude_preflight.ps1`

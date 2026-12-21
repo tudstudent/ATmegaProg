@@ -69,6 +69,14 @@ TEST_CASE(pdi_enter_enable_sequence_pins_and_key) {
   std::vector<uint8_t> expected = {0xC1, 0x59, 0xC2, 0x02, 0xE0};
   expected.insert(expected.end(), key.begin(), key.end());
   expected.push_back(0x80);  // LDCS STATUS
+  // Auto-identity read after NVMEN: STS NVM CMD <- READNVM (0x43) at
+  // 0x010001CA, then three LDS(4,1) reads of the signature row at
+  // 0x01000090..0x01000092 (ATxmega128A1 default fake identity).
+  expected.insert(expected.end(),
+                  {0x4C, 0xCA, 0x01, 0x00, 0x01, 0x43,
+                   0x0C, 0x90, 0x00, 0x00, 0x01,
+                   0x0C, 0x91, 0x00, 0x00, 0x01,
+                   0x0C, 0x92, 0x00, 0x00, 0x01});
   CHECK_BYTES_EQ(target.receivedBytes(), expected);
 
   // Timing events: 100 us DATA-low phase and 20 us DATA-high phase.

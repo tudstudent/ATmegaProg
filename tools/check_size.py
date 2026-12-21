@@ -267,18 +267,36 @@ TOLERANCE_DEFAULT = 0.05
 #     51,470/1,035 (bare); new +5% limits int(71104*1.05)=74659 B flash /
 #     int(2342*1.05)=2459 B RAM (shield), int(51470*1.05)=54043 B flash /
 #     int(1035*1.05)=1086 B RAM (bare). Bare still has no Timer2 symbols.
+#   feature/per-device-tables:       adds the built-in PROGMEM per-device
+#     parameter tables and auto-identity/apply path for XMEGA PDI/JTAG, UPDI
+#     and debugWIRE. Generated tables cover 38 unique XMEGA signatures
+#     (50 avrdude parts), 131 unique UPDI signatures (140 parts) and 54 unique
+#     debugWIRE signatures (87 parts); new targets/prog_device_db.{h,cpp},
+#     targets/prog_device_apply.{h,cpp}, ENTER-time identity reads in
+#     xmega_nvm/jtag/updi_nvm/debugwire, Session override bits + device
+#     selection fields, and XPRG_CMD_GET_DEVICE 0x11. Combined actual sizes:
+#     shield 93,468 B flash / 2,350 B RAM (93,066 text / 402 data / 1,948 bss),
+#     bare 73,854 B flash / 1,043 B RAM (73,784 text / 70 data / 973 bss).
+#     Over the feature/full-stk500-protocol baseline (71,104/2,342 and
+#     51,470/1,035) this is +22,364/+8 shield and +22,384/+8 bare. Explicit
+#     baseline update: baselines set to 93,468/2,350 (shield) and 73,854/1,043
+#     (bare); new +5% limits int(93468*1.05)=98141 B flash /
+#     int(2350*1.05)=2467 B RAM (shield), int(73854*1.05)=77546 B flash /
+#     int(1043*1.05)=1095 B RAM (bare). Bare still has no Timer2 symbols; the
+#     device tables are PROGMEM/const data referenced only through pgm_read_*
+#     and are not the legacy signatureTable symbol.
 ENVS = {
     "shield": {
-        "baseline_flash": 71104,  # feature/full-stk500-protocol combined (see BASELINE_HISTORY)
-        "baseline_ram": 2342,  # feature/full-stk500-protocol combined (see BASELINE_HISTORY)
+        "baseline_flash": 93468,  # feature/per-device-tables (see BASELINE_HISTORY)
+        "baseline_ram": 2350,  # feature/per-device-tables (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 51470,  # feature/full-stk500-protocol combined (see BASELINE_HISTORY)
-        "baseline_ram": 1035,  # feature/full-stk500-protocol combined (see BASELINE_HISTORY)
+        "baseline_flash": 73854,  # feature/per-device-tables (see BASELINE_HISTORY)
+        "baseline_ram": 1043,  # feature/per-device-tables (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [

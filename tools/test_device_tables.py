@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""unittest wrapper for the built-in device table integrity checker."""
+import os
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import gen_device_tables as gen  # noqa: E402
+import check_device_tables as chk  # noqa: E402
+
+
+def _src():
+    return os.environ.get('AVRDUDE_SRC', gen.DEFAULT_AVRDUDE_SRC)
+
+
+class DeviceTableTests(unittest.TestCase):
+    def test_avrdude_source_available(self):
+        src = Path(_src()) / 'avrdude.conf.in'
+        self.assertTrue(src.exists(), 'avrdude.conf.in not found at %s' % src)
+
+    def test_tables_up_to_date_with_avrdude_sources(self):
+        data = gen.build(_src())
+        text = chk.CPP_PATH.read_text(encoding='utf-8')
+        self.assertEqual(text, gen.emit_cpp(data),
+                         'regenerate via python tools/gen_device_tables.py --write')
+
+    def test_integrity_uniqueness_and_source_consistency(self):
+        errors, stats = chk.check_tables(_src())
+        self.assertEqual(errors, [], '\n'.join(errors[:60]))
+        self.assertEqual(stats['xmega_entries'], 38)
+        self.assertEqual(stats['updi_entries'], 131)
+        self.assertEqual(stats['debugwire_entries'], 54)
+        self.assertEqual(stats['xmega_parts'], 50)
+        self.assertEqual(stats['updi_parts'], 140)
+        self.assertEqual(stats['debugwire_parts'], 87)
+
+    def test_conf_spot_values_match_table(self):
+        tables = chk.parse_cpp_tables()
+        parts = gen.parse_conf(Path(_src()) / 'avrdude.conf.in')
+        # XMEGA: 128A1 geometry straight from avrdude.conf.
+        p = next(p for p in parts.values() if p.get('desc') == 'ATxmega128A1')
+        e = next(e for e in tables['xmega'] if e['name'] == 'ATxmega128A1')
+        self.assertEqual(e['nvmBase'], 0x01000000 | int(p['nvm_base'], 0))
+        self.assertEqual(e['flashSize'],
+                         int(p['mem']['flash']['size'], 0))
+        self.assertEqual(e['appSize'],
+                         int(p['mem']['application']['size'], 0))
+        self.assertEqual(e['bootBase'],
+                         int(p['mem']['boot']['offset'], 0))
+        self.assertEqual(e['eepPageSize'],
+                         int(p['mem']['eeprom']['page_size'], 0))
+        # UPDI: ATtiny1624 geometry + SIB NVM version.
+        p = next(p for p in parts.values() if p.get('desc') == 'ATtiny1624')
+        e = next(e for e in tables['updi'] if e['name'] == 'ATtiny1624')
+        self.assertEqual(e['nvmVer'], ord('0'))
+        self.assertEqual(e['flashBase'], int(p['mem']['flash']['offset'], 0))
+        self.assertEqual(e['flashPage'], int(p['mem']['flash']['page_size'], 0))
+        self.assertEqual(e['eepPage'], int(p['mem']['eeprom']['page_size'], 0))
+        self.assertEqual(e['bootSize'], int(p['boot_section_size'], 0))
+        # debugWIRE: ATmega328P flash/page and EEPROM geometry from conf.
+        p = next(p for p in parts.values() if p.get('desc') == 'ATmega328P')
+        e = next(e for e in tables['debugwire'] if e['name'] == 'ATmega328P')
+        self.assertEqual(e['flashPage'], int(p['mem']['flash']['page_size'], 0))
+        self.assertEqual(e['flashSize'], int(p['mem']['flash']['size'], 0))
+        self.assertEqual((e['eearh'], e['eearl'], e['eecr'], e['eedr']),
+                         (0x22, 0x21, 0x1F, 0x20))
+        self.assertEqual(e['dwdr'], 0x31)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

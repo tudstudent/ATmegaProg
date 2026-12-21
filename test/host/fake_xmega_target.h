@@ -36,6 +36,7 @@
 #include "frontends/frontend.h"
 #include "hal/hal.h"
 #include "host_hal.h"
+#include "targets/prog_device_db.h"
 
 class FakeXmegaTarget {
  public:
@@ -55,11 +56,39 @@ class FakeXmegaTarget {
     data_ = pinOf(XPROG_PIN_DATA);
     vcc_ = pinOf(XPROG_PIN_VCC);
     gnd_ = pinOf(XPROG_PIN_GND);
-    for (int i = 0; i < 256; i++) pageBuf_[i] = 0xFF;
+    for (int i = 0; i < 512; i++) pageBuf_[i] = 0xFF;
     crcDat_[0] = 0x34;
     crcDat_[1] = 0x12;
     crcDat_[2] = 0x56;
+    // Default to ATxmega128A1 (1E 97 4C) at the fixed XMEGA signature
+    // memory address so the PDI auto-config path has a known identity.
+    setSignature(0x1E, 0x97, 0x4C);
   }
+
+  void setSignature(uint8_t s0, uint8_t s1, uint8_t s2) {
+    mem_[0x01000090UL] = s0;
+    mem_[0x01000091UL] = s1;
+    mem_[0x01000092UL] = s2;
+  }
+  void applyDevice(const ProgXmegaDevice& d) {
+    setSignature(d.sig[0], d.sig[1], d.sig[2]);
+    nvmBase_ = d.nvmBase;
+    eepPageSize_ = d.eepPageSize;
+    flashPageSize_ = d.flashPageSize;
+    appBase_ = d.appBase;
+    appSize_ = d.appSize ? d.appSize : kRegionSize;
+    bootBase_ = d.bootBase;
+    bootSize_ = d.bootSize ? d.bootSize : kRegionSize;
+    userBase_ = d.userBase;
+    userSize_ = d.userSize ? d.userSize : kRegionSize;
+    fuseBase_ = d.fuseBase;
+    fuseSize_ = d.fuseSize ? d.fuseSize : kRegionSize;
+    lockBase_ = d.lockBase;
+    lockSize_ = d.lockSize ? d.lockSize : kRegionSize;
+    eepBase_ = d.eepBase;
+    eepSize_ = d.eepSize ? d.eepSize : kRegionSize;
+  }
+  void setFlashPageSize(uint16_t size) { flashPageSize_ = size; }
 
   void attach() { hosthal::setPinObserver(&FakeXmegaTarget::observerThunk, this); }
 
@@ -119,6 +148,7 @@ class FakeXmegaTarget {
   int eepromBufferZeroWrites() const { return eepromZeroWrites_; }
   int pageBufferWrites() const { return pageBufWrites_; }
   const std::vector<uint8_t>& nvmCmdLog() const { return nvmCmdLog_; }
+  int readNvmCmdCount() const { return readNvmCmdCount_; }
   uint32_t lastNvmRegAddress() const { return lastNvmRegAddress_; }
 
  private:
@@ -230,7 +260,20 @@ class FakeXmegaTarget {
 
   // Configuration (persists across re-enable; fake memory persists too).
   uint32_t nvmBase_ = kNvmBaseDefault;
+  uint16_t flashPageSize_ = kFlashPageSize;
   uint16_t eepPageSize_ = 32;
+  uint32_t appBase_ = kAppBase;
+  uint32_t appSize_ = kRegionSize;
+  uint32_t bootBase_ = kBootBase;
+  uint32_t bootSize_ = kRegionSize;
+  uint32_t userBase_ = kUsersigBase;
+  uint32_t userSize_ = kRegionSize;
+  uint32_t fuseBase_ = kFuseBase;
+  uint32_t fuseSize_ = kRegionSize;
+  uint32_t lockBase_ = kLockBase;
+  uint32_t lockSize_ = kRegionSize;
+  uint32_t eepBase_ = kEepromBase;
+  uint32_t eepSize_ = kRegionSize;
   bool nvmenAllowed_ = true;
   int resetClearWrites_ = 1;
   bool resetNeverClears_ = false;
@@ -296,7 +339,7 @@ class FakeXmegaTarget {
   uint8_t nvmCmd_ = 0;
   uint8_t ctrla_ = 0;
   uint8_t nvmRegs_[0x40];
-  uint8_t pageBuf_[256];
+  uint8_t pageBuf_[512];
   int busyLeft_ = 0;
   int busyReads_ = 0;
   int nvmStatusReads_ = 0;
@@ -310,6 +353,7 @@ class FakeXmegaTarget {
   int eepromZeroWrites_ = 0;
   int pageBufWrites_ = 0;
   std::vector<uint8_t> nvmCmdLog_;
+  int readNvmCmdCount_ = 0;
   uint32_t lastNvmRegAddress_ = 0;
 };
 
@@ -354,7 +398,7 @@ inline void FakeXmegaTarget::resetRuntimeForEnable() {
   nvmCmd_ = 0;
   ctrla_ = 0;
   std::memset(nvmRegs_, 0, sizeof(nvmRegs_));
-  for (int i = 0; i < 256; i++) pageBuf_[i] = 0xFF;
+  for (int i = 0; i < 512; i++) pageBuf_[i] = 0xFF;
   busyLeft_ = 0;
   busyReads_ = 0;
   nvmStatusReads_ = 0;
@@ -368,6 +412,7 @@ inline void FakeXmegaTarget::resetRuntimeForEnable() {
   eepromZeroWrites_ = 0;
   pageBufWrites_ = 0;
   nvmCmdLog_.clear();
+  readNvmCmdCount_ = 0;
   lastNvmRegAddress_ = 0;
 }
 
@@ -647,10 +692,10 @@ inline void FakeXmegaTarget::writeCs(uint8_t reg, uint8_t value) {
 }
 
 inline uint16_t FakeXmegaTarget::pageSizeAt(uint32_t addr) const {
-  if (addr >= kEepromBase && addr < kEepromBase + kRegionSize) {
+  if (addr >= eepBase_ && addr < eepBase_ + eepSize_) {
     return eepPageSize_ ? eepPageSize_ : 32;
   }
-  return kFlashPageSize;
+  return flashPageSize_;
 }
 
 inline void FakeXmegaTarget::eraseRange(uint32_t base, uint32_t size) {
@@ -677,7 +722,7 @@ inline void FakeXmegaTarget::commitPage(uint32_t addr) {
       mem_[a] = pageBuf_[i];
     }
   }
-  for (int i = 0; i < 256; i++) pageBuf_[i] = 0xFF;
+  for (int i = 0; i < 512; i++) pageBuf_[i] = 0xFF;
 }
 
 inline uint8_t FakeXmegaTarget::readNvmReg(uint8_t reg) {
@@ -705,7 +750,11 @@ inline uint8_t FakeXmegaTarget::readNvmReg(uint8_t reg) {
 inline void FakeXmegaTarget::writeNvmReg(uint8_t reg, uint8_t value) {
   if (reg == NVM_CMD) {
     nvmCmd_ = value;
-    nvmCmdLog_.push_back(value);
+    if (value == NVM_READNVM) {
+      readNvmCmdCount_++;
+    } else {
+      nvmCmdLog_.push_back(value);
+    }
   } else if (reg == NVM_CTRLA) {
     ctrla_ = value;
     if (value & 0x01) triggerCmdExec();
@@ -753,19 +802,19 @@ inline void FakeXmegaTarget::triggerCmdExec() {
   switch (nvmCmd_) {
     case NVM_CHIPERASE:
       mem_.clear();
-      for (int i = 0; i < 256; i++) pageBuf_[i] = 0xFF;
+      for (int i = 0; i < 512; i++) pageBuf_[i] = 0xFF;
       chipEraseCount_++;
       lastEraseCmd_ = nvmCmd_;
       startBusy();
       break;
     case NVM_ERASEFLASHPAGEBUFF:
     case NVM_ERASEEEPROMPAGEBUFF:
-      for (int i = 0; i < 256; i++) pageBuf_[i] = 0xFF;
+      for (int i = 0; i < 512; i++) pageBuf_[i] = 0xFF;
       bufferEraseCount_++;
       startBusy();
       break;
     case NVM_ERASEEEPROM:
-      eraseRange(kEepromBase, kRegionSize);
+      eraseRange(eepBase_, eepSize_);
       eepromEraseCount_++;
       lastEraseCmd_ = nvmCmd_;
       startBusy();
@@ -792,17 +841,17 @@ inline void FakeXmegaTarget::triggerMemoryWrite(uint32_t addr,
       startBusy();
       break;
     case NVM_ERASEAPPSEC:
-      eraseRange(kAppBase, kRegionSize);
+      eraseRange(appBase_, appSize_);
       lastEraseCmd_ = nvmCmd_;
       startBusy();
       break;
     case NVM_ERASEBOOTSEC:
-      eraseRange(kBootBase, kRegionSize);
+      eraseRange(bootBase_, bootSize_);
       lastEraseCmd_ = nvmCmd_;
       startBusy();
       break;
     case NVM_ERASEUSERSIG:
-      eraseRange(kUsersigBase, kRegionSize);
+      eraseRange(userBase_, userSize_);
       lastEraseCmd_ = nvmCmd_;
       startBusy();
       break;

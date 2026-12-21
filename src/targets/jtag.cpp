@@ -15,6 +15,8 @@
 #include "classic_jtag.h"
 #include "xmega_nvm.h"
 #include "jtag.h"
+#include "prog_device_apply.h"
+#include "prog_device_db.h"
 
 namespace {
 
@@ -91,6 +93,7 @@ uint8_t jtagXmegaRecvByte(Session& s, uint8_t& out) {
 
 uint8_t jtagEnter(Session& s) {
   s.jtagActiveVariant = 0;
+  progDbClearSelection(s);
   jtagPinsEnter();
 
   uint32_t idcode = jtagReadIdcode(s);
@@ -134,6 +137,13 @@ uint8_t jtagEnter(Session& s) {
     jtagPinsLeave();
     return err;
   }
+  // Map the validated JTAG IDCODE part number (bits 27:12, ignoring the
+  // 4-bit silicon revision in bits 31:28) to the shared XMEGA table.
+  const uint16_t part = (uint16_t)((idcode >> 12) & 0xFFFFu);
+  uint16_t idx = 0;
+  if (progDbFindXmegaByJtagPart(part, &idx)) {
+    progDbApplyXmega(s, idx);
+  }
   return XPRG_ERR_OK;
 }
 
@@ -146,10 +156,12 @@ uint8_t jtagLeave(Session& s) {
     jtagPinsLeave();
     s.progMode = STK_PROGMODE_NONE;
     s.jtagActiveVariant = 0;
+    progDbClearSelection(s);
     return XPRG_ERR_OK;
   }
   const uint8_t err = xmegaLeave(s);
   s.jtagActiveVariant = 0;
+  progDbClearSelection(s);
   return err;
 }
 

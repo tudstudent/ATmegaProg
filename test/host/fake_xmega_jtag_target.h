@@ -22,6 +22,7 @@
 #include "hal/hal.h"
 #include "host_hal.h"
 #include "fake_jtag_tap.h"
+#include "targets/prog_device_db.h"
 
 class FakeXmegaJtagTarget : public FakeJtagTap {
  public:
@@ -40,7 +41,7 @@ class FakeXmegaJtagTarget : public FakeJtagTap {
   static const uint32_t kNvmBaseDefault = 0x010001C0;
 
   FakeXmegaJtagTarget() {
-    for (int i = 0; i < 256; i++) pageBuf_[i] = 0xFF;
+    for (int i = 0; i < 512; i++) pageBuf_[i] = 0xFF;
     crcDat_[0] = 0x34; crcDat_[1] = 0x12; crcDat_[2] = 0x56;
     hosthal::releaseExternal(tdo_.port);
   }
@@ -50,6 +51,25 @@ class FakeXmegaJtagTarget : public FakeJtagTap {
   uint32_t idcode() const { return idcode_; }
   void setNvmBase(uint32_t v) { nvmBase_ = v; }
   void setEepPageSize(uint16_t v) { eepPageSize_ = v; }
+  void setFlashPageSize(uint16_t v) { flashPageSize_ = v; }
+  void applyDevice(const ProgXmegaDevice& d) {
+    idcode_ = ((uint32_t)d.jtagPart << 12) | (0x01Fu << 1) | 1u;
+    nvmBase_ = d.nvmBase;
+    eepPageSize_ = d.eepPageSize;
+    flashPageSize_ = d.flashPageSize;
+    appBase_ = d.appBase;
+    appSize_ = d.appSize ? d.appSize : kRegionSize;
+    bootBase_ = d.bootBase;
+    bootSize_ = d.bootSize ? d.bootSize : kRegionSize;
+    userBase_ = d.userBase;
+    userSize_ = d.userSize ? d.userSize : kRegionSize;
+    fuseBase_ = d.fuseBase;
+    fuseSize_ = d.fuseSize ? d.fuseSize : kRegionSize;
+    lockBase_ = d.lockBase;
+    lockSize_ = d.lockSize ? d.lockSize : kRegionSize;
+    eepBase_ = d.eepBase;
+    eepSize_ = d.eepSize ? d.eepSize : kRegionSize;
+  }
   void setKeyAllowed(bool allowed) { keyAllowed_ = allowed; }
   void setBusyPolls(int polls) { busyPolls_ = polls; }
   void setBusyForever(bool forever) { busyForever_ = forever; }
@@ -345,10 +365,10 @@ class FakeXmegaJtagTarget : public FakeJtagTap {
   }
 
   uint16_t pageSizeAt(uint32_t addr) const {
-    if (addr >= kEepromBase && addr < kEepromBase + kRegionSize) {
+    if (addr >= eepBase_ && addr < eepBase_ + eepSize_) {
       return eepPageSize_ ? eepPageSize_ : 32;
     }
-    return kFlashPageSize;
+    return flashPageSize_;
   }
   void eraseRange(uint32_t base, uint32_t size) {
     std::map<uint32_t, uint8_t>::iterator it = mem_.lower_bound(base);
@@ -366,7 +386,7 @@ class FakeXmegaJtagTarget : public FakeJtagTap {
       if (pageBuf_[i] == 0xFF) mem_.erase(a);
       else mem_[a] = pageBuf_[i];
     }
-    for (int i = 0; i < 256; i++) pageBuf_[i] = 0xFF;
+    for (int i = 0; i < 512; i++) pageBuf_[i] = 0xFF;
   }
   bool isNvmReg(uint32_t addr, uint8_t& reg) const {
     const uint32_t base = nvmBase_ & ~0x3Fu;
@@ -391,7 +411,8 @@ class FakeXmegaJtagTarget : public FakeJtagTap {
   }
   void writeNvmReg(uint8_t reg, uint8_t value) {
     if (reg == NVM_CMD) {
-      nvmCmd_ = value; lastNvmCmd_ = value; nvmCmdLog_.push_back(value);
+      nvmCmd_ = value; lastNvmCmd_ = value;
+      if (value != NVM_READNVM) nvmCmdLog_.push_back(value);
     } else if (reg == NVM_CTRLA) {
       ctrla_ = value;
       if (value & 0x01) triggerCmdExec();
@@ -424,14 +445,14 @@ class FakeXmegaJtagTarget : public FakeJtagTap {
     switch (nvmCmd_) {
       case NVM_CHIPERASE:
         mem_.clear();
-        for (int i = 0; i < 256; i++) pageBuf_[i] = 0xFF;
+        for (int i = 0; i < 512; i++) pageBuf_[i] = 0xFF;
         chipEraseCount_++; startBusy(); break;
       case NVM_ERASEFLASHPAGEBUFF:
       case NVM_ERASEEEPROMPAGEBUFF:
-        for (int i = 0; i < 256; i++) pageBuf_[i] = 0xFF;
+        for (int i = 0; i < 512; i++) pageBuf_[i] = 0xFF;
         bufferEraseCount_++; startBusy(); break;
       case NVM_ERASEEEPROM:
-        eraseRange(kEepromBase, kRegionSize);
+        eraseRange(eepBase_, eepSize_);
         eepromEraseCount_++; startBusy(); break;
       default:
         startBusy(); break;
@@ -443,11 +464,11 @@ class FakeXmegaJtagTarget : public FakeJtagTap {
       case NVM_WRITELOCK:
         mem_[addr] = value; byteWriteCount_++; startBusy(); break;
       case NVM_ERASEAPPSEC:
-        eraseRange(kAppBase, kRegionSize); startBusy(); break;
+        eraseRange(appBase_, appSize_); startBusy(); break;
       case NVM_ERASEBOOTSEC:
-        eraseRange(kBootBase, kRegionSize); startBusy(); break;
+        eraseRange(bootBase_, bootSize_); startBusy(); break;
       case NVM_ERASEUSERSIG:
-        eraseRange(kUsersigBase, kRegionSize); startBusy(); break;
+        eraseRange(userBase_, userSize_); startBusy(); break;
       case NVM_ERASEAPPSECPAGE:
       case NVM_ERASEBOOTSECPAGE:
       case NVM_ERASEEEPROMPAGE:
@@ -468,7 +489,20 @@ class FakeXmegaJtagTarget : public FakeJtagTap {
 
   uint32_t idcode_ = (0x4C97u << 12) | (0x01Fu << 1) | 1u;
   uint32_t nvmBase_ = kNvmBaseDefault;
+  uint16_t flashPageSize_ = kFlashPageSize;
   uint16_t eepPageSize_ = 32;
+  uint32_t appBase_ = kAppBase;
+  uint32_t appSize_ = kRegionSize;
+  uint32_t bootBase_ = kBootBase;
+  uint32_t bootSize_ = kRegionSize;
+  uint32_t userBase_ = kUsersigBase;
+  uint32_t userSize_ = kRegionSize;
+  uint32_t fuseBase_ = kFuseBase;
+  uint32_t fuseSize_ = kRegionSize;
+  uint32_t lockBase_ = kLockBase;
+  uint32_t lockSize_ = kRegionSize;
+  uint32_t eepBase_ = kEepromBase;
+  uint32_t eepSize_ = kRegionSize;
   bool keyAllowed_ = true;
   int busyPolls_ = 0;
   bool busyForever_ = false;
@@ -510,7 +544,7 @@ class FakeXmegaJtagTarget : public FakeJtagTap {
   uint8_t lastNvmCmd_ = 0;
   uint8_t ctrla_ = 0;
   uint8_t nvmRegs_[0x40];
-  uint8_t pageBuf_[256];
+  uint8_t pageBuf_[512];
   uint8_t crcDat_[3];
   std::map<uint32_t, uint8_t> mem_;
   std::vector<uint8_t> nvmCmdLog_;

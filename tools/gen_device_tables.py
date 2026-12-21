@@ -1,0 +1,790 @@
+#!/usr/bin/env python3
+"""Generate src/targets/prog_device_db.cpp from avrdude primary sources.
+
+Sources (default paths point at the local avrdude checkout; override with
+--avrdude-src or AVRDUDE_SRC):
+  src/avrdude.conf.in       part definitions (signature, nvm_base, family_id,
+                            prog_modes, memory geometries/offsets/page sizes,
+                            boot_section_size)
+  src/avrintel.c            register files per classic AVR part (EEPROM/SPM/
+                            RAMPZ/DWDR I/O addresses)
+  src/pickit5_lut_dw.c      Microchip debugWIRE scripts per part; the
+                            WriteProgmem script's D2 IN/OUT DWDR operand is
+                            the device's DWDR I/O address for parts that do
+                            not expose cpu.dwdr in avrintel.c
+  src/pickit5.c             references debugWIRE signature byte order
+NVM controller (SIB NVM version) mapping for UPDI families is derived from
+Microchip device-pack ATDF NVMCTRL register layouts (Microchip.AVR-Dx_DFP
+2.8.343, AVR-Ex_DFP 2.13.241, AVR-Lx_DFP 1.4.50, AVR-Sx_DFP 1.2.26,
+ATmega_DFP 3.6.299, ATtiny_DFP 3.4.278) and the avrdude serialupdi/updi_nvm
+implementation, cross-checked with Microchip pymcuprog serialupdi mapping.
+"""
+import argparse
+import os
+import re
+import sys
+from pathlib import Path
+
+DEFAULT_AVRDUDE_SRC = r"C:\Users\jschl\dev\avrdude\src"
+
+# ---------------------------------------------------------------------------
+# avrdude.conf parser (inheritance-resolving)
+# ---------------------------------------------------------------------------
+
+def unq(v):
+    v = v.strip()
+    if len(v) >= 2 and v[0] == '"' and v[-1] == '"':
+        return v[1:-1]
+    return v
+
+def parse_conf(path):
+    parts = {}
+    cur = None
+    in_mem = None
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith('#'):
+                continue
+            if line.startswith('part'):
+                m = re.match(r'part(?:\s+parent\s+"([^"]*)")?\s*(?:#\s*(.*))?$', line)
+                if not m:
+                    continue
+                cur = {'parent': m.group(1) if m else None, 'mem': {}, '_order': len(parts)}
+                in_mem = None
+                continue
+            if cur is None:
+                continue
+            if line.startswith('memory "'):
+                m = re.match(r'memory "([^"]+)"', line)
+                in_mem = m.group(1)
+                cur['mem'][in_mem] = {}
+                continue
+            if line == ';':
+                if in_mem is not None:
+                    in_mem = None
+                else:
+                    pid = cur.get('id')
+                    if pid:
+                        parts[unq(pid)] = cur
+                    cur = None
+                continue
+            if in_mem is not None:
+                m = re.match(r'(\w+)\s*=\s*([^;]+);', line)
+                if m:
+                    cur['mem'][in_mem][m.group(1)] = unq(m.group(2))
+                continue
+            m = re.match(r'(\w+)\s*=\s*([^;]+);', line)
+            if m:
+                cur[m.group(1)] = unq(m.group(2))
+
+    def resolve(pid, stack=()):
+        if pid in stack:
+            raise RuntimeError('parent cycle: %s' % (stack + (pid,)))
+        p = parts[pid]
+        if p['parent']:
+            base = resolve(p['parent'], stack + (pid,))
+            out = dict(base)
+            out['mem'] = {k: dict(v) for k, v in base.get('mem', {}).items()}
+            for k, v in p.items():
+                if k == 'mem':
+                    for mk, mv in v.items():
+                        out['mem'].setdefault(mk, {}).update(mv)
+                elif k not in ('parent', '_order'):
+                    out[k] = v
+            out['_order'] = p.get('_order', 0)
+            out['_id'] = pid
+            return out
+        out = {k: (v if k != 'mem' else {mk: dict(mv) for mk, mv in v.items()})
+               for k, v in p.items() if k != 'parent'}
+        out['_id'] = pid
+        return out
+
+    return {pid: resolve(pid) for pid in parts}
+
+def modes(p):
+    return set(re.findall(r'PM_\w+', p.get('prog_modes', '')))
+
+def ival(v, default=None):
+    if v is None:
+        return default
+    try:
+        return int(str(v).strip(), 0)
+    except Exception:
+        return default
+
+def sigval(p):
+    s = p.get('signature')
+    if not s:
+        return None
+    vals = [int(x, 0) for x in s.split()]
+    if len(vals) != 3:
+        return None
+    return tuple(vals)
+
+def mem_val(p, name, key):
+    return ival(p.get('mem', {}).get(name, {}).get(key))
+
+# ---------------------------------------------------------------------------
+# avrintel.c register parser
+# ---------------------------------------------------------------------------
+
+def parse_avrintel(path):
+    with open(path, encoding='utf-8', errors='replace') as f:
+        txt = f.read()
+    dev_rgf = {}
+    lines = txt.splitlines()
+    for i, line in enumerate(lines):
+        m = re.match(r'\s*\{"([^"]+)",\s*\d+,\s*[^,]+,\s*\{0x([0-9A-Fa-f]+),\s*0x([0-9A-Fa-f]+),\s*0x([0-9A-Fa-f]+)\}, // ID', line)
+        if m:
+            blk = '\n'.join(lines[i:i + 6])
+            rm = re.search(r'\d+,\s+(rgftab_\w+|\w+),\s+\d+,\s+UART', blk)
+            dev_rgf[m.group(1)] = rm.group(1) if rm else None
+    rgf = {}
+    for m in re.finditer(r'const Register_file (rgftab_\w+)\[\d+\] = \{(.*?)\n\};', txt, re.S):
+        regs = {}
+        for rm in re.finditer(r'\{"([^"]+)",\s*(0x[0-9a-fA-F]+|\d+),\s*(\d+),\s*([^,]+),', m.group(2)):
+            regs[rm.group(1)] = (int(rm.group(2), 0), int(rm.group(3)))
+        rgf[m.group(1)] = regs
+    return dev_rgf, rgf
+
+# ---------------------------------------------------------------------------
+# pickit5_lut_dw.c debugWIRE DWDR address parser
+# ---------------------------------------------------------------------------
+
+def parse_dw_lut(path):
+    with open(path, encoding='utf-8', errors='replace') as f:
+        txt = f.read()
+    arrays = {}
+    for m in re.finditer(r'const unsigned char (\w+)\[(\d+)\] = \{(.*?)\};', txt, re.S):
+        arrays[m.group(1)] = [int(x, 16) for x in re.findall(r'0x[0-9a-fA-F]+', m.group(3))]
+    wp_dwdr = {}
+    for i in range(20):
+        v = arrays.get('WriteProgmem_dw_%d' % i)
+        if not v:
+            continue
+        for j in range(len(v) - 5):
+            if v[j] == 0xFE and v[j + 1] == 0x0C and v[j + 4] == 0 and v[j + 5] == 0:
+                wp_dwdr[i] = v[j + 2]
+                break
+    script = txt[txt.find('int get_pickit_dw_script'):]
+    desc_dwdr = {}
+    cur_cases = []
+    for line in script.splitlines():
+        mc = re.search(r'case\s+(\d+):\s*/\*\s*(.*?)\s*\*/', line)
+        if mc:
+            cur_cases.append(mc.group(2))
+        ma = re.search(r'scr->WriteProgmem = WriteProgmem_dw_(\d+)', line)
+        if ma:
+            variant = int(ma.group(1))
+            for name in cur_cases:
+                desc_dwdr[name] = wp_dwdr.get(variant)
+            cur_cases = []
+    return desc_dwdr, arrays, txt
+
+# ---------------------------------------------------------------------------
+# UPDI family -> SIB NVM version mapping
+# ---------------------------------------------------------------------------
+# Sources: Microchip ATDF NVMCTRL module/register layouts and avrdude
+# serialupdi NVM drivers:
+#   '0' tinyAVR 0/1/2 and megaAVR 0 (NVMCTRL v0: STATUS +0x02, 16-bit datalink)
+#   '2' AVR-DA/DB/DD (NVMCTRL v2: word-oriented 24-bit, STATUS +0x02)
+#   '3' AVR-EA (page-oriented, CTRLB/INTCTRL+4/STATUS+6, no CTRLC)
+#   '4' AVR-DU (word-oriented 24-bit, STATUS +0x06)
+#   '5' AVR-EB / AVR-LA (page-oriented 24-bit, STATUS +0x06, CTRLC +0x02)
+#   '6' AVR-SD (NVMCTRL FS v1 layout: STATUS +0x07, DATA 4 bytes, FLWR 0x02)
+UPDI_FAMILY_BLOCKS = {
+    '.avr8x': ('0', 'AVR'),
+    '.avr8x_tiny': ('0', 'tinyAVR'),
+    '.avr8x_mega': ('0', 'megaAVR'),
+    '.avr-da-db': ('2', 'AVR'),
+    '.avr-dd-du': ('2', 'AVR'),   # DD -> 2; DU overridden below
+    '.avr-ex': ('3', 'AVR'),      # EA -> 3; EB overridden below
+    '.avr-lx': ('5', 'AVR'),
+    '.avr-sx': ('6', 'AVR'),
+}
+
+def updi_version_for(part):
+    pid = part.get('_id', '')
+    desc = part.get('desc', '')
+    # Walk parent chain using ids; we store _id only on resolved part, so use
+    # desc/id naming which is stable in avrdude.conf.
+    if pid.startswith('16du') or pid.startswith('32du') or pid.startswith('64du'):
+        return '4', 'AVR'
+    if pid.startswith('16ea') or pid.startswith('32ea') or pid.startswith('64ea') or pid.startswith('8ea'):
+        return '3', 'AVR'
+    if pid.startswith('16eb') or pid.startswith('32eb'):
+        return '5', 'AVR'
+    if pid.startswith('16la') or pid.startswith('32la'):
+        return '5', 'AVR'
+    if pid.startswith('32sd'):
+        return '6', 'AVR'
+    if part.get('family_id', '').strip() == 'tinyAVR':
+        return '0', 'tinyAVR'
+    if part.get('family_id', '').strip() == 'megaAVR':
+        return '0', 'megaAVR'
+    # DA/DB/DD and anything else under .avr-da-db / .avr-dd-du
+    return '2', 'AVR'
+
+# ---------------------------------------------------------------------------
+# Extraction
+# ---------------------------------------------------------------------------
+
+XMEGA_FIELDS = [
+    'flash', 'application', 'boot', 'eeprom', 'usersig', 'fuses', 'lock',
+    'prodsig', 'calibration', 'signature',
+]
+
+def geom(p, name):
+    return (mem_val(p, name, 'offset') or 0,
+            mem_val(p, name, 'size') or 0,
+            mem_val(p, name, 'page_size') or 0)
+
+def extract_xmega(parts):
+    out = []
+    for pid, p in parts.items():
+        if 'PM_PDI' not in modes(p):
+            continue
+        sig = sigval(p)
+        if not sig or pid.startswith('.'):
+            continue
+        desc = p.get('desc', '')
+        if not desc.startswith('ATxmega'):
+            continue
+        nvm_base = ival(p.get('nvm_base'))
+        if nvm_base is None:
+            raise RuntimeError('missing nvm_base for ' + desc)
+        entry = {
+            'name': desc,
+            'aliases': [desc],
+            'sig': sig,
+            'flags': 1 | (2 if 'PM_XMEGAJTAG' in modes(p) else 0),
+            'jtag_part': ((sig[2] << 8) | sig[1]),
+            'nvm_base': 0x01000000 | nvm_base,
+        }
+        for loc, f in [('flash', 'flash'), ('application', 'app'),
+                       ('boot', 'boot'), ('eeprom', 'eep'),
+                       ('usersig', 'user'), ('fuses', 'fuse'),
+                       ('lock', 'lock'), ('prodsig', 'prodsig'),
+                       ('calibration', 'calib'), ('signature', 'sigmem')]:
+            base, size, page = geom(p, loc)
+            entry[f + '_base'] = base
+            entry[f + '_size'] = size
+            entry[f + '_page'] = page
+        if entry['eep_page'] == 0:
+            raise RuntimeError('missing eeprom page for ' + desc)
+        out.append(entry)
+    return out
+
+def extract_updi(parts):
+    out = []
+    for pid, p in parts.items():
+        if 'PM_UPDI' not in modes(p):
+            continue
+        sig = sigval(p)
+        if not sig or pid.startswith('.'):
+            continue
+        desc = p.get('desc', '')
+        nvm_base = ival(p.get('nvm_base'))
+        if nvm_base is None:
+            raise RuntimeError('missing nvm_base for ' + desc)
+        ver, fam = updi_version_for(p)
+        fl_b, fl_s, fl_p = geom(p, 'flash')
+        ee_b, ee_s, ee_p = geom(p, 'eeprom')
+        ur_b, ur_s, ur_p = geom(p, 'userrow')
+        # avrdude.conf omits page_size on byte-granular EEPROM/userrow
+        # memories (e.g. AVR-Dx EEPROM); Microchip ATDF/pymcuprog define
+        # those as 1-byte pages.
+        if ee_s and not ee_p:
+            ee_p = 1
+        if ur_s and not ur_p:
+            ur_p = 1
+        fu_b, fu_s, _ = geom(p, 'fuses')
+        lo_b, lo_s, _ = geom(p, 'lock')
+        sg_b, sg_s, _ = geom(p, 'signature')
+        boot_section = ival(p.get('boot_section_size'), 0)
+        if boot_section > fl_s:
+            boot_section = 0
+        app_s = fl_s - boot_section
+        entry = {
+            'name': desc,
+            'aliases': [desc],
+            'sig': sig,
+            'family': fam,
+            'nvm_ver': ver,
+            'hvupdi': ival(p.get('hvupdi_variant'), 0),
+            'nvm_base': nvm_base,
+            'flash_base': fl_b, 'flash_size': fl_s, 'flash_page': fl_p,
+            'app_base': fl_b, 'app_size': app_s,
+            'boot_base': fl_b + app_s, 'boot_size': boot_section,
+            'eep_base': ee_b, 'eep_size': ee_s, 'eep_page': ee_p,
+            'user_base': ur_b, 'user_size': ur_s, 'user_page': ur_p,
+            'fuse_base': fu_b, 'fuse_size': fu_s,
+            'lock_base': lo_b, 'lock_size': lo_s,
+            'sig_base': sg_b, 'sig_size': sg_s,
+        }
+        out.append(entry)
+    return out
+
+def debugwire_regs(parts, dev_rgf, rgf, desc_dwdr, aliases):
+    desc_to_info = {}
+    for pid, p in parts.items():
+        if 'PM_debugWIRE' not in modes(p):
+            continue
+        sig = sigval(p)
+        if not sig or pid.startswith('.'):
+            continue
+        desc = p.get('desc', '')
+        # register data: direct or alias target
+        regs = {}
+        target = aliases.get(desc, desc)
+        if target in dev_rgf and dev_rgf[target] in rgf:
+            regs = rgf[dev_rgf[target]]
+        # if missing reg table, try base alias chain
+        if not regs and desc in dev_rgf and dev_rgf[desc] in rgf:
+            regs = rgf[dev_rgf[desc]]
+        def g(*names):
+            for n in names:
+                if n in regs:
+                    return regs[n]
+            return None
+        dw = g('cpu.dwdr')
+        spm = g('cpu.spmcsr', 'boot_load.spmcsr', 'spm.spmcsr')
+        eear = g('eeprom.eear')
+        eearl = g('eeprom.eearl')
+        eearh = g('eeprom.eearh')
+        eecr = g('eeprom.eecr')
+        eedr = g('eeprom.eedr')
+        rampz = g('cpu.rampz')
+        dwdr = dw[0] if dw else desc_dwdr.get(desc)
+        if dwdr is None:
+            dwdr = desc_dwdr.get(target)
+        if dwdr is None:
+            raise RuntimeError('no DWDR address for %s (target %s)' % (desc, target))
+        eearh_addr = 0
+        eearl_addr = None
+        if eear:
+            eearl_addr = eear[0]
+            if eear[1] >= 2:
+                eearh_addr = eear[0] + 1
+        if eearl:
+            eearl_addr = eearl[0]
+        if eearh:
+            eearh_addr = eearh[0]
+        if eearl_addr is None:
+            raise RuntimeError('no EEAR for ' + desc)
+        if not (spm and eecr and eedr):
+            raise RuntimeError('missing reg for %s: spm=%s eecr=%s eedr=%s' % (desc, spm, eecr, eedr))
+        fl_s = mem_val(p, 'flash', 'size')
+        fl_p = mem_val(p, 'flash', 'page_size')
+        ee_s = mem_val(p, 'eeprom', 'size')
+        ee_p = mem_val(p, 'eeprom', 'page_size') or 1
+        if not fl_s or not fl_p:
+            raise RuntimeError('missing flash geometry for ' + desc)
+        spm_pc = ((fl_s // 2) - (fl_p // 2)) & 0xFFFF
+        # RAMPZ only meaningful/needed for >64 KiB flash (all current debugWIRE
+        # parts are <= 64 KiB, but keep the table field general).
+        rampz_addr = rampz[0] if (rampz and fl_s > 0x10000) else 0
+        entry = {
+            'name': desc,
+            'aliases': [desc],
+            'sig': sig,
+            'flash_page': fl_p,
+            'flash_size': fl_s,
+            'eep_size': ee_s,
+            'eep_page': ee_p,
+            'dwdr': dwdr,
+            'spmcsr': spm[0],
+            'eearh': eearh_addr,
+            'eearl': eearl_addr,
+            'eecr': eecr[0],
+            'eedr': eedr[0],
+            'rampz': rampz_addr,
+            'spm_pc': spm_pc,
+            'eep_mode': 0,
+        }
+        desc_to_info[desc] = entry
+    return desc_to_info
+
+# parts not present in pickit5_lut_dw.c / avrintel.c under their own name
+# ATA66xx/ATA5505/ATA664251 are automotive AVR + LIN combos with the same
+# AVR die/signature as the listed base part; LGT8F clones share the Atmel
+# signature and register map; AT90PWM2 shares the AT90PWM3 datasheet/register
+# map (same signature); ATmega32HVE2 uses the ATmega64HVE2 HVE2 register map.
+DEBUGWIRE_ALIASES = {
+    'ATA6612C': 'ATmega88', 'ATA6613C': 'ATmega168',
+    'ATA6614Q': 'ATmega328P', 'ATA6616C': 'ATtiny87',
+    'ATA6617C': 'ATtiny167', 'ATA5505': 'ATtiny167',
+    'ATA664251': 'ATtiny167',
+    'LGT8F168P': 'ATmega168P', 'LGT8F328P': 'ATmega328P',
+    'LGT8F88P': 'ATmega88P',
+    'AT90PWM2': 'AT90PWM3',
+    'ATmega32HVE2': 'ATmega64HVE2',
+    'ATmega16HVBrevB': 'ATmega16HVB',
+    'ATmega32HVBrevB': 'ATmega32HVB',
+    'ATtiny13A': 'ATtiny13', 'ATtiny2313A': 'ATtiny2313',
+    'ATtiny24A': 'ATtiny24', 'ATtiny44A': 'ATtiny44',
+    'ATtiny84A': 'ATtiny84', 'ATtiny261A': 'ATtiny261',
+    'ATtiny461A': 'ATtiny461', 'ATtiny861A': 'ATtiny861',
+    'ATtiny1634R': 'ATtiny1634', 'ATtiny828R': 'ATtiny828',
+    'ATmegaS64M1': 'ATmega64M1',
+    # blank 2313A/2313 (non-A) differ only in DWDR address (0x27 vs 0x1F);
+    # both signatures are identical (handled as alt DWDR below).
+}
+
+def merge_entries(entries, kind, key_fields):
+    """Deduplicate by signature; merge identical/compatible profiles.
+
+    Returns (unique_entries, alias_groups). Conflicting offsets/bases raise;
+    for sizes/pages take the smaller (conservative) value and record an
+    ambiguity note; flags OR together; names collect aliases.
+    """
+    groups = {}
+    for e in entries:
+        groups.setdefault(tuple(e['sig']), []).append(e)
+    out = []
+    ambiguity_notes = []
+    for sig, es in sorted(groups.items(), key=lambda kv: kv[1][0]['name']):
+        base = dict(es[0])
+        base['aliases'] = [x['name'] for x in es]
+        for other in es[1:]:
+            for k in base:
+                if k in ('name', 'aliases'):
+                    continue
+                a, b = base[k], other[k]
+                if a == b:
+                    continue
+                if k in ('flash_base', 'app_base', 'boot_base', 'eep_base',
+                         'user_base', 'fuse_base', 'lock_base', 'prodsig_base',
+                         'calib_base', 'sigmem_base', 'nvm_base'):
+                    raise RuntimeError('conflicting %s for %s: %s vs %s' %
+                                       (k, base['name'], a, b))
+                if k in ('flash_size', 'app_size', 'boot_size', 'eep_size',
+                         'user_size', 'fuse_size', 'lock_size', 'prodsig_size',
+                         'calib_size', 'sigmem_size'):
+                    base[k] = min(a, b)
+                    ambiguity_notes.append((kind, sig, k, a, b, base[k]))
+                elif k in ('flash_page', 'app_page', 'boot_page', 'eep_page',
+                           'user_page', 'prodsig_page'):
+                    vals = [v for v in (a, b) if v]
+                    base[k] = min(vals) if vals else 0
+                    ambiguity_notes.append((kind, sig, k, a, b, base[k]))
+                elif k == 'flags':
+                    base[k] = a | b
+                elif k == 'eearh' and (a == 0 or b == 0) and base.get('eep_size', 0) <= 256:
+                    # One source omits EEARH for <=256-byte EEPROM parts;
+                    # skipping the high-byte write is safe for both.
+                    base[k] = 0
+                    ambiguity_notes.append((kind, sig, k, a, b, base[k]))
+                elif k == 'dwdr':
+                    # handled specially by caller for ATtiny2313 pair
+                    ambiguity_notes.append((kind, sig, k, a, b, a))
+                else:
+                    raise RuntimeError('conflicting %s for %s: %s vs %s' %
+                                       (k, base['name'], a, b))
+        out.append(base)
+    return out, ambiguity_notes
+
+def build(avrdude_src):
+    src = Path(avrdude_src)
+    parts = parse_conf(src / 'avrdude.conf.in')
+    dev_rgf, rgf = parse_avrintel(src / 'avrintel.c')
+    desc_dwdr, dw_arrays, dw_txt = parse_dw_lut(src / 'pickit5_lut_dw.c')
+
+    # DebugWIRE entries
+    dw_map = debugwire_regs(parts, dev_rgf, rgf, desc_dwdr, DEBUGWIRE_ALIASES)
+    # apply aliases for missing descriptions
+    for desc, tgt in DEBUGWIRE_ALIASES.items():
+        if desc in dw_map:
+            continue
+        # find parts entry by desc, construct from target then override name/sig/geometry
+        p = next((p for p in parts.values() if p.get('desc') == desc and 'PM_debugWIRE' in modes(p)), None)
+        if not p:
+            continue
+        if tgt not in dw_map:
+            raise RuntimeError('alias target %s missing for %s' % (tgt, desc))
+        e = dict(dw_map[tgt])
+        e['name'] = desc
+        e['aliases'] = [desc]
+        sig = sigval(p)
+        if sig:
+            e['sig'] = sig
+        # per-part flash/eeprom geometry
+        fl_s = mem_val(p, 'flash', 'size')
+        fl_p = mem_val(p, 'flash', 'page_size')
+        ee_s = mem_val(p, 'eeprom', 'size')
+        ee_p = mem_val(p, 'eeprom', 'page_size') or 1
+        if fl_s and fl_p:
+            e['flash_size'] = fl_s
+            e['flash_page'] = fl_p
+            e['spm_pc'] = ((fl_s // 2) - (fl_p // 2)) & 0xFFFF
+        if ee_s:
+            e['eep_size'] = ee_s
+            e['eep_page'] = ee_p
+        dw_map[desc] = e
+    # collect in avrdude.conf order
+    dw_entries = []
+    for pid, p in sorted(parts.items(), key=lambda kv: kv[1].get('_order', 0)):
+        if 'PM_debugWIRE' not in modes(p) or pid.startswith('.'):
+            continue
+        sig = sigval(p)
+        if not sig:
+            continue
+        desc = p.get('desc', '')
+        if desc not in dw_map:
+            raise RuntimeError('missing debugWIRE data for ' + desc)
+        dw_entries.append(dict(dw_map[desc]))
+
+    # Special-case the ATtiny2313 / ATtiny2313A signature collision:
+    # avrdude scripts place DWDR at 0x1F (ATtiny2313) vs 0x27 (ATtiny2313A).
+    # Store primary 0x1F and alternate 0x27 so firmware can probe both.
+    for e in dw_entries:
+        e.setdefault('dwdr_alt', 0)
+    groups = {}
+    for e in dw_entries:
+        groups.setdefault(tuple(e['sig']), []).append(e)
+    for sig, es in groups.items():
+        if sig == (0x1e, 0x91, 0x0a) and len(es) >= 2:
+            addrs = sorted(set(x['dwdr'] for x in es))
+            if addrs == [0x1f, 0x27]:
+                es[0]['dwdr'] = 0x1f
+                es[0]['dwdr_alt'] = 0x27
+                es[0]['flags'] = 1  # ambiguous DWDR probe
+                for x in es[1:]:
+                    x['dwdr'] = 0x1f
+                    x['dwdr_alt'] = 0x27
+                    x['flags'] = 1
+    dw_unique, dw_notes = merge_entries(dw_entries, 'debugWIRE', None)
+    # merge_entries currently treats dwdr conflict: for 2313 pair, values made
+    # identical above, so no conflict.
+
+    xmega_unique, xmega_notes = merge_entries(extract_xmega(parts), 'XMEGA', None)
+    upd_unique, upd_notes = merge_entries(extract_updi(parts), 'UPDI', None)
+    return {
+        'xmega': xmega_unique,
+        'updi': upd_unique,
+        'debugwire': dw_unique,
+        'notes': xmega_notes + upd_notes + dw_notes,
+    }
+
+def cstr(s):
+    return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+def u32(v):
+    return '0x%08Xu' % (v & 0xFFFFFFFF)
+
+def u16(v):
+    return '0x%04Xu' % (v & 0xFFFF)
+
+def u8(v):
+    return '0x%02Xu' % (v & 0xFF)
+
+def emit_cpp(data):
+    L = []
+    L.append('/*')
+    L.append('  prog_device_db.cpp')
+    L.append('  part of ATmegaProg-fixture')
+    L.append('')
+    L.append('  AUTO-GENERATED by tools/gen_device_tables.py from avrdude sources:')
+    L.append('    src/avrdude.conf.in, src/avrintel.c, src/pickit5_lut_dw.c')
+    L.append('  Do not edit by hand; regenerate with:')
+    L.append('    python tools/gen_device_tables.py --write')
+    L.append('  The table entries are in PROGMEM; see prog_device_db.h for the')
+    L.append('  public lookup/getters and prog_device_apply.* for session binding.')
+    L.append('*/')
+    L.append('')
+    L.append('#include "../config.h"')
+    L.append('#include "../hal/pgm_compat.h"')
+    L.append('#include "prog_device_db.h"')
+    L.append('')
+    L.append('const ProgXmegaDevice kXmegaDevices[] PROGMEM = {')
+    for e in data['xmega']:
+        if len(e['name']) > 19:
+            raise RuntimeError('name too long: ' + e['name'])
+        L.append('  {')
+        L.append('    %s, {%s, %s, %s}, %s, %s,' % (
+            cstr(e['name']), u8(e['sig'][0]), u8(e['sig'][1]), u8(e['sig'][2]),
+            u8(e['flags']), u16(e['jtag_part'])))
+        L.append('    %s, %s, %s,' % (u32(e['nvm_base']), u16(e['eep_page']),
+                                      u16(e['flash_page'])))
+        L.append('    %s, %s, %s, %s, %s,' % (
+            u32(e['flash_base']), u32(e['flash_size']),
+            u32(e['app_base']), u32(e['app_size']), u16(e['app_page'])))
+        L.append('    %s, %s, %s,' % (
+            u32(e['boot_base']), u32(e['boot_size']), u16(e['boot_page'])))
+        L.append('    %s, %s, %s,' % (
+            u32(e['eep_base']), u32(e['eep_size']), u16(e['eep_page'])))
+        L.append('    %s, %s, %s,' % (
+            u32(e['user_base']), u32(e['user_size']), u16(e['user_page'])))
+        L.append('    %s, %s, %s, %s,' % (
+            u32(e['fuse_base']), u32(e['fuse_size']),
+            u32(e['lock_base']), u32(e['lock_size'])))
+        L.append('    %s, %s, %s, %s, %s,' % (
+            u32(e['prodsig_base']), u32(e['prodsig_size']),
+            u16(e['prodsig_page']), u32(e['calib_base']), u32(e['calib_size'])))
+        L.append('    %s, %s' % (u32(e['sigmem_base']), u16(e['sigmem_size'])))
+        L.append('  },  // %s' % ', '.join(e.get('aliases', [e['name']])))
+    L.append('};')
+    L.append('const uint16_t kXmegaDeviceCount =')
+    L.append('    (uint16_t)(sizeof(kXmegaDevices) / sizeof(kXmegaDevices[0]));')
+    L.append('')
+    L.append('const ProgUpdiDevice kUpdiDevices[] PROGMEM = {')
+    fam_map = {'tinyAVR': 'PROG_UPDI_FAMILY_TINYAVR',
+               'megaAVR': 'PROG_UPDI_FAMILY_MEGAAVR',
+               'AVR': 'PROG_UPDI_FAMILY_AVR'}
+    for e in data['updi']:
+        if len(e['name']) > 19:
+            raise RuntimeError('name too long: ' + e['name'])
+        L.append('  {')
+        L.append('    %s, {%s, %s, %s}, %s, %s, %s, %s,' % (
+            cstr(e['name']), u8(e['sig'][0]), u8(e['sig'][1]), u8(e['sig'][2]),
+            fam_map[e['family']], u8(ord(e['nvm_ver'])), u8(e['hvupdi']),
+            u16(e['nvm_base'])))
+        L.append('    %s, %s, %s,' % (
+            u32(e['flash_base']), u32(e['flash_size']), u16(e['flash_page'])))
+        L.append('    %s, %s, %s, %s,' % (
+            u32(e['app_base']), u32(e['app_size']),
+            u32(e['boot_base']), u32(e['boot_size'])))
+        L.append('    %s, %s, %s,' % (
+            u32(e['eep_base']), u32(e['eep_size']), u16(e['eep_page'])))
+        L.append('    %s, %s, %s,' % (
+            u32(e['user_base']), u32(e['user_size']), u16(e['user_page'])))
+        L.append('    %s, %s, %s, %s,' % (
+            u32(e['fuse_base']), u32(e['fuse_size']),
+            u32(e['lock_base']), u32(e['lock_size'])))
+        L.append('    %s, %s' % (u32(e['sig_base']), u16(e['sig_size'])))
+        L.append('  },  // %s' % ', '.join(e.get('aliases', [e['name']])))
+    L.append('};')
+    L.append('const uint16_t kUpdiDeviceCount =')
+    L.append('    (uint16_t)(sizeof(kUpdiDevices) / sizeof(kUpdiDevices[0]));')
+    L.append('')
+    L.append('const ProgDebugWireDevice kDebugWireDevices[] PROGMEM = {')
+    for e in data['debugwire']:
+        if len(e['name']) > 19:
+            raise RuntimeError('name too long: ' + e['name'])
+        L.append('  {')
+        L.append('    %s, {%s, %s, %s}, %s,' % (
+            cstr(e['name']), u8(e['sig'][0]), u8(e['sig'][1]), u8(e['sig'][2]),
+            u8(e.get('flags', 0))))
+        L.append('    %s, %s, %s, %s,' % (
+            u16(e['flash_page']), u32(e['flash_size']),
+            u16(e['eep_size']), u16(e['eep_page'])))
+        L.append('    %s, %s, %s, %s, %s, %s, %s, %s,' % (
+            u8(e['dwdr']), u8(e.get('dwdr_alt', 0)), u8(e['spmcsr']),
+            u8(e['eearh']), u8(e['eearl']), u8(e['eecr']), u8(e['eedr']),
+            u8(e['rampz'])))
+        L.append('    %s, %s' % (u16(e['spm_pc']), u8(e.get('eep_mode', 0))))
+        L.append('  },  // %s' % ', '.join(e.get('aliases', [e['name']])))
+    L.append('};')
+    L.append('const uint16_t kDebugWireDeviceCount =')
+    L.append('    (uint16_t)(sizeof(kDebugWireDevices) / sizeof(kDebugWireDevices[0]));')
+    L.append('')
+    L.append('uint16_t progDbXmegaCount(void) { return kXmegaDeviceCount; }')
+    L.append('uint16_t progDbUpdiCount(void) { return kUpdiDeviceCount; }')
+    L.append('uint16_t progDbDebugWireCount(void) { return kDebugWireDeviceCount; }')
+    L.append('')
+    L.append('bool progDbGetXmega(uint16_t idx, ProgXmegaDevice* out) {')
+    L.append('  if (out == 0 || idx >= kXmegaDeviceCount) return false;')
+    L.append('  memcpy_P(out, &kXmegaDevices[idx], sizeof(*out));')
+    L.append('  return true;')
+    L.append('}')
+    L.append('bool progDbGetUpdi(uint16_t idx, ProgUpdiDevice* out) {')
+    L.append('  if (out == 0 || idx >= kUpdiDeviceCount) return false;')
+    L.append('  memcpy_P(out, &kUpdiDevices[idx], sizeof(*out));')
+    L.append('  return true;')
+    L.append('}')
+    L.append('bool progDbGetDebugWire(uint16_t idx, ProgDebugWireDevice* out) {')
+    L.append('  if (out == 0 || idx >= kDebugWireDeviceCount) return false;')
+    L.append('  memcpy_P(out, &kDebugWireDevices[idx], sizeof(*out));')
+    L.append('  return true;')
+    L.append('}')
+    L.append('')
+    L.append('bool progDbFindXmegaBySignature(uint8_t s0, uint8_t s1, uint8_t s2,')
+    L.append('                                 uint16_t* idx) {')
+    L.append('  if (!idx) return false;')
+    L.append('  for (uint16_t i = 0; i < kXmegaDeviceCount; i++) {')
+    L.append('    if (pgm_read_byte(&kXmegaDevices[i].sig[0]) == s0 &&')
+    L.append('        pgm_read_byte(&kXmegaDevices[i].sig[1]) == s1 &&')
+    L.append('        pgm_read_byte(&kXmegaDevices[i].sig[2]) == s2) {')
+    L.append('      *idx = i;')
+    L.append('      return true;')
+    L.append('    }')
+    L.append('  }')
+    L.append('  return false;')
+    L.append('}')
+    L.append('bool progDbFindXmegaByJtagPart(uint16_t part, uint16_t* idx) {')
+    L.append('  if (!idx) return false;')
+    L.append('  for (uint16_t i = 0; i < kXmegaDeviceCount; i++) {')
+    L.append('    if (pgm_read_byte(&kXmegaDevices[i].flags) &')
+    L.append('        PROG_XMEGA_FLAG_JTAG) {')
+    L.append('      uint16_t jp = pgm_read_word(&kXmegaDevices[i].jtagPart);')
+    L.append('      if (jp == part) {')
+    L.append('        *idx = i;')
+    L.append('        return true;')
+    L.append('      }')
+    L.append('    }')
+    L.append('  }')
+    L.append('  return false;')
+    L.append('}')
+    L.append('bool progDbFindUpdiBySignature(uint8_t s0, uint8_t s1, uint8_t s2,')
+    L.append('                                uint16_t* idx) {')
+    L.append('  if (!idx) return false;')
+    L.append('  for (uint16_t i = 0; i < kUpdiDeviceCount; i++) {')
+    L.append('    if (pgm_read_byte(&kUpdiDevices[i].sig[0]) == s0 &&')
+    L.append('        pgm_read_byte(&kUpdiDevices[i].sig[1]) == s1 &&')
+    L.append('        pgm_read_byte(&kUpdiDevices[i].sig[2]) == s2) {')
+    L.append('      *idx = i;')
+    L.append('      return true;')
+    L.append('    }')
+    L.append('  }')
+    L.append('  return false;')
+    L.append('}')
+    L.append('bool progDbFindDebugWireBySignature(uint8_t s0, uint8_t s1, uint8_t s2,')
+    L.append('                                     uint16_t* idx) {')
+    L.append('  if (!idx) return false;')
+    L.append('  for (uint16_t i = 0; i < kDebugWireDeviceCount; i++) {')
+    L.append('    if (pgm_read_byte(&kDebugWireDevices[i].sig[0]) == s0 &&')
+    L.append('        pgm_read_byte(&kDebugWireDevices[i].sig[1]) == s1 &&')
+    L.append('        pgm_read_byte(&kDebugWireDevices[i].sig[2]) == s2) {')
+    L.append('      *idx = i;')
+    L.append('      return true;')
+    L.append('    }')
+    L.append('  }')
+    L.append('  return false;')
+    L.append('}')
+    L.append('')
+    return '\n'.join(L)
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--avrdude-src', default=os.environ.get('AVRDUDE_SRC', DEFAULT_AVRDUDE_SRC))
+    ap.add_argument('--check', action='store_true')
+    ap.add_argument('--write', action='store_true')
+    ap.add_argument('--out', default=str(Path(__file__).resolve().parent.parent / 'src' / 'targets' / 'prog_device_db.cpp'))
+    args = ap.parse_args()
+    data = build(args.avrdude_src)
+    print('XMEGA entries:', len(data['xmega']))
+    print('UPDI entries:', len(data['updi']))
+    print('debugWIRE entries:', len(data['debugwire']))
+    print('ambiguity notes:', len(data['notes']))
+    for n in data['notes'][:40]:
+        print('  NOTE', n)
+    if args.check or args.write:
+        text = emit_cpp(data)
+        out = Path(args.out)
+        if args.check:
+            if not out.exists():
+                print('MISSING', out)
+                return 1
+            old = out.read_text(encoding='utf-8')
+            if old != text:
+                print('OUT OF DATE', out)
+                return 1
+            print('UP TO DATE', out)
+        if args.write:
+            out.write_text(text, encoding='utf-8', newline='\n')
+            print('WROTE', out)
+    return 0
+
+if __name__ == '__main__':
+    sys.exit(main() or 0)

@@ -25,6 +25,7 @@
 #include "hal/hal.h"
 #include "host_hal.h"
 #include "targets/updi.h"  // kUpdiBitUs
+#include "targets/prog_device_db.h"
 
 class FakeUpdiTarget {
  public:
@@ -59,6 +60,37 @@ class FakeUpdiTarget {
   void setFlashPageSize(uint16_t size) { flashPageSize_ = size; }
   void setEepromPageSize(uint16_t size) { eepromPageSize_ = size; }
   void setUserRowPageSize(uint16_t size) { userRowPageSize_ = size; }
+  void setSignature(uint8_t s0, uint8_t s1, uint8_t s2) {
+    // Signature row base is 0x1100 on tiny/mega/DA/DB/DD and 0x1080 on
+    // AVR-Ex/DU/Lx/Sx per avrdude.conf; mirror into both for convenience.
+    mem_[0x1100] = s0;
+    mem_[0x1101] = s1;
+    mem_[0x1102] = s2;
+    mem_[0x1080] = s0;
+    mem_[0x1081] = s1;
+    mem_[0x1082] = s2;
+  }
+  void setSibFamily(const char* fam) {
+    for (uint8_t i = 0; i < 7; i++) sib_[i] = (uint8_t)' ';
+    for (uint8_t i = 0; i < 7 && fam[i] != 0; i++) sib_[i] = (uint8_t)fam[i];
+  }
+  void applyDevice(const ProgUpdiDevice& d) {
+    setSignature(d.sig[0], d.sig[1], d.sig[2]);
+    mem_[d.sigBase] = d.sig[0];
+    mem_[d.sigBase + 1] = d.sig[1];
+    mem_[d.sigBase + 2] = d.sig[2];
+    setSibVersion((char)d.nvmVer);
+    if (d.family == PROG_UPDI_FAMILY_TINYAVR) setSibFamily("tinyAVR");
+    else if (d.family == PROG_UPDI_FAMILY_MEGAAVR) setSibFamily("megaAVR");
+    else setSibFamily("AVR");
+    nvmBase_ = d.nvmBase;
+    flashPageSize_ = d.flashPage;
+    eepromPageSize_ = d.eepPage ? d.eepPage : 1;
+    userRowBase_ = d.userBase ? d.userBase : 0x1300;
+    userRowSize_ = d.userSize ? d.userSize : 0x80;
+    userRowPageSize_ = d.userPage ? d.userPage :
+                       ((char)d.nvmVer == '0' ? eepromPageSize_ : userRowSize_);
+  }
   void setLocked(bool locked) { locked_ = locked; }
   void setChipEraseKeyAllowed(bool allowed) { chipEraseKeyAllowed_ = allowed; }
   void setNvmKeyAllowed(bool allowed) { nvmKeyAllowed_ = allowed; }
@@ -532,7 +564,10 @@ class FakeUpdiTarget {
     return a >= 0x8000 && a <= 0xFFFF;
   }
   bool isEepromAddr(uint32_t a) const { return a >= 0x1400 && a < 0x1800; }
-  bool isUserRowAddr(uint32_t a) const { return a >= 0x1300 && a < 0x1380; }
+  bool isUserRowAddr(uint32_t a) const {
+    const uint32_t sz = userRowSize_ ? userRowSize_ : 0x80;
+    return a >= userRowBase_ && a < userRowBase_ + sz;
+  }
   bool isNvmAddr(uint32_t a) const {
     return a >= nvmBase_ && a < (uint32_t)nvmBase_ + 0x10;
   }
@@ -845,6 +880,8 @@ class FakeUpdiTarget {
   uint16_t flashPageSize_ = 64;
   uint16_t eepromPageSize_ = 32;
   uint16_t userRowPageSize_ = 32;
+  uint32_t userRowBase_ = 0x1300;
+  uint32_t userRowSize_ = 0x80;
   bool locked_ = false;
   bool chipEraseKeyAllowed_ = true;
   bool nvmKeyAllowed_ = true;

@@ -31,6 +31,32 @@
 #define XPROG_UPDI_FLAG_12V_ACTIVATION      0x04  // one-shot 12 V HV-UPDI pulse request
 #define XPROG_UPDI_FLAG_12V_USED            0x08  // HV pulse applied; release frontend on leave/cleanup
 
+/* Session::xprogParamOverrides bits (set by XPROG_CMD_SET_PARAM when the
+   host explicitly supplies a value; per-device auto-config never clobbers an
+   overridden field). */
+#define XPRG_OVR_NVMBASE               (1UL << 0)
+#define XPRG_OVR_EEPPAGESIZE           (1UL << 1)
+#define XPRG_OVR_NVMCMD_ADDR           (1UL << 2)
+#define XPRG_OVR_NVMCSR_ADDR           (1UL << 3)
+#define XPRG_OVR_FLPAGESIZE            (1UL << 4)
+#define XPRG_OVR_UPDI_NVMBASE          (1UL << 5)
+#define XPRG_OVR_UPDI_APP_BASE         (1UL << 6)
+#define XPRG_OVR_UPDI_APP_SIZE         (1UL << 7)
+#define XPRG_OVR_UPDI_BOOT_BASE        (1UL << 8)
+#define XPRG_OVR_UPDI_BOOT_SIZE        (1UL << 9)
+#define XPRG_OVR_UPDI_FLASH_BASE       (1UL << 10)
+#define XPRG_OVR_UPDI_FLASH_SIZE       (1UL << 11)
+#define XPRG_OVR_DW_DWDR_ADDR          (1UL << 12)
+#define XPRG_OVR_DW_SPMCSR_ADDR        (1UL << 13)
+#define XPRG_OVR_DW_EEPROM_REGS        (1UL << 14)
+#define XPRG_OVR_DW_SPM_PC             (1UL << 15)
+#define XPRG_OVR_DW_RAMPZ_ADDR         (1UL << 16)
+#define XPRG_OVR_DW_EEPROM_PAGE_SIZE   (1UL << 17)
+#define XPRG_OVR_DW_EEPROM_MODE        (1UL << 18)
+#define XPRG_OVR_DW_EEPROM_READY_MS    (1UL << 19)
+#define XPRG_OVR_DW_SPM_DELAY_MS       (1UL << 20)
+#define XPRG_OVR_DW_EEPROM_DELAY_MS    (1UL << 21)
+
 /* Session::dwState bits */
 #define DW_STATE_RUNNING                    0x01  // target running (0x30 GO sent)
 #define DW_STATE_PC_VALID                   0x02  // dwPc holds the architectural word PC
@@ -97,9 +123,14 @@ struct Session {
   uint8_t xprogJtagChainPos;      // default 0 (target position counted from TDO)
   uint8_t xprogJtagHalfUs;        // default 2 (TCK half-period in us, 1..50)
   uint32_t jtagIdcode;            // last IDCODE read at JTAG ENTER
+  /* ---- Built-in device table selection / host overrides ---- */
+  uint32_t xprogParamOverrides;   // XPRG_OVR_* bits from SET_PARAM
+  uint8_t xprogDevKind;           // PROG_DEV_KIND_* (0 = none/unknown)
+  uint16_t xprogDevIndex;         // table row index (0xFFFF = none)
   /* ---- XPROG/debugWIRE state ---- */
   uint8_t dwBitUs;                // measured debugWIRE bit time (0 = unsynced)
   uint8_t dwDwdrAddr;             // DWDR I/O address (XPRG_PARAM_DW_DWDR_ADDR)
+  uint8_t dwDwdrAltAddr;          // alternate DWDR I/O for ambiguous signature (0 = none)
   uint8_t dwSpmcsrAddr;           // SPMCSR I/O address (XPRG_PARAM_DW_SPMCSR_ADDR)
   uint8_t dwEepRegs[4];           // EEARH, EEARL, EECR, EEDR I/O addresses
   uint8_t dwRampzAddr;            // RAMPZ I/O address (0x14; 0=disabled, default)

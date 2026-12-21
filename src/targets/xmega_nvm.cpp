@@ -19,6 +19,8 @@
 #include "jtag.h"
 #include "jtag_tap.h"
 #include "xmega_nvm.h"
+#include "prog_device_apply.h"
+#include "prog_device_db.h"
 
 namespace {
 
@@ -282,8 +284,32 @@ uint8_t getCrc(Session& s, uint8_t cmd, uint8_t out[3]) {
 
 }  // namespace
 
+namespace {
+// PDI identity read: load NVM CMD = READNVM (0x43) at the current NVMBASE
+// and LDS the 3 signature bytes at the fixed XMEGA signature memory address
+// 0x01000090 (avrdude.conf memory "signature", offset 0x1000090; XMEGA
+// manual 33.12.2/33.12.3.2: read NVM command required for NVM reads).
+// No status polling is needed; if the host overrode NVMBASE for a custom
+// target this read simply yields an unknown signature and host parameters
+// remain in effect.
+bool readPdiSignature(Session& s, uint8_t sig[3]) {
+  stsNvmReg(s, kNvmCmd, kNvmCmdReadNvm);
+  const uint32_t sigBase = 0x01000090UL;
+  for (uint8_t i = 0; i < 3; i++) {
+    xmegaTx(s, kPdiLds41);
+    sendAddress(s, sigBase + i);
+    uint8_t v = 0;
+    const uint8_t err = xmegaRx(s, v);
+    if (err != XPRG_ERR_OK) return false;
+    sig[i] = v;
+  }
+  return true;
+}
+}  // namespace
+
 uint8_t xmegaEnter(Session& s) {
   const bool jtag = (s.xprogMode == XPRG_MODE_JTAG);
+  progDbClearSelection(s);
   if (!jtag) pdiEnablePhysical(s);
   xmegaTx(s, (uint8_t)(kPdiStcs | kPdiRegReset));
   xmegaTx(s, kPdiResetKey);
@@ -307,6 +333,19 @@ uint8_t xmegaEnter(Session& s) {
     return err;
   }
   s.progMode = jtag ? STK_PROGMODE_JTAG : STK_PROGMODE_PDI;
+  if (!jtag) {
+    uint8_t sig[3];
+    if (readPdiSignature(s, sig)) {
+      uint16_t idx = 0;
+      if (progDbFindXmegaBySignature(sig[0], sig[1], sig[2], &idx)) {
+        ProgXmegaDevice dev;
+        if (progDbGetXmega(idx, &dev) &&
+            (dev.flags & PROG_XMEGA_FLAG_PDI) != 0) {
+          progDbApplyXmega(s, idx);
+        }
+      }
+    }
+  }
   return XPRG_ERR_OK;
 }
 
@@ -334,6 +373,7 @@ uint8_t xmegaLeave(Session& s) {
     pdiDisablePins(s);
   }
   s.progMode = STK_PROGMODE_NONE;
+  progDbClearSelection(s);
   return XPRG_ERR_OK;
 }
 

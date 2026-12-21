@@ -29,6 +29,7 @@
 #include "frontends/frontend.h"
 #include "hal/hal.h"
 #include "host_hal.h"
+#include "targets/prog_device_db.h"
 
 class FakeDebugWireTarget {
  public:
@@ -63,6 +64,17 @@ class FakeDebugWireTarget {
   // RAMPZ I/O address (0 = RAMPZ absent/disabled, matching the default host
   // DW_RAMPZ_ADDR=0; tests for >64 KiB set it, e.g. 0x3B on ATmega128/2560).
   void setRampzAddr(uint8_t addr) { rampzAddr_ = addr; }
+  void applyDevice(const ProgDebugWireDevice& d) {
+    setSignature(d.sig[0], d.sig[1], d.sig[2]);
+    flashPageSize_ = d.flashPage;
+    dwdrAddr_ = d.dwdrAddr;
+    spmcsrAddr_ = d.spmcsrAddr;
+    eearh_ = d.eearhAddr;
+    eearl_ = d.eearlAddr;
+    eecr_ = d.eecrAddr;
+    eedrAddr_ = d.eedrAddr;
+    rampzAddr_ = d.rampzAddr;
+  }
   // Error/edge injection.
   void setNeverRespond(bool v) { neverRespond_ = v; }
   void setWrongSyncByte(bool v) { wrongSync_ = v; }

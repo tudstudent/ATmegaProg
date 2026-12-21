@@ -38,6 +38,8 @@ CORE_FILES := \
 	protocol/cmd_hvpp.cpp \
 	protocol/cmd_hvsp.cpp \
 	targets/device_db.cpp \
+	targets/prog_device_db.cpp \
+	targets/prog_device_apply.cpp \
 	targets/package_db.cpp \
 	targets/hvpp.cpp \
 	targets/hvsp.cpp \
@@ -68,6 +70,8 @@ TEST_FILES := \
 	test_parser.cpp \
 	test_session_defaults.cpp \
 	test_device_db.cpp \
+	test_prog_device_db.cpp \
+	test_prog_device_auto.cpp \
 	test_package_db.cpp \
 	test_frontend_bare.cpp \
 	test_frontend_shield.cpp \

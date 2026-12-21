@@ -42,6 +42,8 @@
 #include "../frontends/frontend.h"
 #include "../programmer/session.h"
 #include "debugwire.h"
+#include "prog_device_apply.h"
+#include "prog_device_db.h"
 
 namespace {
 
@@ -472,8 +474,10 @@ bool flashAddrFits(const Session& s, uint32_t addr, uint32_t len) {
 }
 
 bool eepromConfigured(const Session& s) {
-  return s.dwDwdrAddr != 0 && s.dwEepRegs[0] != 0 && s.dwEepRegs[1] != 0 &&
-         s.dwEepRegs[2] != 0 && s.dwEepRegs[3] != 0;
+  // EEARH (dwEepRegs[0]) may legitimately be 0 for parts with an 8-bit
+  // EEPROM address register (no EEARH); EEARL/EECR/EEDR are required.
+  return s.dwDwdrAddr != 0 && s.dwEepRegs[1] != 0 && s.dwEepRegs[2] != 0 &&
+         s.dwEepRegs[3] != 0;
 }
 
 // Execute IN r0,EECR and read r0. EECR is EEPROM I/O register index 2.
@@ -513,9 +517,12 @@ uint8_t readEepromByte(Session& s, uint16_t addr, uint8_t& value) {
   const uint8_t regs[4] = {0x01, 0x01, (uint8_t)addr, (uint8_t)(addr >> 8)};
   err = writeRegs(s, 0x1C, regs, 4);
   if (err != XPRG_ERR_OK) return err;
-  // out EEARH,r31 ; out EEARL,r30 ; out EECR,r28 ; in r0,EEDR ; out DWDR,r0
-  err = execInstr(s, instrOut(s.dwEepRegs[0], 31));
-  if (err != XPRG_ERR_OK) return err;
+  // out EEARH,r31 (if present) ; out EEARL,r30 ; out EECR,r28 ;
+  // in r0,EEDR ; out DWDR,r0
+  if (s.dwEepRegs[0] != 0) {
+    err = execInstr(s, instrOut(s.dwEepRegs[0], 31));
+    if (err != XPRG_ERR_OK) return err;
+  }
   err = execInstr(s, instrOut(s.dwEepRegs[1], 30));
   if (err != XPRG_ERR_OK) return err;
   err = execInstr(s, instrOut(s.dwEepRegs[2], 28));
@@ -542,10 +549,12 @@ uint8_t writeEepromByte(Session& s, uint16_t addr, uint8_t value) {
                            (uint8_t)addr, (uint8_t)(addr >> 8)};
   err = writeRegs(s, 0x1A, regs, 6);
   if (err != XPRG_ERR_OK) return err;
-  // out EEARH,r31 ; out EEARL,r30 ; in r0,DWDR ; out EEDR,r0 ;
-  // out EECR,r26 (EEMPE) ; out EECR,r27 (EEPE)
-  err = execInstr(s, instrOut(s.dwEepRegs[0], 31));
-  if (err != XPRG_ERR_OK) return err;
+  // out EEARH,r31 (if present) ; out EEARL,r30 ; in r0,DWDR ;
+  // out EEDR,r0 ; out EECR,r26 (EEMPE) ; out EECR,r27 (EEPE)
+  if (s.dwEepRegs[0] != 0) {
+    err = execInstr(s, instrOut(s.dwEepRegs[0], 31));
+    if (err != XPRG_ERR_OK) return err;
+  }
   err = execInstr(s, instrOut(s.dwEepRegs[1], 30));
   if (err != XPRG_ERR_OK) return err;
   err = inDwdr(s, 0, value);
@@ -927,11 +936,34 @@ uint8_t debugContinueCommon(Session& s, uint8_t flags, bool useHwbp,
 
 void clearSession(Session& s) {
   s.progMode = STK_PROGMODE_NONE;
+  progDbClearSelection(s);
   s.dwBitUs = 0;
   s.dwState = 0;
   s.dwStopCause = XPRG_DW_CAUSE_STOP;
   s.dwPc = 0;
   s.dwHwbp = 0;
+}
+
+// Probe a candidate DWDR I/O address by executing OUT addr,r0 offline via D2
+// and waiting for the one-byte DWDR response. A wrong (reserved) I/O address
+// produces no response (bounded timeout). The architectural PC is restored
+// with D0 afterwards so entry PC tracking is unchanged.
+uint8_t probeDwdrAddr(Session& s, uint8_t addr) {
+  markPcDirty(s);
+  uint8_t err = sendByte(s, kCmdMemMode);
+  if (err != XPRG_ERR_OK) return err;
+  err = sendD(s, 0x02, instrOut(addr, 0));
+  if (err != XPRG_ERR_OK) return err;
+  err = sendByte(s, kCmdSingleStep);
+  if (err != XPRG_ERR_OK) return err;
+  uint8_t value = 0;
+  err = receiveByte(s, value);
+  if ((s.dwState & DW_STATE_PC_VALID) != 0) {
+    if (sendD(s, 0x00, s.dwPc) == XPRG_ERR_OK) {
+      s.dwState &= (uint8_t)~(DW_STATE_PC_DIRTY | DW_STATE_AFTER_BREAK);
+    }
+  }
+  return err;
 }
 
 }  // namespace
@@ -958,6 +990,37 @@ uint8_t dwEnter(Session& s) {
     zifMode(XPROG_PIN_VCC, HAL_INPUT);
     clearSession(s);
     return err;
+  }
+  // Read the debugWIRE signature (0xF3: returns sig2, sig3; byte0 is
+  // implicitly 0x1E, matching pickit5.c) and auto-configure the session from
+  // the built-in classic-AVR table unless the host supplied overrides.
+  uint8_t sig[3] = {0, 0, 0};
+  err = readSignature(s, sig);
+  if (err != XPRG_ERR_OK) {
+    pinRelease();
+    zifMode(XPROG_PIN_VCC, HAL_INPUT);
+    clearSession(s);
+    return err;
+  }
+  uint16_t idx = 0;
+  if (progDbFindDebugWireBySignature(sig[0], sig[1], sig[2], &idx)) {
+    progDbApplyDebugWire(s, idx);
+    if (s.dwDwdrAltAddr != 0 && s.dwDwdrAltAddr != s.dwDwdrAddr) {
+      // Same signature reported by two parts with different DWDR I/O
+      // addresses (ATtiny2313 vs ATtiny2313A). Probe each reserved address
+      // with OUT DWDR,r0; only the real DWDR returns a byte. Restore the
+      // architecture PC via D0 after each probe (single-step advances PC).
+      const uint8_t primary = s.dwDwdrAddr;
+      const uint8_t alt = s.dwDwdrAltAddr;
+      if (probeDwdrAddr(s, primary) == XPRG_ERR_OK) {
+        s.dwDwdrAltAddr = 0;
+      } else if (probeDwdrAddr(s, alt) == XPRG_ERR_OK) {
+        s.dwDwdrAddr = alt;
+        s.dwDwdrAltAddr = 0;
+      } else {
+        s.dwDwdrAltAddr = 0;
+      }
+    }
   }
   return XPRG_ERR_OK;
 }

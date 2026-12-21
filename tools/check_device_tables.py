@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""Integrity and source-consistency checks for the built-in device tables.
+
+Inputs:
+  src/targets/prog_device_db.cpp (parsed directly from the checked-in table)
+  tools/gen_device_tables.py     (source extraction from avrdude)
+  avrdude src/                   (avrdude.conf.in, avrintel.c, pickit5_lut_dw.c)
+
+Checks:
+  - checked-in tables equal the generator output from the avrdude sources
+  - unique signatures (and unique JTAG IDCODE part numbers)
+  - every avrdude.conf part for each engine is covered by a table entry or an
+    alias comment, and no table entry is orphaned
+  - page sizes are powers of two in range
+  - offsets/ranges are consistent (APP+BOOT=FLASH, signature address, I/O
+    register addresses <= 0x3F, SPM word PC inside the top flash page)
+  - parsed values match the source-derived generator entries
+"""
+import os
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import gen_device_tables as gen  # noqa: E402
+
+ROOT = HERE.parent
+CPP_PATH = ROOT / 'src' / 'targets' / 'prog_device_db.cpp'
+
+XMEGA_FIELDS = [
+    'sig0', 'sig1', 'sig2', 'flags', 'jtagPart', 'nvmBase', 'eepPageSize',
+    'flashPageSize', 'flashBase', 'flashSize', 'appBase', 'appSize', 'appPage',
+    'bootBase', 'bootSize', 'bootPage', 'eepBase', 'eepSize', 'eepPage',
+    'userBase', 'userSize', 'userPage', 'fuseBase', 'fuseSize', 'lockBase',
+    'lockSize', 'prodsigBase', 'prodsigSize', 'prodsigPage', 'calibBase',
+    'calibSize', 'sigBase', 'sigSize',
+]
+UPDI_FIELDS = [
+    'sig0', 'sig1', 'sig2', 'family', 'nvmVer', 'hvupdi', 'nvmBase',
+    'flashBase', 'flashSize', 'flashPage', 'appBase', 'appSize',
+    'bootBase', 'bootSize', 'eepBase', 'eepSize', 'eepPage',
+    'userBase', 'userSize', 'userPage', 'fuseBase', 'fuseSize',
+    'lockBase', 'lockSize', 'sigBase', 'sigSize',
+]
+DW_FIELDS = [
+    'sig0', 'sig1', 'sig2', 'flags', 'flashPage', 'flashSize', 'eepSize',
+    'eepPage', 'dwdr', 'dwdrAlt', 'spmcsr', 'eearh', 'eearl', 'eecr',
+    'eedr', 'rampz', 'spmPc', 'eepMode',
+]
+
+FAMILY_MAP = {
+    'TINYAVR': 0, 'MEGAAVR': 1, 'AVR': 2,
+}
+
+def parse_cpp_tables(path=CPP_PATH):
+    text = Path(path).read_text(encoding='utf-8')
+
+    def parse_array(array_name, fields):
+        start = text.index('const ' + ('ProgXmegaDevice' if 'Xmega' in array_name else
+                                      'ProgUpdiDevice' if 'Updi' in array_name else
+                                      'ProgDebugWireDevice') + ' ' + array_name)
+        fin = text.index('\n};', start) + 1
+        blk = text[start:fin]
+        entries = []
+        for m in re.finditer(r'  \{\n(.*?)\n  \},  // ([^\n]*)\n', blk, re.S):
+            body = m.group(1)
+            aliases = [a.strip() for a in m.group(2).split(',') if a.strip()]
+            name = re.search(r'"([^"]+)"', body).group(1)
+            hexes = [int(x, 16) for x in re.findall(r'0x([0-9a-fA-F]+)u', body)]
+            if fields is XMEGA_FIELDS:
+                pass
+            if fields is DW_FIELDS:
+                # no family symbol
+                nums = hexes
+                fam = None
+            elif fields is UPDI_FIELDS:
+                fm = re.search(r'PROG_UPDI_FAMILY_(TINYAVR|MEGAAVR|AVR)', body)
+                if not fm:
+                    raise RuntimeError('missing family for %s' % name)
+                fam = FAMILY_MAP[fm.group(1)]
+                # hexes has sig*3 + nvmVer.. ; insert family after sig3
+                nums = hexes[:3] + [fam] + hexes[3:]
+            else:
+                nums = hexes
+                fam = None
+            if len(nums) != len(fields):
+                raise RuntimeError('%s %s: %d fields, expected %d: %s' %
+                                   (array_name, name, len(nums), len(fields), hexes))
+            rec = dict(zip(fields, nums))
+            rec['name'] = name
+            rec['aliases'] = aliases
+            if fam is not None:
+                rec['family'] = fam
+            entries.append(rec)
+        return entries
+
+    return {
+        'xmega': parse_array('kXmegaDevices', XMEGA_FIELDS),
+        'updi': parse_array('kUpdiDevices', UPDI_FIELDS),
+        'debugwire': parse_array('kDebugWireDevices', DW_FIELDS),
+    }
+
+def is_pow2(v):
+    return v > 0 and (v & (v - 1)) == 0
+
+def check_tables(avrdude_src):
+    errors = []
+    stats = {}
+
+    def err(msg):
+        errors.append(msg)
+
+    data = gen.build(avrdude_src)
+    expected_text = gen.emit_cpp(data)
+    actual_text = CPP_PATH.read_text(encoding='utf-8')
+    if actual_text != expected_text:
+        err('prog_device_db.cpp is out of date with tools/gen_device_tables.py')
+    tables = parse_cpp_tables()
+
+    # --- source coverage via alias comments ---
+    parts = gen.parse_conf(Path(avrdude_src) / 'avrdude.conf.in')
+    src_sets = {
+        'xmega': sorted({p['desc'] for p in parts.values()
+                         if 'PM_PDI' in gen.modes(p) and gen.sigval(p) and
+                         not p['_id'].startswith('.') and
+                         p.get('desc', '').startswith('ATxmega')}),
+        'updi': sorted({p['desc'] for p in parts.values()
+                        if 'PM_UPDI' in gen.modes(p) and gen.sigval(p) and
+                        not p['_id'].startswith('.')}),
+        'debugwire': sorted({p['desc'] for p in parts.values()
+                             if 'PM_debugWIRE' in gen.modes(p) and gen.sigval(p)
+                             and not p['_id'].startswith('.')}),
+    }
+    for kind in ('xmega', 'updi', 'debugwire'):
+        covered = []
+        for e in tables[kind]:
+            covered.extend(e['aliases'])
+        if sorted(covered) != src_sets[kind]:
+            missing = sorted(set(src_sets[kind]) - set(covered))
+            extra = sorted(set(covered) - set(src_sets[kind]))
+            err('%s coverage mismatch missing=%s extra=%s' %
+                (kind, missing[:10], extra[:10]))
+        stats[kind + '_entries'] = len(tables[kind])
+        stats[kind + '_parts'] = len(src_sets[kind])
+
+    # --- uniqueness ---
+    for kind in ('xmega', 'updi', 'debugwire'):
+        seen = {}
+        for e in tables[kind]:
+            key = (e['sig0'], e['sig1'], e['sig2'])
+            if key in seen:
+                err('%s duplicate signature %s: %s and %s' %
+                    (kind, key, seen[key], e['name']))
+            seen[key] = e['name']
+    seen_part = {}
+    for e in tables['xmega']:
+        if e['flags'] & 2:
+            p = e['jtagPart']
+            if p in seen_part:
+                err('xmega duplicate JTAG part 0x%04X: %s and %s' %
+                    (p, seen_part[p], e['name']))
+            seen_part[p] = e['name']
+
+    # --- invariants ---
+    for e in tables['xmega']:
+        n = e['name']
+        if e['sig0'] != 0x1E:
+            err('%s bad signature byte 0' % n)
+        if (e['flags'] & ~3) != 0 or not (e['flags'] & 1):
+            err('%s bad flags' % n)
+        if e['nvmBase'] != 0x010001C0:
+            err('%s bad nvmBase' % n)
+        for f, lim in [('eepPageSize', 256), ('flashPageSize', 512),
+                       ('appPage', 512), ('bootPage', 512), ('eepPage', 256),
+                       ('userPage', 512), ('prodsigPage', 512)]:
+            v = e[f]
+            if f == 'prodsigPage' and v == 0:
+                continue
+            if not is_pow2(v) or v > lim:
+                err('%s bad %s=%d' % (n, f, v))
+        if e['appBase'] != e['flashBase']:
+            err('%s appBase != flashBase' % n)
+        if e['bootBase'] != e['appBase'] + e['appSize']:
+            err('%s bootBase != appBase + appSize' % n)
+        if e['flashSize'] != e['appSize'] + e['bootSize']:
+            err('%s flashSize != appSize + bootSize' % n)
+        if e['jtagPart'] != ((e['sig2'] << 8) | e['sig1']):
+            err('%s jtagPart mismatch' % n)
+        if (e['sigBase'], e['sigSize']) != (0x01000090, 3):
+            err('%s signature geometry mismatch' % n)
+        if e['prodsigBase'] != 0x008E0200 or e['calibBase'] != 0x008E0200:
+            err('%s prodsig/calib base mismatch' % n)
+        if e['fuseBase'] != 0x008F0020 or e['lockBase'] != 0x008F0027:
+            err('%s fuse/lock base mismatch' % n)
+
+    for e in tables['updi']:
+        n = e['name']
+        if e['sig0'] != 0x1E:
+            err('%s bad signature byte 0' % n)
+        if e['family'] not in (0, 1, 2):
+            err('%s bad family' % n)
+        if e['nvmVer'] not in [ord(c) for c in '023456']:
+            err('%s bad nvmVer' % n)
+        if e['nvmBase'] != 0x1000:
+            err('%s bad nvmBase' % n)
+        if not is_pow2(e['flashPage']) or e['flashPage'] > 512:
+            err('%s bad flashPage' % n)
+        if not is_pow2(e['eepPage']) or e['eepPage'] > 256:
+            err('%s bad eepPage' % n)
+        if not is_pow2(e['userPage']) or e['userPage'] > 512:
+            err('%s bad userPage' % n)
+        if e['appBase'] != e['flashBase']:
+            err('%s appBase != flashBase' % n)
+        if e['bootBase'] != e['appBase'] + e['appSize']:
+            err('%s bootBase != appBase + appSize' % n)
+        if e['flashSize'] != e['appSize'] + e['bootSize']:
+            err('%s flashSize != appSize + bootSize' % n)
+        if e['bootSize'] == 0 or e['appSize'] == 0 or e['flashSize'] == 0:
+            err('%s zero flash section' % n)
+        exp_sig = 0x1100 if chr(e['nvmVer']) in '023' else 0x1080
+        if (e['sigBase'], e['sigSize']) != (exp_sig, 3):
+            err('%s signature base mismatch' % n)
+        if e['family'] in (0, 1) and e['nvmVer'] != ord('0'):
+            err('%s family/NVM version mismatch' % n)
+
+    for e in tables['debugwire']:
+        n = e['name']
+        if e['sig0'] != 0x1E:
+            err('%s bad signature byte 0' % n)
+        if (e['flags'] & ~1) != 0:
+            err('%s bad flags' % n)
+        if not is_pow2(e['flashPage']) or not (2 <= e['flashPage'] <= 256):
+            err('%s bad flashPage' % n)
+        if not is_pow2(e['flashSize']) or e['flashSize'] < 512:
+            err('%s bad flashSize' % n)
+        if not is_pow2(e['eepPage']) or e['eepPage'] > 256:
+            err('%s bad eepPage' % n)
+        if e['eepMode'] > 2:
+            err('%s bad eepMode' % n)
+        for f in ('dwdr', 'spmcsr', 'eearl', 'eecr', 'eedr'):
+            if not (1 <= e[f] <= 0x3F):
+                err('%s bad %s' % (n, f))
+        for f in ('eearh', 'rampz', 'dwdrAlt'):
+            if e[f] > 0x3F:
+                err('%s bad %s' % (n, f))
+        if (e['dwdrAlt'] != 0) != bool(e['flags'] & 1):
+            err('%s probe flag/alt mismatch' % n)
+        if e['dwdrAlt'] and e['dwdrAlt'] == e['dwdr']:
+            err('%s alt DWDR equals primary' % n)
+        if e['spmPc'] != ((e['flashSize'] // 2) - (e['flashPage'] // 2)) & 0xFFFF:
+            err('%s spmPc mismatch' % n)
+        if e['spmPc'] + e['flashPage'] // 2 > e['flashSize'] // 2:
+            err('%s spmPc outside top page' % n)
+
+    # --- compare parsed checked-in tables with source-derived generator data ---
+    field_maps = {
+        'xmega': {
+            'sig0': 'sig' , 'name': 'name',
+        },
+        'updi': {},
+        'debugwire': {},
+    }
+    def cmp_entries(kind, parsed, built):
+        if len(parsed) != len(built):
+            err('%s entry count mismatch table=%d built=%d' %
+                (kind, len(parsed), len(built)))
+            return
+        for p, b in zip(parsed, built):
+            if p['name'] != b['name']:
+                err('%s name mismatch %s vs %s' % (kind, p['name'], b['name']))
+            if p['aliases'] != b.get('aliases', [b['name']]):
+                err('%s aliases mismatch for %s' % (kind, p['name']))
+            sig = b['sig']
+            if (p['sig0'], p['sig1'], p['sig2']) != sig:
+                err('%s signature mismatch for %s' % (kind, p['name']))
+            if kind == 'xmega':
+                checks = {
+                    'flags': b['flags'], 'jtagPart': b['jtag_part'],
+                    'nvmBase': b['nvm_base'], 'eepPageSize': b['eep_page'],
+                    'flashPageSize': b['flash_page'],
+                    'flashBase': b['flash_base'], 'flashSize': b['flash_size'],
+                    'appBase': b['app_base'], 'appSize': b['app_size'],
+                    'appPage': b['app_page'], 'bootBase': b['boot_base'],
+                    'bootSize': b['boot_size'], 'bootPage': b['boot_page'],
+                    'eepBase': b['eep_base'], 'eepSize': b['eep_size'],
+                    'eepPage': b['eep_page'], 'userBase': b['user_base'],
+                    'userSize': b['user_size'], 'userPage': b['user_page'],
+                    'fuseBase': b['fuse_base'], 'fuseSize': b['fuse_size'],
+                    'lockBase': b['lock_base'], 'lockSize': b['lock_size'],
+                    'prodsigBase': b['prodsig_base'],
+                    'prodsigSize': b['prodsig_size'],
+                    'prodsigPage': b['prodsig_page'],
+                    'calibBase': b['calib_base'], 'calibSize': b['calib_size'],
+                    'sigBase': b['sigmem_base'], 'sigSize': b['sigmem_size'],
+                }
+            elif kind == 'updi':
+                checks = {
+                    'nvmVer': ord(b['nvm_ver']), 'hvupdi': b['hvupdi'],
+                    'nvmBase': b['nvm_base'],
+                    'flashBase': b['flash_base'], 'flashSize': b['flash_size'],
+                    'flashPage': b['flash_page'], 'appBase': b['app_base'],
+                    'appSize': b['app_size'], 'bootBase': b['boot_base'],
+                    'bootSize': b['boot_size'], 'eepBase': b['eep_base'],
+                    'eepSize': b['eep_size'], 'eepPage': b['eep_page'],
+                    'userBase': b['user_base'], 'userSize': b['user_size'],
+                    'userPage': b['user_page'], 'fuseBase': b['fuse_base'],
+                    'fuseSize': b['fuse_size'], 'lockBase': b['lock_base'],
+                    'lockSize': b['lock_size'], 'sigBase': b['sig_base'],
+                    'sigSize': b['sig_size'],
+                }
+                checks['family'] = {'tinyAVR': 0, 'megaAVR': 1, 'AVR': 2}[b['family']]
+            else:
+                checks = {
+                    'flags': b.get('flags', 0), 'flashPage': b['flash_page'],
+                    'flashSize': b['flash_size'], 'eepSize': b['eep_size'],
+                    'eepPage': b['eep_page'], 'dwdr': b['dwdr'],
+                    'dwdrAlt': b.get('dwdr_alt', 0), 'spmcsr': b['spmcsr'],
+                    'eearh': b['eearh'], 'eearl': b['eearl'],
+                    'eecr': b['eecr'], 'eedr': b['eedr'],
+                    'rampz': b['rampz'], 'spmPc': b['spm_pc'],
+                    'eepMode': b.get('eep_mode', 0),
+                }
+            for k, v in checks.items():
+                if p.get(k) != v:
+                    err('%s %s field %s table=%s source=%s' %
+                        (kind, p['name'], k, p.get(k), v))
+
+    cmp_entries('xmega', tables['xmega'], data['xmega'])
+    cmp_entries('updi', tables['updi'], data['updi'])
+    cmp_entries('debugwire', tables['debugwire'], data['debugwire'])
+
+    return errors, stats
+
+def main():
+    src = os.environ.get('AVRDUDE_SRC', gen.DEFAULT_AVRDUDE_SRC)
+    errors, stats = check_tables(src)
+    for k in sorted(stats):
+        print('%s: %s' % (k, stats[k]))
+    if errors:
+        print('FAILED: %d error(s)' % len(errors))
+        for e in errors[:80]:
+            print('  ' + e)
+        return 1
+    print('OK: device tables are internally consistent and source-matched')
+    return 0
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -16,6 +16,8 @@
 #include "../frontends/frontend.h"
 #include "updi.h"
 #include "updi_nvm.h"
+#include "prog_device_apply.h"
+#include "prog_device_db.h"
 
 namespace {
 
@@ -393,6 +395,7 @@ uint8_t parseSibNvm(const uint8_t sib[32]) {
 void enterCleanup(Session& s) {
   s.progMode = STK_PROGMODE_NONE;
   s.xprogUpdiNvmVer = 0xFF;
+  progDbClearSelection(s);
   s.xprogUpdiFlags &= ~XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER;
   updiPinsLeave();
   updiReleaseHv(s);
@@ -441,6 +444,7 @@ uint8_t enterNvmProg(Session& s) {
 uint8_t updiEnter(Session& s) {
   s.progMode = STK_PROGMODE_NONE;
   s.xprogUpdiNvmVer = 0xFF;
+  progDbClearSelection(s);
   const bool chipEraseToEnter =
       (s.xprogUpdiFlags & XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER) != 0;
   const bool hvActivate =
@@ -521,6 +525,28 @@ uint8_t updiEnter(Session& s) {
     return err;
   }
   s.progMode = STK_PROGMODE_UPDI;
+  // Read the 3-byte device signature. avrdude.conf places the signature at
+  // data-space 0x1100 for tinyAVR/megaAVR/AVR-DA/DB/DD/EA (SIB NVM versions
+  // '0', '2' and '3') and at 0x1080 for AVR-EB/DU/Lx/Sx (NVM '4'/'5'/'6';
+  // see the family/part memory blocks and Microchip ATDF/memory maps). The
+  // SIB NVM generation is already known from ENTER, so the right address is
+  // selected before the signature read. A matching table row with the
+  // expected NVM version auto-configures all per-device XPROG parameters
+  // that the host did not explicitly override.
+  const char verC = (char)s.xprogUpdiNvmVer;
+  const uint32_t sigAddr =
+      (verC == '0' || verC == '2' || verC == '3') ? 0x1100UL : 0x1080UL;
+  uint8_t sig[3];
+  if (updiReadData(s, sigAddr, sig, 3) == XPRG_ERR_OK) {
+    uint16_t idx = 0;
+    if (progDbFindUpdiBySignature(sig[0], sig[1], sig[2], &idx)) {
+      ProgUpdiDevice dev;
+      if (progDbGetUpdi(idx, &dev) &&
+          dev.nvmVer == (uint8_t)s.xprogUpdiNvmVer) {
+        progDbApplyUpdi(s, idx);
+      }
+    }
+  }
   return XPRG_ERR_OK;
 }
 
@@ -535,6 +561,7 @@ void updiLeave(Session& s) {
   updiReleaseHv(s);
   s.progMode = STK_PROGMODE_NONE;
   s.xprogUpdiNvmVer = 0xFF;
+  progDbClearSelection(s);
   s.xprogUpdiFlags &= ~(XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER |
                         XPROG_UPDI_FLAG_12V_ACTIVATION |
                         XPROG_UPDI_FLAG_ADDR24);

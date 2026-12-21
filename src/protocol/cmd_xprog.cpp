@@ -25,6 +25,8 @@
 #include "../targets/xmega_nvm.h"
 #include "../targets/jtag.h"
 #include "../targets/debugwire.h"
+#include "../targets/prog_device_apply.h"
+#include "../targets/prog_device_db.h"
 #include "commands_internal.h"
 #include "respond.h"
 
@@ -57,27 +59,33 @@ uint8_t handleXprogSetParam(Session& s) {
     case XPRG_PARAM_NVMBASE:
       if (s.msgLength != 7) return XPRG_ERR_FAILED;
       s.xprogNvmBase = readBe32(&s.msgBuffer[3]);
+      s.xprogParamOverrides |= XPRG_OVR_NVMBASE;
       return XPRG_ERR_OK;
     case XPRG_PARAM_EEPPAGESIZE:
       if (s.msgLength != 5) return XPRG_ERR_FAILED;
       s.xprogEepPageSize = readBe16(&s.msgBuffer[3]);
+      s.xprogParamOverrides |= XPRG_OVR_EEPPAGESIZE;
       return XPRG_ERR_OK;
     case XPRG_PARAM_NVMCMD_ADDR:
       if (s.msgLength != 4) return XPRG_ERR_FAILED;
       s.xprogNvmCmdReg = s.msgBuffer[3];
+      s.xprogParamOverrides |= XPRG_OVR_NVMCMD_ADDR;
       return XPRG_ERR_OK;
     case XPRG_PARAM_NVMCSR_ADDR:
       if (s.msgLength != 4) return XPRG_ERR_FAILED;
       s.xprogNvmCsrReg = s.msgBuffer[3];
+      s.xprogParamOverrides |= XPRG_OVR_NVMCSR_ADDR;
       return XPRG_ERR_OK;
     case XPRG_PARAM_FLPAGESIZE:
       // Legacy AVR Studio id 0x05 also sent 2 bytes; now stored for UPDI.
       if (s.msgLength != 5) return XPRG_ERR_FAILED;
       s.xprogFlashPageSize = readBe16(&s.msgBuffer[3]);
+      s.xprogParamOverrides |= XPRG_OVR_FLPAGESIZE;
       return XPRG_ERR_OK;
     case XPRG_PARAM_NVMCMD_ADDRX:
       if (s.msgLength != 5) return XPRG_ERR_FAILED;
       s.xprogUpdiNvmBase = readBe16(&s.msgBuffer[3]);
+      s.xprogParamOverrides |= XPRG_OVR_UPDI_NVMBASE;
       return XPRG_ERR_OK;
     case XPRG_PARAM_12V_UPDI_ACTIVATION: {
       if (s.msgLength != 4) return XPRG_ERR_FAILED;
@@ -204,6 +212,7 @@ uint8_t handleXprogSetParam(Session& s) {
       const uint8_t value = s.msgBuffer[3];
       if (value > 0x3F) return XPRG_ERR_ILLEGAL_PARAM;
       s.dwDwdrAddr = value;
+      s.xprogParamOverrides |= XPRG_OVR_DW_DWDR_ADDR;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_DW_SPMCSR_ADDR: {
@@ -211,6 +220,7 @@ uint8_t handleXprogSetParam(Session& s) {
       const uint8_t value = s.msgBuffer[3];
       if (value > 0x3F) return XPRG_ERR_ILLEGAL_PARAM;
       s.dwSpmcsrAddr = value;
+      s.xprogParamOverrides |= XPRG_OVR_DW_SPMCSR_ADDR;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_DW_EEPROM_REGS: {
@@ -219,6 +229,7 @@ uint8_t handleXprogSetParam(Session& s) {
         if (s.msgBuffer[3 + i] > 0x3F) return XPRG_ERR_ILLEGAL_PARAM;
       }
       for (uint8_t i = 0; i < 4; i++) s.dwEepRegs[i] = s.msgBuffer[3 + i];
+      s.xprogParamOverrides |= XPRG_OVR_DW_EEPROM_REGS;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_DW_RAMPZ_ADDR: {
@@ -226,6 +237,7 @@ uint8_t handleXprogSetParam(Session& s) {
       const uint8_t value = s.msgBuffer[3];
       if (value > 0x3F) return XPRG_ERR_ILLEGAL_PARAM;
       s.dwRampzAddr = value;
+      s.xprogParamOverrides |= XPRG_OVR_DW_RAMPZ_ADDR;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_DW_SPM_PC: {
@@ -233,6 +245,7 @@ uint8_t handleXprogSetParam(Session& s) {
       // debugWIRE D0 is a full 16-bit word PC (0..0xFFFF); flash page
       // programming still rejects 0 as an unconfigured SPM PC.
       s.dwSpmPc = readBe16(&s.msgBuffer[3]);
+      s.xprogParamOverrides |= XPRG_OVR_DW_SPM_PC;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_DW_SPM_DELAY_MS: {
@@ -240,6 +253,7 @@ uint8_t handleXprogSetParam(Session& s) {
       const uint8_t value = s.msgBuffer[3];
       if (value > 50) return XPRG_ERR_ILLEGAL_PARAM;
       s.dwSpmDelayMs = value;
+      s.xprogParamOverrides |= XPRG_OVR_DW_SPM_DELAY_MS;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_DW_EEPROM_DELAY_MS: {
@@ -247,6 +261,7 @@ uint8_t handleXprogSetParam(Session& s) {
       const uint8_t value = s.msgBuffer[3];
       if (value > 50) return XPRG_ERR_ILLEGAL_PARAM;
       s.dwEepromDelayMs = value;
+      s.xprogParamOverrides |= XPRG_OVR_DW_EEPROM_DELAY_MS;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_DW_EEPROM_PAGE_SIZE: {
@@ -256,6 +271,7 @@ uint8_t handleXprogSetParam(Session& s) {
         return XPRG_ERR_ILLEGAL_PARAM;
       }
       s.dwEepPageSize = value;
+      s.xprogParamOverrides |= XPRG_OVR_DW_EEPROM_PAGE_SIZE;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_DW_EEPROM_MODE: {
@@ -263,6 +279,7 @@ uint8_t handleXprogSetParam(Session& s) {
       const uint8_t value = s.msgBuffer[3];
       if (value > XPRG_DW_EEP_MODE_WRITE_ONLY) return XPRG_ERR_ILLEGAL_PARAM;
       s.dwEepMode = value;
+      s.xprogParamOverrides |= XPRG_OVR_DW_EEPROM_MODE;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_DW_EEPROM_READY_TIMEOUT_MS: {
@@ -270,31 +287,38 @@ uint8_t handleXprogSetParam(Session& s) {
       const uint16_t value = readBe16(&s.msgBuffer[3]);
       if (value > 60000) return XPRG_ERR_ILLEGAL_PARAM;
       s.dwEepReadyTimeoutMs = value;
+      s.xprogParamOverrides |= XPRG_OVR_DW_EEPROM_READY_MS;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_UPDI_APP_BASE:
       if (s.msgLength != 7) return XPRG_ERR_FAILED;
       s.xprogUpdiAppBase = readBe32(&s.msgBuffer[3]);
+      s.xprogParamOverrides |= XPRG_OVR_UPDI_APP_BASE;
       return XPRG_ERR_OK;
     case XPRG_PARAM_UPDI_APP_SIZE:
       if (s.msgLength != 7) return XPRG_ERR_FAILED;
       s.xprogUpdiAppSize = readBe32(&s.msgBuffer[3]);
+      s.xprogParamOverrides |= XPRG_OVR_UPDI_APP_SIZE;
       return XPRG_ERR_OK;
     case XPRG_PARAM_UPDI_BOOT_BASE:
       if (s.msgLength != 7) return XPRG_ERR_FAILED;
       s.xprogUpdiBootBase = readBe32(&s.msgBuffer[3]);
+      s.xprogParamOverrides |= XPRG_OVR_UPDI_BOOT_BASE;
       return XPRG_ERR_OK;
     case XPRG_PARAM_UPDI_BOOT_SIZE:
       if (s.msgLength != 7) return XPRG_ERR_FAILED;
       s.xprogUpdiBootSize = readBe32(&s.msgBuffer[3]);
+      s.xprogParamOverrides |= XPRG_OVR_UPDI_BOOT_SIZE;
       return XPRG_ERR_OK;
     case XPRG_PARAM_UPDI_FLASH_BASE:
       if (s.msgLength != 7) return XPRG_ERR_FAILED;
       s.xprogUpdiFlashBase = readBe32(&s.msgBuffer[3]);
+      s.xprogParamOverrides |= XPRG_OVR_UPDI_FLASH_BASE;
       return XPRG_ERR_OK;
     case XPRG_PARAM_UPDI_FLASH_SIZE:
       if (s.msgLength != 7) return XPRG_ERR_FAILED;
       s.xprogUpdiFlashSize = readBe32(&s.msgBuffer[3]);
+      s.xprogParamOverrides |= XPRG_OVR_UPDI_FLASH_SIZE;
       return XPRG_ERR_OK;
     case XPRG_PARAM_UPDI_HV_PULSE_US: {
       if (s.msgLength != 5) return XPRG_ERR_FAILED;
@@ -757,6 +781,46 @@ void handleXprog(Session& s) {
   const uint8_t subcmd = s.msgBuffer[1];
   if (subcmd == XPRG_CMD_SET_PARAM) {
     respondXprog(s, subcmd, handleXprogSetParam(s));
+    return;
+  }
+  if (subcmd == XPRG_CMD_GET_DEVICE) {
+    // Vendor extension: report the table-selected device
+    // [0x50, 0x11, status, kind, index_be16, name[20] NUL-padded].
+    if (s.msgLength != 2) {
+      respondXprog(s, subcmd, XPRG_ERR_FAILED);
+      return;
+    }
+    uint8_t kind = 0;
+    const uint8_t* name = 0;
+    ProgXmegaDevice xd;
+    ProgUpdiDevice ud;
+    ProgDebugWireDevice dd;
+    if (s.xprogDevKind == PROG_DEV_KIND_XMEGA &&
+        progDbGetXmega(s.xprogDevIndex, &xd)) {
+      kind = s.xprogDevKind;
+      name = (const uint8_t*)xd.name;
+    } else if (s.xprogDevKind == PROG_DEV_KIND_UPDI &&
+               progDbGetUpdi(s.xprogDevIndex, &ud)) {
+      kind = s.xprogDevKind;
+      name = (const uint8_t*)ud.name;
+    } else if (s.xprogDevKind == PROG_DEV_KIND_DEBUGWIRE &&
+               progDbGetDebugWire(s.xprogDevIndex, &dd)) {
+      kind = s.xprogDevKind;
+      name = (const uint8_t*)dd.name;
+    }
+    if (kind == 0 || name == 0 ||
+        s.progMode == STK_PROGMODE_NONE) {
+      respondXprog(s, subcmd, XPRG_ERR_FAILED);
+      return;
+    }
+    s.msgBuffer[0] = CMD_XPROG;
+    s.msgBuffer[1] = subcmd;
+    s.msgBuffer[2] = XPRG_ERR_OK;
+    s.msgBuffer[3] = kind;
+    s.msgBuffer[4] = (uint8_t)(s.xprogDevIndex >> 8);
+    s.msgBuffer[5] = (uint8_t)(s.xprogDevIndex & 0xFF);
+    for (uint8_t i = 0; i < 20; i++) s.msgBuffer[6 + i] = name[i];
+    s.msgLength = 26;
     return;
   }
   if (s.xprogMode == XPRG_MODE_TPI) {

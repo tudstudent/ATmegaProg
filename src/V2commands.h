@@ -105,6 +105,7 @@
 // Vendor extension (JTAG mode only): read the last TAP IDCODE captured at
 // ENTER. Response [0x50, 0x10, status, idcode_be32].
 #define XPRG_CMD_JTAG_GET_IDCODE            0x10
+#define XPRG_CMD_GET_DEVICE                 0x11  // selected table device: kind, idx_be16, name[20]
 // debugWIRE debugger/OCD vendor extension (XPRG_MODE_DEBUGWIRE, extension v1;
 // documented in docs/protocol-reference.md). All commands require an active
 // debugWIRE session and exact request lengths; control commands return the
