@@ -7,8 +7,8 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         60,856 B flash / 2,239 B RAM (see BASELINE_HISTORY)
-    bare_atmega64a 41,726 B flash /   978 B RAM (see BASELINE_HISTORY)
+    shield         75,786 B flash / 2,341 B RAM (see BASELINE_HISTORY)
+    bare_atmega64a 56,356 B flash / 1,078 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -246,18 +246,38 @@ TOLERANCE_DEFAULT = 0.05
 #     int(46138*1.05)=48444 B flash / int(992*1.05)=1041 B RAM (bare). The GDB
 #     RSP stub is host-side Python (tools/avr_dw_gdbstub.py) and adds no
 #     firmware size.
+#   feature/jtag-boundary-ocd-full: full IEEE 1149.1 boundary scan
+#     (jtag_bsdl.*: BS_ENTER/BS_LOAD_IR/BS_SCAN_DR/BS_SCAN_IR/BS_LEAVE,
+#     built-in ATmega128 205-bit and ATmega16 141-bit BSR tables, host BSDL
+#     IR/BSR length and opcode parameters, 1024-bit scan cap) and full classic
+#     AVR JTAG OCD debugger (jtag_ocd.*: enter/leave, status/cause, halt/
+#     continue/step/reset/run-to/wait-stop, 16-bit PC read/write, CPU/SREG/
+#     SP/SRAM/flash/EEPROM access, four hardware comparators with PDMSB/PDSB
+#     range mask, flow/step/BREAK events, raw OCD register access, EXEC_INSTR)
+#     plus XPROG vendor subcommands 0x30..0x34 and 0x40..0x4F, SET_PARAM
+#     0x20..0x2C/0x30..0x33 and Session state (OCD/BSDL addresses, delays,
+#     scan buffer). Actual sizes: shield 75786 B flash / 2341 B RAM
+#     (+10218/+86 over baseline 65568/2255) and bare 56356 B flash / 1078 B
+#     RAM (+10218/+86 over baseline 46138/992). Old +5% limits (68846 B flash
+#     / 2367 B RAM shield; 48444 B flash / 1041 B RAM bare) were exceeded, so
+#     this explicit baseline update is required: baselines set to 75786 / 2341
+#     (shield) and 56356 / 1078 (bare); new +5% limits
+#     int(75786*1.05)=79575 B flash / int(2341*1.05)=2458 B RAM (shield) and
+#     int(56356*1.05)=59173 B flash / int(1078*1.05)=1131 B RAM (bare). The
+#     GDB RSP stub is host-side Python (tools/avr_jtag_gdbstub.py) and adds no
+#     firmware size.
 ENVS = {
     "shield": {
-        "baseline_flash": 65568,  # feature/debugwire-ocd-full (see BASELINE_HISTORY)
-        "baseline_ram": 2255,  # feature/debugwire-ocd-full (see BASELINE_HISTORY)
+        "baseline_flash": 75786,  # feature/jtag-boundary-ocd-full (see BASELINE_HISTORY)
+        "baseline_ram": 2341,  # feature/jtag-boundary-ocd-full (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 46138,  # feature/debugwire-ocd-full (see BASELINE_HISTORY)
-        "baseline_ram": 992,  # feature/debugwire-ocd-full (see BASELINE_HISTORY)
+        "baseline_flash": 56356,  # feature/jtag-boundary-ocd-full (see BASELINE_HISTORY)
+        "baseline_ram": 1078,  # feature/jtag-boundary-ocd-full (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [

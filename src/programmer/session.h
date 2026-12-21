@@ -97,6 +97,34 @@ struct Session {
   uint8_t xprogJtagChainPos;      // default 0 (target position counted from TDO)
   uint8_t xprogJtagHalfUs;        // default 2 (TCK half-period in us, 1..50)
   uint32_t jtagIdcode;            // last IDCODE read at JTAG ENTER
+  /* ---- Classic AVR JTAG boundary-scan configuration/state ---- */
+  uint8_t jtagBsIrBits;           // target IR length 1..32 (default 4)
+  uint8_t jtagBsPart;             // 0=auto IDCODE, 1=ATmega128, 2=ATmega16
+  uint8_t jtagBsOpcodeValid;      // bitmask over XPRG_JTAG_BS_INSTR_* host overrides
+  uint8_t jtagBsActive;           // boundary-scan session owns the JTAG pins
+  uint16_t jtagBsBsrBits;         // boundary register bits (0=built-in/auto)
+  uint32_t jtagBsOpcode[6];       // instruction opcodes by class
+  /* ---- Classic AVR JTAG OCD debug configuration/state ---- */
+  uint8_t jtagOcdActive;          // OCD debug session active (progMode JTAG)
+  uint8_t jtagOcdState;           // 0 stopped, 1 running
+  uint8_t jtagOcdCause;           // XPRG_JTAG_CAUSE_*
+  uint8_t jtagOcdOcdrAddr;        // OCDR I/O address (0=unset)
+  uint8_t jtagOcdSregAddr;        // SREG I/O address (default 0x3F)
+  uint8_t jtagOcdSplAddr;         // SPL I/O address (default 0x3D)
+  uint8_t jtagOcdSphAddr;         // SPH I/O address (default 0x3E; 0=none)
+  uint8_t jtagOcdSpmcsrAddr;      // SPMCSR I/O address (0=unset)
+  uint8_t jtagOcdRampzAddr;       // RAMPZ I/O address (0=disabled)
+  uint8_t jtagOcdEepRegs[4];      // EEARH,EEARL,EECR,EEDR I/O addresses
+  uint8_t jtagOcdSpmDelayMs;      // post-SPM delay ms (default 5)
+  uint8_t jtagOcdEepDelayMs;      // EEPROM settle/poll interval ms (default 5)
+  uint8_t jtagOcdEepMode;         // EEPM 0..2 (default 0)
+  uint8_t jtagOcdBpMode[4];       // XPRG_JTAG_BP_MODE_* per comparator slot
+  uint16_t jtagOcdEepPageSize;    // EEPROM page size 0..256 (default 1)
+  uint16_t jtagOcdEepTimeoutMs;   // EEPE ready poll timeout ms (default 20)
+  uint16_t jtagOcdSpmPc;          // word PC for SPM boot/NRWW execution
+  uint16_t jtagOcdPc;             // cached architectural word PC
+  uint16_t jtagOcdBpAddr[4];      // comparator address (word PC or data address)
+  uint16_t jtagOcdBpMask[4];      // stored range mask (slot 3 range modes)
   /* ---- XPROG/debugWIRE state ---- */
   uint8_t dwBitUs;                // measured debugWIRE bit time (0 = unsynced)
   uint8_t dwDwdrAddr;             // DWDR I/O address (XPRG_PARAM_DW_DWDR_ADDR)

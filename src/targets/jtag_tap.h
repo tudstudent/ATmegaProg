@@ -40,6 +40,12 @@ void jtagTapReset(Session& s);
 // every other device's 4-bit IR slice gets BYPASS (0xF).
 void jtagIrScan(Session& s, uint8_t ir);
 
+// Generic IR scan for boundary scan: shifts the low `irBits` (1..32) of `ir`
+// LSB-first and returns the target's captured IR TDO bits in the low bits.
+// Multi-device chains keep the 4-bit AVR IR/BYPASS convention (irBits must be
+// 4 and other devices receive 0xF); single-device scans accept any 1..32.
+uint32_t jtagIrScanBits(Session& s, uint32_t ir, uint8_t irBits);
+
 // Shift `bits` (1..32) through the currently selected data register, LSB
 // first, returning the target's captured TDO value in *out when non-null.
 // In a chain of N devices, clocks bits + (N-1) bits (other devices BYPASS).

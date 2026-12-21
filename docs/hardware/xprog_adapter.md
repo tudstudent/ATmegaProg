@@ -24,8 +24,11 @@ Capabilities in `FrontendCaps` are `hasTpi = true`, `hasPdi = true`,
 `hasUpdi = true`, `hasJtag = true` and `hasDebugWire = true` on both
 frontends. Engine sources: `src/targets/tpi.*`, `src/targets/pdi.*`,
 `src/targets/xmega_nvm.*`, `src/targets/updi.*`, `src/targets/updi_nvm.*`,
-`src/targets/jtag_tap.*`, `src/targets/jtag.*`, `src/targets/classic_jtag.*`
-and `src/targets/debugwire.*`.
+`src/targets/jtag_tap.*`, `src/targets/jtag.*`, `src/targets/classic_jtag.*`,
+`src/targets/jtag_bsdl.*`, `src/targets/jtag_ocd.*` and
+`src/targets/debugwire.*` (classic AVR JTAG boundary scan/OCD uses the same
+JTAG header described in [`jtag_adapter.md`](jtag_adapter.md), not the XPROG
+adapter pins).
 
 ## Pin mapping
 

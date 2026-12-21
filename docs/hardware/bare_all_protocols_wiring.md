@@ -566,7 +566,12 @@ no-op). Classic 5 V AVR JTAG can be wired directly with optional 33–100 Ω
 series resistors. **XMEGA is 3.3 V: do not connect 5 V Mega outputs directly
 to its TCK/TMS/TDI pins** — use a 3.3 V buffer/level shifter powered from the
 external 3.3 V target supply (and ideally level-shift TDO back as well).
-Never apply 12 V to JTAG pins. Details, wiring rules and host interface are in
+Never apply 12 V to JTAG pins. The same D4–D7 header carries classic AVR
+programming, IEEE 1149.1 boundary scan (`BS_*` 0x30–0x34) and the classic AVR
+JTAG OCD debugger (`OCD_*` 0x40–0x4F; requires OCDEN fuse programmed, lock
+bits clear, external target VCC, and the host GDB stub helper
+`tools/avr_jtag_gdbstub.py` can be used for source-level debugging). Details,
+wiring rules, limits and host interface are in
 [`jtag_adapter.md`](jtag_adapter.md).
 
 ### debugWIRE direct wiring (D2/PE4, external pull-up + external target VCC)

@@ -143,6 +143,83 @@
 // debugWIRE vendor extension (XPRG_MODE_DEBUGWIRE) read-only/register access.
 #define XPRG_MEM_TYPE_DEBUGWIRE_ID          0x09  // 3-byte signature (0x1E, s1, s2)
 #define XPRG_MEM_TYPE_DEBUGWIRE_REGS        0x0A  // CPU r0..r31 (addr 0..31)
+// Classic AVR JTAG OCD debug extension (XPRG_MODE_JTAG + variant 1) register
+// access. XPRG_MEM_TYPE_DATA (0) addresses the AVR data space (register file
+// 0x00..0x1F, I/O 0x20..0x5F, SRAM/extended I/O), APPL/BOOT byte-address
+// flash (LPM/ELPM + SPM page programming) and EEPROM the EEPROM array.
+#define XPRG_MEM_TYPE_JTAG_REGS             0x0B  // CPU r0..r31 (addr 0..31)
+
+// Classic AVR JTAG boundary-scan vendor extension (XPRG_MODE_JTAG, extension
+// v1).  All requests are [0x50, subcmd, ...]; responses are
+// [0x50, subcmd, status, data...].  See docs/protocol-reference.md.
+#define XPRG_CMD_JTAG_BS_ENTER              0x30  // len 0; validate config + IDCODE, enter pins
+#define XPRG_CMD_JTAG_BS_LOAD_IR            0x31  // len 1: instruction class 0..5
+#define XPRG_CMD_JTAG_BS_SCAN_DR            0x32  // len 2+ceil(bits/8): bits_be16, tdi bytes
+// (response data: ceil(bits/8) tdo bytes, LSB-first, 1..1024 bits)
+#define XPRG_CMD_JTAG_BS_SCAN_IR            0x33  // len 1+ceil(irbits/8): raw IR tdi bytes
+// (IR length from XPRG_PARAM_JTAG_BSDL_IR_LEN, response same TDO byte count)
+#define XPRG_CMD_JTAG_BS_LEAVE              0x34  // len 0; TAP idle + release pins
+// BSDL instruction classes for XPRG_CMD_JTAG_BS_LOAD_IR and
+// XPRG_PARAM_JTAG_BSDL_OPCODE.
+#define XPRG_JTAG_BS_INSTR_EXTEST           0
+#define XPRG_JTAG_BS_INSTR_IDCODE           1
+#define XPRG_JTAG_BS_INSTR_SAMPLE           2
+#define XPRG_JTAG_BS_INSTR_BYPASS           3
+#define XPRG_JTAG_BS_INSTR_USERCODE         4
+#define XPRG_JTAG_BS_INSTR_AVR_RESET        5
+
+// Classic AVR JTAG OCD debugger vendor extension (XPRG_MODE_JTAG, classic
+// variant).  Uses IR 0x08 Force Break, 0x09 Run, 0x0A Execute AVR Instruction,
+// 0x0B Access OCD Registers, 0x0C AVR_RESET and OCDR via the CPU.  All control
+// commands return a 4-byte status record [state, cause, word_pc_hi,
+// word_pc_lo] unless noted; requests are exact-length and gated on an active
+// OCD session and stopped/running state as documented.
+#define XPRG_CMD_JTAG_OCD_ENTER             0x4E  // len 0 -> 4-byte status (force break + attach)
+#define XPRG_CMD_JTAG_OCD_LEAVE             0x4F  // len 0; clear breakpoints, resume, release pins
+#define XPRG_CMD_JTAG_OCD_GET_STATUS        0x40  // len 0 -> status
+#define XPRG_CMD_JTAG_OCD_HALT              0x41  // len 0 -> status
+#define XPRG_CMD_JTAG_OCD_CONTINUE          0x42  // len 3: flags, wait_ms_be16 -> status
+#define XPRG_CMD_JTAG_OCD_STEP              0x43  // len 1: flags -> status
+#define XPRG_CMD_JTAG_OCD_RESET             0x44  // len 0 -> status (stopped at reset vector)
+#define XPRG_CMD_JTAG_OCD_READ_PC           0x45  // len 0 -> word_pc_be16
+#define XPRG_CMD_JTAG_OCD_WRITE_PC          0x46  // len 2: word_pc_be16
+#define XPRG_CMD_JTAG_OCD_RUN_TO            0x47  // len 5: flags, word_be16, wait_ms_be16 -> status
+#define XPRG_CMD_JTAG_OCD_SET_HWBP          0x48  // len 6: slot, mode, addr_be16, mask_be16
+#define XPRG_CMD_JTAG_OCD_GET_HWBP          0x49  // len 1: slot -> 5 bytes: mode, addr_be16, mask_be16
+#define XPRG_CMD_JTAG_OCD_READ_OCD_REG      0x4A  // len 1: reg 0..0xF -> reg16_be16
+#define XPRG_CMD_JTAG_OCD_WRITE_OCD_REG     0x4B  // len 3: reg 0..0xF, value_be16
+#define XPRG_CMD_JTAG_OCD_EXEC_INSTR        0x4C  // len 2: opcode_be16 -> status
+#define XPRG_CMD_JTAG_OCD_WAIT_STOP         0x4D  // len 2: wait_ms_be16 -> status
+// JTAG OCD debug flags (bit field; unknown bits rejected).
+#define XPRG_JTAG_FLAG_TIMERS               0x01  // BCR.RUNTIMER: timers run in debug state
+#define XPRG_JTAG_FLAG_FLOW                 0x02  // BCR.EN_FLOW: break on change of program flow
+// JTAG OCD status record state and stop-cause bytes.
+#define XPRG_JTAG_STATE_STOPPED             0
+#define XPRG_JTAG_STATE_RUNNING             1
+#define XPRG_JTAG_CAUSE_STOP                0   // unknown/forced halt
+#define XPRG_JTAG_CAUSE_SW_BREAK            1   // AVR BREAK opcode (BSR bit0)
+#define XPRG_JTAG_CAUSE_HWBP                2   // hardware comparator match (BSR bits2..5)
+#define XPRG_JTAG_CAUSE_RESET               3   // AVR_RESET reset
+#define XPRG_JTAG_CAUSE_STEP                4   // single-step break (BSR bit7)
+#define XPRG_JTAG_CAUSE_FLOW                5   // change-of-flow break (BSR bit6)
+#define XPRG_JTAG_CAUSE_FORCE               6   // Force Break instruction 0x08 (BSR bit1)
+// JTAG hardware breakpoint slot/mode encodings (SET_HWBP/GET_HWBP).
+// Slots: 0=PSB0 (program only), 1=PSB1 (program only), 2=PDMSB (X
+// comparator, single), 3=PDSB (Y comparator; modes 5..8 add a range mask
+// written to PDMSB with BCR.BMASK set per AVR060/JTAG ICE docs).
+#define XPRG_JTAG_BP_SLOT_PSB0              0
+#define XPRG_JTAG_BP_SLOT_PSB1              1
+#define XPRG_JTAG_BP_SLOT_PDMSB             2
+#define XPRG_JTAG_BP_SLOT_PDSB              3
+#define XPRG_JTAG_BP_MODE_OFF               0
+#define XPRG_JTAG_BP_MODE_PROGRAM           1
+#define XPRG_JTAG_BP_MODE_DATA_READ         2
+#define XPRG_JTAG_BP_MODE_DATA_WRITE        3
+#define XPRG_JTAG_BP_MODE_DATA_ACCESS       4
+#define XPRG_JTAG_BP_MODE_PROGRAM_RANGE     5  // slot 3 only; mask in SET_HWBP
+#define XPRG_JTAG_BP_MODE_DATA_READ_RANGE   6
+#define XPRG_JTAG_BP_MODE_DATA_WRITE_RANGE  7
+#define XPRG_JTAG_BP_MODE_DATA_ACCESS_RANGE 8
 
 // XPROG erase types (ERASE byte 2)
 #define XPRG_ERASE_CHIP                     1
@@ -226,6 +303,29 @@
 #define XPRG_PARAM_TPI_USART_BAUD_KHZ       0xE6  // vendor 2-byte BE: USART3 TPI baud kHz (50..2000, default 1000)
 #define XPRG_PARAM_DW_EEPROM_MODE           0x1F  // vendor 1-byte: EEPM 0=atomic(00),1=erase-only(01),2=write-only(10)
 #define XPRG_PARAM_DW_EEPROM_READY_TIMEOUT_MS 0xE7 // vendor 2-byte BE: EEPE ready poll timeout ms (0=delay only, 0..60000, default 20)
+// Classic AVR JTAG OCD vendor configuration parameters (host supplies the
+// device-specific classic-AVR I/O register addresses; see
+// docs/protocol-reference.md).  I/O addresses are 0..0x3F.
+#define XPRG_PARAM_JTAG_OCDR_ADDR           0x20  // 1 byte I/O address of OCDR (0=unset; e.g. 0x22 ATmega128, 0x31 ATmega16)
+#define XPRG_PARAM_JTAG_SREG_ADDR           0x21  // 1 byte I/O address of SREG (default 0x3F)
+#define XPRG_PARAM_JTAG_SPL_ADDR            0x22  // 1 byte I/O address of SPL (default 0x3D)
+#define XPRG_PARAM_JTAG_SPH_ADDR            0x23  // 1 byte I/O address of SPH (default 0x3E; 0=no SPH)
+#define XPRG_PARAM_JTAG_SPMCSR_ADDR         0x24  // 1 byte I/O address of SPMCSR (0=unset, required for flash writes)
+#define XPRG_PARAM_JTAG_RAMPZ_ADDR          0x25  // 1 byte I/O address of RAMPZ (0=disabled/no RAMPZ)
+#define XPRG_PARAM_JTAG_EEPROM_REGS         0x26  // 4 bytes I/O: EEARH,EEARL,EECR,EEDR (0=unset)
+#define XPRG_PARAM_JTAG_SPM_PC              0x27  // 2 bytes BE word PC for SPM execution (boot/NRWW section)
+#define XPRG_PARAM_JTAG_SPM_DELAY_MS        0x28  // 1 byte: post-SPM delay ms 0..50 (default 5)
+#define XPRG_PARAM_JTAG_EEPROM_DELAY_MS     0x29  // 1 byte: EEPROM settle/poll interval ms 0..50 (default 5)
+#define XPRG_PARAM_JTAG_EEPROM_PAGE_SIZE    0x2A  // 2 bytes BE: EEPROM page size 0..256 power-of-two (0/1=byte, default 1)
+#define XPRG_PARAM_JTAG_EEPROM_MODE         0x2B  // 1 byte: EEPM 0=atomic,1=erase-only,2=write-only (default 0)
+#define XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS 0x2C // 2 bytes BE: EEPE ready poll timeout ms 0..60000 (0=delay only, default 20)
+// Classic AVR JTAG boundary-scan BSDL/chain metadata (host supplied; built-in
+// defaults for ATmega128/ATmega16 are selected from the ENTER IDCODE when
+// these are left at their defaults).
+#define XPRG_PARAM_JTAG_BSDL_IR_LEN         0x30  // 1 byte: target IR length 1..32 (default 4)
+#define XPRG_PARAM_JTAG_BSDL_BSR_LEN        0x31  // 2 bytes BE: boundary register bits 1..1024 (0=auto built-in)
+#define XPRG_PARAM_JTAG_BSDL_OPCODE         0x32  // 1 byte class (0..5) + 4 bytes BE opcode (default 0)
+#define XPRG_PARAM_JTAG_BSDL_PART           0x33  // 1 byte: 0=auto IDCODE, 1=ATmega128, 2=ATmega16
 // EEPM[1:0] programming mode values (classic AVR EECR bits 5:4; 0b11 reserved).
 #define XPRG_DW_EEP_MODE_ATOMIC             0  // EEPM=00 erase+write atomic
 #define XPRG_DW_EEP_MODE_ERASE_ONLY         1  // EEPM=01 erase only

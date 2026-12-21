@@ -4,17 +4,17 @@ Offline, hardware-free tests that compile the **same portable core sources**
 (`src/programmer`, `src/protocol`, `src/targets`, `src/frontends`) with the
 host `g++` against a fake HAL and fake UI, plus a host firmware simulator,
 Python protocol integration tests, vendored golden vectors, safe serial-smoke,
-read-only XPROG/PDI smoke and debugWIRE GDB stub tool tests (no dedicated UPDI smoke helper yet),
+read-only XPROG/PDI smoke and debugWIRE/JTAG GDB stub tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **298** C++ tests in `host_tests_bare`, **292** in
+Current host results: **306** C++ tests in `host_tests_bare`, **300** in
 `host_tests_shield`, and **3** in the focused `host_tests_bare_vcc` build
 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), all 0 failed; **31** Python tests in
 `test/py` (including the golden vector suite and XPROG SETMODE simulator checks,
-0 skipped); **25** tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke +
-8 debugWIRE GDB stub/XPROG client suite; no dedicated UPDI or JTAG smoke helper
-yet); all PlatformIO size/symbol checks pass (see current sizes in
-`docs/test-plan.md` / `docs/architecture.md`).
+0 skipped); **34** tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke +
+8 debugWIRE GDB stub/XPROG client + 9 classic AVR JTAG GDB stub/XPROG client;
+no dedicated UPDI smoke helper yet); all PlatformIO size/symbol checks pass
+(see current sizes in `docs/test-plan.md` / `docs/architecture.md`).
 The bare frontend now enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
 JTAG/debugWIRE/XPROG), so the protocol suites run on both frontends.
 (see [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
@@ -55,6 +55,7 @@ python -m unittest discover -s tools -p "test_*.py" -v
 python tools/serial_smoke.py --self-test   # safe smoke suite over in-memory pseudo firmware
 python tools/xprog_pdi_smoke.py --self-test   # read-only PDI smoke over in-memory pseudo firmware
 python tools/avr_dw_gdbstub.py --self-test    # debugWIRE GDB stub over fake target
+python tools/avr_jtag_gdbstub.py --self-test  # classic AVR JTAG GDB stub over fake target
 python tools/check_size.py            # check existing .pio/build/*/firmware.elf
 python tools/check_size.py --build    # run `pio run -e shield -e bare_atmega64a` first
 ```
@@ -131,7 +132,7 @@ test/
 │   ├── fake_jtag_tap.h              bit-level IEEE 1149.1 TAP, FakeJtagChain multi-device series model (TDO-to-TDI
 │   │                                order, bypass offsets) and classic AVR JTAG target (IDCODE, PROG_ENABLE 0xA370,
 │   │                                PROG_COMMANDS Table 130, virtual page stream and 8-bit FDBR page mode,
-│   │                                memory/fuses/lock, busy injection)
+│   │                                memory/fuses/lock, busy injection; optional variable IR width via setIrBits)
 │   ├── fake_xmega_jtag_target.h     bit-level XMEGA JTAG target (IDCODE, PDICOM 9-bit parity frames, BREAK/DELAY/EMPTY,
 │   │                                PDI byte engine + NVM controller/memory/page buffers, delay/drop/key rejection;
 │   │                                usable as a chain member)
@@ -139,6 +140,18 @@ test/
 │   │                                NEW parameter validation (chain/page-mode/half-us), HALF_US delay timing, FDBR
 │   │                                page write/read/padding/ranges/timeout, params/gating/malformed/timeout,
 │   │                                JTAG pin-map and VCC-safety contract (both frontends)
+│   ├── fake_jtag_ocd_target.h       bit-level classic AVR JTAG model for boundary scan + OCD (configurable EXTEST/
+│   │                                SAMPLE-PRELOAD boundary register, IDCODE/BYPASS/USERCODE/AVR_RESET, OCD IR
+│   │                                0x08..0x0C, PSB0/PSB1/PDMSB/PDSB/BCR/BSR/OCDR/Control, AVR CPU interpreter for
+│   │                                LDI/MOV/OUT/IN/LD/ST/LPM/ELPM/SPM/ADIW/JMP/RJMP/IJMP/NOP/BREAK, flash/SRAM/
+│   │                                EEPROM/SPM page buffer, four comparators with range mask, flow/step/BREAK)
+│   ├── test_jtag_boundary.cpp       classic AVR boundary scan: IDCODE/BYPASS/SAMPLE-PRELOAD/EXTEST/AVR_RESET, built-in
+│   │                                ATmega128 205-bit + ATmega16 141-bit BSR tables, host BSDL IR/BSR/opcode/USERCODE,
+│   │                                raw IR/DR scans, multi-device chain positions, validation/gating/pin release
+│   ├── test_jtag_ocd.cpp            classic AVR JTAG OCD debugger: enter/status/PC/STEP/HALT/CONTINUE/RESET/RUN_TO/
+│   │                                WAIT_STOP, JTAG_REGS+DATA context, EXEC_INSTR, four comparators/data/range mask,
+│   │                                flow/step/software-BREAK causes, raw OCD regs, flash RMW/RAMPZ/ELPM, EEPROM,
+│   │                                clean LEAVE/combined boundary→OCD, gating/validation errors
 │   ├── test_jtag_chain.cpp          multi-device chain TAP/IDCODE/IR BYPASS/DR offsets for N=2,3 at all positions,
 │   │                                target-vs-filler IDCODE selection, classic mode-1/2 flash/fuse streaming
 │   │                                and XMEGA 9-bit PDICOM frames through chains (both frontends)
@@ -179,6 +192,9 @@ ENTER/READ_MEM/LEAVE smoke + `--self-test`; no erase/write commands),
 `test_xprog_pdi_smoke.py` (9 unit tests), `avr_dw_gdbstub.py` (debugWIRE GDB
 RSP stub + XPROG mode-4 debug client + `--self-test`; hardware requires
 `--allow-debug`), `test_avr_dw_gdbstub.py` (8 unit tests),
+`avr_jtag_gdbstub.py` (classic AVR JTAG GDB RSP stub + XPROG mode-1/OCD debug
+client + `--self-test`; hardware requires `--allow-debug`), `test_avr_jtag_gdbstub.py`
+(9 unit tests),
 `avrdude_preflight.ps1` (read-only `stk500pp` preflight wrapper) and
 `check_size.py`.
 
@@ -194,7 +210,7 @@ test binary / simulator twice:
 
 Common sources compiled into every host binary: `programmer/session.cpp`,
 `protocol/{frame,parser,commands,cmd_general,cmd_xprog,cmd_isp,cmd_hvpp,cmd_hvsp}.cpp`,
-`targets/{device_db,package_db,hvpp,hvsp,isp,bitbang_spi,tpi,pdi,xmega_nvm,updi,updi_nvm,jtag_tap,jtag,classic_jtag}.cpp`,
+`targets/{device_db,package_db,hvpp,hvsp,isp,bitbang_spi,tpi,pdi,xmega_nvm,updi,updi_nvm,jtag_tap,jtag,classic_jtag,jtag_bsdl,jtag_ocd}.cpp`,
 `frontends/frontend_{bare,shield}.cpp` (the non-selected one compiles to an
 empty TU; all protocol handlers/engines are compiled on both frontends, with
 bare-only package profiles 12/13 conditionally included) plus
@@ -383,7 +399,14 @@ updated general/device/package/session tests and Python sim tests):**
   `xprogUpdiFlashBase`, `xprogUpdiFlashSize` all default `0` (unset),
   `xprogJtagVariant` default `2` (XMEGA),
   `jtagActiveVariant` default `0`, `xprogJtagPageSize` default `256`,
- `jtagIdcode` default `0`; debugWIRE fields `dwBitUs=0`, `dwDwdrAddr=0`,
+ `jtagIdcode` default `0`; JTAG boundary/OCD defaults `jtagBsIrBits=4`,
+ `jtagBsPart=0`, `jtagBsBsrBits=0`, `jtagBsOpcodeValid=0x2F` (EXTEST 0x0,
+ IDCODE 0x1, SAMPLE 0x2, BYPASS 0xF, AVR_RESET 0xC; USERCODE unset),
+ `jtagBsActive=0`, `jtagOcdActive=0`, `jtagOcdState=0`, `jtagOcdCause=0`,
+ `jtagOcdOcdrAddr=0`, `jtagOcdSregAddr=0x3F`, `jtagOcdSplAddr=0x3D`,
+ `jtagOcdSphAddr=0x3E`, `jtagOcdSpmDelayMs=5`, `jtagOcdEepDelayMs=5`,
+ `jtagOcdEepPageSize=1`, `jtagOcdEepTimeoutMs=20`, EEPROM/SPMCSR/RAMPZ
+ addresses 0, comparator slots OFF; debugWIRE fields `dwBitUs=0`, `dwDwdrAddr=0`,
  `dwSpmcsrAddr=0`, `dwEepRegs[4]=0`, `dwRampzAddr=0`, `dwSpmPc=0`, `dwSpmDelayMs=5`,
  `dwEepromDelayMs=5`, `dwEepPageSize=1`, `dwEepMode=0`, `dwEepReadyTimeoutMs=20`,
  `dwPc=0`, `dwHwbp=0`, `dwState=0`, `dwStopCause=0`,
@@ -611,8 +634,34 @@ updated general/device/package/session tests and Python sim tests):**
   0/1/2, lock, FACTORY_CALIBRATION addresses 0..2 signature and 0x100
   OSCCAL, poll result bit9 bounded 50 ms/1000 scans, CRC -> FAILED.
   Gating/malformed/range errors rejected before pin activity; LEAVE requires
-  active JTAG session, clears programming state/reset and releases pins
-  (VCC never driven).
+  active classic programming/OCD session, clears programming state/reset and
+  releases pins (VCC never driven). Classic AVR boundary scan (vendor
+  `BS_*` 0x30–0x34, `jtag_bsdl.*`, params `JTAG_BSDL_IR_LEN`/`BSR_LEN`/
+  `OPCODE`/`PART` 0x30–0x33): `BS_ENTER` validates config + Atmel IDCODE and
+  resolves BSR (explicit length > explicit part table > built-in lookup;
+  ATmega128 `0x9702`=205 bits, ATmega16 `0x9403`=141 bits; IR 4, other
+  lengths host-supplied; chains require 4-bit IR), `BS_LOAD_IR` class
+  0..5 (USERCODE rejected until host supplies opcode), `BS_SCAN_DR` 1..1024
+  bits raw LSB-first with exact byte length, `BS_SCAN_IR` raw IR length
+  1..32, idempotent pin-silent `BS_LEAVE`; separate session from
+  programming/OCD (`progMode == NONE`). Classic AVR OCD debugger (vendor
+  `OCD_*` 0x40–0x4F, `jtag_ocd.*`, params `JTAG_OCDR_ADDR`..`JTAG_EEPROM_
+  READY_TIMEOUT_MS` 0x20–0x2C): IR 0x08 Force Break/0x09 Run/0x0A Execute/
+  0x0B Access OCD Registers/0x0C AVR_RESET; 21-bit OCD write, 5-bit latch +
+  16-bit read, reg map PSB0/PSB1/PDMSB/PDSB/BCR/BSR/OCDR readback/Control
+  EN_OCDR; status record `[state,cause,pc_hi,pc_lo]`, causes STOP/SW_BREAK/
+  HWBP/RESET/STEP/FLOW/FORCE, flags TIMERS(`RUNTIMER`)/FLOW(`EN_FLOW`);
+  ENTER/LEAVE (clean resume), GET_STATUS/HALT/CONTINUE/STEP/RESET/READ_PC/
+  WRITE_PC (JMP 0x940C)/RUN_TO/WAIT_STOP/EXEC_INSTR (one-word only),
+  SET/GET_HWBP slots 0 PSB0/1 PSB1/2 PDMSB/3 PDSB with program/data read/
+  write/access modes and slot-3 range modes (mask in PDMSB under BMASK ->
+  mutually exclusive with slot 2), raw READ/WRITE_OCD_REG, debug READ_MEM/
+  WRITE_MEM for DATA/JTAG_REGS/APPL/BOOT/EEPROM with CPU context save/restore,
+  flash LPM/ELPM+SPM full/partial RMW page writes (SPMCSR/SPM_PC/optional
+  RAMPZ), EEPROM EECR byte reads/writes with EEPM modes and EEPE polling,
+  fuse/lock/etc rejected during debug; genuine limits (OCDEN fuse + lock bits
+  clear, 16-bit word PC scope, 4 comparators, byte-wise EEPROM) documented in
+  `docs/protocol-reference.md`.
 * debugWIRE (`targets/debugwire.cpp`, selected by `XPRG_MODE_DEBUGWIRE=4`,
   `STK_PROGMODE_DEBUGWIRE`): dedicated open-drain pin `DEBUGWIRE_PIN_DATA`
   (shield IDC06 RESET logical 41 / bare D2/PE4 logical 39), VCC/CLK unused
@@ -1024,16 +1073,16 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 |---|---:|---:|
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 60,856 B (updated through TPI/HVSP/UPDI/PDI fast path/JTAG/debugWIRE/timing/STK500v2 to the final combined baseline; see `BASELINE_HISTORY`) | 2,239 B (1,825 B at `b12558f`, 1,979 B STK500v2 branch, final combined 2,239 B; see `BASELINE_HISTORY`) |
-| `bare_atmega64a` | 41,726 B (updated through bare-all-protocols/HVSP/UPDI/PDI fast path/JTAG/debugWIRE/timing/STK500v2 to the final combined baseline; see `BASELINE_HISTORY`) | 978 B (607 B after `fix/general-params-and-compat`, final combined 978 B; see `BASELINE_HISTORY`) |
+| `shield` | 75,786 B (updated through TPI/HVSP/UPDI/PDI fast path/JTAG/debugWIRE/timing/STK500v2/debugWIRE-OCD/JTAG-boundary+OCD to the current baseline; see `BASELINE_HISTORY`) | 2,341 B (1,825 B at `b12558f`, 1,979 B STK500v2 branch, 2,239 B final combined, 2,341 B JTAG boundary/OCD; see `BASELINE_HISTORY`) |
+| `bare_atmega64a` | 56,356 B (updated through bare-all-protocols/HVSP/UPDI/PDI fast path/JTAG/debugWIRE/timing/STK500v2/debugWIRE-OCD/JTAG-boundary+OCD to the current baseline; see `BASELINE_HISTORY`) | 1,078 B (607 B after `fix/general-params-and-compat`, 978 B final combined, 1,078 B JTAG boundary/OCD; see `BASELINE_HISTORY`) |
 
-Current sizes on `integration/complete` after all feature merges (explicit
-combined baseline update documented in `tools/check_size.py`):
+Current sizes on `feature/jtag-boundary-ocd-full` (explicit baseline update
+documented in `tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 65,568 B (limit 68,846; baseline 65,568) | 2,255 B (limit 2,367; baseline 2,255) |
-| `bare_atmega64a` | 46,138 B (limit 48,444; baseline 46,138) | 992 B (limit 1,041; baseline 992) |
+| `shield` | 75,786 B (limit 79,575; baseline 75,786) | 2,341 B (limit 2,458; baseline 2,341) |
+| `bare_atmega64a` | 56,356 B (limit 59,173; baseline 56,356) | 1,078 B (limit 1,131; baseline 1,078) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

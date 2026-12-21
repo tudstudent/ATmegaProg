@@ -13,6 +13,7 @@
 #include "../programmer/session.h"
 #include "jtag_tap.h"
 #include "classic_jtag.h"
+#include "jtag_ocd.h"
 #include "xmega_nvm.h"
 #include "jtag.h"
 
@@ -90,6 +91,7 @@ uint8_t jtagXmegaRecvByte(Session& s, uint8_t& out) {
 }
 
 uint8_t jtagEnter(Session& s) {
+  if (s.jtagOcdActive || s.jtagBsActive) return XPRG_ERR_FAILED;
   s.jtagActiveVariant = 0;
   jtagPinsEnter();
 
@@ -138,6 +140,7 @@ uint8_t jtagEnter(Session& s) {
 }
 
 uint8_t jtagLeave(Session& s) {
+  if (s.jtagOcdActive) return jtagOcdLeave(s);
   if (s.progMode != STK_PROGMODE_JTAG || s.jtagActiveVariant == 0) {
     return XPRG_ERR_FAILED;
   }
@@ -154,7 +157,9 @@ uint8_t jtagLeave(Session& s) {
 }
 
 uint8_t jtagErase(Session& s, uint8_t eraseType, uint32_t address) {
-  if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
+  if (s.progMode != STK_PROGMODE_JTAG || s.jtagOcdActive) {
+    return XPRG_ERR_FAILED;
+  }
   if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_CLASSIC) {
     if (eraseType != XPRG_ERASE_CHIP) return XPRG_ERR_FAILED;
     return classicJtagChipErase(s);
@@ -167,7 +172,9 @@ uint8_t jtagErase(Session& s, uint8_t eraseType, uint32_t address) {
 
 uint8_t jtagWriteMemory(Session& s, uint8_t memType, uint8_t writeMode,
                         uint32_t address, const uint8_t* data, uint16_t len) {
-  if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
+  if (s.progMode != STK_PROGMODE_JTAG || s.jtagOcdActive) {
+    return XPRG_ERR_FAILED;
+  }
   if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_CLASSIC) {
     return classicJtagWriteMemory(s, memType, writeMode, address, data, len);
   }
@@ -179,7 +186,9 @@ uint8_t jtagWriteMemory(Session& s, uint8_t memType, uint8_t writeMode,
 
 uint8_t jtagReadMemory(Session& s, uint8_t memType, uint32_t address,
                        uint8_t* out, uint16_t len) {
-  if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
+  if (s.progMode != STK_PROGMODE_JTAG || s.jtagOcdActive) {
+    return XPRG_ERR_FAILED;
+  }
   if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_CLASSIC) {
     return classicJtagReadMemory(s, memType, address, out, len);
   }
@@ -190,7 +199,7 @@ uint8_t jtagReadMemory(Session& s, uint8_t memType, uint32_t address,
 }
 
 uint8_t jtagCrc(Session& s, uint8_t crcType, uint8_t out[3]) {
-  if (s.progMode != STK_PROGMODE_JTAG ||
+  if (s.progMode != STK_PROGMODE_JTAG || s.jtagOcdActive ||
       s.jtagActiveVariant != XPRG_JTAG_VARIANT_XMEGA) {
     return XPRG_ERR_FAILED;
   }

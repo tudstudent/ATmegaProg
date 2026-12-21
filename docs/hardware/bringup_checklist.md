@@ -58,8 +58,19 @@ Related hardware docs:
       fuse/lock/user-signature/chip-erase commands, so use `LEAVE` (`0x06`)
       then ISP/HVSP/HVPP for those. Classic AVR CPU EEPROM has no page-buffer
       hardware over debugWIRE (programming-interface feature only). Classic AVR
-      JTAG similarly implements only the programming command subset (no
-      boundary scan/OCD/debugger).
+      JTAG implements the full programming interface, IEEE 1149.1 boundary scan
+      (`BS_*` 0x30–0x34: IDCODE/BYPASS/EXTEST/SAMPLE-PRELOAD/AVR_RESET/host
+      BSDL USERCODE, built-in ATmega128 205-bit and ATmega16 141-bit BSR
+      lengths, raw IR/DR scans, chains) and the classic JTAG OCD debugger
+      (`OCD_*` 0x40–0x4F: halt/run/step/reset/run-to, word PC, CPU/SREG/SP/
+      SRAM/flash/EEPROM access, four hardware comparators with PDMSB/PDSB
+      range-mask exclusion, flow/step/software-BREAK causes, raw OCD regs,
+      one-word EXEC_INSTR, clean leave) with host GDB RSP stub
+      `tools/avr_jtag_gdbstub.py`. OCD requires the OCDEN fuse programmed and
+      lock bits clear; classic JTAGICE/Avr060 debug is limited to 16-bit word
+      PC parts (≤64K words; e.g. not ATmega2560); USERCODE/BSDL pin mapping and
+      device I/O addresses are host-supplied. Verify boundary scan only with
+      known-safe pull-ups/loads and stop on any unexpected pin drive.
 - [ ] A Bus Pirate v4 / logic analyzer may be used as an optional independent
       monitor/reference; never drive two masters simultaneously on the same
       target ISP/TPI/PDI/UPDI lines.
@@ -355,7 +366,7 @@ script on a spare only.
 - [ ] If using a custom read-only script, record read bytes and leave TPI
       mode cleanly; otherwise mark TPI as not hardware-tested.
 
-### 3.6 Optional JTAG (classic AVR or XMEGA, D4-D7 + external target VCC)
+### 3.6 Optional JTAG (classic AVR programming/boundary scan/OCD or XMEGA, D4-D7 + external target VCC)
 
 Wire per [`jtag_adapter.md`](jtag_adapter.md) and
 [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md) section 3a:
@@ -380,6 +391,27 @@ JTAG pins and never drive target VCC from the Mega.
       classic AVR spare, read signature via `FACTORY_CALIBRATION` addresses
       0..2 and LEAVE. Any erase/write is an explicit custom test on a spare
       only after the read-only step passes.
+- [ ] **Classic AVR boundary scan (read-only first):** after LEAVE, select
+      `BS_ENTER` (`0x50 0x30`, no active programming) with `JTAG_VARIANT=1`;
+      on an ATmega128/ATmega16 spare the built-in boundary length resolves
+      from IDCODE (205/141 bits) automatically. Load IDCODE via
+      `BS_LOAD_IR` class 1 and `BS_SCAN_DR` 32 bits to confirm the code,
+      then load SAMPLE/PRELOAD (class 2) and scan the boundary register
+      read-only; do not load EXTEST until the pin-drive consequences are
+      understood and safe (known pull-ups/loads). Leave with `BS_LEAVE`
+      (`0x50 0x34`) and confirm D4-D7 are inputs/LOW and VCC was never
+      driven.
+- [ ] **Classic AVR JTAG OCD (spare only, OCDEN fuse programmed, lock bits
+      clear, external target VCC):** run
+      `python tools\avr_jtag_gdbstub.py --self-test` offline first. On
+      hardware, verify at least `OCD_GET_STATUS`/`OCD_READ_PC` after attach
+      with host-supplied I/O params (`OCDR` 0x22 ATmega128 / 0x31
+      ATmega16/32/64, `SREG`, `SPL/SPH`, `SPMCSR`, EEPROM regs, `SPM_PC`,
+      optional `RAMPZ`), then halt/step/continue and `OCD_LEAVE` (`0x4F`) or
+      `LEAVE_PROGMODE`. Confirm the target resumes cleanly and that no
+      fuse/lock programming is attempted during debug. Do not connect OCD to
+      a part whose OCDEN fuse/lock state is unknown; recover via ISP/HVPP
+      if debug attach fails.
 - [ ] Confirm LEAVE returns all D4-D7 pins to inputs/LOW and target VCC was
       never driven by the Mega; then record the result.
 

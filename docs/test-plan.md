@@ -72,7 +72,7 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **298 tests, 0 failed**; shield **292 tests, 0
+- **C++ host tests:** bare **306 tests, 0 failed**; shield **300 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`); plus **3 tests, 0 failed**
   in the focused `host_tests_bare_vcc` binary compiled with
   `-DATMEGAPROG_BARE_VCC_SWITCH=1` (optional D3/PE5 VCC load switch and
@@ -88,12 +88,14 @@ erase/write/program commands exist in the tool).
   tests per frontend (SET_DEVICE_PARAMETERS, OSCCAL, FIRMWARE_UPGRADE,
   PARAM_DATA, ISP entry/leave timing, TPI discharge delay) plus one shield-only
   ZIF40 OSCCAL pin-path test; UPDI contributes 25 tests per frontend, JTAG
-  19, debugWIRE 22 (15 programming/memory + 4 debugger/OCD + 3 EEPROM
-  modes/ready/page), PDI USART 5, TPI USART 5 and the XPROG timing-parameter
-  suite 7 per frontend.
-- **Tools unit tests:** **25 tests, 0 failed** (8 `test_serial_smoke.py` +
-  9 `test_xprog_pdi_smoke.py` + 8 `test_avr_dw_gdbstub.py` for the debugWIRE
-  GDB RSP stub/XPROG client over fake targets and pseudo firmware).
+  27 (19 programming/chain/XMEGA + 4 boundary scan + 4 OCD debugger), debugWIRE
+  22 (15 programming/memory + 4 debugger/OCD + 3 EEPROM modes/ready/page),
+  PDI USART 5, TPI USART 5 and the XPROG timing-parameter suite 7 per
+  frontend.
+- **Tools unit tests:** **34 tests, 0 failed** (8 `test_serial_smoke.py` +
+  9 `test_xprog_pdi_smoke.py` + 8 `test_avr_dw_gdbstub.py` + 9
+  `test_avr_jtag_gdbstub.py` for the debugWIRE and classic AVR JTAG GDB RSP
+  stub/XPROG clients over fake targets and pseudo firmware).
 - **Golden vectors:** `test/py/golden_vectors.json` (82 vectors: 67 baseline,
   15 hardened; all valid frames decode/re-encode exactly). Hardened
   deterministic response vectors replay against the bare simulator in an
@@ -104,16 +106,17 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **65,568 B flash / 2,255 B RAM**
-  (baseline 65,568 / 2,255, limit 68,846 / 2,367); bare **46,138 B flash /
-  992 B RAM** (baseline 46,138 / 992, limit 48,444 / 1,041). The tree includes
-  the STK500v2 general-command/entry-timing code, debugWIRE full debugger/OCD
-  extension + >64 KiB/partial-page/EEPROM modes-ready support, optional TPI
-  USART3 fast path, UPDI CRC/section-erase emulation, 12 V HV-UPDI pulse
-  support and the STK500 programmable clock-out (Timer1 OC1C on both
-  frontends, shield Timer2 fallback, Timer4 calibration clock); the
-  feature/debugwire-ocd-full baseline update (+3,358 B flash / +11 B RAM each
-  over the prior clock-out actuals) is documented in `BASELINE_HISTORY` in
+- **Firmware size/symbol gate:** shield **75,786 B flash / 2,341 B RAM**
+  (baseline 75,786 / 2,341, limit 79,575 / 2,458); bare **56,356 B flash /
+  1,078 B RAM** (baseline 56,356 / 1,078, limit 59,173 / 1,131). The tree
+  includes the STK500v2 general-command/entry-timing code, debugWIRE full
+  debugger/OCD extension + >64 KiB/partial-page/EEPROM modes-ready support,
+  classic AVR JTAG boundary scan + OCD debugger, optional TPI USART3 fast path,
+  UPDI CRC/section-erase emulation, 12 V HV-UPDI pulse support and the STK500
+  programmable clock-out (Timer1 OC1C on both frontends, shield Timer2
+  fallback, Timer4 calibration clock); the feature/jtag-boundary-ocd-full
+  baseline update (+10,218 B flash / +86 B RAM each over the prior
+  debugwire-ocd-full baseline) is documented in `BASELINE_HISTORY` in
   `tools/check_size.py`. All PlatformIO size/symbol checks pass (bare has no
   Timer2 symbols; shield keeps its Timer2 ISR).
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
@@ -359,6 +362,23 @@ erase/write/program commands exist in the tool).
   dropped/EMPTY response failure, rejected-key NVMEN timeout and pin/VCC
   safety; dedicated JTAG pin-map/safety contract test asserts shield ZIF
   5/6/7/8/40 and bare D4-D7 pin mappings, input release and VCC never driven.
+- **Classic AVR JTAG boundary scan and OCD (`test_jtag_boundary.cpp`,
+  `test_jtag_ocd.cpp`, both frontends, bit-level `fake_jtag_ocd_target.h`):**
+  boundary scan covers IDCODE/BYPASS/SAMPLE-PRELOAD/EXTEST/AVR_RESET, built-in
+  ATmega128 205-bit and ATmega16 141-bit BSR resolution, host-supplied IR/BSR
+  lengths/opcodes/USERCODE, raw IR and DR scans, multi-device chain positions,
+  SET_PARAM validation, malformed/no-activity rejection, non-Atmel/mismatched
+  IDCODE pin release and idempotent LEAVE. OCD covers enter/status/PC read/
+  write, JTAG_REGS and DATA space context preservation, one-word EXEC_INSTR,
+  STEP/HALT/CONTINUE/WAIT_STOP/RUN_TO/RESET, four comparators as program and
+  data breakpoints incl. read/write/access and PDMSB/PDSB range-mask mutual
+  exclusion, change-of-flow/step/software-BREAK causes, raw OCD register
+  access, flash page write/read (full, partial RMW, >64 KiB RAMPZ/ELPM),
+  EEPROM EECR access, clean LEAVE/resume, combined boundary→OCD sequential
+  use, variant/IDCODE/malformed gating and debug memory validation.
+  `tools/avr_jtag_gdbstub.py --self-test` plus `test_avr_jtag_gdbstub.py`
+  cover GDB packets, four hardware slots, watchpoints, software BREAK
+  step-over, PC/SP/SREG, reset/detach/Ctrl-C and XPROG framing.
 - **debugWIRE (`test_debugwire_enter.cpp`, `test_debugwire_mem.cpp`,
   `test_debugwire_over64k.cpp`, `test_debugwire_partial_page.cpp`,
   `test_debugwire_debug.cpp`, `test_debugwire_eeprom.cpp`, both frontends):** `test_debugwire_enter.cpp` covers `hasDebugWire` and pin
@@ -449,10 +469,10 @@ erase/write/program commands exist in the tool).
   Timer2 fallback) while retaining `packageTable`/`HVxPpinsTable`; shield
   retains UI/signature/Timer2 symbols (Timer2 ISR remains the arbitrary-ZIF-pin
   fallback); both flash/RAM baselines are updated explicitly per branch in
-  `BASELINE_HISTORY`; current sizes on `feature/debugwire-ocd-full` are
-  65,568 B flash / 2,255 B RAM shield and 46,138 B flash / 992 B RAM bare
-  (explicit baseline update for the full debugWIRE OCD/debug extension and
-  EEPROM modes/ready polling; limits 68,846/2,367 and 48,444/1,041).
+  `BASELINE_HISTORY`; current sizes on `feature/jtag-boundary-ocd-full` are
+  75,786 B flash / 2,341 B RAM shield and 56,356 B flash / 1,078 B RAM bare
+  (explicit baseline update for the full classic AVR JTAG boundary-scan and
+  OCD debugger; limits 79,575/2,458 and 59,173/1,131).
 
 ## Fake target models
 
@@ -490,6 +510,19 @@ frontends:
   frames, BREAK/DELAY/EMPTY, PDI controller instructions, NVM controller/
   memory/page buffers, busy/delay/drop/key rejection injection; usable as a
   chain member with BYPASS).
+- `test/host/fake_jtag_ocd_target.h`: bit-level classic AVR JTAG model for
+  boundary scan and OCD (derived from `FakeJtagTap`/chain): configurable
+  EXTEST/SAMPLE_PRELOAD boundary register length, IDCODE/BYPASS/USERCODE/
+  AVR_RESET, OCD IR instructions 0x08..0x0C (21-bit OCD write, 5-bit latch +
+  16-bit read, 0xFFFF0000 PC read, 16/32-bit instruction execution), OCD
+  register map (PSB0/PSB1/PDMSB/PDSB/BCR/BSR/OCDR/Control), compact AVR CPU
+  interpreter for LDI/MOV/OUT/IN/LD/ST/LPM/ELPM/SPM/ADIW/JMP/RJMP/IJMP/NOP/
+  BREAK, flash (0x20000 bytes for RAMPZ/ELPM)/SRAM/EEPROM/SPM page buffer,
+  four comparators with program/data/read/write/access/range modes, flow/step/
+  software-BREAK stops and VCC/pin observations, usable in `FakeJtagChain`.
+- `test/host/fake_jtag_tap.h` also supports optional variable IR width
+  (`setIrBits`) for host-supplied IR-length boundary-scan tests; default stays
+  4 bits.
 - `test/host/fake_updi_target.h`: virtual-time bit-level UPDI target on
   XPROG DATA (shield pin 3 / bare D42) using pin/time/read observers: open-drain
   8E2 host frame decode, BREAK/double-BREAK detection, target response bit
@@ -548,9 +581,18 @@ frontends:
   HV pulse/protection circuit and target POR release). Classic AVR JTAG tests
   cover the ATmega128-style virtual page register protocol (`JTAG_PAGE_MODE=1`)
   and the ATmega16U4/32U4/AT90USB-class 8-bit Flash Data Byte Register
-  protocol (`JTAG_PAGE_MODE=2`), plus multi-device scan chains and runtime
-  `JTAG_HALF_US` timing (classic programming subset only — no boundary
-  scan/OCD/debugger, firmware scope). debugWIRE tests cover the open-drain 8N1
+  protocol (`JTAG_PAGE_MODE=2`), multi-device scan chains, runtime
+  `JTAG_HALF_US` timing, full IEEE 1149.1 boundary scan (`BS_*` 0x30–0x34,
+  built-in ATmega128 205-bit and ATmega16 141-bit BSR tables, host BSDL raw
+  scans, chain positions) and the classic AVR JTAG OCD debugger (`OCD_*`
+  0x40–0x4F, four comparators/range mask/flow/step/BREAK causes, CPU/SRAM/
+  flash/EEPROM debug memory, PC/step/reset/run-to, clean leave) plus the
+  JTAG GDB stub tests; genuine limits (OCDEN fuse + lock bits clear, 16-bit
+  word PC scope excluding >64K-word parts like ATmega2560, PDMSB/PDSB range-mask
+  exclusion, byte-wise EEPROM, host-supplied BSDL/opcodes/I/O addresses,
+  fuses/lock unavailable during debug) are documented in
+  `docs/protocol-reference.md` and `docs/hardware/jtag_adapter.md`.
+  debugWIRE tests cover the open-drain 8N1
   PHY/auto-baud, ENTER/LEAVE, signature/ID, registers, SRAM, flash page
   programming (including >64 KiB RAMPZ/ELPM+SPM and partial-page
   read-modify-write), EEPROM modes/ready/page polling, and the full debugger/

@@ -74,8 +74,20 @@ fuse remains programmed until cleared over ISP and the target power-cycled).
 Genuine classic-AVR limits: one comparator only for run-to/single-step (user
 breakpoints are flash BREAK opcodes), and no CPU-accessible EEPROM page
 buffer (EEPROM page programming is a parallel/SPI/JTAG programming-interface
-feature). Classic AVR JTAG likewise implements only the programming subset
-(no boundary scan/OCD). Hardware/electrical requirements for the direct-wire
+feature). Classic AVR JTAG is implemented in full on both frontends: classic
+programming (`PROG_COMMANDS`, both page modes, chains), IEEE 1149.1 boundary
+scan (`BS_*` 0x30–0x34: IDCODE/BYPASS/EXTEST/SAMPLE-PRELOAD/AVR_RESET plus
+host BSDL/USERCODE, built-in ATmega128 205-bit and ATmega16 141-bit BSR
+tables, raw IR/DR scans, chains) and the classic AVR JTAG OCD debugger
+(`OCD_*` 0x40–0x4F: halt/continue/step/reset/run-to/wait-stop, word PC,
+CPU/SREG/SP/SRAM/flash/EEPROM access, four hardware comparators with
+PDMSB/PDSB range-mask mutual exclusion, flow/step/BREAK causes, raw OCD
+registers, one-word EXEC_INSTR, clean leave) with host GDB RSP stub
+`tools/avr_jtag_gdbstub.py`. Genuine classic-JTAG limits (16-bit word PC
+scope, OCDEN fuse + lock bits clear, four comparators with range/PDMSB
+exclusion, byte-wise EEPROM, host-supplied BSDL/opcodes/IO addresses) are
+documented in `README.md` and `docs/hardware/jtag_adapter.md`.
+Hardware/electrical requirements for the direct-wire
 setups:
 
 - Classic AVR ISP/HVPP/HVSP targets require **external target VCC** on bare
@@ -355,7 +367,11 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   commands (PDICOM over the JTAG header); classic AVR sets
   `XPRG_PARAM_JTAG_VARIANT=1` and optionally `XPRG_PARAM_JTAG_PAGESIZE`, then
   uses the documented `APPL`/`EEPROM`/`FUSE`/`LOCKBITS`/`FACTORY_CALIBRATION`
-  mapping. Wiring and level safety are in
+  mapping. Classic AVR JTAG additionally exposes boundary scan (`0x30`–`0x34`,
+  host BSDL parameters `0x30`–`0x33`, built-in ATmega128/ATmega16 BSR tables)
+  and the full OCD debugger (`0x40`–`0x4F`, host-supplied OCD/SPM/EEPROM/RAMPZ
+  I/O params `0x20`–`0x2C`, debug `READ_MEM`/`WRITE_MEM`); the GDB stub is
+  `tools/avr_jtag_gdbstub.py`. Wiring, level safety and limits are in
   [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md).
 - **debugWIRE** uses XPROG mode `4` (`XPRG_MODE_DEBUGWIRE`) with host-supplied
   per-part `DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/`DW_EEPROM_REGS`/`DW_SPM_PC`
@@ -375,7 +391,9 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   is proposed in [avrdudes/avrdude PR #2260](https://github.com/avrdudes/avrdude/pull/2260)
   (pending, not yet merged). Use the Python read-only `tools/xprog_pdi_smoke.py`
   path for PDI; UPDI/JTAG hardware checks need a custom STK500v2/XPROG client;
-  debugWIRE has the full GDB RSP stub helper `tools/avr_dw_gdbstub.py`
+  classic AVR JTAG also has the GDB RSP stub helper `tools/avr_jtag_gdbstub.py`
+  for OCD debugging, and debugWIRE has the full GDB RSP stub helper
+  `tools/avr_dw_gdbstub.py`
   (`--self-test` offline, `--port/--tcp/--allow-debug` for hardware). Details
   and the source references are in
   [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md)
@@ -393,7 +411,8 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
 - `docs/architecture.md`, `docs/test-plan.md`, `docs/fake-target-spec.md`
 - `docs/hardware/xprog_adapter.md` - shield XPROG adapter wiring/safety
 - `docs/hardware/jtag_adapter.md` - JTAG pin maps (shield ZIF 5-8/40, bare
-  D4-D7), classic AVR/XMEGA wiring, level safety and host variant selection
+  D4-D7), classic AVR/XMEGA wiring, level safety, host variant selection,
+  boundary scan/OCD usage and limits
 - `docs/hardware/bare_all_protocols_wiring.md` - bare all-protocol pin map,
   ISP/XPROG/HVSP circuits, level-shifting and safety
 - `docs/hardware/bare_reset_driver.*` - standalone bare-fixture RESET driver
