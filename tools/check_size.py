@@ -204,6 +204,12 @@ TOLERANCE_DEFAULT = 0.05
 #     (bare); new +5% limits int(60856*1.05)=63898 B flash / int(2239*1.05)=2350 B
 #     RAM (shield) and int(41726*1.05)=43812 B flash / int(978*1.05)=1026 B RAM
 #     (bare).
+#   feature/updi-hv:               adds 12 V HV-UPDI activation (one-shot flag,
+#     UPDI_HV_PULSE_US, shield 4053 pin-4 route/fault sense and bare D39/D40
+#     high-Z pulse, docs/schematic/tests). Actual sizes: shield 61436 B flash /
+#     2241 B RAM, bare 42214 B flash / 980 B RAM (+580/+2 and +488/+2 over the
+#     final combined baseline); still within the existing +5% limits, so no
+#     baseline update is needed.
 ENVS = {
     "shield": {
         "baseline_flash": 60856,  # final combined baseline (see BASELINE_HISTORY)
