@@ -538,7 +538,9 @@ shifting are host-tested only and remain bench-validation items.
 - Real hardware electrical timing, HV current limits, XMEGA/UPDI/JTAG/debugWIRE
   level-shifter behavior and avrdude/Python end-to-end programming are manual
   hardware checklist items, not host tests. Stock avrdude 8.3 cannot use XPROG
-  over the serial STK500_2 identity (TPI/PDI/UPDI/JTAG/debugWIRE); the
+  over the serial STK500_2 identity (TPI/PDI/UPDI/JTAG/debugWIRE); generic
+  STK600-over-serial support is proposed in avrdudes/avrdude PR #2260
+  (pending, not merged); the
   documented read-only PDI path is `tools/xprog_pdi_smoke.py --allow-pdi-read`.
   There is no dedicated UPDI/JTAG/debugWIRE smoke helper yet; hardware
   validation for those protocols requires a custom/generic STK500v2/XPROG

@@ -242,7 +242,7 @@ inserting the spare.
 
 **Stock avrdude 8.3 XPROG/PDI finding (host-tool limitation, not firmware):**
 stock avrdude cannot use XPROG over this firmware's STK500v2 serial framing;
-upstream generic STK600-over-serial support is pending (not merged). In
+generic STK600-over-serial support is proposed upstream in avrdudes/avrdude PR #2260 (pending, not merged). In
 upstream `src/stk500v2.c`:
 
 - `stk500v2_getsync()` maps the `SIGN_ON` identity `"STK500_2"` to

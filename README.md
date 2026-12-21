@@ -69,7 +69,7 @@ Before connecting real hardware, read [`docs/hardware/bringup_checklist.md`](doc
 
 ## Stock avrdude host note
 
-- **Stock avrdude 8.3 cannot select XPROG over the serial `STK500_2` identity** (its XPROG path is tied to USB STK600/AVRISP-MKII/JTAGICE-MKII programmer types); this applies to TPI, PDI, UPDI, JTAG and debugWIRE. This is a host-tool limitation, not a firmware/protocol one. Use [`tools/xprog_pdi_smoke.py`](tools/xprog_pdi_smoke.py) or the documented invocations in [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md) for TPI/PDI verification; UPDI/JTAG/debugWIRE hardware checks need a custom STK500v2/XPROG host client (the host simulator and tests cover the protocols; no dedicated read-only UPDI/JTAG/debugWIRE helper is included yet).
+- **Stock avrdude 8.3 cannot select XPROG over the serial `STK500_2` identity** (its XPROG path is tied to USB STK600/AVRISP-MKII/JTAGICE-MKII programmer types); this applies to TPI, PDI, UPDI, JTAG and debugWIRE. This is a host-tool limitation, not a firmware/protocol one. Generic upstream support for STK600 protocol over serial STK500v2 framing is proposed in [avrdudes/avrdude PR #2260](https://github.com/avrdudes/avrdude/pull/2260) (pending, not yet merged). Use [`tools/xprog_pdi_smoke.py`](tools/xprog_pdi_smoke.py) or the documented invocations in [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md) for TPI/PDI verification; UPDI/JTAG/debugWIRE hardware checks need a custom STK500v2/XPROG host client (the host simulator and tests cover the protocols; no dedicated read-only UPDI/JTAG/debugWIRE helper is included yet).
 
 ## Limitations, scope and wiring requirements
 
@@ -110,7 +110,7 @@ This section separates genuine AVR target/protocol limits from ATmega2560 periph
 
 ### Host-tool limitation
 
-- **Stock avrdude 8.3** cannot select XPROG over this firmware's serial `STK500_2` identity (host-tool limitation; upstream support for generic STK600-over-serial is pending, not merged); use the documented smoke helper or a custom/generic STK500v2/XPROG client.
+- **Stock avrdude 8.3** cannot select XPROG over this firmware's serial `STK500_2` identity (host-tool limitation; generic STK600-over-serial upstream support is proposed in [avrdudes/avrdude PR #2260](https://github.com/avrdudes/avrdude/pull/2260), not yet merged); use the documented smoke helper or a custom/generic STK500v2/XPROG client.
 
 ### Validation status
 

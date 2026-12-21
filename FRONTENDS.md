@@ -364,8 +364,10 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   `PGMTYPE_STK500`; `stk500v2_use_xprog()` only enables XPROG for
   `PGMTYPE_STK600`/`PGMTYPE_AVRISP_MKII`/`PGMTYPE_JTAGICE_MKII`, which are USB
   programmer types, and stock avrdude has no serial STK500v2 debugWIRE
-  programmer type). Use the Python read-only `tools/xprog_pdi_smoke.py` path
-  for PDI; UPDI, JTAG and debugWIRE hardware checks need a custom
+  programmer type). Generic upstream support for STK600 protocol over serial STK500v2 framing
+  is proposed in [avrdudes/avrdude PR #2260](https://github.com/avrdudes/avrdude/pull/2260)
+  (pending, not yet merged). Use the Python read-only `tools/xprog_pdi_smoke.py`
+  path for PDI; UPDI, JTAG and debugWIRE hardware checks need a custom
   STK500v2/XPROG client until dedicated helpers are added. Details and the
   source references are in
   [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md)
