@@ -7,8 +7,8 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         54,916 B flash / 1,921 B RAM (see BASELINE_HISTORY)
-    bare_atmega64a 36,010 B flash /   658 B RAM (see BASELINE_HISTORY)
+    shield         57,804 B flash / 2,189 B RAM (see BASELINE_HISTORY)
+    bare_atmega64a 38,898 B flash /   926 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -165,18 +165,32 @@ TOLERANCE_DEFAULT = 0.05
 #     Explicit combined baseline update: new +5% limits
 #     int(57178*1.05)=60036 B flash / int(1932*1.05)=2028 B RAM (shield) and
 #     int(38272*1.05)=40185 B flash / int(669*1.05)=702 B RAM (bare).
+#   feature/debugwire-full: >64 KiB classic-AVR flash via host-configured
+#     RAMPZ (XPRG_PARAM_DW_RAMPZ_ADDR 0x14) with ELPM reads and RAMPZ-aware
+#     SPM erase/page-buffer/page-write, partial/unaligned page writes via
+#     read-modify-write, full 16-bit DW_SPM_PC, fake-target RAMPZ/ELPM/24-bit
+#     page modeling and new host tests. Actual sizes: shield 57,804 B flash /
+#     2,189 B RAM, bare 38,898 B flash / 926 B RAM (+626 B flash / +257 B RAM
+#     on both frontends: +256 B static partial-page scratch buffer in
+#     debugwire.cpp and +1 B Session::dwRampzAddr; old +5% RAM limits were
+#     2,028/702 B so this explicit baseline update is required). Explicit
+#     combined baseline update: baselines set to 57804 / 2189 (shield) and
+#     38898 / 926 (bare); new +5% limits int(57804*1.05)=60694 B flash /
+#     int(2189*1.05)=2298 B RAM (shield) and int(38898*1.05)=40842 B flash /
+#     int(926*1.05)=972 B RAM (bare). Another UPDI branch will merge later;
+#     the orchestrator reconciles the final combined baseline.
 ENVS = {
     "shield": {
-        "baseline_flash": 57178,  # combined timing + JTAG integration baseline (see BASELINE_HISTORY)
-        "baseline_ram": 1932,  # combined timing + JTAG integration baseline (see BASELINE_HISTORY)
+        "baseline_flash": 57804,  # feature/debugwire-full actual (see BASELINE_HISTORY)
+        "baseline_ram": 2189,  # feature/debugwire-full actual (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 38272,  # combined timing + JTAG integration baseline (see BASELINE_HISTORY)
-        "baseline_ram": 669,  # combined timing + JTAG integration baseline (see BASELINE_HISTORY)
+        "baseline_flash": 38898,  # feature/debugwire-full actual (see BASELINE_HISTORY)
+        "baseline_ram": 926,  # feature/debugwire-full actual (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [

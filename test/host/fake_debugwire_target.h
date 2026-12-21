@@ -7,8 +7,9 @@
   asynchronous serial at target-clock/128, BREAK + 0x55 auto-baud response,
   debugWIRE wire commands (0x06 disable, 0xF3 ID, D0/D1/D2, C2 modes, GO,
   0x23/0x33 single-step execution), CPU registers r0..r31, SRAM, flash/SRAM/
-  EEPROM memory, IN/OUT DWDR data exchange, LPM/ADIW/SPM page programming,
-  EEPROM register/EECR handshake, and error/edge injection. DWEN fuse and
+  EEPROM memory, IN/OUT DWDR data exchange, LPM/ELPM/ADIW/SPM page programming
+  with optional 24-bit RAMPZ addressing, EEPROM register/EECR handshake, and
+  error/edge injection. DWEN fuse and
   RESET/ISP recovery after 0x06 are modelled (two-stage leave: 0x06 restores
   RESET/ISP until the next power cycle while DWEN remains programmed).
 
@@ -55,6 +56,9 @@ class FakeDebugWireTarget {
     dwdrAddr_ = dwdr; spmcsrAddr_ = spmcsr;
     eearh_ = eearh; eearl_ = eearl; eecr_ = eecr; eedrAddr_ = eedr;
   }
+  // RAMPZ I/O address (0 = RAMPZ absent/disabled, matching the default host
+  // DW_RAMPZ_ADDR=0; tests for >64 KiB set it, e.g. 0x3B on ATmega128/2560).
+  void setRampzAddr(uint8_t addr) { rampzAddr_ = addr; }
   // Error/edge injection.
   void setNeverRespond(bool v) { neverRespond_ = v; }
   void setWrongSyncByte(bool v) { wrongSync_ = v; }
@@ -69,6 +73,7 @@ class FakeDebugWireTarget {
     resetUsable_ = !dwenFuse_;
     ispUsable_ = !dwenFuse_ ? true : false;
     resetLinkState();
+    rampz_ = 0;
   }
   void clearDwenFuseViaIsp() {
     if (ispUsable_) { dwenFuse_ = false; }
@@ -94,6 +99,8 @@ class FakeDebugWireTarget {
     return it == sram_.end() ? 0 : it->second;
   }
   uint8_t reg(uint8_t i) const { return i < 32 ? regs_[i] : 0; }
+  uint16_t pc() const { return pc_; }
+  uint8_t rampz() const { return rampz_; }
 
   // ---- observations ----
   int breakCount() const { return breakCount_; }
@@ -110,6 +117,10 @@ class FakeDebugWireTarget {
   int spmCount() const { return spmCount_; }
   int flashPageEraseCount() const { return flashPageEraseCount_; }
   int flashPageWriteCount() const { return flashPageWriteCount_; }
+  int lpmCount() const { return lpmCount_; }
+  int elpmCount() const { return elpmCount_; }
+  int rampzWriteCount() const { return rampzWriteCount_; }
+  uint32_t lastSpmAddr() const { return lastSpmAddr_; }
   int eepromWriteCount() const { return eepromWriteCount_; }
   int eepromMissingEempeCount() const { return eepromMissingEempe_; }
   bool lastDisableSent() const { return lastDisableSent_; }
@@ -345,14 +356,16 @@ class FakeDebugWireTarget {
   void handleSpm() {
     spmCount_++;
     if ((spmcsr_ & 0x01) == 0) return;
-    const uint16_t z = zPtr();
+    // SPM uses RAMPZ:Z as a 24-bit byte address (RAMPZ is 0 when absent).
+    const uint32_t spmAddr = ((uint32_t)rampz_ << 16) | zPtr();
+    lastSpmAddr_ = spmAddr;
     const uint32_t pageMask = (uint32_t)flashPageSize_ - 1u;
-    if (spmcsr_ & 0x02) {  // PGERS: erase page at Z
-      const uint32_t base = (uint32_t)z & ~pageMask;
+    if (spmcsr_ & 0x02) {  // PGERS: erase page at RAMPZ:Z
+      const uint32_t base = spmAddr & ~pageMask;
       for (uint32_t i = 0; i < flashPageSize_; i++) writeFlashByte(base + i, 0xFF);
       flashPageEraseCount_++;
-    } else if (spmcsr_ & 0x04) {  // PGWRT: commit page buffer
-      const uint32_t base = (uint32_t)z & ~pageMask;
+    } else if (spmcsr_ & 0x04) {  // PGWRT: commit page buffer at RAMPZ:Z
+      const uint32_t base = spmAddr & ~pageMask;
       for (std::map<uint32_t, uint16_t>::const_iterator it = pageBuf_.begin();
            it != pageBuf_.end(); ++it) {
         if ((it->first & ~pageMask) == base) {
@@ -363,8 +376,8 @@ class FakeDebugWireTarget {
       pageBuf_.clear();
       flashPageWriteCount_++;
     } else if (spmcsr_ & 0x10) {  // RWWSRE: no state change
-    } else {  // page buffer load: r1:r0 at word address Z>>1
-      pageBuf_[z & ~1u] = (uint16_t)(regs_[0] | ((uint16_t)regs_[1] << 8));
+    } else {  // page buffer load: r1:r0 at word address RAMPZ:Z (bit0 ignored)
+      pageBuf_[spmAddr & ~1u] = (uint16_t)(regs_[0] | ((uint16_t)regs_[1] << 8));
     }
   }
   void executeInstruction(uint16_t w, uint64_t now) {
@@ -392,6 +405,16 @@ class FakeDebugWireTarget {
       const uint16_t z = zPtr();
       regs_[d] = readFlashByte(z);
       setZ((uint16_t)(z + 1));
+      lpmCount_++;
+      return;
+    }
+    if ((w & 0xFE0F) == 0x9007) {  // ELPM Rd, Z+ (RAMPZ:Z byte address)
+      const uint8_t d = (uint8_t)((w >> 4) & 0x1F);
+      const uint16_t z = zPtr();
+      const uint32_t a = ((uint32_t)rampz_ << 16) | z;
+      regs_[d] = readFlashByte(a);
+      setZ((uint16_t)(z + 1));
+      elpmCount_++;
       return;
     }
     if ((w & 0xF800) == 0xB000) {  // IN Rd, A
@@ -403,6 +426,8 @@ class FakeDebugWireTarget {
         regs_[d] = readEepromByte(eeAddr_);
       } else if (a == eecr_) {
         regs_[d] = eecrValue_;
+      } else if (rampzAddr_ != 0 && a == rampzAddr_) {
+        regs_[d] = rampz_;
       } else {
         regs_[d] = 0;
       }
@@ -426,6 +451,9 @@ class FakeDebugWireTarget {
       } else if (a == eecr_) {
         eecrValue_ = regs_[r];
         handleEecr(regs_[r]);
+      } else if (rampzAddr_ != 0 && a == rampzAddr_) {
+        rampz_ = regs_[r];
+        rampzWriteCount_++;
       }
       return;
     }
@@ -594,6 +622,8 @@ class FakeDebugWireTarget {
   uint8_t eearl_ = 0x21;
   uint8_t eecr_ = 0x1F;
   uint8_t eedrAddr_ = 0x20;
+  uint8_t rampzAddr_ = 0;  // disabled until setRampzAddr()
+  uint8_t rampz_ = 0;
 
   uint8_t regs_[32];
   uint16_t pc_ = 0;
@@ -641,6 +671,10 @@ class FakeDebugWireTarget {
   int spmCount_ = 0;
   int flashPageEraseCount_ = 0;
   int flashPageWriteCount_ = 0;
+  int lpmCount_ = 0;
+  int elpmCount_ = 0;
+  int rampzWriteCount_ = 0;
+  uint32_t lastSpmAddr_ = 0;
   int eepromWriteCount_ = 0;
   int eepromMissingEempe_ = 0;
   int corruptedResponses_ = 0;

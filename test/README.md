@@ -7,7 +7,7 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **250** C++ tests in `host_tests_bare` and **243** in
+Current host results: **257** C++ tests in `host_tests_bare` and **250** in
 `host_tests_shield` (0 failed); **31** Python tests in `test/py` (including
 the golden vector suite and XPROG SETMODE simulator checks, 0 skipped); **17**
 tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke; no dedicated UPDI,
@@ -136,10 +136,12 @@ test/
 │   ├── test_jtag_xmega.cpp          XMEGA JTAG IDCODE/PDICOM/ENTER/LEAVE, NVMBASE/EEPPAGESIZE, erase/read/write/CRC,
 │   │                                DELAY/EMPTY/timeout/key-rejection paths, HALF_US timing, gating/malformed/no-frame-activity
 │   ├── debugwire_test_utils.h       debugWIRE/XPROG request builders, SET_PARAM config, ENTER helpers, pin-safety checks
-│   ├── fake_debugwire_target.h      virtual-time bit-level fake debugWIRE target (open-drain 8N1/BREAK/0x55, 0x06/D0-D2/C2/DWDR/LPM/SPM/EEPROM,
-│   │                                registers/SRAM/flash/EEPROM, DWEN power-cycle, collision/stop/bit/drop injection, VCC/drive-high checks)
+│   ├── fake_debugwire_target.h      virtual-time bit-level fake debugWIRE target (open-drain 8N1/BREAK/0x55, 0x06/D0-D2/C2/DWDR/LPM/ELPM/SPM/EEPROM,
+│   │                                registers/SRAM/flash/EEPROM, optional RAMPZ I/O + 24-bit flash/page addressing, DWEN power-cycle, collision/stop/bit/drop injection, VCC/drive-high checks)
 │   ├── test_debugwire_enter.cpp     debugWIRE capability/mode/SET_PARAM/gating, auto-baud 8/16/128 us, LEAVE 0x06/two-stage DWEN, timeout/wrong-sync/collision/error injection, pins
 │   ├── test_debugwire_mem.cpp       debugWIRE ID/bit corruption, registers, SRAM, flash page erase/program/readback, EEPROM read/write, unsupported fuse/erase/CRC, validation
+│   ├── test_debugwire_over64k.cpp   DW_RAMPZ_ADDR defaults/length/range validation, >64 KiB flash reads/writes across 64 KiB boundaries, ELPM/RAMPZ/SPM observation, 24-bit bounds, 16-bit SPM PC on D0
+│   ├── test_debugwire_partial_page.cpp  partial/unaligned page writes via read-modify-write, neighbor preservation, fast-path/no-readback, page-size/config/cross-page rejection, >64 KiB partial, zero delay, readback failure abort
 │   ├── hvsp_test_utils.h            shield package-4 / bare wiring preset 12/13 HVSP pin/event helpers, ENTER helper
 │   ├── fake_hvsp_target.h           bit-level fake HVSP target (11-clock + ATtiny15 16-pulse frames, SDO response/poll timing, memory/page buffers)
 │   ├── test_hvsp_validation.cpp     HVSP gating, ENTER/malformed validation; bare auto-preset + shield no-package TOUT
@@ -339,7 +341,7 @@ updated general/device/package/session tests and Python sim tests):**
   `xprogUpdiFlags` default `0`, `xprogJtagVariant` default `2` (XMEGA),
   `jtagActiveVariant` default `0`, `xprogJtagPageSize` default `256`,
  `jtagIdcode` default `0`; debugWIRE fields `dwBitUs=0`, `dwDwdrAddr=0`,
- `dwSpmcsrAddr=0`, `dwEepRegs[4]=0`, `dwSpmPc=0`, `dwSpmDelayMs=5`,
+ `dwSpmcsrAddr=0`, `dwEepRegs[4]=0`, `dwRampzAddr=0`, `dwSpmPc=0`, `dwSpmDelayMs=5`,
  `dwEepromDelayMs=5`, `xprogPdiBitUs=1`, `xprogPdiUsartBaudKhz=2000`,
  `xprogUpdiBitUs=10`, `xprogTpiDelayUs=1`, `xprogJtagPageMode` default `1`
  (virtual page registers; `2` = FDBR), `xprogJtagChainLen` default `1`,
@@ -384,7 +386,9 @@ updated general/device/package/session tests and Python sim tests):**
  (4, default 1), and debugWIRE
  `DW_DWDR_ADDR` 0x10 / `DW_SPMCSR_ADDR` 0x11 1-byte I/O addresses <=0x3F (4),
  `DW_EEPROM_REGS` 0x12 four I/O addresses <=0x3F (7), `DW_SPM_PC` 0x13
- 2-byte BE word PC <=0x7FFF (5), `DW_SPM_DELAY_MS` 0x15 and
+ 2-byte BE full 16-bit word PC 0..0xFFFF (5), `DW_RAMPZ_ADDR` 0x14 1-byte
+ I/O address <=0x3F (4; 0 clears/disables, default; >0x3F ->
+ `ILLEGAL_PARAM`), `DW_SPM_DELAY_MS` 0x15 and
  `DW_EEPROM_DELAY_MS` 0x16 1-byte delays 0..50 ms (4, default 5). Truncated,
  oversized or unknown params -> `XPRG_ERR_FAILED`; out-of-range values ->
  `XPRG_ERR_ILLEGAL_PARAM` with no partial writes.
@@ -542,12 +546,20 @@ updated general/device/package/session tests and Python sim tests):**
   stop validation; ENTER/LEAVE (active LEAVE sends 0x06 and restores
   RESET/ISP; inactive LEAVE idempotent/pin-silent); `READ_MEM`/`WRITE_MEM`
   for vendor `DEBUGWIRE_ID (0x09)` signature via 0xF3, `DEBUGWIRE_REGS (0x0A)`
-  r0..r31 via C2 05/01, DATA SRAM via C2 00/04, APPL/BOOT flash LPM/SPM
-  pages (D0 boot PC, SPMCSR PGERS/SPMWRT/RWWSRE, D2 0x23/0x33 sync) and
-  EEPROM EEAR/EECR/EEDR instruction sequences; post-SPM/EEPROM delays come
-  from `DW_SPM_DELAY_MS`/`DW_EEPROM_DELAY_MS` (0..50 ms, default 5, 0 skips);
-  ERASE/CRC/FUSE/LOCK/USERSIG return FAILED without pin activity. Tests cover auto-baud at 8/16/128 us,
-  two-stage DWEN power-cycle, ID/registers/SRAM/flash/EEPROM, corruption/
+  r0..r31 via C2 05/01, DATA SRAM via C2 00/04, APPL/BOOT flash LPM/ELPM+SPM
+  pages (D0 full 16-bit boot PC, SPMCSR PGERS/SPMWRT/RWWSRE, D2 0x23/0x33
+  sync; >64 KiB with `DW_RAMPZ_ADDR` configured uses ELPM r0,Z+ 0x9007 and
+  RAMPZ:Z SPM with RAMPZ reloaded per 64 KiB read chunk and per SPM phase,
+  24-bit byte range 0..0xFFFFFF), partial/unaligned flash page writes via
+  debugWIRE read-modify-write (full aligned pages skip readback; cross-page
+  requests rejected before pin activity), and EEPROM EEAR/EECR/EEDR
+  instruction sequences; post-SPM/EEPROM delays come from
+  `DW_SPM_DELAY_MS`/`DW_EEPROM_DELAY_MS` (0..50 ms, default 5, 0 skips);
+  EEPROM remains byte-at-a-time (part-specific page mode/ready polling not
+  implemented); ERASE/CRC/FUSE/LOCK/USERSIG return FAILED without pin
+  activity. Tests cover auto-baud at 8/16/128 us, two-stage DWEN power-cycle,
+  ID/registers/SRAM/flash/EEPROM, RAMPZ validation and >64 KiB reads/writes,
+  partial pages and rejection paths, SPM PC 0x8000..0xFFFF, corruption/
   collision/timeout/drop, both frontend pin maps, no drive-high/VCC drive.
 * Profiles/signatures: package index 11 is the XPROG adapter profile
   (`size=40,GND1=40,VCC1=1,HVPP/RESET=4,MOSI=0,MISO/DATA=3,SCK/CLK=2,XTAL=0`),
@@ -926,16 +938,18 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 57,178 B (was 32,158 B at `b12558f`; updated through TPI/HVSP/UPDI/PDI-fast-path/JTAG/debugWIRE to 54,916 B in `integration/complete`, then timing+JTAG merge to 57,178 B; see `BASELINE_HISTORY`) | 1,932 B (1,825 B at `b12558f`; 1,902 B UPDI, 1,904 B PDI fast path, 1,912 B JTAG, 1,921 B debugWIRE, 1,932 B timing+JTAG merge; see `BASELINE_HISTORY`) |
-| `bare_atmega64a` | 38,272 B (was 11,216 B after `fix/hvpp-command-correctness`; updated through bare-all-protocols/HVSP/UPDI/PDI-fast-path/JTAG/debugWIRE to 36,010 B, then timing+JTAG merge to 38,272 B; see `BASELINE_HISTORY`) | 669 B (607 B after `fix/general-params-and-compat`, 617 B bare-all-protocols, 639 B UPDI, 641 B PDI fast path, 649 B JTAG, 658 B debugWIRE, 669 B timing+JTAG merge; see `BASELINE_HISTORY`) |
+| `shield` | 57,804 B (was 32,158 B at `b12558f`; updated through TPI/HVSP/UPDI/PDI-fast-path/JTAG/debugWIRE to 54,916 B in `integration/complete`, then timing+JTAG merge to 57,178 B and debugWIRE-full to 57,804 B; see `BASELINE_HISTORY`) | 2,189 B (1,825 B at `b12558f`; 1,902 B UPDI, 1,904 B PDI fast path, 1,912 B JTAG, 1,921 B debugWIRE, 1,932 B timing+JTAG merge, 2,189 B debugWIRE-full; see `BASELINE_HISTORY`) |
+| `bare_atmega64a` | 38,898 B (was 11,216 B after `fix/hvpp-command-correctness`; updated through bare-all-protocols/HVSP/UPDI/PDI-fast-path/JTAG/debugWIRE to 36,010 B, then timing+JTAG merge to 38,272 B and debugWIRE-full to 38,898 B; see `BASELINE_HISTORY`) | 926 B (607 B after `fix/general-params-and-compat`, 617 B bare-all-protocols, 639 B UPDI, 641 B PDI fast path, 649 B JTAG, 658 B debugWIRE, 669 B timing+JTAG merge, 926 B debugWIRE-full; see `BASELINE_HISTORY`) |
 
-Current sizes after the combined timing-parameter + JTAG merge (explicit
-combined baseline update documented in `tools/check_size.py`):
+Current sizes after debugWIRE-full (>64 KiB RAMPZ/ELPM+SPM, partial-page
+read-modify-write, full 16-bit SPM PC; explicit baseline update documented in
+`tools/check_size.py`, +626 B flash / +257 B RAM over the timing+JTAG merge
+for the 256-byte partial-page scratch buffer and `dwRampzAddr` Session byte):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 57,178 B (limit 60,036; baseline 57,178) | 1,932 B (limit 2,028; baseline 1,932) |
-| `bare_atmega64a` | 38,272 B (limit 40,185; baseline 38,272) | 669 B (limit 702; baseline 669) |
+| `shield` | 57,804 B (limit 60,694; baseline 57,804) | 2,189 B (limit 2,298; baseline 2,189) |
+| `bare_atmega64a` | 38,898 B (limit 40,842; baseline 38,898) | 926 B (limit 972; baseline 926) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

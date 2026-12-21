@@ -70,12 +70,14 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **242 tests, 0 failed**; shield **235 tests, 0
+- **C++ host tests:** bare **257 tests, 0 failed**; shield **250 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`). Bare runs all ISP, TPI,
   PDI, UPDI, JTAG, debugWIRE, XPROG-wrapper and HVSP memory/poll/validation
   suites on its real frontend pin map, plus bare-specific pin/ISP/HVSP and
   ATtiny15L tests. The UPDI suites add 17 tests per frontend, JTAG adds 19,
-  debugWIRE adds 8 and the PDI USART fast path adds 4 per frontend.
+  the debugWIRE suites add 15 tests per frontend (8 original plus 7 new
+  >64 KiB/partial-page tests) and the PDI USART fast path adds 4 per
+  frontend.
 - **Tools unit tests:** **17 tests, 0 failed** (8 `test_serial_smoke.py` +
   9 `test_xprog_pdi_smoke.py`); there is no dedicated UPDI smoke tool yet.
 - **Golden vectors:** `test/py/golden_vectors.json` (82 vectors: 67 baseline,
@@ -88,14 +90,17 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **56,440 B flash / 1,925 B RAM**
-  (limit 57,661 / 2,017; baseline 54,916 / 1,921, +1,524 B flash / +4 B RAM
-  for JTAG half-period/chain/FDBR completeness); bare **37,534 B flash /
-  662 B RAM** (limit 37,810 / 690; baseline 36,010 / 658, same +1,524 B
-  flash / +4 B RAM). Both remain within the existing +5% tolerance, so no
-  baseline update is needed; all earlier baseline updates, including the
-  combined integration baseline, are documented in `BASELINE_HISTORY` in
-  `tools/check_size.py`.
+- **Firmware size/symbol gate:** shield **57,804 B flash / 2,189 B RAM**
+  (limit 60,694 / 2,298; baseline 57,804 / 2,189) and bare **38,898 B flash /
+  926 B RAM** (limit 40,842 / 972; baseline 38,898 / 926). Both baselines
+  were explicitly updated for debugWIRE-full: +626 B flash / +257 B RAM over
+  the prior combined timing+JTAG integration baseline (57,178/1,932 shield,
+  38,272/669 bare) for >64 KiB RAMPZ/ELPM+SPM support, partial-page
+  read-modify-write, the static 256-byte partial-page scratch buffer, the
+  `dwRampzAddr` Session byte and the full 16-bit SPM PC. All earlier baseline
+  updates, including the combined integration baselines, are documented in
+  `BASELINE_HISTORY` in `tools/check_size.py`; another UPDI branch will merge
+  later and the orchestrator reconciles the final combined baseline.
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
 
 ## Coverage map (implemented tests)
@@ -272,13 +277,15 @@ erase/write/program commands exist in the tool).
   dropped/EMPTY response failure, rejected-key NVMEN timeout and pin/VCC
   safety; dedicated JTAG pin-map/safety contract test asserts shield ZIF
   5/6/7/8/40 and bare D4-D7 pin mappings, input release and VCC never driven.
-- **debugWIRE (`test_debugwire_enter.cpp`, `test_debugwire_mem.cpp`, both
+- **debugWIRE (`test_debugwire_enter.cpp`, `test_debugwire_mem.cpp`,
+  `test_debugwire_over64k.cpp`, `test_debugwire_partial_page.cpp`, both
   frontends):** `test_debugwire_enter.cpp` covers `hasDebugWire` and pin
   maps (shield IDC06 RESET logical 41, bare dedicated D2/PE4 logical 39 and
   safe release), `XPRG_MODE_DEBUGWIRE=4` acceptance/JTAG/unknown rejection,
   the debugWIRE `SET_PARAM` registers and delay parameters (storage, lengths,
-  illegal I/O addresses/SPM PC/delays, no mutation/no pin activity), ENTER auto-baud BREAK/0x55
-  at 8/16/128 µs bit times, open-drain never-drive-high and VCC-never-driven
+  illegal I/O addresses/delays, no mutation/no pin activity, full 16-bit SPM
+  PC 0x8000/0xFFFF/0x0000 accepted), ENTER auto-baud BREAK/0x55 at
+  8/16/128 µs bit times, open-drain never-drive-high and VCC-never-driven
   checks, LEAVE `0x06` disable plus two-stage DWEN power-cycle behavior,
   idempotent pin-silent LEAVE, pre-ENTER data gating/malformed validation,
   never-respond timeout, wrong-sync failure, held-low collision, stop-bit
@@ -286,9 +293,27 @@ erase/write/program commands exist in the tool).
   covers signature/ID `0xF3` slicing and bit corruption, CPU register
   r0–r31 read/write via `C2 05`/`C2 01`, SRAM read/write via `C2 00`/`C2 04`,
   flash page erase/program/readback via SPM/LPM/DWDR (APPL and BOOT types,
-  page-size/alignment/range validation), EEPROM byte read/write with
+  page-size/cross-page/range validation), EEPROM byte read/write with
   EEAR/EECR/EEDR and EEMPE/EEPE handshake, unsupported fuse/lock/usersig/
   erase/CRC paths with no pin activity, and parameter-clear rejection.
+  `test_debugwire_over64k.cpp` covers `DW_RAMPZ_ADDR` 0x14 defaults,
+  exact-length/range validation (0 clears; 1..0x3F accepted; >0x3F
+  `ILLEGAL_PARAM`), rejection of >64 KiB flash without RAMPZ before pin
+  activity, ELPM/read at high addresses and across 0x10000/0x20000 boundaries
+  with RAMPZ reloads, low-64 KiB LPM fast path, 24-bit address bounds
+  (0xFFFFFF accepted, 0x1000000/overflow rejected), 16-bit DATA/EEPROM
+  bounds, RAMPZ-aware SPM page erase/program at high pages, boundary and top
+  pages, low-page RAMPZ=0 reload, and full 16-bit SPM PC (`0xFFFF`) on D0.
+  `test_debugwire_partial_page.cpp` covers partial/unaligned flash page
+  writes via read-modify-write at even/odd offsets and lengths across
+  beginning/middle/end of page, neighbor preservation, full-page RMW read
+  counts (16 LPM instructions), full aligned page fast path skipping
+  readback, `DW_SPM_DELAY_MS=0` partial write with no delay calls, cross-page/
+  len>pageSize/len=0 rejection with no activity, power-of-two `FLPAGESIZE`
+  2..256 validation (0/1/3/6/258 rejected; 2-byte full and 32-byte partial
+  accepted), missing/invalid DW_* config rejection before activity, >64 KiB
+  partial pages with ELPM/SPM, low boundary page LPM and RAMPZ=0 isolation,
+  and readback failure aborting before erase/program.
 - Package/signature profiles: TPI adapter profile index 11 for ATtiny
   4/5/9/10/20/40; ATtiny102/104 profiles 8/9; bare fixture index 10; bare
   HVSP direct-header wiring presets 12 (default 8-pin positions) / 13 (14-pin
@@ -314,8 +339,9 @@ erase/write/program commands exist in the tool).
   Wire/signature-table/Timer2 symbols (all protocol engines including UPDI
   and debugWIRE are linked on bare) while retaining `packageTable`/
   `HVxPpinsTable`; shield retains UI/signature/Timer2 symbols; both
-  flash/RAM baselines were updated explicitly for UPDI and again for
-  debugWIRE (50,288/1,911 shield, 30,608/648 bare).
+  flash/RAM baselines are updated explicitly per branch in
+  `BASELINE_HISTORY`; the current debugWIRE-full baseline is 57,804/2,189
+  shield and 38,898/926 bare.
 
 ## Fake target models
 
@@ -363,10 +389,13 @@ frontends:
   external input), configurable target clock/128 bit time, BREAK/0x55 sync,
   0x06 disable and two-stage DWEN/power-cycle/RESET/ISP state, 0xF3 signature,
   D0/D1/D2 and 0x23/0x33 single-step execution, C2 register/SRAM modes, CPU
-  r0–r31, SRAM/flash/EEPROM maps with page buffer/SPM erase+write+readback,
-  DWDR IN/OUT byte exchange, LPM/ADIW/SPM/EEPROM register instruction model
-  and wrong-sync/never-respond/held-low collision/stop/bit corruption/drop
-  injection plus host-drive-high and VCC-never-driven violation flags.
+  r0–r31, SRAM/flash/EEPROM maps with page buffer/SPM erase+write+readback
+  at 24-bit RAMPZ:Z addresses, optional configurable RAMPZ I/O register
+  (`setRampzAddr`), DWDR IN/OUT byte exchange, LPM/ELPM/ADIW/SPM/EEPROM
+  register instruction model (RAMPZ/ELPM/SPM counters and last SPM address
+  observations) and wrong-sync/never-respond/held-low collision/stop/bit
+  corruption/drop injection plus host-drive-high and VCC-never-driven
+  violation flags.
 - HVPP and ISP tests use `host_hal` virtual ports/pin events with scripted
   external drives (`driveExternal`, `queuePinReads`) and fake SPI responses;
   full signal-level HVPP/ISP model details and event trace conventions are in
@@ -400,7 +429,8 @@ frontends:
   Flash Data Byte Register protocol (`JTAG_PAGE_MODE=2`), plus multi-device
   scan chains and runtime `JTAG_HALF_US` timing. debugWIRE tests cover the
   open-drain 8N1 PHY/auto-baud, ENTER/LEAVE, signature/ID, registers, SRAM,
-  flash page programming and EEPROM with a bit-level fake target; debugWIRE
+  flash page programming (including >64 KiB RAMPZ/ELPM+SPM and partial-page
+  read-modify-write) and EEPROM with a bit-level fake target; debugWIRE
   cannot erase or program fuses/lockbits directly (protocol fact).
 - XMEGA PDI hardware-USART fast path is implemented (`XPRG_PARAM_PDI_USART=1`,
   USART3 default 2 MHz, runtime baud 50..8000 kHz via

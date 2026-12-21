@@ -613,17 +613,22 @@ open-drain and VCC-never-driven rules on both frontends.
   (`setSignature`), `0xF0` returns PC.
 - **Instruction/memory model:** instruction words decode IN/OUT (host-supplied
   I/O addresses default ATmega328P-like: DWDR `0x31`, SPMCSR `0x37`, EEARH
-  `0x22`, EEARL `0x21`, EECR `0x1F`, EEDR `0x20`), LPM Rd,Z+, ADIW and SPM.
-  `in r0,DWDR` consumes the following host byte into the register; `out DWDR,r0`
-  queues a response byte. Registers r0–r31, SRAM, EEPROM (EERE/EEMPE/EEPE
-  handshake, missing-EEMPE counter) and flash maps are kept in memory; SPM
-  implements page erase (`SPMEN|PGERS`), page-buffer word load (`r1:r0` via
-  `SPMEN`), page write (`SPMEN|PGWRT`) and `RWWSRE` no-op; LPM increments Z.
-  Memory defaults: flash 0xFF, EEPROM 0xFF, SRAM 0; helpers `setFlash/flash`,
-  `setEeprom/eeprom`, `setSram/sram`, `setIoAddrs`, `setFlashPageSize`,
-  `reg()` and counters `spmCount/flashPageEraseCount/flashPageWriteCount/
-  eepromWriteCount/eepromMissingEempe/corruptedResponses/breakCount/sync33Count`
-  are exposed for assertions.
+  `0x22`, EEARL `0x21`, EECR `0x1F`, EEDR `0x20`), optional RAMPZ I/O
+  address (default 0 = disabled; `setRampzAddr`), LPM/ELPM Rd,Z+, ADIW and
+  SPM. `in r0,DWDR` consumes the following host byte into the register; `out
+  DWDR,r0` queues a response byte; OUT to the configured RAMPZ address updates
+  RAMPZ. Registers r0–r31, SRAM, EEPROM (EERE/EEMPE/EEPE handshake,
+  missing-EEMPE counter) and flash maps are kept in memory; LPM reads low
+  16-bit Z, ELPM reads `(RAMPZ<<16)|Z` and increments Z (16-bit wrap); SPM
+  uses `RAMPZ:Z` as a 24-bit byte address for page erase (`SPMEN|PGERS`),
+  page-buffer word load (`r1:r0` via `SPMEN`, key `RAMPZ:Z & ~1`), page write
+  (`SPMEN|PGWRT`) and `RWWSRE` no-op. Memory defaults: flash 0xFF, EEPROM
+  0xFF, SRAM 0; helpers `setFlash/flash`, `setEeprom/eeprom`, `setSram/sram`,
+  `setIoAddrs`, `setFlashPageSize`, `setRampzAddr`, `reg()`, `pc()`,
+  `rampz()` and counters `spmCount/flashPageEraseCount/flashPageWriteCount/
+  lpmCount/elpmCount/rampzWriteCount/lastSpmAddr/eepromWriteCount/
+  eepromMissingEempe/corruptedResponses/breakCount/sync33Count` are exposed
+  for assertions.
 
 ## 4. Model checklist for implementation
 
@@ -637,5 +642,5 @@ open-drain and VCC-never-driven rules on both frontends.
 - [x] HVSP fake target per §3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).
 - [x] UPDI fake target per §3a implemented in `test/host/fake_updi_target.h` (virtual-time 8E2 UART, BREAK/double-BREAK, Data Link instructions, SIB/key/lock/NVMCTRL v0/v2..v6, error injection; used by `test_updi_*.cpp` on both frontends).
 - [x] JTAG fake targets per §3b implemented in `test/host/fake_jtag_tap.h` (TAP + classic AVR) and `test/host/fake_xmega_jtag_target.h` (XMEGA PDICOM/NVM) (used by `test_jtag_tap_classic.cpp` / `test_jtag_xmega.cpp` on both frontends; VCC never-driven and pin-map safety covered).
-- [x] debugWIRE fake target per §3b implemented in `test/host/fake_debugwire_target.h` (virtual-time 8N1 open-drain line, BREAK/0x55 auto-baud, 0x06/D0-D2/C2/DWDR/LPM/SPM/EEPROM instruction model, flash/SRAM/EEPROM/registers, error/collision/DWEN power-cycle injection, VCC and drive-high checks; used by `test_debugwire_*.cpp` on both frontends).
+- [x] debugWIRE fake target per §3b implemented in `test/host/fake_debugwire_target.h` (virtual-time 8N1 open-drain line, BREAK/0x55 auto-baud, 0x06/D0-D2/C2/DWDR/LPM/ELPM/SPM/EEPROM instruction model with optional RAMPZ/24-bit flash/page addressing, flash/SRAM/EEPROM/registers, error/collision/DWEN power-cycle injection, VCC and drive-high checks; used by `test_debugwire_*.cpp` on both frontends).
 - [ ] C++ assertion helpers for trace ordering, edge counts, pulse widths, memory snapshots; JSON trace lines printable by simulator for Python tests.

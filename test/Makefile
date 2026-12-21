@@ -105,7 +105,9 @@ TEST_FILES := \
 	test_hvsp_poll.cpp \
 	test_hvsp_attiny15.cpp \
 	test_debugwire_enter.cpp \
-	test_debugwire_mem.cpp
+	test_debugwire_mem.cpp \
+	test_debugwire_over64k.cpp \
+	test_debugwire_partial_page.cpp
 TEST_SRCS := $(addprefix $(HOST_DIR)/,$(TEST_FILES))
 
 TEST_BINS := $(BUILD)/host_tests_bare$(EXE) $(BUILD)/host_tests_shield$(EXE)

@@ -72,6 +72,7 @@ void sessionInitDefaults(Session& s) {
   s.xprogJtagChainPos = 0;
   s.xprogJtagHalfUs = 2;
   s.jtagIdcode = 0;
+  s.dwRampzAddr = 0;  // 64 KiB-only default; >64 KiB requires RAMPZ configured
   s.dwSpmDelayMs = 5;
   s.dwEepromDelayMs = 5;
 }

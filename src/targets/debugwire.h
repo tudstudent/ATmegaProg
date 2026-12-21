@@ -13,7 +13,9 @@
   (EnterProgMode_dw, switchtoISP_dw, WriteMem8_dw/ReadMem8_dw, WriteProgmem_dw,
   WriteDataEEmem_dw/ReadDataEEmem_dw) and src/pickit5.c (debugWIRE signature
   script) plus Microchip AVR datasheets (debugWIRE section: DWEN fuse, open-
-  drain RESET/dW, external pull-up, clock/128, programming NVM). See
+  drain RESET/dW, external pull-up, clock/128, programming NVM). >64 KiB
+  classic flash uses the host-configured RAMPZ I/O register with ELPM/SPM,
+  and partial flash page writes use debugWIRE read-modify-write. See
   docs/protocol-reference.md for the verified/derived breakdown.
 */
 
