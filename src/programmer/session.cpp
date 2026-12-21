@@ -32,6 +32,9 @@
     xprogNvmCmdReg = 0x33, xprogNvmCsrReg = 0x32, xprogFlashPageSize = 64,
     xprogPdiUsart = false, xprogPdiBitUs = 1, xprogPdiUsartBaudKhz = 2000,
     xprogUpdiBitUs = 10, xprogTpiDelayUs = 1,
+    xprogUpdiAppBase = 0, xprogUpdiAppSize = 0,
+    xprogUpdiBootBase = 0, xprogUpdiBootSize = 0,
+    xprogUpdiFlashBase = 0, xprogUpdiFlashSize = 0,
     dwSpmDelayMs = 5, dwEepromDelayMs = 5,
     xprogJtagVariant = 2, jtagActiveVariant = 0, xprogJtagPageSize = 256,
     jtagIdcode = 0,
@@ -59,6 +62,12 @@ void sessionInitDefaults(Session& s) {
   s.xprogUpdiNvmBase = 0x1000;
   s.xprogUpdiNvmVer = 0xFF;
   s.xprogUpdiFlags = 0;
+  s.xprogUpdiAppBase = 0;
+  s.xprogUpdiAppSize = 0;
+  s.xprogUpdiBootBase = 0;
+  s.xprogUpdiBootSize = 0;
+  s.xprogUpdiFlashBase = 0;
+  s.xprogUpdiFlashSize = 0;
   s.xprogPdiUsart = false;
   s.xprogPdiBitUs = 1;
   s.xprogPdiUsartBaudKhz = 2000;

@@ -96,6 +96,7 @@ TEST_FILES := \
 	test_updi_enter.cpp \
 	test_updi_mem.cpp \
 	test_updi_erase.cpp \
+	test_updi_geometry_crc.cpp \
 	test_jtag_tap_classic.cpp \
 	test_jtag_chain.cpp \
 	test_jtag_xmega.cpp \

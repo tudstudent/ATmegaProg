@@ -65,6 +65,12 @@ struct Session {
   uint16_t xprogUpdiNvmBase;      // default 0x1000 (UPDI XPRG_PARAM_NVMCMD_ADDRX)
   uint8_t xprogUpdiNvmVer;        // SIB NVM version char ('0','2'..'6'); 0xFF unknown
   uint8_t xprogUpdiFlags;         // XPROG_UPDI_FLAG_*
+  uint32_t xprogUpdiAppBase;      // default 0 (XPRG_PARAM_UPDI_APP_BASE, 0x18)
+  uint32_t xprogUpdiAppSize;      // default 0 (XPRG_PARAM_UPDI_APP_SIZE, 0x19)
+  uint32_t xprogUpdiBootBase;     // default 0 (XPRG_PARAM_UPDI_BOOT_BASE, 0x1A)
+  uint32_t xprogUpdiBootSize;     // default 0 (XPRG_PARAM_UPDI_BOOT_SIZE, 0x1B)
+  uint32_t xprogUpdiFlashBase;    // default 0 (XPRG_PARAM_UPDI_FLASH_BASE, 0x1C)
+  uint32_t xprogUpdiFlashSize;    // default 0 (XPRG_PARAM_UPDI_FLASH_SIZE, 0x1D)
   bool    xprogPdiUsart;          // PDI fast path over ATmega2560 USART3 (XPROG vendor param 0xE0)
   uint8_t xprogPdiBitUs;          // PDI bit-bang half-bit delay us (0xE1, default 1)
   uint16_t xprogPdiUsartBaudKhz;  // PDI USART3 sync baud kHz (0xE2, default 2000)

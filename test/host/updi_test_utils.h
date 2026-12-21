@@ -57,6 +57,24 @@ inline std::vector<uint8_t> param8Body(uint8_t param, uint8_t value) {
   return {CMD_XPROG, XPRG_CMD_SET_PARAM, param, value};
 }
 
+inline std::vector<uint8_t> param32Body(uint8_t param, uint32_t value) {
+  return {CMD_XPROG, XPRG_CMD_SET_PARAM, param,
+          (uint8_t)(value >> 24), (uint8_t)(value >> 16),
+          (uint8_t)(value >> 8), (uint8_t)value};
+}
+
+inline std::vector<uint8_t> crcBody(uint8_t type) {
+  return {CMD_XPROG, XPRG_CMD_CRC, type};
+}
+
+inline void setParam32Ok(Session& s, uint8_t& seq, uint8_t param,
+                         uint32_t value) {
+  std::vector<uint8_t> out =
+      testutil::send(s, seq++, param32Body(param, value));
+  xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                         XPRG_ERR_OK);
+}
+
 inline void setModeUpdi(Session& s, uint8_t seq = 0x10) {
   std::vector<uint8_t> out =
       testutil::send(s, seq, {CMD_XPROG_SETMODE, XPRG_MODE_UPDI});

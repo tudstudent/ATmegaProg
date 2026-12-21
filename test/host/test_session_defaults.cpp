@@ -31,6 +31,12 @@ TEST_CASE(session_defaults_parameter_values) {
   CHECK_EQ((int)s.xprogUpdiNvmBase, 0x1000);
   CHECK_EQ((int)s.xprogUpdiNvmVer, 0xFF);
   CHECK_EQ((int)s.xprogUpdiFlags, 0);
+  CHECK_EQ(s.xprogUpdiAppBase, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiAppSize, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiBootBase, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiBootSize, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiFlashBase, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiFlashSize, (uint32_t)0);
   CHECK_EQ((int)s.xprogJtagVariant, 2);
   CHECK_EQ((int)s.jtagActiveVariant, 0);
   CHECK_EQ((int)s.xprogJtagPageSize, 256);
@@ -75,6 +81,12 @@ TEST_CASE(session_defaults_state_flags) {
   CHECK_EQ((int)s.xprogUpdiNvmBase, 0x1000);
   CHECK_EQ((int)s.xprogUpdiNvmVer, 0xFF);
   CHECK_EQ((int)s.xprogUpdiFlags, 0);
+  CHECK_EQ(s.xprogUpdiAppBase, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiAppSize, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiBootBase, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiBootSize, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiFlashBase, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiFlashSize, (uint32_t)0);
 }
 
 TEST_CASE(session_defaults_all_bytes_zero_then_defaults) {
@@ -126,6 +138,12 @@ TEST_CASE(session_defaults_all_bytes_zero_then_defaults) {
   CHECK_EQ((int)s.xprogUpdiNvmBase, 0x1000);
   CHECK_EQ((int)s.xprogUpdiNvmVer, 0xFF);
   CHECK_EQ((int)s.xprogUpdiFlags, 0);
+  CHECK_EQ(s.xprogUpdiAppBase, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiAppSize, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiBootBase, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiBootSize, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiFlashBase, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiFlashSize, (uint32_t)0);
   CHECK_EQ((int)s.ispLimpStep, 0);
   CHECK_EQ(s.controlStackLoaded, false);
   CHECK_EQ((int)s.xprogPdiBitUs, 1);
@@ -170,6 +188,12 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   s.xprogUpdiNvmBase = 0x2000;
   s.xprogUpdiNvmVer = '3';
   s.xprogUpdiFlags = 0xFF;
+  s.xprogUpdiAppBase = 0x12345678u;
+  s.xprogUpdiAppSize = 0x11111111u;
+  s.xprogUpdiBootBase = 0x22222222u;
+  s.xprogUpdiBootSize = 0x33333333u;
+  s.xprogUpdiFlashBase = 0x44444444u;
+  s.xprogUpdiFlashSize = 0x55555555u;
   s.xprogPdiBitUs = 7;
   s.xprogPdiUsartBaudKhz = 500;
   s.xprogUpdiBitUs = 25;
@@ -214,6 +238,12 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   CHECK_EQ((int)s.xprogUpdiNvmBase, 0x1000);
   CHECK_EQ((int)s.xprogUpdiNvmVer, 0xFF);
   CHECK_EQ((int)s.xprogUpdiFlags, 0);
+  CHECK_EQ(s.xprogUpdiAppBase, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiAppSize, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiBootBase, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiBootSize, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiFlashBase, (uint32_t)0);
+  CHECK_EQ(s.xprogUpdiFlashSize, (uint32_t)0);
   CHECK_EQ((int)s.xprogPdiBitUs, 1);
   CHECK_EQ((int)s.xprogPdiUsartBaudKhz, 2000);
   CHECK_EQ((int)s.xprogUpdiBitUs, 10);

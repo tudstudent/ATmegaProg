@@ -226,6 +226,30 @@ uint8_t handleXprogSetParam(Session& s) {
       s.dwEepromDelayMs = value;
       return XPRG_ERR_OK;
     }
+    case XPRG_PARAM_UPDI_APP_BASE:
+      if (s.msgLength != 7) return XPRG_ERR_FAILED;
+      s.xprogUpdiAppBase = readBe32(&s.msgBuffer[3]);
+      return XPRG_ERR_OK;
+    case XPRG_PARAM_UPDI_APP_SIZE:
+      if (s.msgLength != 7) return XPRG_ERR_FAILED;
+      s.xprogUpdiAppSize = readBe32(&s.msgBuffer[3]);
+      return XPRG_ERR_OK;
+    case XPRG_PARAM_UPDI_BOOT_BASE:
+      if (s.msgLength != 7) return XPRG_ERR_FAILED;
+      s.xprogUpdiBootBase = readBe32(&s.msgBuffer[3]);
+      return XPRG_ERR_OK;
+    case XPRG_PARAM_UPDI_BOOT_SIZE:
+      if (s.msgLength != 7) return XPRG_ERR_FAILED;
+      s.xprogUpdiBootSize = readBe32(&s.msgBuffer[3]);
+      return XPRG_ERR_OK;
+    case XPRG_PARAM_UPDI_FLASH_BASE:
+      if (s.msgLength != 7) return XPRG_ERR_FAILED;
+      s.xprogUpdiFlashBase = readBe32(&s.msgBuffer[3]);
+      return XPRG_ERR_OK;
+    case XPRG_PARAM_UPDI_FLASH_SIZE:
+      if (s.msgLength != 7) return XPRG_ERR_FAILED;
+      s.xprogUpdiFlashSize = readBe32(&s.msgBuffer[3]);
+      return XPRG_ERR_OK;
     default:
       return XPRG_ERR_FAILED;
   }
@@ -380,8 +404,24 @@ uint8_t handleUpdiSubcmd(Session& s, uint8_t subcmd) {
       updiLeave(s);  // idempotent; pin-silent when no session is active
       return XPRG_ERR_OK;
 
-    case XPRG_CMD_CRC:
-      return XPRG_ERR_FAILED;  // UPDI NVMCTRL has no CRC command
+    case XPRG_CMD_CRC: {
+      // [0x50, 0x06, crcType]; response [0x50, 0x06, status, 3 CRC bytes].
+      // Firmware emulation over real UPDI data-space reads with host-supplied
+      // section geometry; all validation precedes pin activity.
+      if (s.msgLength < 3) return XPRG_ERR_FAILED;
+      const uint8_t crcType = s.msgBuffer[2];
+      uint8_t crc[3] = {0, 0, 0};
+      const uint8_t err = updiCrc(s, crcType, crc);
+      if (err != XPRG_ERR_OK) return err;
+      s.msgBuffer[0] = CMD_XPROG;
+      s.msgBuffer[1] = subcmd;
+      s.msgBuffer[2] = XPRG_ERR_OK;
+      s.msgBuffer[3] = crc[0];
+      s.msgBuffer[4] = crc[1];
+      s.msgBuffer[5] = crc[2];
+      s.msgLength = 6;
+      return XPRG_ERR_OK;
+    }
 
     case XPRG_CMD_ERASE: {
       if (s.msgLength < 7) return XPRG_ERR_FAILED;
@@ -659,7 +699,8 @@ void handleXprog(Session& s) {
   }
   if (s.xprogMode == XPRG_MODE_UPDI) {
     const uint8_t status = handleUpdiSubcmd(s, subcmd);
-    if (subcmd == XPRG_CMD_READ_MEM && status == XPRG_ERR_OK) {
+    if ((subcmd == XPRG_CMD_READ_MEM || subcmd == XPRG_CMD_CRC) &&
+        status == XPRG_ERR_OK) {
       return;  // handler already framed the response
     }
     respondXprog(s, subcmd, status);

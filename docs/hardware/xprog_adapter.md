@@ -239,11 +239,23 @@ so at least 24 idle clocks are generated at any legal baud.
   cleanup returns pins to safe inputs.
 * **XPROG mapping:** `SETMODE` accepts `XPRG_MODE_UPDI = 3`; `SET_PARAM`
   supports `FLPAGESIZE` (0x05), `NVMCMD_ADDRX` (0x06), `EEPPAGESIZE` (0x02),
-  `CHIP_ERASE_TO_ENTER` (0x08), `UPDI_BIT_US` (0xE3) and rejects
-  `12V_UPDI_ACTIVATION=1` with `XPRG_ERR_ILLEGAL_PARAM`; `READ_MEM` handles `DATA` and `SIB`; `WRITE_MEM`
-  handles `DATA`, flash `APPL`/`BOOT`, `EEPROM`, `FUSE`, `LOCKBITS` and
-  `USERSIG`; `ERASE` handles chip, flash pages, EEPROM, EEPROM pages and user
-  row; `CRC` returns `XPRG_ERR_FAILED`. Locked parts return
+  `CHIP_ERASE_TO_ENTER` (0x08), `UPDI_BIT_US` (0xE3), the six UPDI section
+  geometry parameters `UPDI_APP_BASE`/`UPDI_APP_SIZE` (0x18/0x19),
+  `UPDI_BOOT_BASE`/`UPDI_BOOT_SIZE` (0x1A/0x1B),
+  `UPDI_FLASH_BASE`/`UPDI_FLASH_SIZE` (0x1C/0x1D) (4-byte BE, body length 7,
+  default 0 = unset, stored verbatim and validated at use), and rejects
+  `12V_UPDI_ACTIVATION=1` with `XPRG_ERR_ILLEGAL_PARAM`; `READ_MEM` handles
+  `DATA` and `SIB`; `WRITE_MEM` handles `DATA`, flash `APPL`/`BOOT`, `EEPROM`,
+  `FUSE`, `LOCKBITS` and `USERSIG`; `ERASE` handles chip, flash pages, EEPROM,
+  EEPROM pages, user row and firmware-emulated `APP`/`BOOT` section erase
+  (geometry validated before pin activity, request address ignored, normal
+  per-version NVM page erases in ascending order stopping on first error);
+  `CONFIG` erase remains `XPRG_ERR_FAILED` (no UPDI CONFIG section). Native
+  UPDI NVMCTRL has no CRC command; `CRC` is firmware-emulated read-only over
+  real UPDI data-space reads for `APP`/`BOOT`/`FLASH` geometry with
+  CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF, xorout 0) and returns
+  `{0x00, lo, hi}` in PDI/LUFA order; unknown CRC types and invalid/unset
+  geometry fail with no pin activity. Locked parts return
   `XPRG_ERR_LOCKED`. See [`../protocol-reference.md`](../protocol-reference.md)
   for the exact opcode/command tables and SIB NVM version matrix.
 * **Hardware validation status:** UPDI is covered by host-side bit-level tests

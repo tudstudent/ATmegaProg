@@ -7,11 +7,13 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **250** C++ tests in `host_tests_bare` and **243** in
+Current host results: **258** C++ tests in `host_tests_bare` and **251** in
 `host_tests_shield` (0 failed); **31** Python tests in `test/py` (including
 the golden vector suite and XPROG SETMODE simulator checks, 0 skipped); **17**
 tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke; no dedicated UPDI,
-JTAG or debugWIRE smoke helper yet); all PlatformIO size/symbol checks pass.
+JTAG or debugWIRE smoke helper yet); all PlatformIO size/symbol checks pass
+(with the documented `feature/updi-full` baseline update in
+`tools/check_size.py` `BASELINE_HISTORY`).
 The bare frontend now enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
 JTAG/debugWIRE/XPROG), so the protocol suites run on both frontends.
 (see [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
@@ -117,7 +119,8 @@ test/
 │   ├── test_updi_xprog.cpp          UPDI capability/SETMODE/SET_PARAM/12V rejection/one-shot flag/gating/malformed/CRC
 │   ├── test_updi_enter.cpp          UPDI pins/VCC safety/BREAK/double-BREAK/SIB/key/enter/leave, locked/unlock, timeouts/errors
 │   ├── test_updi_mem.cpp            UPDI DATA/SIB reads, flash/EEPROM/userrow/fuse/lock writes, page-size/bounds, PHY errors, >256-byte pages
-│   ├── test_updi_erase.cpp          UPDI NVMCTRL v0/v2/v3/v4/v5/v6 command matrix + all erase types/page-size validation/CRC
+│   ├── test_updi_erase.cpp          UPDI NVMCTRL v0/v2/v3/v4/v5/v6 command matrix + erase types/page-size validation/unset-geometry CRC
+│   ├── test_updi_geometry_crc.cpp   UPDI section geometry params (0x18..0x1D), emulated CRC-16/CCITT-FALSE correctness/validation/errors, APP/BOOT section erase emulation/validation/error stop
 │   ├── jtag_test_utils.h            JTAG/XPROG request builders, variant/page-size/ENTER helpers, READ_MEM payload helper
 │   ├── fake_jtag_tap.h              bit-level IEEE 1149.1 TAP, FakeJtagChain multi-device series model (TDO-to-TDI
 │   │                                order, bypass offsets) and classic AVR JTAG target (IDCODE, PROG_ENABLE 0xA370,
@@ -336,7 +339,10 @@ updated general/device/package/session tests and Python sim tests):**
   `xprogEepPageSize` default `32`, `xprogNvmCmdReg` default `0x33`,
   `xprogNvmCsrReg` default `0x32`, `xprogFlashPageSize` default `64`,
   `xprogUpdiNvmBase` default `0x1000`, `xprogUpdiNvmVer` default `0xFF`,
-  `xprogUpdiFlags` default `0`, `xprogJtagVariant` default `2` (XMEGA),
+  `xprogUpdiFlags` default `0`, UPDI section geometry `xprogUpdiAppBase`,
+  `xprogUpdiAppSize`, `xprogUpdiBootBase`, `xprogUpdiBootSize`,
+  `xprogUpdiFlashBase`, `xprogUpdiFlashSize` all default `0` (unset),
+  `xprogJtagVariant` default `2` (XMEGA),
   `jtagActiveVariant` default `0`, `xprogJtagPageSize` default `256`,
  `jtagIdcode` default `0`; debugWIRE fields `dwBitUs=0`, `dwDwdrAddr=0`,
  `dwSpmcsrAddr=0`, `dwEepRegs[4]=0`, `dwSpmPc=0`, `dwSpmDelayMs=5`,
@@ -360,8 +366,9 @@ updated general/device/package/session tests and Python sim tests):**
   XPRG_ERR_FAILED]` without pin activity; TPI, PDI, UPDI, JTAG and DEBUGWIRE
   dispatch by `xprogMode` (`XPRG_MODE_TPI`/`XPRG_MODE_PDI`/`XPRG_MODE_UPDI`/
   `XPRG_MODE_JTAG`/`XPRG_MODE_DEBUGWIRE`). `XPRG_CMD_CRC` returns
-  `XPRG_ERR_FAILED` on TPI, UPDI and debugWIRE and is implemented on PDI/JTAG
-  (XMEGA). XPROG error responses do not change `STKError`.
+  `XPRG_ERR_FAILED` on TPI and debugWIRE and is implemented on PDI/JTAG
+  (XMEGA) and UPDI (firmware emulation over real UPDI reads using host
+  geometry, see below). XPROG error responses do not change `STKError`.
 * `XPRG_CMD_SET_PARAM` (0x07) is shared across modes and validates exact
   body length before storing anything: `NVMBASE` 4 bytes BE (body len 7),
   `EEPPAGESIZE` 2 bytes BE (5), `NVMCMD_ADDR`/`NVMCSR_ADDR` 1 byte (4),
@@ -385,7 +392,7 @@ updated general/device/package/session tests and Python sim tests):**
  `DW_DWDR_ADDR` 0x10 / `DW_SPMCSR_ADDR` 0x11 1-byte I/O addresses <=0x3F (4),
  `DW_EEPROM_REGS` 0x12 four I/O addresses <=0x3F (7), `DW_SPM_PC` 0x13
  2-byte BE word PC <=0x7FFF (5), `DW_SPM_DELAY_MS` 0x15 and
- `DW_EEPROM_DELAY_MS` 0x16 1-byte delays 0..50 ms (4, default 5). Truncated,
+ `DW_EEPROM_DELAY_MS` 0x16 1-byte delays 0..50 ms (4, default 5), and UPDI section geometry `UPDI_APP_BASE` 0x18, `UPDI_APP_SIZE` 0x19, `UPDI_BOOT_BASE` 0x1A, `UPDI_BOOT_SIZE` 0x1B, `UPDI_FLASH_BASE` 0x1C, `UPDI_FLASH_SIZE` 0x1D (each 4-byte BE, body length 7, default 0 = unset, stored verbatim and validated at CRC/erase use before pin activity). Truncated,
  oversized or unknown params -> `XPRG_ERR_FAILED`; out-of-range values ->
  `XPRG_ERR_ILLEGAL_PARAM` with no partial writes.
 * TPI only when `xprogMode == XPRG_MODE_TPI`: `ENTER`/`LEAVE` dispatch
@@ -492,9 +499,20 @@ updated general/device/package/session tests and Python sim tests):**
   pins, and is idempotent/pin-silent when inactive. `READ_MEM` supports
   DATA/SIB, `WRITE_MEM` DATA/flash/EEPROM/userrow/fuse/lock (including
   256-byte chunking for >256-byte flash pages), `ERASE` chip/pages/EEPROM/
-  EEPROM page/userrow; `CRC` returns FAILED. 12 V UPDI activation returns
-  `XPRG_ERR_ILLEGAL_PARAM`; no pin is ever driven 12 V. NVM polling is
-  bounded (500 reads/200 ms) and ASI status polls bounded (1200 read cap).
+  EEPROM page/userrow. Native UPDI NVMCTRL has no CRC or section-erase
+  command, so the firmware emulates them using host-supplied section
+  geometry (`UPDI_{APP,BOOT,FLASH}_{BASE,SIZE}` 0x18..0x1D, body length 7,
+  defaults 0): `ERASE` APP/BOOT validates geometry/page alignment before pin
+  activity, ignores the request address, and performs normal per-version NVM
+  page erases in ascending order, stopping on first error; `CONFIG` remains
+  FAILED with no activity (no UPDI CONFIG section). `CRC` APP/BOOT/FLASH
+  validates geometry strictly before pin activity (unknown `crcType` ->
+  FAILED), polls NVM ready, reads the section via `updiReadData` in chunks
+  <=256 bytes, computes CRC-16/CCITT-FALSE (0x1021/0xFFFF/no reflection/
+  xorout 0, check 0x29B1) read-only and returns `[0x50,0x06,OK,0x00,lo,hi]`.
+  12 V UPDI activation returns `XPRG_ERR_ILLEGAL_PARAM`; no pin is ever driven
+  12 V. NVM polling is bounded (500 reads/200 ms) and ASI status polls
+  bounded (1200 read cap).
 * PDI hardware-USART fast path (`test_pdi_usart.cpp`): vendor XPROG SET_PARAM
   `PDI_USART (0xE0)` accepts 0 (default bit-bang) / 1 (USART3 sync 8E2
   master on D14/D15 + XCK3 TQFP pin 65) and rejects other values/lengths;
@@ -929,13 +947,15 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 | `shield` | 57,178 B (was 32,158 B at `b12558f`; updated through TPI/HVSP/UPDI/PDI-fast-path/JTAG/debugWIRE to 54,916 B in `integration/complete`, then timing+JTAG merge to 57,178 B; see `BASELINE_HISTORY`) | 1,932 B (1,825 B at `b12558f`; 1,902 B UPDI, 1,904 B PDI fast path, 1,912 B JTAG, 1,921 B debugWIRE, 1,932 B timing+JTAG merge; see `BASELINE_HISTORY`) |
 | `bare_atmega64a` | 38,272 B (was 11,216 B after `fix/hvpp-command-correctness`; updated through bare-all-protocols/HVSP/UPDI/PDI-fast-path/JTAG/debugWIRE to 36,010 B, then timing+JTAG merge to 38,272 B; see `BASELINE_HISTORY`) | 669 B (607 B after `fix/general-params-and-compat`, 617 B bare-all-protocols, 639 B UPDI, 641 B PDI fast path, 649 B JTAG, 658 B debugWIRE, 669 B timing+JTAG merge; see `BASELINE_HISTORY`) |
 
-Current sizes after the combined timing-parameter + JTAG merge (explicit
-combined baseline update documented in `tools/check_size.py`):
+Current sizes after the combined timing-parameter + JTAG + UPDI-emulation
+merge (within the existing +5% limits, so no baseline update is needed; the
+UPDI geometry/CRC/section-erase emulation adds +1,500 B flash / +24 B RAM
+over the combined timing + JTAG merge):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 57,178 B (limit 60,036; baseline 57,178) | 1,932 B (limit 2,028; baseline 1,932) |
-| `bare_atmega64a` | 38,272 B (limit 40,185; baseline 38,272) | 669 B (limit 702; baseline 669) |
+| `shield` | 58,678 B (limit 60,036; baseline 57,178) | 1,956 B (limit 2,028; baseline 1,932) |
+| `bare_atmega64a` | 39,772 B (limit 40,185; baseline 38,272) | 693 B (limit 702; baseline 669) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
