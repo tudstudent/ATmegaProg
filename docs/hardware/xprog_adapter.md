@@ -95,9 +95,11 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
 * 12-bit frames: start bit LOW, 8 data bits LSB-first, even parity, two stop
   bits HIGH. DATA is half-duplex: output while sending, input with pull-up
   while reading.
-* Bit-banged on GPIO with 1 us HAL phase delays (roughly 3 us per transmitted
-  bit, ~333 kbit/s nominal). Slow but functional; timing jitter scales with
-  interrupt load. TPI uses this software bit-bang only (no hardware-USART fast path for TPI).
+* Bit-banged on GPIO with 1 us HAL phase delays by default (roughly 3 us per
+  transmitted bit, ~333 kbit/s nominal). The phase delay is runtime-selectable
+  with `XPRG_PARAM_TPI_DELAY_US` (0xE4, 1..20 us, default 1). Timing jitter
+  scales with interrupt load. TPI uses this software bit-bang only (no
+  hardware-USART fast path for TPI).
 * Entry sequence: drive GND low, VCC low, wait 150 ms, drive RESET/DATA/CLK
   low, RESET high, VCC high, wait 150 ms, RESET low, wait 10 ms, clock 32
   HIGH bits on DATA, write `TPIPCR(0x02) <- 0x07`, read `TPIIR(0x0F)` and
@@ -119,8 +121,11 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
   two stop bits HIGH; IDLE is 12 high bits. Clock idles low; data changes on
   the falling PDI_CLK edge and is sampled on the rising edge. Half-bit delay
   is 1 us (`halDelayUs(1)`), giving ~2 us per bit (~500 kHz nominal), well
-  above the PDI minimum clock (~10 kHz). This is the default software bit-bang
-  transport; an optional 2 MHz hardware-USART3 fast path is described below.
+  above the PDI minimum clock (~10 kHz). The half-bit delay is runtime-selectable
+  with `XPRG_PARAM_PDI_BIT_US` (0xE1, 1..50 us, default 1 us -> ~500 kHz nominal);
+  the enable phases stay 100 us / 20 us with 24 idle clocks. This is the default
+  software bit-bang transport; an optional hardware-USART3 fast path (2 MHz
+  default, selectable baud) is described below.
 * Half-duplex DATA: output during TX, input pull-up during RX. `pdiSendByte`
   emits one leading IDLE high bit before every TX frame, guaranteeing at
   least one idle bit for RX->TX turnaround. Response reads scan up to 256
@@ -177,8 +182,12 @@ The default PDI transport is the software bit-bang on the XPROG adapter pins
 (CLK/DATA, ~500 kHz nominal). A synchronous hardware-USART fast path is also
 implemented for both frontends over ATmega2560 USART3, selected by vendor XPROG
 parameter `XPRG_PARAM_PDI_USART (0xE0) = 1` (default `0` keeps the standard
-XPROG adapter wiring unchanged). It runs at 2 MHz (8 data bits, even parity,
-2 stop bits, UCPOL=1; 8E2 PDI frames).
+XPROG adapter wiring unchanged). It runs at 2 MHz by default (8 data bits,
+even parity, 2 stop bits, UCPOL=1; 8E2 PDI frames); the baud is selectable
+with `XPRG_PARAM_PDI_USART_BAUD_KHZ` (0xE2, 2-byte big-endian kHz, 50..8000 kHz,
+default 2000). The firmware sets `UBRR3 = F_CPU/(2*baud) - 1` (clamped to
+0..4095) and scales the post-config idle delay to `max(20 us, ceil(32e6/baud))`
+so at least 24 idle clocks are generated at any legal baud.
 
 | USART3 signal | ATmega2560 pin | Connect to | Notes |
 |---|---|---|---|
@@ -208,13 +217,16 @@ XPROG adapter wiring unchanged). It runs at 2 MHz (8 data bits, even parity,
   only XPROG DATA (shield logical pin 3, bare D42). It uses open-drain
   signalling (output low for 0, input pull-up/release for 1) with 8E2 frames
   (start 0, 8 data bits LSB-first, even parity, two stop bits high; 12 bits
-  per byte) at a nominal 10 µs bit time (~100 kbaud). UPDI auto-bauds from the
-  `0x55` SYNCH byte; every new instruction is preceded by SYNCH. BREAK is at
-  least 12 low bit times (initial entry uses 16); double-BREAK recovery uses
-  40 ms low/4 ms high pulses separated by 100 ms. ACK is `0x40`; target
-  responses are sampled at bit centres with parity/stop checks, a 5 ms
-  bounded start timeout, and a half-bit guard after stop 2. CLK/RESET/VCC are
-  inputs for UPDI; VCC is never driven.
+  per byte) at a default 10 µs bit time (~100 kbaud), runtime-selectable with
+  `XPRG_PARAM_UPDI_BIT_US` (0xE3, 4..100 us). TX bit timing, RX sample timing,
+  BREAK length (16 bit times) and the post-stop guard all use the selected bit
+  time. UPDI auto-bauds from the `0x55` SYNCH byte; every new instruction is
+  preceded by SYNCH. BREAK is at least 12 low bit times (initial entry uses
+  16); the 300-baud-style double-BREAK recovery stays fixed at 40 ms low/4 ms
+  high pulses separated by 100 ms. ACK is `0x40`; target responses are sampled
+  at bit centres with parity/stop checks, a 5 ms bounded start timeout, and a
+  half-bit guard after stop 2. CLK/RESET/VCC are inputs for UPDI; VCC is never
+  driven.
 * **ENTER/LEAVE:** ENTER drives GND low, keeps VCC/CLK/RESET input, releases
   DATA high, sends BREAK, runs link init (`STCS CTRLB <- 0x08`,
   `STCS CTRLA <- 0x80`, `LDCS STATUSA != 0`, with double-BREAK fallback),
@@ -227,8 +239,8 @@ XPROG adapter wiring unchanged). It runs at 2 MHz (8 data bits, even parity,
   cleanup returns pins to safe inputs.
 * **XPROG mapping:** `SETMODE` accepts `XPRG_MODE_UPDI = 3`; `SET_PARAM`
   supports `FLPAGESIZE` (0x05), `NVMCMD_ADDRX` (0x06), `EEPPAGESIZE` (0x02),
-  `CHIP_ERASE_TO_ENTER` (0x08) and rejects `12V_UPDI_ACTIVATION=1` with
-  `XPRG_ERR_ILLEGAL_PARAM`; `READ_MEM` handles `DATA` and `SIB`; `WRITE_MEM`
+  `CHIP_ERASE_TO_ENTER` (0x08), `UPDI_BIT_US` (0xE3) and rejects
+  `12V_UPDI_ACTIVATION=1` with `XPRG_ERR_ILLEGAL_PARAM`; `READ_MEM` handles `DATA` and `SIB`; `WRITE_MEM`
   handles `DATA`, flash `APPL`/`BOOT`, `EEPROM`, `FUSE`, `LOCKBITS` and
   `USERSIG`; `ERASE` handles chip, flash pages, EEPROM, EEPROM pages and user
   row; `CRC` returns `XPRG_ERR_FAILED`. Locked parts return
@@ -253,6 +265,7 @@ Wiring checklist for a spare classic AVR with the DWEN fuse programmed and lock 
 - Connect target RESET/dW to shield IDC06 RESET (pin 1, logical 41) or bare D2 (logical 39); connect target GND and Mega GND common; supply target VDD externally at the part's voltage (3.3 V or 5 V). The Mega never drives target VCC in debugWIRE mode. On shield also keep target VCC off the shield’s switched supply or verify it is not driven; the debugWIRE engine forces `XPROG_PIN_VCC` input.
 - Add an external **10–20 kΩ pull-up from RESET/dW to target VDD** (datasheet requires ≥10 kΩ; the internal pull-up is not relied on and the firmware uses no internal pull-up so it is safe for 3.3 V targets). Do **not** fit a reset capacitor and disconnect external reset sources/drivers; never tie RESET directly to VCC. The line is open-drain: the Mega only sinks low or releases input.
 - The target clock must be running from the CKSEL fuse selection; default debugWIRE baud is target clock/128 and the engine auto-bauds from the BREAK/`0x55` response (supports bit times ~4–200 µs; 16 MHz = 8 µs, 8 MHz = 16 µs, 1 MHz = 128 µs).
+- Post-SPM delays (page erase, page write, RWW enable) default to 5 ms and are selectable with `XPRG_PARAM_DW_SPM_DELAY_MS` (0x15, 0..50 ms); EEPROM byte-write delay defaults to 5 ms and is selectable with `XPRG_PARAM_DW_EEPROM_DELAY_MS` (0x16, 0..50 ms); a value of 0 skips the delay call.
 - `LEAVE` sends `0x06`, which disables debugWIRE and restores RESET/ISP until the next power cycle while the DWEN fuse remains programmed; use ISP (or HVPP/HVSP) after `LEAVE` to clear the DWEN fuse, then power-cycle to stay out of debugWIRE. debugWIRE cannot program fuses/lock bits/user signature and has no chip erase.
 
 DebugWIRE host protocol (XPROG mode 4, vendor `SET_PARAM` IDs, memory types and verified/derived source breakdown) is in [`../protocol-reference.md`](../protocol-reference.md). Host tests use `test/host/fake_debugwire_target.h` and `test_debugwire_enter.cpp`/`test_debugwire_mem.cpp`; stock avrdude has no serial STK500v2 debugWIRE programmer type, so hardware checks need a custom/generic STK500v2/XPROG client. Hardware bring-up is pending.

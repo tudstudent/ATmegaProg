@@ -30,11 +30,11 @@
     controlStack = {0}, controlStackLoaded = false, xprogMode = 0,
     xprogNvmBase = 0x010001C0, xprogEepPageSize = 32,
     xprogNvmCmdReg = 0x33, xprogNvmCsrReg = 0x32, xprogFlashPageSize = 64,
-  s.xprogPdiUsart = false;
-  s.xprogJtagVariant = XPRG_JTAG_VARIANT_XMEGA;
-  s.jtagActiveVariant = 0;
-  s.xprogJtagPageSize = 256;
-  s.jtagIdcode = 0;
+    xprogPdiUsart = false, xprogPdiBitUs = 1, xprogPdiUsartBaudKhz = 2000,
+    xprogUpdiBitUs = 10, xprogTpiDelayUs = 1,
+    dwSpmDelayMs = 5, dwEepromDelayMs = 5,
+    xprogJtagVariant = 2, jtagActiveVariant = 0, xprogJtagPageSize = 256,
+    jtagIdcode = 0,
     ZIF40_PIN_* = 0, targetISP = false (ZIF40), ispLimpStep = 0, STKError = 0,
     progMode = STK_PROGMODE_NONE, signature = {0,0,0}, newClear = true,
     STKdump = false, viewMode = 0, currentMCU = {0}, currentMCUpackage = 0,
@@ -60,8 +60,14 @@ void sessionInitDefaults(Session& s) {
   s.xprogUpdiNvmVer = 0xFF;
   s.xprogUpdiFlags = 0;
   s.xprogPdiUsart = false;
+  s.xprogPdiBitUs = 1;
+  s.xprogPdiUsartBaudKhz = 2000;
+  s.xprogUpdiBitUs = 10;
+  s.xprogTpiDelayUs = 1;
   s.xprogJtagVariant = XPRG_JTAG_VARIANT_XMEGA;
   s.jtagActiveVariant = 0;
   s.xprogJtagPageSize = 256;
   s.jtagIdcode = 0;
+  s.dwSpmDelayMs = 5;
+  s.dwEepromDelayMs = 5;
 }

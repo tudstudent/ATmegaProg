@@ -70,21 +70,20 @@ bool addrFits(const Session& s, uint32_t addr, uint32_t len) {
   return len <= 0x1000000u - addr;
 }
 
-uint8_t resetApply() {
-  updiStcs(kRegResetReq, kResetReqValue);
+uint8_t resetApply(Session& s) {
+  updiStcs(s, kRegResetReq, kResetReqValue);
   return XPRG_ERR_OK;
 }
-uint8_t resetRelease() {
-  updiStcs(kRegResetReq, 0x00);
+uint8_t resetRelease(Session& s) {
+  updiStcs(s, kRegResetReq, 0x00);
   return XPRG_ERR_OK;
 }
 
 uint8_t waitSysBit(Session& s, uint8_t mask, bool wantSet, uint16_t timeoutMs) {
-  (void)s;
   const uint32_t start = halMillis();
   for (uint16_t i = 0; i < kSysPollLimit; i++) {
     uint8_t status = 0;
-    const uint8_t err = updiLdcs(kRegSysStatus, status);
+    const uint8_t err = updiLdcs(s, kRegSysStatus, status);
     if (err != XPRG_ERR_OK) return err;
     if (((status & mask) != 0) == wantSet) return XPRG_ERR_OK;
     if ((uint32_t)(halMillis() - start) >= timeoutMs) return XPRG_ERR_TIMEOUT;
@@ -371,11 +370,11 @@ void enterCleanup(Session& s) {
 uint8_t chipEraseUnlock(Session& s) {
   updiWriteKey(s, kKeyChipEraseBytes);
   uint8_t keyStatus = 0;
-  uint8_t err = updiLdcs(kRegKeyStatus, keyStatus);
+  uint8_t err = updiLdcs(s, kRegKeyStatus, keyStatus);
   if (err != XPRG_ERR_OK) return err;
   if ((keyStatus & kKeyBitChipErase) == 0) return XPRG_ERR_FAILED;
-  resetApply();
-  resetRelease();
+  resetApply(s);
+  resetRelease(s);
   err = waitSysBit(s, kSysLock, false, kChipEraseUnlockTimeoutMs);
   if (err == XPRG_ERR_TIMEOUT) return XPRG_ERR_LOCKED;
   if (err != XPRG_ERR_OK) return err;
@@ -385,19 +384,19 @@ uint8_t chipEraseUnlock(Session& s) {
 
 uint8_t enterNvmProg(Session& s) {
   uint8_t status = 0;
-  uint8_t err = updiLdcs(kRegSysStatus, status);
+  uint8_t err = updiLdcs(s, kRegSysStatus, status);
   if (err != XPRG_ERR_OK) return err;
   if ((status & kSysNvmProg) != 0) return XPRG_ERR_OK;
 
-  resetApply();
+  resetApply(s);
   updiWriteKey(s, kKeyNvm);
   uint8_t keyStatus = 0;
-  err = updiLdcs(kRegKeyStatus, keyStatus);
+  err = updiLdcs(s, kRegKeyStatus, keyStatus);
   if (err != XPRG_ERR_OK) return err;
   if ((keyStatus & kKeyBitNvmProg) == 0) return XPRG_ERR_FAILED;
 
-  resetApply();
-  resetRelease();
+  resetApply(s);
+  resetRelease(s);
   err = waitSysBit(s, kSysLock, false, kUnlockTimeoutMs);
   if (err == XPRG_ERR_TIMEOUT) return XPRG_ERR_LOCKED;
   if (err != XPRG_ERR_OK) return err;
@@ -416,7 +415,7 @@ uint8_t updiEnter(Session& s) {
   s.xprogUpdiFlags &= ~XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER;
 
   updiPinsEnter();
-  updiSendBreak();
+  updiSendBreak(s);
   uint8_t err = updiLinkInit(s);
   if (err != XPRG_ERR_OK) {
     enterCleanup(s);
@@ -424,14 +423,14 @@ uint8_t updiEnter(Session& s) {
   }
 
   uint8_t sys = 0;
-  err = updiLdcs(kRegSysStatus, sys);
+  err = updiLdcs(s, kRegSysStatus, sys);
   if (err != XPRG_ERR_OK) {
     enterCleanup(s);
     return err;
   }
   if ((sys & kSysRstSys) != 0) {
-    resetRelease();
-    err = updiLdcs(kRegSysStatus, sys);
+    resetRelease(s);
+    err = updiLdcs(s, kRegSysStatus, sys);
     if (err != XPRG_ERR_OK) {
       enterCleanup(s);
       return err;
@@ -453,7 +452,7 @@ uint8_t updiEnter(Session& s) {
   if (ver == '0') s.xprogUpdiFlags &= ~XPROG_UPDI_FLAG_ADDR24;
   else s.xprogUpdiFlags |= XPROG_UPDI_FLAG_ADDR24;
 
-  err = updiLdcs(kRegSysStatus, sys);
+  err = updiLdcs(s, kRegSysStatus, sys);
   if (err != XPRG_ERR_OK) {
     enterCleanup(s);
     return err;
@@ -482,9 +481,9 @@ uint8_t updiEnter(Session& s) {
 void updiLeave(Session& s) {
   const bool active = (s.progMode == STK_PROGMODE_UPDI);
   if (active) {
-    resetApply();
-    resetRelease();
-    updiStcs(0x03, kUpdiCtrlBDisable);  // CS CTRLB: UPDIDIS|CCDETDIS
+    resetApply(s);
+    resetRelease(s);
+    updiStcs(s, 0x03, kUpdiCtrlBDisable);  // CS CTRLB: UPDIDIS|CCDETDIS
     updiPinsLeave();
   }
   s.progMode = STK_PROGMODE_NONE;

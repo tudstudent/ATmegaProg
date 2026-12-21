@@ -343,7 +343,8 @@ pin numbers for its package.
 
 Optional 100-330 ohm series resistors on D41/D42/D43 and a 100 nF VCC
 decoupling capacitor are recommended. TPI is bit-banged at ~333 kbps nominal
-(1 us HAL phase delays).
+by default (1 us HAL phase delays; selectable 1..20 us with
+`XPRG_PARAM_TPI_DELAY_US` 0xE4).
 
 ### PDI XMEGA128 wiring (external 3.3 V, **level shifting required**)
 
@@ -377,9 +378,9 @@ maximum). Never connect Mega D41/D42 directly to an XMEGA.** Use an external
   packages differ from other packages). The PDI header is typically
   PDI_CLK/PDI_DATA/GND plus VCC (with no external RESET needed because PDI
   controls reset through its registers).
-- **Timing**: PDI is software bit-bang at ~500 kHz nominal (1 us half-bit,
-  2 us per bit) with a 1 us setup; level shifters are fast enough for this
-  if leads are short. Verify PDI DATA/CLK waveforms on a scope before
+- **Timing**: PDI is software bit-bang at ~500 kHz nominal default (1 us
+  half-bit, selectable 1..50 us via `XPRG_PARAM_PDI_BIT_US` 0xE1); level
+  shifters are fast enough for this if leads are short. Verify PDI DATA/CLK waveforms on a scope before
   inserting a valuable spare. The 3.3 V target supply must be present before
   PDI `ENTER`.
 - **Read-only validation path**: stock avrdude cannot use XPROG over this
@@ -391,8 +392,9 @@ maximum). Never connect Mega D41/D42 directly to an XMEGA.** Use an external
 ### Optional hardware-USART PDI fast path (D14/D15 + XCK3 TQFP pin 65)
 
 The default bare PDI wiring uses the XPROG header D41 (CLK) / D42 (DATA) with
-the software bit-bang transport. For the optional 2 MHz hardware-USART3 fast
-path (`XPRG_PARAM_PDI_USART (0xE0) = 1`): connect D14 (TXD3/PJ1) through 220 ?
+the software bit-bang transport. For the optional hardware-USART3 fast path
+(`XPRG_PARAM_PDI_USART (0xE0) = 1`; baud default 2 MHz, selectable
+50..8000 kHz via `XPRG_PARAM_PDI_USART_BAUD_KHZ` 0xE2): connect D14 (TXD3/PJ1) through 220 ?
 and D15 (RXD3/PJ0) through a second 220 Ω resistor to PDI_DATA; connect
 XCK3/PJ2 (ATmega2560 TQFP-100 pin 65, not on the Arduino headers) to
 PDI_CLK; common GND and external 3.3 V XMEGA VCC as above. Use level-safe
@@ -417,6 +419,9 @@ pending.**
 - The UPDI line is open-drain: the Mega drives low for 0 and releases to the
   pull-up for 1; the target drives responses/ACK on the same wire. Use short
   leads and the external pull-up to target VDD.
+- UPDI framing defaults to ~100 kbaud (10 us bit time, 8E2), selectable
+  4..100 us with `XPRG_PARAM_UPDI_BIT_US` (0xE3); the initial BREAK scales as
+  16 bit times, while double-BREAK recovery stays fixed at 40 ms/100 ms.
 - **3.3 V-class UPDI parts:** Mega 2560 I/O is 5 V, so use a level-safe
   bidirectional adapter (for example a BSS138-style pass-MOSFET shifter with
   pull-ups to the target 3.3 V rail, or an equivalent open-drain-compatible
@@ -474,7 +479,8 @@ D44-D49/A8), selected with XPROG `XPRG_MODE_DEBUGWIRE = 4`.
   limited to the 16-bit Z byte space (≤64 KiB) and full page-aligned
   `FLPAGESIZE` writes (≤256 bytes); the host supplies `FLPAGESIZE` and the
   `DW_DWDR_ADDR`/`DW_SPMCSR_ADDR`/`DW_EEPROM_REGS`/`DW_SPM_PC` SET_PARAM
-  values. Host tests: `test/host/fake_debugwire_target.h`, `test_debugwire_*.cpp`.
+  values; optional `DW_SPM_DELAY_MS` (0x15) / `DW_EEPROM_DELAY_MS` (0x16)
+  set the post-SPM/EEPROM delays (0..50 ms, default 5). Host tests: `test/host/fake_debugwire_target.h`, `test_debugwire_*.cpp`.
   Stock avrdude has no serial STK500v2 debugWIRE programmer type; use a
   custom/generic STK500v2/XPROG client. Exact protocol/parameters are in
   [`../protocol-reference.md`](../protocol-reference.md).

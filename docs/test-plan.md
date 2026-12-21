@@ -70,12 +70,14 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **233 tests, 0 failed**; shield **226 tests, 0
+- **C++ host tests:** bare **241 tests, 0 failed**; shield **234 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`). Bare runs all ISP, TPI,
   PDI, UPDI, JTAG, debugWIRE, XPROG-wrapper and HVSP memory/poll/validation
   suites on its real frontend pin map, plus bare-specific pin/ISP/HVSP and
   ATtiny15L tests. The UPDI suites add 17 tests per frontend, JTAG adds 10,
-  debugWIRE adds 8 and the PDI USART fast path adds 4 per frontend.
+  debugWIRE adds 8, the PDI USART fast path adds 5 and the XPROG runtime
+  timing-parameter suite (`test_xprog_timing_params.cpp`) adds 7 per
+  frontend.
 - **Tools unit tests:** **17 tests, 0 failed** (8 `test_serial_smoke.py` +
   9 `test_xprog_pdi_smoke.py`); there is no dedicated UPDI smoke tool yet.
 - **Golden vectors:** `test/py/golden_vectors.json` (82 vectors: 67 baseline,
@@ -88,10 +90,11 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **54,916 B flash / 1,921 B RAM**
-  (limit 57,661 / 2,017; combined baseline after PDI USART fast path/AT89
-  removal, JTAG and debugWIRE engines); bare **36,010 B flash / 658 B RAM**
-  (limit 37,810 / 690; same combined baseline). All baseline updates,
+- **Firmware size/symbol gate:** shield **55,766 B flash / 1,928 B RAM**
+  (limit 57,661 / 2,017; baseline 54,916 / 1,921 unchanged); bare
+  **36,860 B flash / 665 B RAM** (limit 37,810 / 690; baseline 36,010 / 658
+  unchanged). The runtime timing parameters add +850 B flash / +7 B RAM and
+  stay inside the +5% gate without a baseline update. All baseline updates,
   including the combined integration baseline, are documented in
   `BASELINE_HISTORY` in `tools/check_size.py`.
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
@@ -190,7 +193,12 @@ erase/write/program commands exist in the tool).
   mode reject; XPROG framing `[0x50, subcmd, status, data...]`; unknown/
   malformed behavior; shared SET_PARAM exact lengths/values (`FLPAGESIZE`,
   NVMCMD_ADDRX, JTAG_VARIANT/JTAG_PAGESIZE and legacy id 0x05); runs on both
-  frontends.
+  frontends. `test_xprog_timing_params.cpp` covers the vendor runtime timing
+  parameters (`PDI_BIT_US` 0xE1, `PDI_USART_BAUD_KHZ` 0xE2, `UPDI_BIT_US`
+  0xE3, `TPI_DELAY_US` 0xE4, `DW_SPM_DELAY_MS` 0x15, `DW_EEPROM_DELAY_MS`
+  0x16): defaults, exact body-length and range validation, and virtual-time
+  delay effects through the fake PDI/TPI/UPDI/debugWIRE targets (including
+  BREAK scaling and zero-delay skipping).
 - `test_tpi_enter/erase/mem.cpp`: enable sequence/timing/key/identity
   failures/NVMEN timeout/LEAVE; erase pointer/NVMCMD/poll/config-section;
   word write/read, limits, malformed, PHY parity/stop/timeout. Bare tests
@@ -204,12 +212,14 @@ erase/write/program commands exist in the tool).
   D41/D42 with the fake XMEGA target (updated to observe separate CLK/DATA
   ports) and verify VCC is never driven; shield tests remain unchanged.
 - `test_pdi_usart.cpp`: optional hardware-USART3 PDI fast path
-  (`XPRG_PARAM_PDI_USART=1`); vendor SET_PARAM validation/default off,
-  SETMODE PDI + ENTER/READ_MEM (LDS and REPEAT/LD_PI)/LEAVE through a
-  byte-level fake USART PDI responder, VCC never driven, XPROG header pins
-  left inputs, RX/TX direction switch, timeout cleanup on RX drop and
-  hardware RX framing/parity/overrun error mapping to `XPRG_ERR_FAILED`;
-  runs on both frontends.
+  (`XPRG_PARAM_PDI_USART=1`); vendor SET_PARAM validation/default off and
+  runtime baud `XPRG_PARAM_PDI_USART_BAUD_KHZ` 0xE2 (default 2 MHz /
+  500/1000/4000/50/8000 kHz reaching `halPdiUsartBegin(baudHz)`), SETMODE
+  PDI + ENTER/READ_MEM (LDS and REPEAT/LD_PI)/LEAVE through a byte-level fake
+  USART PDI responder, VCC never driven, XPROG header pins left inputs, RX/TX
+  direction switch, timeout cleanup on RX drop and hardware RX
+  framing/parity/overrun error mapping to `XPRG_ERR_FAILED`; runs on both
+  frontends.
 - **UPDI (`test_updi_xprog/enter/mem/erase.cpp`, both frontends):**
   `test_updi_xprog.cpp` covers `hasUpdi`, SETMODE UPDI acceptance/unknown
   rejection (JTAG is covered by the JTAG suites), UPDI SET_PARAM storage/
@@ -249,8 +259,8 @@ erase/write/program commands exist in the tool).
   frontends):** `test_debugwire_enter.cpp` covers `hasDebugWire` and pin
   maps (shield IDC06 RESET logical 41, bare dedicated D2/PE4 logical 39 and
   safe release), `XPRG_MODE_DEBUGWIRE=4` acceptance/JTAG/unknown rejection,
-  the four debugWIRE `SET_PARAM` registers (storage, lengths, illegal I/O
-  addresses/SPM PC, no mutation/no pin activity), ENTER auto-baud BREAK/0x55
+  the debugWIRE `SET_PARAM` registers and delay parameters (storage, lengths,
+  illegal I/O addresses/SPM PC/delays, no mutation/no pin activity), ENTER auto-baud BREAK/0x55
   at 8/16/128 µs bit times, open-drain never-drive-high and VCC-never-driven
   checks, LEAVE `0x06` disable plus two-stage DWEN power-cycle behavior,
   idempotent pin-silent LEAVE, pre-ENTER data gating/malformed validation,
@@ -324,8 +334,8 @@ frontends:
   8E2 host frame decode, BREAK/double-BREAK detection, target response bit
   stream, SYNCH/ACK, SIB/version, key/reset/ASI state, UPDI instructions and
   repeat/RSD streams, NVMCTRL v0/v2/v3/v4/v5/v6 registers/page buffers/memory,
-  locked/unlock keys, busy/error/parity/stop/drop/ACK-error injection and VCC
-  never-driven observation.
+  locked/unlock keys, busy/error/parity/stop/drop/ACK-error injection,
+  configurable bit time (`setBitUs`) and VCC never-driven observation.
 - `test/host/fake_debugwire_target.h`: virtual-time bit-level classic-AVR
   debugWIRE target on shield IDC06 RESET logical 41 / bare D2/PE4 logical 39:
   open-drain line model (target only sinks low/releases high via host HAL
@@ -370,8 +380,10 @@ frontends:
   flash page programming and EEPROM with a bit-level fake target; debugWIRE
   cannot erase or program fuses/lockbits directly (protocol fact).
 - XMEGA PDI hardware-USART fast path is implemented (`XPRG_PARAM_PDI_USART=1`,
-  USART3 2 MHz); its real-chip timing/level-shifter behavior remains part of
-  manual hardware bring-up, like the bit-bang path.
+  USART3 default 2 MHz, runtime baud 50..8000 kHz via
+  `XPRG_PARAM_PDI_USART_BAUD_KHZ=0xE2`); its real-chip timing/level-shifter
+  behavior (including clocks above 2 MHz) remains part of manual hardware
+  bring-up, like the bit-bang path.
 - Real hardware electrical timing, HV current limits, XMEGA/UPDI/JTAG/debugWIRE
   level-shifter behavior and avrdude/Python end-to-end programming are manual
   hardware checklist items, not host tests. Stock avrdude 8.3 cannot use XPROG

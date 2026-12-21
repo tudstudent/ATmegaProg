@@ -50,6 +50,7 @@ struct State {
   uint32_t spiClockHz = 0;
 
   bool pdiUsartActive = false;
+  uint32_t pdiUsartBaudHz = 0;
   int pdiUsartBeginCnt = 0;
   int pdiUsartEndCnt = 0;
   int pdiUsartBeginRxCnt = 0;
@@ -247,6 +248,7 @@ void setPdiUsartHooks(PdiUsartTxHook tx, PdiUsartRxHook rx, void* ctx) {
 }
 bool pdiUsartActive() { return detail::st().pdiUsartActive; }
 int pdiUsartBeginCount() { return detail::st().pdiUsartBeginCnt; }
+uint32_t pdiUsartBaudHz() { return detail::st().pdiUsartBaudHz; }
 int pdiUsartEndCount() { return detail::st().pdiUsartEndCnt; }
 int pdiUsartBeginRxCount() { return detail::st().pdiUsartBeginRxCnt; }
 const std::vector<uint8_t>& pdiUsartTxLog() { return detail::st().pdiUsartTx; }
@@ -382,11 +384,12 @@ uint8_t halSpiTransfer(uint8_t b) {
   return r;
 }
 
-void halPdiUsartBegin(void) {
+void halPdiUsartBegin(uint32_t baudHz) {
   hosthal::detail::State& s = hosthal::detail::st();
   s.pdiUsartActive = true;
+  s.pdiUsartBaudHz = baudHz;
   s.pdiUsartBeginCnt++;
-  hosthal::detail::logEvent(hosthal::EventType::PinMode, 0xFE, 1);
+  hosthal::detail::logEvent(hosthal::EventType::PdiUsartBegin, baudHz);
 }
 void halPdiUsartEnd(void) {
   hosthal::detail::State& s = hosthal::detail::st();

@@ -33,7 +33,8 @@ enum class EventType : uint8_t {
   SpiTransfer,
   ClockOutStart,
   ClockOutStop,
-  UiCall
+  UiCall,
+  PdiUsartBegin
 };
 
 struct Event {
@@ -155,6 +156,8 @@ typedef uint8_t (*PdiUsartRxHook)(void* ctx, uint8_t* value); // 0 OK, 1 timeout
 void setPdiUsartHooks(PdiUsartTxHook tx, PdiUsartRxHook rx, void* ctx);
 bool pdiUsartActive();
 int pdiUsartBeginCount();
+// Last baud rate (Hz) passed to halPdiUsartBegin(baudHz).
+uint32_t pdiUsartBaudHz();
 int pdiUsartEndCount();
 int pdiUsartBeginRxCount();
 const std::vector<uint8_t>& pdiUsartTxLog();

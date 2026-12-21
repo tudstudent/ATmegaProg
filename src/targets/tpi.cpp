@@ -20,10 +20,10 @@
 
 namespace {
 
-// Bit-bang phase delay (data setup, clock high, clock low). Three phases per
-// bit -> ~333 kbps nominal on 1 us HAL granularity; host tests use virtual
-// time. Real targets accept much slower TPI clocks.
-const uint8_t kTpiPhaseDelayUs = 1;
+// Bit-bang phase delay (data setup, clock high, clock low) comes from
+// Session::xprogTpiDelayUs (default 1 -> ~333 kbps nominal on 1 us HAL
+// granularity; runtime-selectable via XPRG_PARAM_TPI_DELAY_US). Three phases
+// per transmitted bit.
 const uint16_t kTpiStartScanSlots = 256;  // response start-bit scan bound
 const uint8_t kTpiNvmenPollLimit = 100;   // ScratchMonkey TPISR poll limit
 const uint16_t kTpiBusyPollLimit = 200;   // bounded NVMCSR busy poll limit
@@ -65,65 +65,67 @@ uint8_t tpiSioAddr(uint8_t reg) {
 }
 
 // Send one bit: set DATA while CLK low, setup delay, CLK high, CLK low.
-void tpiSendBit(bool bit) {
+void tpiSendBit(Session& s, bool bit) {
+  const uint8_t delay = s.xprogTpiDelayUs;
   zifWrite(XPROG_PIN_DATA, bit);
-  halDelayUs(kTpiPhaseDelayUs);
+  halDelayUs(delay);
   zifWrite(XPROG_PIN_CLK, true);
-  halDelayUs(kTpiPhaseDelayUs);
+  halDelayUs(delay);
   zifWrite(XPROG_PIN_CLK, false);
-  halDelayUs(kTpiPhaseDelayUs);
+  halDelayUs(delay);
 }
 
 // Read one bit: raise CLK, wait, sample DATA, lower CLK.
-bool tpiReadBit() {
+bool tpiReadBit(Session& s) {
+  const uint8_t delay = s.xprogTpiDelayUs;
   zifWrite(XPROG_PIN_CLK, true);
-  halDelayUs(kTpiPhaseDelayUs);
+  halDelayUs(delay);
   const bool bit = zifRead(XPROG_PIN_DATA);
   zifWrite(XPROG_PIN_CLK, false);
-  halDelayUs(kTpiPhaseDelayUs);
+  halDelayUs(delay);
   return bit;
 }
 
 // Send one 12-bit TPI frame: start(0), 8 data LSB-first, even parity, 2 stop.
 // Leaves DATA released to input pull-up after the frame (half-duplex).
-void tpiSendByte(uint8_t b) {
+void tpiSendByte(Session& s, uint8_t b) {
   zifMode(XPROG_PIN_DATA, HAL_OUTPUT);
-  tpiSendBit(false);  // start bit
+  tpiSendBit(s, false);  // start bit
   uint8_t parity = 0;
   for (uint8_t i = 0; i < 8; i++) {
     const bool bit = ((b >> i) & 1) != 0;
-    tpiSendBit(bit);
+    tpiSendBit(s, bit);
     if (bit) parity ^= 1;
   }
-  tpiSendBit(parity != 0);
-  tpiSendBit(true);  // stop 1
-  tpiSendBit(true);  // stop 2
+  tpiSendBit(s, parity != 0);
+  tpiSendBit(s, true);  // stop 1
+  tpiSendBit(s, true);  // stop 2
   zifMode(XPROG_PIN_DATA, HAL_INPUT_PULLUP);
 }
 
 // Read one 12-bit TPI frame after releasing DATA to input pull-up. Scans up
 // to 256 clock slots for the low start bit, validates parity and both stop
 // bits. Returns XPRG_ERR_OK / XPRG_ERR_TIMEOUT / XPRG_ERR_FAILED.
-uint8_t tpiReadByte(uint8_t& value) {
+uint8_t tpiReadByte(Session& s, uint8_t& value) {
   zifMode(XPROG_PIN_DATA, HAL_INPUT_PULLUP);
   uint16_t slot = 0;
   for (; slot < kTpiStartScanSlots; slot++) {
-    if (!tpiReadBit()) break;  // low start bit
+    if (!tpiReadBit(s)) break;  // low start bit
   }
   if (slot >= kTpiStartScanSlots) return XPRG_ERR_TIMEOUT;
 
   uint8_t data = 0;
   uint8_t parity = 0;
   for (uint8_t i = 0; i < 8; i++) {
-    const bool bit = tpiReadBit();
+    const bool bit = tpiReadBit(s);
     if (bit) {
       data |= (uint8_t)(1u << i);
       parity ^= 1;
     }
   }
-  const bool parityBit = tpiReadBit();
-  const bool stop1 = tpiReadBit();
-  const bool stop2 = tpiReadBit();
+  const bool parityBit = tpiReadBit(s);
+  const bool stop1 = tpiReadBit(s);
+  const bool stop2 = tpiReadBit(s);
   if (parityBit != (parity != 0) || !stop1 || !stop2) {
     return XPRG_ERR_FAILED;
   }
@@ -131,30 +133,30 @@ uint8_t tpiReadByte(uint8_t& value) {
   return XPRG_ERR_OK;
 }
 
-uint8_t tpiReadCs(uint8_t reg, uint8_t& value) {
-  tpiSendByte((uint8_t)(kTpiCmdSldcs | reg));
-  return tpiReadByte(value);
+uint8_t tpiReadCs(Session& s, uint8_t reg, uint8_t& value) {
+  tpiSendByte(s, (uint8_t)(kTpiCmdSldcs | reg));
+  return tpiReadByte(s, value);
 }
 
 // ScratchMonkey SetPointerRegister(&addr be32): SSTPR+0 <- LSB, SSTPR+1 <- 2nd.
-void tpiSetPointer(uint16_t address) {
-  tpiSendByte((uint8_t)(kTpiCmdSstpr + 0));
-  tpiSendByte((uint8_t)(address & 0xFF));
-  tpiSendByte((uint8_t)(kTpiCmdSstpr + 1));
-  tpiSendByte((uint8_t)((address >> 8) & 0xFF));
+void tpiSetPointer(Session& s, uint16_t address) {
+  tpiSendByte(s, (uint8_t)(kTpiCmdSstpr + 0));
+  tpiSendByte(s, (uint8_t)(address & 0xFF));
+  tpiSendByte(s, (uint8_t)(kTpiCmdSstpr + 1));
+  tpiSendByte(s, (uint8_t)((address >> 8) & 0xFF));
 }
 
 void tpiSetNvmCommand(Session& s, uint8_t cmd) {
-  tpiSendByte((uint8_t)(kTpiCmdSout | tpiSioAddr(s.xprogNvmCmdReg)));
-  tpiSendByte(cmd);
+  tpiSendByte(s, (uint8_t)(kTpiCmdSout | tpiSioAddr(s.xprogNvmCmdReg)));
+  tpiSendByte(s, cmd);
 }
 
 // Bounded poll of NVMCSR.NVMBSY (bit7) via SIN NVMCSR.
 uint8_t tpiPollNvmReady(Session& s) {
   for (uint16_t i = 0; i < kTpiBusyPollLimit; i++) {
-    tpiSendByte((uint8_t)(kTpiCmdSin | tpiSioAddr(s.xprogNvmCsrReg)));
+    tpiSendByte(s, (uint8_t)(kTpiCmdSin | tpiSioAddr(s.xprogNvmCsrReg)));
     uint8_t csr = 0;
-    const uint8_t err = tpiReadByte(csr);
+    const uint8_t err = tpiReadByte(s, csr);
     if (err != XPRG_ERR_OK) return err;
     if ((csr & kTpiNvmCsrBusy) == 0) return XPRG_ERR_OK;
   }
@@ -184,15 +186,15 @@ uint8_t tpiEnter(Session& s) {
   halDelayMs(10);
 
   // Keep TPIDATA high for >= 16 clocks (ScratchMonkey sends 32 HIGH clocks).
-  for (uint8_t i = 0; i < kTpiEntryHighClocks; i++) tpiSendBit(true);
+  for (uint8_t i = 0; i < kTpiEntryHighClocks; i++) tpiSendBit(s, true);
 
   // Remove excessive guard bits.
-  tpiSendByte((uint8_t)(kTpiCmdSstcs | kTpiRegTpipcr));
-  tpiSendByte(kTpiGuardBits);
+  tpiSendByte(s, (uint8_t)(kTpiCmdSstcs | kTpiRegTpipcr));
+  tpiSendByte(s, kTpiGuardBits);
 
   // Identity register must read 0x80.
   uint8_t id = 0;
-  uint8_t err = tpiReadCs(kTpiRegTpiir, id);
+  uint8_t err = tpiReadCs(s, kTpiRegTpiir, id);
   if (err != XPRG_ERR_OK) {
     tpiLeave(s);
     return err;
@@ -203,13 +205,13 @@ uint8_t tpiEnter(Session& s) {
   }
 
   // Send NVM enable key then poll TPISR.NVMEN (bounded 100 tries).
-  tpiSendByte(kTpiCmdSkey);
-  for (uint8_t i = 0; i < 8; i++) tpiSendByte(kTpiNvmKey[i]);
+  tpiSendByte(s, kTpiCmdSkey);
+  for (uint8_t i = 0; i < 8; i++) tpiSendByte(s, kTpiNvmKey[i]);
 
   bool nvmen = false;
   for (uint8_t i = 0; i < kTpiNvmenPollLimit; i++) {
     uint8_t sr = 0;
-    err = tpiReadCs(kTpiRegTpisr, sr);
+    err = tpiReadCs(s, kTpiRegTpisr, sr);
     if (err != XPRG_ERR_OK) {
       tpiLeave(s);
       return err;
@@ -238,11 +240,11 @@ void tpiLeave(Session& s) {
 }
 
 uint8_t tpiErase(Session& s, uint8_t eraseType, uint32_t address) {
-  tpiSetPointer((uint16_t)(address & 0xFFFF));
+  tpiSetPointer(s, (uint16_t)(address & 0xFFFF));
   tpiSetNvmCommand(s, eraseType == XPRG_ERASE_CONFIG ? kTpiNvmCmdSectionErase
                                                      : kTpiNvmCmdChipErase);
-  tpiSendByte(kTpiCmdSst);
-  tpiSendByte(0xFF);  // dummy byte triggers erase
+  tpiSendByte(s, kTpiCmdSst);
+  tpiSendByte(s, 0xFF);  // dummy byte triggers erase
   uint8_t err = tpiPollNvmReady(s);
   if (err != XPRG_ERR_OK) return err;
   tpiSetNvmCommand(s, kTpiNvmCmdNoop);
@@ -251,13 +253,13 @@ uint8_t tpiErase(Session& s, uint8_t eraseType, uint32_t address) {
 
 uint8_t tpiWriteMemory(Session& s, uint32_t address, const uint8_t* data,
                        uint16_t len) {
-  tpiSetPointer((uint16_t)(address & 0xFFFF));
+  tpiSetPointer(s, (uint16_t)(address & 0xFFFF));
   tpiSetNvmCommand(s, kTpiNvmCmdWordWrite);
   for (uint16_t i = 0; i < len; i += 2) {
-    tpiSendByte(kTpiCmdSstPi);
-    tpiSendByte(data[i]);
-    tpiSendByte(kTpiCmdSstPi);
-    tpiSendByte(data[i + 1]);
+    tpiSendByte(s, kTpiCmdSstPi);
+    tpiSendByte(s, data[i]);
+    tpiSendByte(s, kTpiCmdSstPi);
+    tpiSendByte(s, data[i + 1]);
     const uint8_t err = tpiPollNvmReady(s);
     if (err != XPRG_ERR_OK) return err;
   }
@@ -265,13 +267,13 @@ uint8_t tpiWriteMemory(Session& s, uint32_t address, const uint8_t* data,
   return tpiPollNvmReady(s);
 }
 
-uint8_t tpiReadMemory(Session&, uint32_t address, uint8_t* out,
+uint8_t tpiReadMemory(Session& s, uint32_t address, uint8_t* out,
                       uint16_t len) {
-  tpiSetPointer((uint16_t)(address & 0xFFFF));
+  tpiSetPointer(s, (uint16_t)(address & 0xFFFF));
   for (uint16_t i = 0; i < len; i++) {
-    tpiSendByte(kTpiCmdSldPi);
+    tpiSendByte(s, kTpiCmdSldPi);
     uint8_t v = 0;
-    const uint8_t err = tpiReadByte(v);
+    const uint8_t err = tpiReadByte(s, v);
     if (err != XPRG_ERR_OK) return err;
     out[i] = v;
   }

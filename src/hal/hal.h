@@ -78,7 +78,7 @@ void    halClockOutStop(void);
    the target PDI_DATA line, and XCK3 directly to PDI_CLK, with a common
    ground. Target VCC is always supplied externally; 3.3 V XMEGA targets
    require level-safe wiring. */
-void    halPdiUsartBegin(void);            // pin enable sequence + configure 2 MHz sync 8E2 master + 24 idle clocks
+void    halPdiUsartBegin(uint32_t baudHz); // pin enable sequence + configure sync 8E2 master at baudHz + >=24 idle clocks
 void    halPdiUsartEnd(void);              // disable USART, tristate TXD/RXD/XCK
 void    halPdiUsartSendByte(uint8_t b);    // transmit one 8E2 frame
 void    halPdiUsartBeginRx(void);          // switch USART to RX (release TXD)

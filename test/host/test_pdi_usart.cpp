@@ -175,6 +175,11 @@ std::vector<uint8_t> setUsartBody(uint8_t value) {
   return {CMD_XPROG, XPRG_CMD_SET_PARAM, XPRG_PARAM_PDI_USART, value};
 }
 
+std::vector<uint8_t> setUsartBaudBody(uint16_t khz) {
+  return {CMD_XPROG, XPRG_CMD_SET_PARAM, XPRG_PARAM_PDI_USART_BAUD_KHZ,
+          (uint8_t)(khz >> 8), (uint8_t)khz};
+}
+
 }  // namespace
 
 TEST_CASE(pdi_usart_set_param_validation_and_default_off) {
@@ -291,4 +296,51 @@ TEST_CASE(pdi_usart_fast_path_framing_error_maps_failed) {
   CHECK(!hosthal::pdiUsartActive());
   CHECK_EQ(hosthal::pdiUsartEndCount(), 1);
   CHECK(!everPinOutput(XPROG_PIN_VCC));
+}
+
+TEST_CASE(pdi_usart_baud_param_default_and_selection) {
+  // Default USART3 baud is 2 MHz; it must reach halPdiUsartBegin(baudHz).
+  {
+    Session s = fresh();
+    CHECK_EQ((int)s.xprogPdiUsartBaudKhz, 2000);
+    FakeUsartPdiTarget target;
+    target.attach();
+    std::vector<uint8_t> out =
+        testutil::send(s, 0x10, {CMD_XPROG_SETMODE, XPRG_MODE_PDI});
+    expectSimpleResponse(out, 0x10, CMD_XPROG_SETMODE, STATUS_CMD_OK);
+    out = testutil::send(s, 0x11, setUsartBody(1));
+    xprogtest::expectXprog(out, 0x11, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+    hosthal::clearEvents();
+    out = testutil::send(s, 0x12, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
+    xprogtest::expectXprog(out, 0x12, XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
+    CHECK_EQ(hosthal::pdiUsartBeginCount(), 1);
+    CHECK_EQ(hosthal::pdiUsartBaudHz(), (uint32_t)2000000);
+    CHECK(cmdtest::hasEvent(hosthal::EventType::PdiUsartBegin, 2000000));
+    out = testutil::send(s, 0x13, {CMD_XPROG, XPRG_CMD_LEAVE_PROGMODE});
+    xprogtest::expectXprog(out, 0x13, XPRG_CMD_LEAVE_PROGMODE, XPRG_ERR_OK);
+  }
+
+  // Selected kHz values reach the HAL as Hz (including the 50/8000 bounds).
+  const uint16_t kHzValues[] = {500, 1000, 4000, 50, 8000};
+  for (size_t i = 0; i < sizeof(kHzValues) / sizeof(kHzValues[0]); i++) {
+    const uint16_t khz = kHzValues[i];
+    Session s = fresh();
+    FakeUsartPdiTarget target;
+    target.attach();
+    std::vector<uint8_t> out =
+        testutil::send(s, 0x20, {CMD_XPROG_SETMODE, XPRG_MODE_PDI});
+    expectSimpleResponse(out, 0x20, CMD_XPROG_SETMODE, STATUS_CMD_OK);
+    out = testutil::send(s, 0x21, setUsartBody(1));
+    xprogtest::expectXprog(out, 0x21, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+    out = testutil::send(s, 0x22, setUsartBaudBody(khz));
+    xprogtest::expectXprog(out, 0x22, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+    CHECK_EQ((int)s.xprogPdiUsartBaudKhz, (int)khz);
+    hosthal::clearEvents();
+    out = testutil::send(s, 0x23, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
+    xprogtest::expectXprog(out, 0x23, XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
+    CHECK_EQ(hosthal::pdiUsartBeginCount(), 1);
+    CHECK_EQ(hosthal::pdiUsartBaudHz(), (uint32_t)khz * 1000UL);
+    CHECK(cmdtest::hasEvent(hosthal::EventType::PdiUsartBegin,
+                            (uint32_t)khz * 1000UL));
+  }
 }

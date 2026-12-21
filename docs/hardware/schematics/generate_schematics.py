@@ -355,7 +355,7 @@ def draw_tpi():
         "Bare: connect D41=TPICLK, D42=TPIDATA, D43=target RESET, external target VDD and common ground; add a 4.7-10 k\u03a9 pull-up from TPIDATA to target VDD.",
         "Shield: wire the XPROG adapter to logical ZIF pins 2 (CLK), 3 (DATA), 4 (RESET), 40 (GND); shield pin 1 provides 5 V for 5 V TPI tinyAVRs.",
         "TPI tinyAVRs accept 1.8-5.5 V. For targets below 5 V use a level-safe adapter because a bare Mega 2560 outputs 5 V logic; never power the target from a Mega GPIO.",
-        "The TPI engine is software bit-banged (~333 kbit/s nominal) and supports ATtiny4/5/9/10/20/40/102/104; see docs/protocol-reference.md.",
+        "The TPI engine is software bit-banged (~333 kbit/s nominal default, 1 us phase delay selectable via XPRG_PARAM_TPI_DELAY_US 0xE4 1..20 us) and supports ATtiny4/5/9/10/20/40/102/104; see docs/protocol-reference.md.",
         "Target VCC must be present before TPI ENTER; reference docs/hardware/bare_all_protocols_wiring.md \u00a73 and docs/hardware/xprog_adapter.md.",
     ])
 
@@ -400,17 +400,17 @@ def draw_pdi():
     ], fill="#f5f5ff", stroke="#444488")
     supply(svg, 1035, 465, 520, 105, "+3.30 V", "External XMEGA VCC only; shield pin 1 never drives it.")
     finish("pdi_wiring", svg, "PDI", [
-        "Default PDI transport is bit-banged on D41=PDI_CLK, D42=PDI_DATA, common GND (~500 kHz nominal); shield uses XPROG adapter logical pins 2/3/40.",
+        "Default PDI transport is bit-banged on D41=PDI_CLK, D42=PDI_DATA, common GND (~500 kHz nominal default half-bit 1 us; selectable 1..50 us via XPRG_PARAM_PDI_BIT_US 0xE1); shield uses XPROG adapter logical pins 2/3/40.",
         "XMEGA VCC is 3.3 V class and must be supplied externally; shield XPROG pin 1 is kept high-Z/input and the bare Mega never drives target VCC. Never connect XMEGA VCC to 5 V.",
         "Mega 2560 I/O is 5 V: PDI_CLK needs a series divider/buffer to 3.3 V and bidirectional PDI_DATA needs a level-safe adapter (recommended BSS138 pass-MOSFET with pull-ups or 74LVC1T45).",
         "Add 100 nF decoupling at XMEGA VCC/GND. Keep PDI_CLK/PDI_DATA short and verify target-side signals stay within 0-3.6 V before connecting.",
-        "Optional faster USART3 PDI transport is shown separately in pdi_usart_fast_path.svg; it is opt-in via XPRG_PARAM_PDI_USART=1.",
+        "Optional faster USART3 PDI transport is shown separately in pdi_usart_fast_path.svg; it is opt-in via XPRG_PARAM_PDI_USART=1 with selectable baud XPRG_PARAM_PDI_USART_BAUD_KHZ 0xE2 (default 2 MHz).",
         "Reference: docs/hardware/xprog_adapter.md and docs/hardware/bare_all_protocols_wiring.md \u00a73; host tests only, hardware bring-up pending.",
     ])
 
 
 def draw_pdi_usart():
-    svg = Svg("PDI hardware-USART3 fast path \u2014 optional 2 MHz transport",
+    svg = Svg("PDI hardware-USART3 fast path \u2014 optional sync transport (2 MHz default)",
               "ATmega2560 USART3 synchronous master: D14/TXD3 and D15/RXD3 via 220 \u03a9 to PDI_DATA; XCK3 (TQFP-100 pin 65) to PDI_CLK")
     connector(svg, 45, 140, 520, "MEGA 2560 \u2014 USART3 PDI FAST PATH", ["Mega pin", "Signal / net", "Notes"], [
         ("D14 (PJ1, TXD3)", "USART_TXD3", "220 \u03a9 to PDI_DATA"),
@@ -456,7 +456,7 @@ def draw_pdi_usart():
         "Enable with XPROG SET_PARAM XPRG_PARAM_PDI_USART (0xE0) = 1 before PDI ENTER; default 0 keeps the standard bit-bang XPROG-adapter wiring.",
         "Wiring: D14 (TXD3/PJ1) through 220 \u03a9 to PDI_DATA, D15 (RXD3/PJ0) through a second 220 \u03a9 to PDI_DATA, and XCK3 (PJ2 = ATmega2560 TQFP-100 pin 65) to PDI_CLK; common GND.",
         "XCK3 is NOT on the Arduino Mega headers: this option requires a solder wire to the ATmega2560 TQFP pin 65 (or an equivalent direct connection to that MCU pad).",
-        "The firmware runs USART3 synchronous master at a fixed 2 MHz, 8 data bits, even parity, 2 stop bits, UCPOL=1; target VCC must still be external 3.30 V and XMEGA 3.3 V pins require level-safe wiring (Mega outputs are 5 V).",
+        "The firmware runs USART3 synchronous master at a runtime-selectable baud (XPRG_PARAM_PDI_USART_BAUD_KHZ 0xE2, 50..8000 kHz, default 2 MHz), 8 data bits, even parity, 2 stop bits, UCPOL=1; target VCC must still be external 3.30 V and XMEGA 3.3 V pins require level-safe wiring (Mega outputs are 5 V).",
         "In this mode all XPROG header pins remain inputs/high-Z; use the normal bit-bang schematic for the standard adapter wiring.",
         "Host-tested with a byte-level PDI responder; real-chip USART/XCK timing and level shifting remain bench-validation items (docs/hardware/xprog_adapter.md).",
     ])
@@ -500,7 +500,7 @@ def draw_updi():
         "Bare: connect D42 (XPROG DATA) to target UPDI/RESET, add an external pull-up (e.g. 4.7 k\u03a9) to target VDD, and supply target VCC externally (5 V or 3.3 V per part) with common ground; D41/D43 stay inputs.",
         "Shield: wire XPROG adapter DATA pin 3 and GND pin 40; pin 1 (VCC) is kept input/high-Z and is never driven for UPDI. CLK/RESET pins are unused.",
         "UPDI is open-drain single-wire. For 3.3 V-class parts use a bidirectional level-safe adapter because bare/shield Mega I/O is 5 V; never drive the UPDI line high push-pull.",
-        "The firmware uses a fixed ~100 kbaud 8E2 UPDI PHY and supports SIB NVM versions 0 and 2-6 (flash/EEPROM/user row/fuses/lockbits, DATA/SIB reads, chip/page/EEPROM/user-row erase, software chip-erase-to-enter unlock).",
+        "The firmware uses an 8E2 UPDI PHY defaulting to ~100 kbaud (10 us bit time, selectable 4..100 us via XPRG_PARAM_UPDI_BIT_US 0xE3) and supports SIB NVM versions 0 and 2-6 (flash/EEPROM/user row/fuses/lockbits, DATA/SIB reads, chip/page/EEPROM/user-row erase, software chip-erase-to-enter unlock).",
         "UPDI NVMCTRL has no CRC or APP/BOOT/CONFIG section erase; 12 V HV-UPDI activation is not implemented (XPRG_PARAM_12V_UPDI_ACTIVATION=1 is rejected). A fuse-disabled UPDI part needs a separate external HV-UPDI programmer; never connect 12 V to D42.",
         "Reference: docs/hardware/xprog_adapter.md, docs/hardware/bare_all_protocols_wiring.md \u00a73, docs/protocol-reference.md. Host-tested only; hardware bring-up pending.",
     ])
@@ -587,7 +587,7 @@ def draw_debugwire():
         "Single-wire open-drain: the Mega only sinks the line low or releases it to input (no internal pull-up, never drives high), so the wiring is level-safe for 3.3 V parts when target VDD is 3.3 V.",
         "Target must have the DWEN fuse programmed and lock bits clear; remove any RESET capacitor and external reset source. The target clock must run (debugWIRE default baud = target clock/128).",
         "debugWIRE supports signature/ID, CPU registers, SRAM, flash page programming/readback (<=64 KiB, full page-aligned writes) and EEPROM read/write. It cannot program fuses/lock bits/user signature and has no chip erase: LEAVE sends 0x06 to restore RESET/ISP, then use ISP/HVSP/HVPP and power-cycle after clearing DWEN.",
-        "Host supplies FLPAGESIZE and the per-part DW_DWDR_ADDR/DW_SPMCSR_ADDR/DW_EEPROM_REGS/DW_SPM_PC parameters; stock avrdude has no serial STK500v2 debugWIRE programmer type. Reference: docs/hardware/xprog_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.",
+        "Host supplies FLPAGESIZE and the per-part DW_DWDR_ADDR/DW_SPMCSR_ADDR/DW_EEPROM_REGS/DW_SPM_PC parameters, plus optional DW_SPM_DELAY_MS (0x15) / DW_EEPROM_DELAY_MS (0x16) 0..50 ms delays (default 5 ms); stock avrdude has no serial STK500v2 debugWIRE programmer type. Reference: docs/hardware/xprog_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.",
     ])
 
 

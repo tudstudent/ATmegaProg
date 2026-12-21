@@ -108,19 +108,21 @@
 <rect x="40" y="815" width="1520" height="300" rx="6" fill="#fffdf5" stroke="#8a7a33" stroke-width="1.8"/>
 <text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
 <text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Default PDI transport is bit-banged on D41=PDI_CLK, D42=PDI_DATA, common GND (~500 kHz nominal); shield uses XPROG adapter logical pins 2/3/40.</text>
-<text x="58" y="885" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="885" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">XMEGA VCC is 3.3 V class and must be supplied externally; shield XPROG pin 1 is kept high-Z/input and the bare Mega never drives target VCC. Never</text>
-<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">connect XMEGA VCC to 5 V.</text>
-<text x="58" y="925" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="925" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Mega 2560 I/O is 5 V: PDI_CLK needs a series divider/buffer to 3.3 V and bidirectional PDI_DATA needs a level-safe adapter (recommended BSS138</text>
-<text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">pass-MOSFET with pull-ups or 74LVC1T45).</text>
-<text x="58" y="965" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="965" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Add 100 nF decoupling at XMEGA VCC/GND. Keep PDI_CLK/PDI_DATA short and verify target-side signals stay within 0-3.6 V before connecting.</text>
-<text x="58" y="987" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="987" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Optional faster USART3 PDI transport is shown separately in pdi_usart_fast_path.svg; it is opt-in via XPRG_PARAM_PDI_USART=1.</text>
-<text x="58" y="1009" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1009" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Reference: docs/hardware/xprog_adapter.md and docs/hardware/bare_all_protocols_wiring.md §3; host tests only, hardware bring-up pending.</text>
+<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Default PDI transport is bit-banged on D41=PDI_CLK, D42=PDI_DATA, common GND (~500 kHz nominal default half-bit 1 us; selectable 1..50 us via</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">XPRG_PARAM_PDI_BIT_US 0xE1); shield uses XPROG adapter logical pins 2/3/40.</text>
+<text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">XMEGA VCC is 3.3 V class and must be supplied externally; shield XPROG pin 1 is kept high-Z/input and the bare Mega never drives target VCC. Never</text>
+<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">connect XMEGA VCC to 5 V.</text>
+<text x="58" y="943" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Mega 2560 I/O is 5 V: PDI_CLK needs a series divider/buffer to 3.3 V and bidirectional PDI_DATA needs a level-safe adapter (recommended BSS138</text>
+<text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">pass-MOSFET with pull-ups or 74LVC1T45).</text>
+<text x="58" y="983" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Add 100 nF decoupling at XMEGA VCC/GND. Keep PDI_CLK/PDI_DATA short and verify target-side signals stay within 0-3.6 V before connecting.</text>
+<text x="58" y="1005" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1005" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Optional faster USART3 PDI transport is shown separately in pdi_usart_fast_path.svg; it is opt-in via XPRG_PARAM_PDI_USART=1 with selectable baud</text>
+<text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">XPRG_PARAM_PDI_USART_BAUD_KHZ 0xE2 (default 2 MHz).</text>
+<text x="58" y="1045" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1045" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Reference: docs/hardware/xprog_adapter.md and docs/hardware/bare_all_protocols_wiring.md §3; host tests only, hardware bring-up pending.</text>
 <text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/pdi_wiring.svg</text>
 <text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
 </svg>

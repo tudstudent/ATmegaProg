@@ -7,7 +7,7 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **233** C++ tests in `host_tests_bare` and **226** in
+Current host results: **241** C++ tests in `host_tests_bare` and **234** in
 `host_tests_shield` (0 failed); **31** Python tests in `test/py` (including
 the golden vector suite and XPROG SETMODE simulator checks, 0 skipped); **17**
 tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke; no dedicated UPDI,
@@ -109,6 +109,8 @@ test/
 │   ├── test_pdi_phy.cpp             PDI enable timing/VCC safety/key/NVMEN, PHY errors, LEAVE reset retries/tristate, gating
 │   ├── test_pdi_mem.cpp             PDI LDS/repeat reads, page/EEPROM/usersig/fuse/lock writes, 256 limits, malformed
 │   ├── test_pdi_erase_crc.cpp       PDI erase commands/EEPROM page-size sequence, CRC mapping/byte order/errors, NVMBASE
+│   ├── test_pdi_usart.cpp           optional hardware-USART3 PDI fast path, PDI_USART/baud params, byte-level responder
+│   ├── test_xprog_timing_params.cpp PDI_BIT_US/USART baud/UPDI_BIT_US/TPI_DELAY_US/DW delay params: defaults, lengths, ranges, virtual-time effects
 │   ├── updi_test_utils.h            UPDI/XPROG request builders, SET_PARAM/ENTER helpers, read assertion helper
 │   ├── fake_updi_target.h           virtual-time bit-level fake UPDI target on XPROG DATA (8E2/ACK/BREAK/SIB/keys/CS/ASI,
 │   │                                NVMCTRL v0/v2..v6 registers/page buffers/memory, lock/unlock, error injection)
@@ -329,7 +331,9 @@ updated general/device/package/session tests and Python sim tests):**
   `xprogUpdiFlags` default `0`, `xprogJtagVariant` default `2` (XMEGA),
   `jtagActiveVariant` default `0`, `xprogJtagPageSize` default `256`,
   `jtagIdcode` default `0`; debugWIRE fields `dwBitUs=0`, `dwDwdrAddr=0`,
-  `dwSpmcsrAddr=0`, `dwEepRegs[4]=0`, `dwSpmPc=0` (all restored by
+  `dwSpmcsrAddr=0`, `dwEepRegs[4]=0`, `dwSpmPc=0`, `dwSpmDelayMs=5`,
+  `dwEepromDelayMs=5`, `xprogPdiBitUs=1`, `xprogPdiUsartBaudKhz=2000`,
+  `xprogUpdiBitUs=10`, `xprogTpiDelayUs=1` (all restored by
   `sessionInitDefaults`). Capabilities: `hasTpi`/`hasPdi`/`hasUpdi`/`hasJtag`/
   `hasDebugWire` true on both frontends. Shield adapter logical pins
   `XPROG_PIN_VCC=1`, `CLK=2`, `DATA=3`, `RESET=4`, `GND=40`; JTAG pins
@@ -357,18 +361,25 @@ updated general/device/package/session tests and Python sim tests):**
   (4; 0/1 one-shot unlock flag), `JTAG_VARIANT` 1 byte (4; 1 classic AVR,
   2 XMEGA default, other -> `ILLEGAL_PARAM`), `JTAG_PAGESIZE` 2 bytes BE
   (5; power of two 1..256, default 256, other -> `ILLEGAL_PARAM`),
-  `PDI_USART` 1 byte (4; 0 bit-bang / 1 USART3 fast path), and debugWIRE
-  `DW_DWDR_ADDR` 0x10 / `DW_SPMCSR_ADDR` 0x11 1-byte I/O addresses <=0x3F (4),
-  `DW_EEPROM_REGS` 0x12 four I/O addresses <=0x3F (7) and `DW_SPM_PC` 0x13
-  2-byte BE word PC <=0x7FFF (5). Truncated, oversized or unknown params ->
-  `XPRG_ERR_FAILED` with no partial writes.
+  `PDI_USART` 1 byte (4; 0 bit-bang / 1 USART3 fast path), vendor
+  `PDI_BIT_US` 0xE1 1-byte PDI half-bit delay 1..50 us (4, default 1),
+  `PDI_USART_BAUD_KHZ` 0xE2 2-byte BE 50..8000 kHz (5, default 2000),
+  `UPDI_BIT_US` 0xE3 1-byte UPDI 8E2 bit time 4..100 us (4, default 10),
+  `TPI_DELAY_US` 0xE4 1-byte TPI phase delay 1..20 us (4, default 1), and
+  debugWIRE `DW_DWDR_ADDR` 0x10 / `DW_SPMCSR_ADDR` 0x11 1-byte I/O addresses
+  <=0x3F (4), `DW_EEPROM_REGS` 0x12 four I/O addresses <=0x3F (7),
+  `DW_SPM_PC` 0x13 2-byte BE word PC <=0x7FFF (5), `DW_SPM_DELAY_MS` 0x15 and
+  `DW_EEPROM_DELAY_MS` 0x16 1-byte delays 0..50 ms (4, default 5). Truncated,
+  oversized or unknown params -> `XPRG_ERR_FAILED`; out-of-range values ->
+  `XPRG_ERR_ILLEGAL_PARAM` with no partial writes.
 * TPI only when `xprogMode == XPRG_MODE_TPI`: `ENTER`/`LEAVE` dispatch
   without an active-session gate; `ERASE`/`WRITE_MEM`/`READ_MEM` validate the
   request length/fields first and then require `progMode ==
   STK_PROGMODE_TPI`, otherwise `XPRG_ERR_FAILED` with no pin activity.
 * TPI PHY (`targets/tpi.cpp`, fixed adapter pins): 12-bit frames (start low,
   8 data bits LSB-first, even parity, 2 stop bits high), half-duplex DATA
-  driven then released to input pull-up for reads, 1 us HAL phase delays.
+  driven then released to input pull-up for reads, 1 us HAL phase delays by
+  default (`TPI_DELAY_US` 0xE4 selects 1..20 us).
   Response read scans at most 256 clock slots for the start bit
   (`XPRG_ERR_TIMEOUT`), then validates parity + both stop bits
   (`XPRG_ERR_FAILED`).
@@ -406,7 +417,8 @@ updated general/device/package/session tests and Python sim tests):**
 * PDI PHY (`targets/pdi.cpp`, fixed adapter pins; VCC logical pin 1 forced
   input/high-Z and never driven): 12-bit frames (start low, 8 data bits
   LSB-first, even parity, 2 stop high), clock idle low, data changes on
-  falling/sampled on rising edge, 1 us half-bit delays, DATA input pull-up
+  falling/sampled on rising edge, 1 us half-bit delays by default
+  (`PDI_BIT_US` 0xE1 selects 1..50 us), DATA input pull-up
   for reads, one leading IDLE high bit before every TX frame. Response scan
   is bounded to 256 clock slots (guard + latency): missing start ->
   `XPRG_ERR_TIMEOUT`; parity/stop error -> `XPRG_ERR_FAILED`.
@@ -453,8 +465,8 @@ updated general/device/package/session tests and Python sim tests):**
   `FAILED` without activity.
 * UPDI (`targets/updi.cpp`/`updi_nvm.cpp`, selected by `XPRG_MODE_UPDI=3`):
   single-wire open-drain DATA on shield logical pin 3 / bare D42, ~100 kbaud
-  nominal (10 us bit time, 8E2), SYNCH 0x55, ACK 0x40, BREAK/double-BREAK
-  recovery, VCC/CLK/RESET inputs (VCC never driven). `ENTER` does link init
+  nominal (10 us bit time default, 8E2, selectable 4..100 us via
+  `UPDI_BIT_US` 0xE3), SYNCH 0x55, ACK 0x40, BREAK/double-BREAK recovery, VCC/CLK/RESET inputs (VCC never driven). `ENTER` does link init
   (`STCS CTRLB=0x08`, `CTRLA=0x80`, `LDCS STATUSA!=0`), reads the 32-byte SIB
   (`0x55 0xE6`) and decodes NVM type 0/2/3/4/5/6 (16-bit datalink for v0,
   24-bit otherwise), checks lock status, supports one-shot
@@ -468,16 +480,17 @@ updated general/device/package/session tests and Python sim tests):**
   `XPRG_ERR_ILLEGAL_PARAM`; no pin is ever driven 12 V. NVM polling is
   bounded (500 reads/200 ms) and ASI status polls bounded (1200 read cap).
 * PDI hardware-USART fast path (`test_pdi_usart.cpp`): vendor XPROG SET_PARAM
-  `PDI_USART (0xE0)` accepts 0 (default bit-bang) / 1 (USART3 2 MHz sync 8E2
-  master on D14/D15 + XCK3 TQFP pin 65) and rejects other values/lengths.
-  `pdiEnablePhysical`/`pdiSendByte`/`pdiReceiveByte`/`pdiDisablePins` route
-  to `halPdiUsartBegin/End/SendByte/BeginRx/RecvByte` when enabled, leaving
-  XPROG header pins inputs and never driving target VCC. Tests cover ENTER /
-  single LDS read / REPEAT+LD_PI read / LEAVE, timeout cleanup and RX
-  framing/parity/overrun error mapping to FAILED; AVR HAL configures USART3
-  UBRR3=F_CPU/(2*2MHz)-1, UMSEL30=1 (synchronous), UPM31=1/UPM30=0 (even
-  parity), 2 stop, UCPOL3=1, clears PRUSART3 and performs the 100 us/20 us/24
-  idle-clock PDI enable.
+  `PDI_USART (0xE0)` accepts 0 (default bit-bang) / 1 (USART3 sync 8E2
+  master on D14/D15 + XCK3 TQFP pin 65) and rejects other values/lengths;
+  `PDI_USART_BAUD_KHZ (0xE2)` selects 50..8000 kHz (default 2000 kHz) and the
+  configured Hz reaches `halPdiUsartBegin(baudHz)`. Tests cover default 2 MHz
+  and 500/1000/4000/50/8000 kHz calls, ENTER / single LDS read /
+  REPEAT+LD_PI read / LEAVE, timeout cleanup and RX framing/parity/overrun
+  error mapping to FAILED; AVR HAL configures USART3
+  UBRR3=F_CPU/(2*baud)-1 (clamped 0..4095), UMSEL30=1 (synchronous), UPM31=1/
+  UPM30=0 (even parity), 2 stop, UCPOL3=1, clears PRUSART3 and performs the
+  100 us/20 us/24 idle-clock PDI enable with idle delay
+  max(20 us, ceil(32e6/baud)).
 * JTAG (`targets/jtag_tap.cpp`/`jtag.cpp`/`classic_jtag.cpp`, selected by
   `XPRG_MODE_JTAG=1`): shield logical pins 5 TCK/PF5, 6 TMS/PF6, 7 TDI/PF7,
   8 TDO/PK0, 40 GND/PB0; bare D4 TCK/PG5, D5 TMS/PE3, D6 TDI/PH3, D7
@@ -507,8 +520,9 @@ updated general/device/package/session tests and Python sim tests):**
   for vendor `DEBUGWIRE_ID (0x09)` signature via 0xF3, `DEBUGWIRE_REGS (0x0A)`
   r0..r31 via C2 05/01, DATA SRAM via C2 00/04, APPL/BOOT flash LPM/SPM
   pages (D0 boot PC, SPMCSR PGERS/SPMWRT/RWWSRE, D2 0x23/0x33 sync) and
-  EEPROM EEAR/EECR/EEDR instruction sequences; ERASE/CRC/FUSE/LOCK/USERSIG
-  return FAILED without pin activity. Tests cover auto-baud at 8/16/128 us,
+  EEPROM EEAR/EECR/EEDR instruction sequences; post-SPM/EEPROM delays come
+  from `DW_SPM_DELAY_MS`/`DW_EEPROM_DELAY_MS` (0..50 ms, default 5, 0 skips);
+  ERASE/CRC/FUSE/LOCK/USERSIG return FAILED without pin activity. Tests cover auto-baud at 8/16/128 us,
   two-stage DWEN power-cycle, ID/registers/SRAM/flash/EEPROM, corruption/
   collision/timeout/drop, both frontend pin maps, no drive-high/VCC drive.
 * Profiles/signatures: package index 11 is the XPROG adapter profile
@@ -891,14 +905,14 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 | `shield` | 54,916 B (was 32,158 B at `b12558f`; updated through TPI/HVSP/UPDI/PDI-fast-path to 45,922 B, JTAG to 50,744 B, then debugWIRE merge to 54,916 B in `integration/complete`; see `BASELINE_HISTORY`) | 1,921 B (1,825 B at `b12558f`; 1,902 B UPDI, 1,904 B PDI fast path, 1,912 B JTAG, 1,921 B debugWIRE; see `BASELINE_HISTORY`) |
 | `bare_atmega64a` | 36,010 B (was 11,216 B after `fix/hvpp-command-correctness`; updated through bare-all-protocols/HVSP/UPDI to 26,246 B, PDI fast path to 26,928 B, JTAG to 31,822 B, debugWIRE merge to 36,010 B; see `BASELINE_HISTORY`) | 658 B (607 B after `fix/general-params-and-compat`, 617 B bare-all-protocols, 639 B UPDI, 641 B PDI fast path, 649 B JTAG, 658 B debugWIRE; see `BASELINE_HISTORY`) |
 
-Current sizes after `integration/complete` (within limits; **explicit
-shield+bare flash/RAM baseline update** for the combined PDI fast-path/AT89
-removal, JTAG and debugWIRE engines — see `BASELINE_HISTORY`):
+Current sizes after `feature/xprog-speed-params` (within limits; baseline
+unchanged — the runtime timing parameters add +850 B flash / +7 B RAM, still
+inside the +5% gate over the combined integration baseline):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 54,916 B (limit 57,661) | 1,921 B (limit 2,017) |
-| `bare_atmega64a` | 36,010 B (limit 37,810) | 658 B (limit 690) |
+| `shield` | 55,766 B (limit 57,661) | 1,928 B (limit 2,017) |
+| `bare_atmega64a` | 36,860 B (limit 37,810) | 665 B (limit 690) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
@@ -912,10 +926,9 @@ are now expected on bare (they are no longer forbidden). `shield` must keep
 
 * The HVSP hardening fixed the old `synchCycles` unused warning
   (`cmd_hvsp.cpp`) and the uninitialized `o` warning in
-  `targets/hvsp.cpp::doubleTransfer`; the final cleanup removed the unused
-  `Session& s` parameter warning in `targets/tpi.cpp::tpiReadMemory`
-  (parameter left unnamed; behavior-neutral). The host build now compiles
-  warning-free with `-Wall -Wextra`.
+  `targets/hvsp.cpp::doubleTransfer`; `targets/tpi.cpp::tpiReadMemory` now
+  uses its `Session& s` parameter for the runtime TPI phase delay. The host
+  build now compiles warning-free with `-Wall -Wextra`.
 * Host tests are signal/register-level (fake HAL), not a gate-level
   simulation; real 12 V switching, dead time and HVPP entry timings still
   need scope verification on hardware (see
