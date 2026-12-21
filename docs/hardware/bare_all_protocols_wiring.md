@@ -31,6 +31,9 @@ from an external target VDD supply** (the Mega never drives target VCC on this
 frontend; logical VCC pin 19 is a no-op). The D39/D40 reset driver is
 documented separately in
 [`bare_reset_driver.md`](bare_reset_driver.md) (SVG/PNG/PDF alongside).
+Per-protocol wiring diagrams (SVG/PNG/PDF) for ISP, HVPP, HVSP, TPI, PDI,
+PDI USART fast path, UPDI, JTAG and debugWIRE are indexed in
+[`schematics/README.md`](schematics/README.md).
 
 ## 1. Mega 2560 full pin allocation
 

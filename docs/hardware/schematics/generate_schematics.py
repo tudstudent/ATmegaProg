@@ -1,0 +1,724 @@
+#!/usr/bin/env python3
+"""Generate per-protocol wiring schematics (SVG source + PNG/PDF renders).
+
+The SVG files are the editable vector sources; PNG and PDF are rendered with
+headless Chrome when available. All diagrams are passive wiring / level-safety
+references for the ATmegaProg Mega 2560 shield and bare direct-wire frontends.
+Run from this directory:  python generate_schematics.py [--no-render]
+"""
+from __future__ import annotations
+
+import html
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+W, H = 1600, 1180
+FONT = "Arial,Helvetica,sans-serif"
+CHROME = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+
+class Svg:
+    def __init__(self, title: str, subtitle: str):
+        self.parts = []
+        self.parts.append(
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">'
+        )
+        self.parts.append(
+            "<style>text{font-family:Arial,Helvetica,sans-serif}</style>"
+        )
+        self.rect(0, 0, W, H, "#ffffff")
+        self.rect(14, 14, W - 28, H - 28, "none", "#333333", 2, rx=10)
+        self.text(36, 52, title, 22, weight="bold")
+        self.text(36, 78, subtitle, 13.5, fill="#555555")
+        self.line(36, 94, W - 36, 94, "#999999", 1)
+
+    def text(self, x, y, s, size=13, fill="#111111", weight="normal",
+             anchor="start"):
+        self.parts.append(
+            f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" '
+            f'text-anchor="{anchor}" fill="{fill}">{html.escape(str(s))}</text>'
+        )
+
+    def rect(self, x, y, w, h, fill="#ffffff", stroke="#335", sw=1.6, rx=6,
+             dash=None):
+        d = f' stroke-dasharray="{dash}"' if dash else ""
+        self.parts.append(
+            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" '
+            f'fill="{fill}" stroke="{stroke}" stroke-width="{sw}"{d}/>'
+        )
+
+    def line(self, x1, y1, x2, y2, stroke="#111111", sw=2.0):
+        self.parts.append(
+            f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{stroke}" '
+            f'stroke-width="{sw}" stroke-linecap="round"/>'
+        )
+
+    def circle(self, cx, cy, r, fill="#ffffff", stroke="#111111", sw=1.6):
+        self.parts.append(
+            f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{fill}" '
+            f'stroke="{stroke}" stroke-width="{sw}"/>'
+        )
+
+    def poly(self, pts, stroke="#111111", sw=2.0, fill="none"):
+        p = " ".join(f"{x},{y}" for x, y in pts)
+        self.parts.append(
+            f'<polyline points="{p}" fill="{fill}" stroke="{stroke}" '
+            f'stroke-width="{sw}" stroke-linejoin="round" stroke-linecap="round"/>'
+        )
+
+    def save(self, path: Path):
+        self.parts.append("</svg>")
+        path.write_text("\n".join(self.parts) + "\n", encoding="utf-8")
+
+
+def connector(svg: Svg, x, y, w, title, columns, rows, col_fracs=None):
+    """Draw a labeled connector/header table with colored header and rows."""
+    title_h, head_h, row_h, pad = 36, 26, 27, 8
+    h = title_h + head_h + len(rows) * row_h + pad
+    svg.rect(x, y, w, h, "#f7f9ff", "#334466", 2.1)
+    svg.rect(x, y, w, title_h, "#dfe7fa", "#334466", 2.1)
+    svg.text(x + 12, y + 24, title, 15, weight="bold")
+    ncol = len(columns)
+    if col_fracs is None:
+        col_fracs = [1.0 / ncol] * ncol
+    widths = [w * f for f in col_fracs]
+    xs = [x]
+    for cw in widths[:-1]:
+        xs.append(xs[-1] + cw)
+    hy = y + title_h
+    svg.rect(x + 1, hy, w - 2, head_h, "#eef2fc", "#334466", 1)
+    for i, col in enumerate(columns):
+        svg.text(xs[i] + 8, hy + 18, col, 12.5, weight="bold", fill="#223355")
+        if i:
+            svg.line(xs[i], hy, xs[i], y + h - 1, "#b6c2dd", 1)
+    ry = hy + head_h
+    for r, row in enumerate(rows):
+        if r % 2:
+            svg.rect(x + 1, ry, w - 2, row_h, "#fbfcff", "none", 0)
+        for i, val in enumerate(row):
+            cw = widths[i] - 14
+            size = 12.2
+            if len(val) * 6.1 > cw:
+                size = max(9.2, cw / max(1.0, len(val) * 0.57))
+            svg.text(xs[i] + 8, ry + 19, val, size)
+        svg.line(x + 1, ry + row_h, x + w - 1, ry + row_h, "#d6def0", 1)
+        ry += row_h
+    return h
+
+
+def net_tag(svg: Svg, x, y, label, color="#1d4e89"):
+    w = max(58, 8 * len(label) + 18)
+    svg.rect(x, y - 15, w, 22, "#eef5ff", color, 1.3, rx=4)
+    svg.text(x + 8, y + 1, label, 11.5, fill=color, weight="bold")
+    return w
+
+
+def resistor(svg: Svg, x, y1, y2, label, color="#8a3b12"):
+    """Vertical zigzag resistor between y1 (top) and y2 (bottom)."""
+    mid = (y1 + y2) // 2
+    h = 70
+    top = mid - h // 2
+    bot = mid + h // 2
+    svg.line(x, y1, x, top, "#111111", 2)
+    pts = [(x, top)]
+    n = 6
+    for i in range(n):
+        yy = top + (i + 0.5) * h / n
+        xx = x + (9 if i % 2 == 0 else -9)
+        pts.append((xx, yy))
+    pts.append((x, bot))
+    svg.poly(pts, color, 2.2)
+    svg.line(x, bot, x, y2, "#111111", 2)
+    svg.text(x + 16, mid - 2, label, 11.5, fill=color)
+    svg.text(x + 16, mid + 14, "1/4 W", 10.5, fill="#555555")
+
+
+def hres(svg: Svg, x1, x2, y, label, color="#8a3b12"):
+    """Horizontal zigzag resistor between x1 (left) and x2 (right)."""
+    mid = (x1 + x2) // 2
+    w = 70
+    left = mid - w // 2
+    right = mid + w // 2
+    svg.line(x1, y, left, y, "#111111", 2)
+    pts = [(left, y)]
+    n = 6
+    for i in range(n):
+        xx = left + (i + 0.5) * w / n
+        yy = y + (8 if i % 2 == 0 else -8)
+        pts.append((xx, yy))
+    pts.append((right, y))
+    svg.poly(pts, color, 2.2)
+    svg.line(right, y, x2, y, "#111111", 2)
+    svg.text(mid, y - 20, label, 11.5, fill=color, anchor="middle")
+
+
+def cap(svg: Svg, x, y1, y2, label):
+    mid = (y1 + y2) // 2
+    svg.line(x, y1, x, mid - 8, "#111111", 2)
+    svg.line(x - 15, mid - 8, x + 15, mid - 8, "#111111", 3)
+    svg.line(x - 15, mid + 8, x + 15, mid + 8, "#111111", 3)
+    svg.line(x, mid + 8, x, y2, "#111111", 2)
+    svg.text(x + 22, mid + 4, label, 11.5, fill="#2b4a2b")
+
+
+def ground(svg: Svg, x, y, label="GND"):
+    svg.line(x, y, x, y + 18, "#111111", 2)
+    svg.line(x - 16, y + 18, x + 16, y + 18, "#111111", 2.4)
+    svg.line(x - 10, y + 25, x + 10, y + 25, "#111111", 2.2)
+    svg.line(x - 4, y + 32, x + 4, y + 32, "#111111", 2)
+    svg.text(x + 22, y + 26, label, 11.5)
+
+
+def supply(svg: Svg, x, y, w, h, voltage, note):
+    max_chars = max(30, int((w - 24) / 5.6))
+    lines, cur = [], ""
+    for word in note.split():
+        if cur and len(cur) + 1 + len(word) > max_chars:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = (cur + " " + word).strip()
+    if cur:
+        lines.append(cur)
+    need = 54 + len(lines) * 14 + 22
+    if h < need:
+        h = need
+    svg.rect(x, y, w, h, "#fff8ec", "#8a5a00", 2.0)
+    svg.text(x + 12, y + 21, f"EXTERNAL SUPPLY  {voltage}", 14,
+             weight="bold", fill="#7a4d00")
+    for i, line in enumerate(lines):
+        svg.text(x + 12, y + 39 + i * 14, line, 10.9, fill="#5a3d00")
+    svg.circle(x + 24, y + h - 15, 5.5, "#ffffff", "#8a5a00", 1.8)
+    svg.text(x + 36, y + h - 10, "VDD / VCC", 11.2, weight="bold")
+    svg.circle(x + 156, y + h - 15, 5.5, "#ffffff", "#8a5a00", 1.8)
+    svg.text(x + 168, y + h - 10, "GND (common)", 11.2)
+
+
+def block(svg: Svg, x, y, w, title, lines, fill="#f2f7f2", stroke="#2e5a2e",
+          line_h=19):
+    h = 34 + len(lines) * line_h + 8
+    svg.rect(x, y, w, h, fill, stroke, 2.0)
+    svg.text(x + 12, y + 23, title, 13.5, weight="bold", fill="#1d3d1d")
+    for i, line in enumerate(lines):
+        svg.text(x + 12, y + 44 + i * line_h, line, 11.3, fill="#1b2a1b")
+    return h
+
+
+def notes_box(svg: Svg, x, y, w, h, title, bullets):
+    svg.rect(x, y, w, h, "#fffdf5", "#8a7a33", 1.8)
+    svg.text(x + 14, y + 26, title, 14, weight="bold", fill="#5d5210")
+    yy = y + 48
+    for b in bullets:
+        lines = [b]
+        # simple manual wrapping at ~150 chars for full-width note box
+        if len(b) > 155:
+            words = b.split()
+            lines, cur = [], ""
+            for word in words:
+                if len(cur) + len(word) + 1 > 150:
+                    lines.append(cur)
+                    cur = word
+                else:
+                    cur = (cur + " " + word).strip()
+            if cur:
+                lines.append(cur)
+        for j, line in enumerate(lines):
+            if j == 0:
+                svg.text(x + 18, yy, "\u2022", 12, weight="bold")
+            svg.text(x + 34, yy, line, 11.6, fill="#3b3412")
+            yy += 18
+        yy += 4
+
+
+def finish(name: str, svg: Svg, title: str, bullets):
+    # consistent footer/notes area (panels occupy y=140..760)
+    notes_box(svg, 40, 815, W - 80, 300, "WIRING NOTES / SAFETY", bullets)
+    svg.text(40, H - 34, f"ATmegaProg fork \u00b7 docs/hardware/schematics/{name}.svg",
+             10.5, fill="#666666")
+    svg.text(W - 40, H - 34, "Reference only; verify against bring-up checklist before power-on",
+             10.5, fill="#666666", anchor="end")
+    out = Path(__file__).resolve().parent
+    svg.save(out / f"{name}.svg")
+
+
+def render(name: str):
+    svg = Path(__file__).resolve().parent / f"{name}.svg"
+    png = svg.with_suffix(".png")
+    pdf = svg.with_suffix(".pdf")
+    if not CHROME.exists():
+        return False
+    svg_text = svg.read_text(encoding="utf-8")
+    html_txt = (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        f"<style>@page{{size:{W}px {H}px;margin:0}}html,body{{margin:0;padding:0;"
+        f"background:#fff}}svg{{display:block;width:{W}px;height:{H}px}}</style>"
+        f"</head><body>{svg_text}</body></html>"
+    )
+    with tempfile.TemporaryDirectory() as td:
+        html_path = Path(td) / "page.html"
+        html_path.write_text(html_txt, encoding="utf-8")
+        url = html_path.as_uri()
+        subprocess.run(
+            [str(CHROME), "--headless=new", "--disable-gpu", "--hide-scrollbars",
+             "--no-sandbox", f"--screenshot={png}", f"--window-size={W},{H}", url],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            [str(CHROME), "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+             "--no-sandbox", f"--print-to-pdf={pdf}", url],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    return True
+
+
+def draw_isp():
+    svg = Svg("ISP wiring \u2014 STK500v2 / AVR ISP",
+              "Bare Mega 2560 direct header D50-D53 + external target VDD, or shield IDC06 6-pin header")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 ISP CONNECTIONS", ["Mega pin", "Signal / net", "Shield equivalent"], [
+        ("D50 (PB3)", "ISP_MISO", "IDC06 pin 1 MISO"),
+        ("D51 (PB2)", "ISP_MOSI", "IDC06 pin 4 MOSI"),
+        ("D52 (PB1)", "ISP_SCK", "IDC06 pin 3 SCK"),
+        ("D53 (PB0)", "ISP_RESET", "IDC06 pin 5 RESET"),
+        ("\u2014", "VDD_5V (external target)", "shield switched VCC 5 V"),
+        ("GND", "GND (common)", "IDC06 pin 6 GND"),
+    ], [0.25, 0.38, 0.37])
+    connector(svg, 1035, 140, 520, "TARGET \u2014 6-PIN ISP / AVR TARGET", ["Target signal", "Net / connect", "Notes"], [
+        ("MISO / PDO", "ISP_MISO", "target MISO"),
+        ("MOSI / PDI", "ISP_MOSI", "target MOSI"),
+        ("SCK / SCLK", "ISP_SCK", "target SCK"),
+        ("RESET", "ISP_RESET", "10 k\u03a9 pull-up to VDD"),
+        ("VCC / AVCC", "VDD_5V", "external 5.00 V (bare)"),
+        ("GND", "GND", "common ground"),
+    ], [0.29, 0.29, 0.42])
+    # middle circuit
+    block(svg, 610, 150, 380, "6-PIN AVR ISP HEADER (IDC06 style)", [
+        "1  MISO        2  VCC (target VDD)",
+        "3  SCK         4  MOSI",
+        "5  RESET       6  GND",
+        "Bare: wire D50-D53 + external VDD/GND",
+        "Shield: built-in IDC06 connector (same pins)",
+    ])
+    resistor(svg, 760, 370, 540, "10 k\u03a9 pull-up")
+    svg.line(700, 370, 760, 370, "#111111", 2)
+    net_tag(svg, 620, 370, "ISP_RESET")
+    svg.line(700, 540, 760, 540, "#111111", 2)
+    net_tag(svg, 620, 540, "VDD_5V")
+    cap(svg, 940, 370, 540, "100 nF")
+    svg.line(880, 370, 940, 370, "#111111", 2)
+    net_tag(svg, 800, 370, "VDD_5V")
+    svg.line(880, 540, 940, 540, "#111111", 2)
+    net_tag(svg, 800, 540, "GND")
+    ground(svg, 940, 540)
+    supply(svg, 610, 610, 380, 100, "+5.0 V", "Bare: external target VDD supply. Shield: switched 5 V VCC.")
+    finish("isp_wiring", svg, "ISP", [
+        "Bare: connect D50-D53 directly to the target 6-pin ISP header plus external target VDD (+5.00 V) and common ground; the Mega never drives target VCC.",
+        "Shield: the stock IDC06 6-pin connector carries the same four ISP signals and switched 5 V target supply; use the standard 6-pin cable.",
+        "Optional 33-100 \u03a9 series resistors on SCK/MOSI/MISO and a 100 nF decoupling capacitor at the target improve signal integrity; keep leads short.",
+        "ISP is 5 V logic on the bare direct header. For lower-voltage targets use a level-safe adapter; never connect target VCC to a Mega GPIO.",
+        "Full pinout and ATmega644 example: docs/hardware/bare_all_protocols_wiring.md \u00a72. Safety/stop rules: docs/hardware/bringup_checklist.md.",
+    ])
+
+
+def draw_tpi():
+    svg = Svg("TPI wiring \u2014 reduced-core tinyAVR via XPROG",
+              "Bare XPROG header D41/D42/D43 + external target VDD, or shield XPROG adapter logical pins 2/3/4/40")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 TPI / XPROG CONNECTIONS", ["Mega pin", "Signal / net", "Shield equivalent"], [
+        ("D41 (PG0, logical 21)", "TPI_CLK", "XPROG adapter pin 2"),
+        ("D42 (PL7, logical 22)", "TPI_DATA", "XPROG adapter pin 3"),
+        ("D43 (PL6, logical 23)", "TPI_RESET", "XPROG adapter pin 4"),
+        ("\u2014", "VDD_TPI (external)", "XPROG adapter pin 1 (shield drives 5 V)"),
+        ("GND", "GND (common)", "XPROG adapter pin 40"),
+    ], [0.29, 0.30, 0.41])
+    connector(svg, 1035, 140, 520, "TARGET \u2014 TPI tinyAVR", ["Target pin", "Net / connect", "Notes"], [
+        ("TPICLK", "TPI_CLK", "programming clock"),
+        ("TPIDATA", "TPI_DATA", "half-duplex data; pull-up 10 k\u03a9"),
+        ("RESET", "TPI_RESET", "target RESET"),
+        ("VCC / AVCC", "VDD_TPI", "external 1.8-5.5 V (5 V typical)"),
+        ("GND", "GND", "common ground"),
+    ], [0.25, 0.30, 0.45])
+    block(svg, 610, 150, 380, "TPI 6-PIN HEADER (bare direct wiring)", [
+        "TPICLK  \u2192  D41  (logical 21, PG0)",
+        "TPIDATA \u2192  D42  (logical 22, PL7)",
+        "RESET   \u2192  D43  (logical 23, PL6)",
+        "VCC     \u2192  external target VDD supply",
+        "GND     \u2192  common ground",
+    ])
+    resistor(svg, 690, 405, 540, "10 k\u03a9 pull-up (optional)")
+    svg.line(690, 405, 710, 405, "#111111", 2)
+    svg.line(690, 540, 710, 540, "#111111", 2)
+    net_tag(svg, 710, 405, "VDD_TPI")
+    net_tag(svg, 710, 540, "TPI_DATA")
+    supply(svg, 610, 560, 380, 112, "1.8-5.5 V", "Bare: external target VDD. Shield TPI adapter pin 1 drives 5 V.")
+    finish("tpi_wiring", svg, "TPI", [
+        "Bare: connect D41=TPICLK, D42=TPIDATA, D43=target RESET, external target VDD and common ground; add a 4.7-10 k\u03a9 pull-up from TPIDATA to target VDD.",
+        "Shield: wire the XPROG adapter to logical ZIF pins 2 (CLK), 3 (DATA), 4 (RESET), 40 (GND); shield pin 1 provides 5 V for 5 V TPI tinyAVRs.",
+        "TPI tinyAVRs accept 1.8-5.5 V. For targets below 5 V use a level-safe adapter because a bare Mega 2560 outputs 5 V logic; never power the target from a Mega GPIO.",
+        "The TPI engine is software bit-banged (~333 kbit/s nominal) and supports ATtiny4/5/9/10/20/40/102/104; see docs/protocol-reference.md.",
+        "Target VCC must be present before TPI ENTER; reference docs/hardware/bare_all_protocols_wiring.md \u00a73 and docs/hardware/xprog_adapter.md.",
+    ])
+
+
+def draw_pdi():
+    svg = Svg("PDI wiring \u2014 XMEGA programming/debug interface",
+              "Default software bit-bang on XPROG header D41/D42 (shield logical pins 2/3/40) + external 3.3 V XMEGA VCC")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 PDI / XPROG CONNECTIONS", ["Mega pin", "Signal / net", "Shield equivalent"], [
+        ("D41 (PG0, logical 21)", "PDI_CLK", "XPROG adapter pin 2"),
+        ("D42 (PL7, logical 22)", "PDI_DATA", "XPROG adapter pin 3"),
+        ("\u2014", "VCC_XMEGA (3.3 V ext.)", "XPROG pin 1 HIGH-Z (never driven)"),
+        ("GND", "GND (common)", "XPROG adapter pin 40"),
+        ("D43 (logical 23)", "unused", "XPROG adapter pin 4 (unused)"),
+    ], [0.31, 0.30, 0.39])
+    connector(svg, 1035, 140, 520, "TARGET \u2014 XMEGA PDI", ["Target pin", "Net / connect", "Notes"], [
+        ("PDI_CLK / RESET", "PDI_CLK_TGT", "through 3.3 V level-safe adapter"),
+        ("PDI_DATA", "PDI_DATA_TGT", "bidirectional half-duplex"),
+        ("VCC / AVCC", "VCC_XMEGA", "external 3.30 V only"),
+        ("GND", "GND", "common ground"),
+    ], [0.29, 0.29, 0.42])
+    block(svg, 610, 145, 380, "LEVEL-SAFE ADAPTER (mandatory for 3.3 V)", [
+        "PDI_CLK: Mega 5 V output \u2192 1 k\u03a9 series +",
+        "  2 k\u03a9 to GND (3.2 V divider) or 3.3 V buffer.",
+        "PDI_DATA: bidirectional BSS138 pass-MOSFET",
+        "  shifter or 74LVC1T45; 10 k\u03a9 pull-ups on both sides",
+        "  (target side to 3.3 V; Mega side to 5 V).",
+        "Never connect 5 V Mega pins directly to XMEGA.",
+    ])
+    # series divider: Mega PDI_CLK -> 1k -> PDI_CLK_TGT -> 2k -> GND
+    net_tag(svg, 620, 340, "PDI_CLK (Mega 5V)")
+    svg.line(774, 340, 800, 340, "#111111", 2)
+    resistor(svg, 800, 340, 470, "1 k\u03a9 series")
+    net_tag(svg, 630, 470, "PDI_CLK_TGT (3.3V)")
+    resistor(svg, 800, 470, 600, "2 k\u03a9 to GND")
+    ground(svg, 800, 600)
+    net_tag(svg, 620, 690, "PDI_DATA (Mega 5V)")
+    svg.text(812, 694, "\u2192 low side of bidirectional adapter", 11.3,
+             fill="#1d4e89", weight="bold")
+    block(svg, 1035, 360, 520, "BSS138 / 74LVC1T45 (bidirectional DATA)", [
+        "Low side (Mega/5 V) \u2194 high side (XMEGA/3.3 V);",
+        "10 k\u03a9 pull-ups to 5 V and 3.3 V; GND common.",
+    ], fill="#f5f5ff", stroke="#444488")
+    supply(svg, 1035, 465, 520, 105, "+3.30 V", "External XMEGA VCC only; shield pin 1 never drives it.")
+    finish("pdi_wiring", svg, "PDI", [
+        "Default PDI transport is bit-banged on D41=PDI_CLK, D42=PDI_DATA, common GND (~500 kHz nominal); shield uses XPROG adapter logical pins 2/3/40.",
+        "XMEGA VCC is 3.3 V class and must be supplied externally; shield XPROG pin 1 is kept high-Z/input and the bare Mega never drives target VCC. Never connect XMEGA VCC to 5 V.",
+        "Mega 2560 I/O is 5 V: PDI_CLK needs a series divider/buffer to 3.3 V and bidirectional PDI_DATA needs a level-safe adapter (recommended BSS138 pass-MOSFET with pull-ups or 74LVC1T45).",
+        "Add 100 nF decoupling at XMEGA VCC/GND. Keep PDI_CLK/PDI_DATA short and verify target-side signals stay within 0-3.6 V before connecting.",
+        "Optional faster USART3 PDI transport is shown separately in pdi_usart_fast_path.svg; it is opt-in via XPRG_PARAM_PDI_USART=1.",
+        "Reference: docs/hardware/xprog_adapter.md and docs/hardware/bare_all_protocols_wiring.md \u00a73; host tests only, hardware bring-up pending.",
+    ])
+
+
+def draw_pdi_usart():
+    svg = Svg("PDI hardware-USART3 fast path \u2014 optional 2 MHz transport",
+              "ATmega2560 USART3 synchronous master: D14/TXD3 and D15/RXD3 via 220 \u03a9 to PDI_DATA; XCK3 (TQFP-100 pin 65) to PDI_CLK")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 USART3 PDI FAST PATH", ["Mega pin", "Signal / net", "Notes"], [
+        ("D14 (PJ1, TXD3)", "USART_TXD3", "220 \u03a9 to PDI_DATA"),
+        ("D15 (PJ0, RXD3)", "USART_RXD3", "220 \u03a9 to PDI_DATA"),
+        ("PJ2 (TQFP pin 65)", "USART_XCK3", "NOT on headers; solder wire"),
+        ("GND", "GND (common)", "board ground"),
+        ("\u2014", "VCC_XMEGA 3.3 V", "external; never driven by Mega"),
+        ("XPROG header", "inputs / high-Z", "D41/D42/D43 unused"),
+    ], [0.29, 0.29, 0.42])
+    connector(svg, 1035, 140, 520, "TARGET \u2014 XMEGA PDI", ["Target pin", "Net / connect", "Notes"], [
+        ("PDI_DATA", "PDI_DATA_TGT", "single half-duplex data line"),
+        ("PDI_CLK / RESET", "PDI_CLK_TGT", "clock input"),
+        ("VCC / AVCC", "VCC_XMEGA", "external 3.30 V"),
+        ("GND", "GND", "common ground"),
+    ], [0.29, 0.29, 0.42])
+    # TXD3/RXD3 each through 220 ohm to common PDI_DATA node
+    net_tag(svg, 610, 290, "USART_TXD3 (D14)")
+    svg.line(770, 290, 790, 290, "#111111", 2)
+    hres(svg, 790, 890, 290, "220 \u03a9")
+    svg.line(890, 290, 950, 290, "#111111", 2)
+    net_tag(svg, 610, 390, "USART_RXD3 (D15)")
+    svg.line(770, 390, 790, 390, "#111111", 2)
+    hres(svg, 790, 890, 390, "220 \u03a9")
+    svg.line(890, 390, 950, 390, "#111111", 2)
+    svg.line(950, 280, 950, 420, "#111111", 2)
+    svg.circle(950, 340, 3.5, "#111111", "#111111", 1)
+    net_tag(svg, 755, 340, "PDI_DATA_TGT")
+    svg.line(869, 340, 950, 340, "#111111", 2)
+    # XCK3 -> PDI_CLK_TGT
+    net_tag(svg, 610, 490, "XCK3 (PJ2/TQFP 65)")
+    svg.line(790, 490, 1010, 490, "#111111", 2)
+    svg.text(900, 478, "\u2192 PDI_CLK_TGT", 11.5, fill="#1d4e89", weight="bold", anchor="middle")
+    # 3.3V level-safe adapter block
+    block(svg, 610, 540, 380, "LEVEL-SAFE ADAPTER (mandatory for 3.3 V)", [
+        "TXD3/XCK3 are 5 V outputs: add a 3.3 V",
+        "buffer/level shifter (or divider on XCK3);",
+        "RXD3/PDI_DATA must be protected for 3.3 V.",
+        "Tie TXD3 and RXD3 through separate 220 \u03a9",
+        "resistors to the target PDI_DATA node.",
+    ])
+    supply(svg, 610, 705, 380, 86, "+3.30 V", "External XMEGA VCC; common ground.")
+    finish("pdi_usart_fast_path", svg, "PDI USART", [
+        "Enable with XPROG SET_PARAM XPRG_PARAM_PDI_USART (0xE0) = 1 before PDI ENTER; default 0 keeps the standard bit-bang XPROG-adapter wiring.",
+        "Wiring: D14 (TXD3/PJ1) through 220 \u03a9 to PDI_DATA, D15 (RXD3/PJ0) through a second 220 \u03a9 to PDI_DATA, and XCK3 (PJ2 = ATmega2560 TQFP-100 pin 65) to PDI_CLK; common GND.",
+        "XCK3 is NOT on the Arduino Mega headers: this option requires a solder wire to the ATmega2560 TQFP pin 65 (or an equivalent direct connection to that MCU pad).",
+        "The firmware runs USART3 synchronous master at a fixed 2 MHz, 8 data bits, even parity, 2 stop bits, UCPOL=1; target VCC must still be external 3.30 V and XMEGA 3.3 V pins require level-safe wiring (Mega outputs are 5 V).",
+        "In this mode all XPROG header pins remain inputs/high-Z; use the normal bit-bang schematic for the standard adapter wiring.",
+        "Host-tested with a byte-level PDI responder; real-chip USART/XCK timing and level shifting remain bench-validation items (docs/hardware/xprog_adapter.md).",
+    ])
+
+
+def draw_updi():
+    svg = Svg("UPDI wiring \u2014 tinyAVR/megaAVR/AVR-Dx single-wire UPDI",
+              "XPROG DATA only (bare D42 / shield logical pin 3) + external target VCC and external DATA pull-up")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 UPDI / XPROG CONNECTIONS", ["Mega pin", "Signal / net", "Shield equivalent"], [
+        ("D42 (PL7, logical 22)", "UPDI_DATA", "XPROG adapter pin 3"),
+        ("\u2014", "VCC_TGT (5 V or 3.3 V)", "XPROG adapter pin 1 HIGH-Z / never driven"),
+        ("GND", "GND (common)", "XPROG adapter pin 40"),
+        ("D41 / D43", "unused (inputs)", "XPROG adapter pins 2 / 4 unused"),
+    ], [0.29, 0.30, 0.41])
+    connector(svg, 1035, 140, 520, "TARGET \u2014 UPDI DEVICE", ["Target pin", "Net / connect", "Notes"], [
+        ("UPDI (often shared RESET)", "UPDI_DATA", "single-wire open-drain half-duplex"),
+        ("VCC / AVCC", "VCC_TGT", "external 5 V or 3.3 V per part"),
+        ("GND", "GND", "common ground"),
+    ], [0.33, 0.26, 0.41])
+    block(svg, 610, 150, 380, "UPDI DATA LINE (open-drain)", [
+        "Mega drives LOW or releases to input pull-up;",
+        "target drives responses/ACK on the same wire.",
+        "Add external pull-up 4.7 k\u03a9 to target VDD.",
+        "Use short leads and common ground.",
+        "Never apply 12 V to DATA in this wiring.",
+    ])
+    resistor(svg, 700, 370, 500, "4.7 k\u03a9 pull-up")
+    svg.line(700, 370, 720, 370, "#111111", 2)
+    svg.line(700, 500, 720, 500, "#111111", 2)
+    net_tag(svg, 720, 370, "VCC_TGT")
+    net_tag(svg, 720, 500, "UPDI_DATA")
+    block(svg, 610, 540, 380, "3.3 V TARGET LEVEL-SAFE ADAPTER", [
+        "Gate = 3.3 V; source = target UPDI side;",
+        "drain = Mega DATA side; pull-ups to 3.3 V",
+        "and 5 V (BSS138 bidirectional open-drain",
+        "shifter) or an equivalent isolated adapter.",
+        "Never connect a 5 V push-pull driver to UPDI.",
+    ], fill="#f5f5ff", stroke="#444488")
+    supply(svg, 610, 690, 380, 80, "5 V / 3.3 V", "External target VDD only; Mega never drives VCC.")
+    finish("updi_wiring", svg, "UPDI", [
+        "Bare: connect D42 (XPROG DATA) to target UPDI/RESET, add an external pull-up (e.g. 4.7 k\u03a9) to target VDD, and supply target VCC externally (5 V or 3.3 V per part) with common ground; D41/D43 stay inputs.",
+        "Shield: wire XPROG adapter DATA pin 3 and GND pin 40; pin 1 (VCC) is kept input/high-Z and is never driven for UPDI. CLK/RESET pins are unused.",
+        "UPDI is open-drain single-wire. For 3.3 V-class parts use a bidirectional level-safe adapter because bare/shield Mega I/O is 5 V; never drive the UPDI line high push-pull.",
+        "The firmware uses a fixed ~100 kbaud 8E2 UPDI PHY and supports SIB NVM versions 0 and 2-6 (flash/EEPROM/user row/fuses/lockbits, DATA/SIB reads, chip/page/EEPROM/user-row erase, software chip-erase-to-enter unlock).",
+        "UPDI NVMCTRL has no CRC or APP/BOOT/CONFIG section erase; 12 V HV-UPDI activation is not implemented (XPRG_PARAM_12V_UPDI_ACTIVATION=1 is rejected). A fuse-disabled UPDI part needs a separate external HV-UPDI programmer; never connect 12 V to D42.",
+        "Reference: docs/hardware/xprog_adapter.md, docs/hardware/bare_all_protocols_wiring.md \u00a73, docs/protocol-reference.md. Host-tested only; hardware bring-up pending.",
+    ])
+
+
+def draw_jtag():
+    svg = Svg("JTAG wiring \u2014 classic AVR and XMEGA JTAG header",
+              "Bare direct header D4/D5/D6/D7 = TCK/TMS/TDI/TDO, or shield passive header logical ZIF pins 5/6/7/8/40")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 JTAG CONNECTIONS", ["Mega pin", "Signal / net", "Shield equivalent"], [
+        ("D4 (PG5, logical 41)", "JTAG_TCK", "ZIF logical pin 5 (PF5)"),
+        ("D5 (PE3, logical 42)", "JTAG_TMS", "ZIF logical pin 6 (PF6)"),
+        ("D6 (PH3, logical 43)", "JTAG_TDI", "ZIF logical pin 7 (PF7)"),
+        ("D7 (PH4, logical 44)", "JTAG_TDO (input)", "ZIF logical pin 8 (PK0, input)"),
+        ("\u2014", "VCC_TGT (external)", "ZIF logical pin 1 input/high-Z"),
+        ("GND", "GND (common)", "ZIF logical pin 40"),
+    ], [0.31, 0.29, 0.40])
+    connector(svg, 1035, 140, 520, "TARGET \u2014 JTAG DEVICE", ["Target pin", "Net / connect", "Notes"], [
+        ("TCK", "JTAG_TCK", "clock input"),
+        ("TMS", "JTAG_TMS", "mode select"),
+        ("TDI", "JTAG_TDI", "data in"),
+        ("TDO", "JTAG_TDO", "data out \u2192 Mega input"),
+        ("VCC / AVCC", "VCC_TGT", "5 V classic / 3.3 V XMEGA external"),
+        ("GND", "GND", "common ground"),
+    ], [0.25, 0.29, 0.46])
+    block(svg, 610, 150, 380, "SERIES / LEVEL-SAFE ADAPTER", [
+        "Classic 5 V AVR JTAG: optional 33-100 \u03a9",
+        "series resistors on TCK/TMS/TDI (direct 5 V).",
+        "XMEGA JTAG (3.3 V): do NOT connect 5 V",
+        "directly to TCK/TMS/TDI; use a 3.3 V buffer/",
+        "level shifter powered from external 3.3 V and",
+        "make TDO level-safe back to the Mega input.",
+    ])
+    for nm, yy, arrow in [("JTAG_TCK", 350, "to target"), ("JTAG_TMS", 410, "to target"),
+                          ("JTAG_TDI", 470, "to target"), ("JTAG_TDO", 530, "from target (input)")]:
+        tw = net_tag(svg, 635, yy, nm)
+        svg.line(635 + tw, yy, 770, yy, "#111111", 2)
+        hres(svg, 770, 860, yy, "100 \u03a9 (opt)")
+        svg.line(860, yy, 930, yy, "#111111", 2)
+        svg.circle(930, yy, 4, "#ffffff", "#111111", 1.6)
+        svg.text(940, yy + 4, arrow, 11, fill="#555555")
+    supply(svg, 610, 625, 380, 105, "5 V / 3.3 V", "External target VDD; XMEGA requires 3.3 V + level-safe adapter.")
+    finish("jtag_wiring", svg, "JTAG", [
+        "Bare: wire D4=TCK, D5=TMS, D6=TDI, D7=TDO (Mega input) and common GND; target VCC is always external and never driven by the Mega. Shield: passive header on logical ZIF pins 5/6/7/8/40, with VCC pin 1 input-only.",
+        "Classic 5 V AVR JTAG can be wired directly (optional 33-100 \u03a9 series resistors). XMEGA JTAG is 3.3 V: use a 3.3 V buffer/level shifter on TCK/TMS/TDI and level-safe TDO wiring; never apply 5 V or 12 V to JTAG pins.",
+        "The engine is fixed at ~250 kHz TCK (2 \u00b5s half-period). XPROG mode 1 defaults to XMEGA variant 2 (PDICOM 9-bit frames); classic AVR hosts set XPRG_PARAM_JTAG_VARIANT=1 and optional XPRG_PARAM_JTAG_PAGESIZE.",
+        "XMEGA JTAG requires Fuse Byte 4 JTAGEN programmed and MCUCR.JTAGD clear. Classic AVR JTAG implements the ATmega128-style virtual page registers; ATmega16U4/32U4-class 8-bit Flash Data Byte Register parts use ISP.",
+        "Use short leads, common ground and 100 nF decoupling at target VCC. One target at a time. Reference: docs/hardware/jtag_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.",
+    ])
+
+
+def draw_debugwire():
+    svg = Svg("debugWIRE wiring \u2014 single-wire RESET/dW programming",
+              "Bare dedicated D2/PE4 or shield IDC06 RESET logical pin 41 + external target VCC and 10-20 k\u03a9 pull-up")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 debugWIRE CONNECTIONS", ["Mega pin", "Signal / net", "Shield equivalent"], [
+        ("D2 (PE4, logical 39)", "DW_DATA", "IDC06 RESET logical pin 41"),
+        ("\u2014", "VCC_TGT (external)", "IDC06 VCC (target supply only)"),
+        ("GND", "GND (common)", "IDC06 GND pin 6"),
+    ], [0.29, 0.28, 0.43])
+    connector(svg, 1035, 140, 520, "TARGET \u2014 debugWIRE DEVICE", ["Target pin / net", "Connect", "Notes"], [
+        ("RESET / dW", "DW_DATA", "single-wire open-drain, never driven high"),
+        ("VCC / AVCC", "VCC_TGT", "external 3.3 V or 5 V per part"),
+        ("GND", "GND", "common ground"),
+    ], [0.30, 0.24, 0.46])
+    block(svg, 610, 150, 380, "REQUIRED EXTERNAL COMPONENTS", [
+        "10-20 k\u03a9 pull-up from RESET/dW to target VDD",
+        "(datasheet requires >=10 k\u03a9; firmware uses no",
+        "internal pull-up and never drives the line high).",
+        "Remove any capacitor on RESET and disconnect",
+        "all external reset sources/drivers.",
+        "Do not tie RESET directly to VCC.",
+    ])
+    resistor(svg, 700, 370, 500, "10-20 k\u03a9 pull-up")
+    svg.line(700, 370, 720, 370, "#111111", 2)
+    svg.line(700, 500, 720, 500, "#111111", 2)
+    net_tag(svg, 720, 370, "VCC_TGT")
+    net_tag(svg, 720, 500, "DW_DATA")
+    cap(svg, 860, 370, 500, "100 nF decoupling")
+    svg.line(860, 370, 880, 370, "#111111", 2)
+    net_tag(svg, 880, 370, "VCC_TGT")
+    ground(svg, 860, 500)
+    supply(svg, 610, 555, 380, 115, "3.3 V / 5 V", "External target VDD only; Mega never drives target VCC.")
+    finish("debugwire_wiring", svg, "debugWIRE", [
+        "Bare: connect dedicated D2/PE4 to target RESET/dW, add an external 10-20 k\u03a9 pull-up to target VDD, and supply target VCC externally (3.3 V or 5 V per part) with common ground. Shield uses the IDC06 RESET line (logical pin 41).",
+        "Single-wire open-drain: the Mega only sinks the line low or releases it to input (no internal pull-up, never drives high), so the wiring is level-safe for 3.3 V parts when target VDD is 3.3 V.",
+        "Target must have the DWEN fuse programmed and lock bits clear; remove any RESET capacitor and external reset source. The target clock must run (debugWIRE default baud = target clock/128).",
+        "debugWIRE supports signature/ID, CPU registers, SRAM, flash page programming/readback (<=64 KiB, full page-aligned writes) and EEPROM read/write. It cannot program fuses/lock bits/user signature and has no chip erase: LEAVE sends 0x06 to restore RESET/ISP, then use ISP/HVSP/HVPP and power-cycle after clearing DWEN.",
+        "Host supplies FLPAGESIZE and the per-part DW_DWDR_ADDR/DW_SPMCSR_ADDR/DW_EEPROM_REGS/DW_SPM_PC parameters; stock avrdude has no serial STK500v2 debugWIRE programmer type. Reference: docs/hardware/xprog_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.",
+    ])
+
+
+def draw_hvpp():
+    svg = Svg("HVPP wiring \u2014 target-independent bare fixture D22-D40",
+              "Fixed-signal parallel programming fixture for any HVPP-capable AVR via a user-built passive adapter + external all-MOSFET RESET driver")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 BARE HVPP FIXTURE SIGNALS", ["Mega pin", "Fixture signal / net", "Shield equivalent"], [
+        ("D22-D29 (PA0-PA7)", "DATA0-DATA7", "ZIF profiles 1/3/6/7 via 4053"),
+        ("D36 (PC1)", "PAGEL", "same"),
+        ("D35 (PC2)", "XA1", "same"),
+        ("D34 (PC3)", "XA0", "same"),
+        ("D33 (PC4)", "BS1", "same"),
+        ("D37 (PC0)", "BS2", "same"),
+        ("D31 (PC6)", "OE", "same"),
+        ("D32 (PC5)", "WR", "same"),
+        ("D30 (PC7)", "RDY/BSY (input)", "same"),
+        ("D38 (PD7)", "XTAL1", "same"),
+        ("D39 (PG2)", "RESET_12V_EN", "\u2192 reset driver Q2/Q1"),
+        ("D40 (PG1)", "RESET_SINK_EN", "\u2192 reset driver Q3"),
+        ("\u2014", "VDD_5V (external target)", "shield switched 5 V"),
+        ("GND", "GND (common)", "shield common ground"),
+    ], [0.29, 0.33, 0.38])
+    connector(svg, 1035, 140, 520, "TARGET ADAPTER \u2014 HVPP TARGET", ["Adapter net", "Target DIP / package pin", "Notes"], [
+        ("DATA0-7", "target D0-D7", "passive adapter mapping"),
+        ("PAGEL / XA1 / XA0", "target control pins", "profiles 1/2/3/6/7 tables"),
+        ("BS1 / BS2 / OE / WR", "target control pins", "shared pins on 20-pin parts"),
+        ("RDY/BSY", "target RDY/BSY", "Mega input"),
+        ("XTAL1", "target XTAL1", "pulsed during entry"),
+        ("RESET \u2192 HVPP_Reset", "target RESET", "from D39/D40 reset driver ONLY"),
+        ("VCC / GND", "target VCC / GND", "external 5 V / common"),
+    ], [0.30, 0.30, 0.40])
+    block(svg, 610, 145, 380, "ALL-MOSFET RESET DRIVER (external)", [
+        "Q1 IRF9540N/IRF4905 P-MOSFET high-side:",
+        "  S -> external +12 V reset rail, D -> R4 100 \u03a9",
+        "  -> HVPP_Reset; Q2 IRLZ44N drives Q1 gate",
+        "  from D39 (R1/R2 gate bias).",
+        "Q3 IRLZ44N low-side sink from D40 via R7/R8:",
+        "  D -> R6 330 \u03a9 0.5 W -> HVPP_Reset.",
+        "R5 10 k\u03a9 pull-up to target +5 V VDD.",
+        "Reference: docs/hardware/bare_reset_driver.svg/.pdf",
+    ], line_h=18)
+    block(svg, 610, 410, 380, "PASSIVE PACKAGE ADAPTER (user-built)", [
+        "Profile 1: DIP28 (ATmega48/88/168/328 family)",
+        "Profile 2/3: DIP20 (ATtiny2313/4313, ATtiny26/261/461/861;",
+        "  shared PAGEL/BS1 and XA1/BS2 pads)",
+        "Profile 6/7: DIP40 (ATmega16/32/8535/164/324/644/1284,",
+        "  ATmega162/8515); ATmega64A/64 64-lead tables in docs.",
+        "Host must upload the part-specific 32-byte pp_controlstack.",
+    ], fill="#f7f2ff", stroke="#5a3a88", line_h=18)
+    supply(svg, 610, 595, 380, 105, "+5 V / +12 V", "External target VDD (+5 V) + separate +12 V reset rail (max 0.10 A).")
+    finish("hvpp_wiring", svg, "HVPP", [
+        "Bare HVPP is target-independent: D22-D40 carry fixed fixture signals (DATA0-7, PAGEL/XA1/XA0/BS1/BS2/OE/WR/RDY, XTAL1); any HVPP-capable AVR connects through a passive adapter using the DIP20/28/40 tables in docs/hardware/bare_all_protocols_wiring.md \u00a71.1.",
+        "Target RESET must connect only to the HVPP_Reset output of the external D39/D40 all-MOSFET reset driver; never connect 12 V, HVPP_Reset or D39/D40 to a Mega GPIO or directly to a target logic pin.",
+        "External target VDD (+5.00 V) is required on bare and is never driven by the Mega; the reset driver needs a separate external +12 V rail (current limit ~0.10 A; worst-case overlap ~27 mA). Common ground is mandatory.",
+        "Shield HVPP uses its built-in ZIF40 socket, 4053 HV routing, 12 V switch and VCC switching (package profiles 1/2/3/6/7); no external adapter is needed for DIP targets. The shield has no 64-pin ZIF for ATmega64A/64; use the bare fixture or generic ISP wiring.",
+        "Host supplies the part-specific 32-byte pp_controlstack (CMD_SET_CONTROL_STACK / avrdude stk500pp); the built-in default is ATmega8/64/328. One target on HVPP_Reset at a time (shared with HVSP); verify D39/D40/HVPP_Reset with a scope before connecting a target.",
+        "Reference: docs/hardware/bare_reset_driver.md, docs/hardware/bare_all_protocols_wiring.md \u00a71, docs/hardware/bringup_checklist.md. Host-tested only; real-chip bring-up pending.",
+    ])
+
+
+def draw_hvsp():
+    svg = Svg("HVSP wiring \u2014 direct HVSP header D44-D49/A8 + reset driver",
+              "Bare direct header for 8-pin (profile 12) and 14-pin (profile 13) HVSP parts via a passive adapter + external target VDD")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 BARE HVSP HEADER", ["Mega pin", "Signal / net", "Shield equivalent"], [
+        ("D44 (PL5, logical 31)", "HVSP_SCI", "ZIF profiles 4/5 via 4053"),
+        ("D45 (PL4, logical 32)", "HVSP_SDI / PEN0", "same"),
+        ("D46 (PL3, logical 33)", "HVSP_SII / PEN1", "same"),
+        ("D47 (PL2, logical 34)", "HVSP_SDO / PEN2 (input)", "same"),
+        ("D48 (PL1, logical 35)", "HVSP_PEN0 (14-pin)", "profile 13"),
+        ("D49 (PL0, logical 36)", "HVSP_PEN1 (14-pin)", "profile 13"),
+        ("A8/D62 (PK0, logical 37)", "HVSP_PEN2 (14-pin)", "profile 13"),
+        ("A9/D63 (PK1, logical 38)", "HVSP_PEN3 (reserved, input)", "\u2014"),
+        ("D39/D40", "12V_EN / SINK_EN", "\u2192 reset driver HVPP_Reset"),
+        ("\u2014", "VDD_5V (external target)", "shield switched 5 V"),
+        ("GND", "GND (common)", "shield common ground"),
+    ], [0.30, 0.31, 0.39])
+    connector(svg, 1035, 140, 520, "TARGET \u2014 HVSP DIP8 / DIP14 ADAPTER", ["Signal", "DIP8 profile 12", "DIP14 profile 13"], [
+        ("RESET / dW", "pin 1 \u2192 HVPP_Reset", "pin 4 \u2192 HVPP_Reset"),
+        ("SCI", "pin 2 \u2190 D44", "pin 2 \u2190 D44"),
+        ("SDI", "pin 5 \u2194 D45", "pin 7 \u2194 D45"),
+        ("SII", "pin 6 \u2194 D46", "pin 8 \u2194 D46"),
+        ("SDO", "pin 7 \u2190 D47 (input)", "pin 9 \u2190 D47 (input)"),
+        ("PEN0", "pin 5 = D45", "pin 13 \u2190 D48"),
+        ("PEN1", "pin 6 = D46", "pin 12 \u2190 D49"),
+        ("PEN2", "pin 7 = D47", "pin 11 \u2190 A8/D62"),
+        ("VCC", "pin 8 external +5 V", "pin 1 external +5 V"),
+        ("GND", "pin 4 common", "pin 14 common"),
+        ("unused", "pin 3 XTAL2 NC", "pins 3,5,6,10 NC"),
+    ], [0.25, 0.37, 0.38])
+    block(svg, 610, 145, 380, "RESET DRIVER + PROFILE SELECTION", [
+        "Target RESET connects to HVPP_Reset from the",
+        "external D39/D40 all-MOSFET reset driver",
+        "(Q1 IRF9540N/IRF4905 high-side, Q2/Q3 IRLZ44N).",
+        "Profile 12 (default, 8-pin wiring): D44 SCI,",
+        "D45 SDI, D46 SII, D47 SDO; D48/D49/A8 inputs.",
+        "Profile 13 (build -DATMEGAPROG_BARE_HVSP_PACKAGE=13):",
+        "adds PEN0=D48, PEN1=D49, PEN2=A8; D47 SDO.",
+        "ATtiny15L 16-pulse SCI mode is auto-selected",
+        "by HVSP ENTER latchCycles >= 16 (host t15).",
+    ], line_h=18)
+    supply(svg, 610, 560, 380, 110, "+5 V / +12 V", "External target VDD (+5 V) + +12 V reset rail; common ground.")
+    finish("hvsp_wiring", svg, "HVSP", [
+        "Bare HVSP uses the direct header D44-D49/A8 plus the shared HVPP_Reset output from the external D39/D40 reset driver; target VCC must be external +5.00 V and RESET must never connect to a Mega GPIO.",
+        "Profile 12 (default) maps an 8-pin DIP/SOIC HVSP part: SCI=D44(pin2), SDI=D45(pin5), SII=D46(pin6), SDO=D47(pin7), RESET=HVPP_Reset(pin1), VCC=pin8, GND=pin4.",
+        "Profile 13 (built with -DATMEGAPROG_BARE_HVSP_PACKAGE=13) maps a 14-pin part: SCI=D44(pin2), SDI=D45(pin7), SII=D46(pin8), SDO=D47(pin9), PEN0=D48(pin13), PEN1=D49(pin12), PEN2=A8/D62(pin11), RESET=HVPP_Reset(pin4), VCC=pin1, GND=pin14.",
+        "Any HVSP-capable part can be wired to either direct header preset through a passive adapter; the presets are fixture pin positions, not target restrictions. ATtiny15L uses the profile-12 pins with 16-pulse SCI mode selected by the host ENTER latchCycles.",
+        "Shield uses ZIF40 profiles 4/5 with built-in 4053 HV routing; no external header wiring is needed. Add a 100 nF decoupling capacitor at target VCC/GND; keep the reset driver connected to one target at a time.",
+        "Reference: docs/hardware/bare_reset_driver.md, docs/hardware/bare_all_protocols_wiring.md \u00a74, docs/protocol-reference.md. Host-tested only; hardware bring-up pending.",
+    ])
+
+
+def main():
+    draws = [
+        ("isp_wiring", draw_isp),
+        ("hvpp_wiring", draw_hvpp),
+        ("hvsp_wiring", draw_hvsp),
+        ("tpi_wiring", draw_tpi),
+        ("pdi_wiring", draw_pdi),
+        ("pdi_usart_fast_path", draw_pdi_usart),
+        ("updi_wiring", draw_updi),
+        ("jtag_wiring", draw_jtag),
+        ("debugwire_wiring", draw_debugwire),
+    ]
+    render_enabled = "--no-render" not in sys.argv
+    for i, (name, fn) in enumerate(draws, 1):
+        fn()
+        ok = render(name) if render_enabled else False
+        print(f"[{i}/{len(draws)}] {name}.svg" + ("" if ok else " (not rendered)"))
+    if render_enabled:
+        print("PNG/PDF renders complete.")
+
+
+if __name__ == "__main__":
+    main()

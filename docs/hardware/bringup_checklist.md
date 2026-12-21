@@ -14,6 +14,8 @@ Related hardware docs:
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)
 - bare fixture all-MOSFET RESET driver (Q1 IRF9540N/IRF4905 P-MOSFET high-side, Q2/Q3 IRLZ44N N-MOSFET driver/sink):
   [`bare_reset_driver.md`](bare_reset_driver.md) (SVG/PNG/PDF alongside)
+- per-protocol wiring schematics (SVG/PNG/PDF) for every protocol:
+  [`schematics/README.md`](schematics/README.md)
 - shield XPROG adapter (reference; not used for the bare-only matrix):
   [`xprog_adapter.md`](xprog_adapter.md)
 - JTAG header wiring and 3.3 V/5 V level safety:

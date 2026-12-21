@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180">
+<style>text{font-family:Arial,Helvetica,sans-serif}</style>
+<rect x="0" y="0" width="1600" height="1180" rx="6" fill="#ffffff" stroke="#335" stroke-width="1.6"/>
+<rect x="14" y="14" width="1572" height="1152" rx="10" fill="none" stroke="#333333" stroke-width="2"/>
+<text x="36" y="52" font-size="22" font-weight="bold" text-anchor="start" fill="#111111">HVPP wiring — target-independent bare fixture D22-D40</text>
+<text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">Fixed-signal parallel programming fixture for any HVPP-capable AVR via a user-built passive adapter + external all-MOSFET RESET driver</text>
+<line x1="36" y1="94" x2="1564" y2="94" stroke="#999999" stroke-width="1" stroke-linecap="round"/>
+<rect x="45" y="140" width="520" height="448" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="45" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="57" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">MEGA 2560 — BARE HVPP FIXTURE SIGNALS</text>
+<rect x="46" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="53" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Mega pin</text>
+<text x="203.79999999999998" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Fixture signal / net</text>
+<line x1="195.79999999999998" y1="176" x2="195.79999999999998" y2="587" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="375.4" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Shield equivalent</text>
+<line x1="367.4" y1="176" x2="367.4" y2="587" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D22-D29 (PA0-PA7)</text>
+<text x="203.79999999999998" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">DATA0-DATA7</text>
+<text x="375.4" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">ZIF profiles 1/3/6/7 via 4053</text>
+<line x1="46" y1="229" x2="564" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D36 (PC1)</text>
+<text x="203.79999999999998" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PAGEL</text>
+<text x="375.4" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">same</text>
+<line x1="46" y1="256" x2="564" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D35 (PC2)</text>
+<text x="203.79999999999998" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">XA1</text>
+<text x="375.4" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">same</text>
+<line x1="46" y1="283" x2="564" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="283" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D34 (PC3)</text>
+<text x="203.79999999999998" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">XA0</text>
+<text x="375.4" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">same</text>
+<line x1="46" y1="310" x2="564" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D33 (PC4)</text>
+<text x="203.79999999999998" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">BS1</text>
+<text x="375.4" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">same</text>
+<line x1="46" y1="337" x2="564" y2="337" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="337" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D37 (PC0)</text>
+<text x="203.79999999999998" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">BS2</text>
+<text x="375.4" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">same</text>
+<line x1="46" y1="364" x2="564" y2="364" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D31 (PC6)</text>
+<text x="203.79999999999998" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">OE</text>
+<text x="375.4" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">same</text>
+<line x1="46" y1="391" x2="564" y2="391" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="391" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="410" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D32 (PC5)</text>
+<text x="203.79999999999998" y="410" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">WR</text>
+<text x="375.4" y="410" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">same</text>
+<line x1="46" y1="418" x2="564" y2="418" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="437" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D30 (PC7)</text>
+<text x="203.79999999999998" y="437" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">RDY/BSY (input)</text>
+<text x="375.4" y="437" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">same</text>
+<line x1="46" y1="445" x2="564" y2="445" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="445" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="464" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D38 (PD7)</text>
+<text x="203.79999999999998" y="464" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">XTAL1</text>
+<text x="375.4" y="464" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">same</text>
+<line x1="46" y1="472" x2="564" y2="472" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="491" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D39 (PG2)</text>
+<text x="203.79999999999998" y="491" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">RESET_12V_EN</text>
+<text x="375.4" y="491" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">→ reset driver Q2/Q1</text>
+<line x1="46" y1="499" x2="564" y2="499" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="499" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="518" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D40 (PG1)</text>
+<text x="203.79999999999998" y="518" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">RESET_SINK_EN</text>
+<text x="375.4" y="518" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">→ reset driver Q3</text>
+<line x1="46" y1="526" x2="564" y2="526" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="545" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">—</text>
+<text x="203.79999999999998" y="545" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VDD_5V (external target)</text>
+<text x="375.4" y="545" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">shield switched 5 V</text>
+<line x1="46" y1="553" x2="564" y2="553" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="553" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="572" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<text x="203.79999999999998" y="572" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<text x="375.4" y="572" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">shield common ground</text>
+<line x1="46" y1="580" x2="564" y2="580" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1035" y="140" width="520" height="259" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="1035" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="1047" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">TARGET ADAPTER — HVPP TARGET</text>
+<rect x="1036" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="1043" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Adapter net</text>
+<text x="1199.0" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Target DIP / package pin</text>
+<line x1="1191.0" y1="176" x2="1191.0" y2="398" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1355.0" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Notes</text>
+<line x1="1347.0" y1="176" x2="1347.0" y2="398" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">DATA0-7</text>
+<text x="1199.0" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">target D0-D7</text>
+<text x="1355.0" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">passive adapter mapping</text>
+<line x1="1036" y1="229" x2="1554" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PAGEL / XA1 / XA0</text>
+<text x="1199.0" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">target control pins</text>
+<text x="1355.0" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">profiles 1/2/3/6/7 tables</text>
+<line x1="1036" y1="256" x2="1554" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">BS1 / BS2 / OE / WR</text>
+<text x="1199.0" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">target control pins</text>
+<text x="1355.0" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">shared pins on 20-pin parts</text>
+<line x1="1036" y1="283" x2="1554" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="283" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">RDY/BSY</text>
+<text x="1199.0" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">target RDY/BSY</text>
+<text x="1355.0" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">Mega input</text>
+<line x1="1036" y1="310" x2="1554" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">XTAL1</text>
+<text x="1199.0" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">target XTAL1</text>
+<text x="1355.0" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pulsed during entry</text>
+<line x1="1036" y1="337" x2="1554" y2="337" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="337" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">RESET → HVPP_Reset</text>
+<text x="1199.0" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">target RESET</text>
+<text x="1355.0" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">from D39/D40 reset driver ONLY</text>
+<line x1="1036" y1="364" x2="1554" y2="364" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VCC / GND</text>
+<text x="1199.0" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">target VCC / GND</text>
+<text x="1355.0" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">external 5 V / common</text>
+<line x1="1036" y1="391" x2="1554" y2="391" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="610" y="145" width="380" height="186" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
+<text x="622" y="168" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">ALL-MOSFET RESET DRIVER (external)</text>
+<text x="622" y="189" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Q1 IRF9540N/IRF4905 P-MOSFET high-side:</text>
+<text x="622" y="207" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  S -&gt; external +12 V reset rail, D -&gt; R4 100 Ω</text>
+<text x="622" y="225" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  -&gt; HVPP_Reset; Q2 IRLZ44N drives Q1 gate</text>
+<text x="622" y="243" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  from D39 (R1/R2 gate bias).</text>
+<text x="622" y="261" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Q3 IRLZ44N low-side sink from D40 via R7/R8:</text>
+<text x="622" y="279" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  D -&gt; R6 330 Ω 0.5 W -&gt; HVPP_Reset.</text>
+<text x="622" y="297" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">R5 10 kΩ pull-up to target +5 V VDD.</text>
+<text x="622" y="315" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Reference: docs/hardware/bare_reset_driver.svg/.pdf</text>
+<rect x="610" y="410" width="380" height="150" rx="6" fill="#f7f2ff" stroke="#5a3a88" stroke-width="2.0"/>
+<text x="622" y="433" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">PASSIVE PACKAGE ADAPTER (user-built)</text>
+<text x="622" y="454" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Profile 1: DIP28 (ATmega48/88/168/328 family)</text>
+<text x="622" y="472" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Profile 2/3: DIP20 (ATtiny2313/4313, ATtiny26/261/461/861;</text>
+<text x="622" y="490" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  shared PAGEL/BS1 and XA1/BS2 pads)</text>
+<text x="622" y="508" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Profile 6/7: DIP40 (ATmega16/32/8535/164/324/644/1284,</text>
+<text x="622" y="526" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  ATmega162/8515); ATmega64A/64 64-lead tables in docs.</text>
+<text x="622" y="544" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Host must upload the part-specific 32-byte pp_controlstack.</text>
+<rect x="610" y="595" width="380" height="105" rx="6" fill="#fff8ec" stroke="#8a5a00" stroke-width="2.0"/>
+<text x="622" y="616" font-size="14" font-weight="bold" text-anchor="start" fill="#7a4d00">EXTERNAL SUPPLY  +5 V / +12 V</text>
+<text x="622" y="634" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">External target VDD (+5 V) + separate +12 V reset rail (max</text>
+<text x="622" y="648" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">0.10 A).</text>
+<circle cx="634" cy="685" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="646" y="690" font-size="11.2" font-weight="bold" text-anchor="start" fill="#111111">VDD / VCC</text>
+<circle cx="766" cy="685" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="778" y="690" font-size="11.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<rect x="40" y="815" width="1520" height="300" rx="6" fill="#fffdf5" stroke="#8a7a33" stroke-width="1.8"/>
+<text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
+<text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Bare HVPP is target-independent: D22-D40 carry fixed fixture signals (DATA0-7, PAGEL/XA1/XA0/BS1/BS2/OE/WR/RDY, XTAL1); any HVPP-capable AVR connects</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">through a passive adapter using the DIP20/28/40 tables in docs/hardware/bare_all_protocols_wiring.md §1.1.</text>
+<text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Target RESET must connect only to the HVPP_Reset output of the external D39/D40 all-MOSFET reset driver; never connect 12 V, HVPP_Reset or D39/D40 to</text>
+<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">a Mega GPIO or directly to a target logic pin.</text>
+<text x="58" y="943" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">External target VDD (+5.00 V) is required on bare and is never driven by the Mega; the reset driver needs a separate external +12 V rail (current</text>
+<text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">limit ~0.10 A; worst-case overlap ~27 mA). Common ground is mandatory.</text>
+<text x="58" y="983" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Shield HVPP uses its built-in ZIF40 socket, 4053 HV routing, 12 V switch and VCC switching (package profiles 1/2/3/6/7); no external adapter is needed</text>
+<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">for DIP targets. The shield has no 64-pin ZIF for ATmega64A/64; use the bare fixture or generic ISP wiring.</text>
+<text x="58" y="1023" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host supplies the part-specific 32-byte pp_controlstack (CMD_SET_CONTROL_STACK / avrdude stk500pp); the built-in default is ATmega8/64/328. One target</text>
+<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">on HVPP_Reset at a time (shared with HVSP); verify D39/D40/HVPP_Reset with a scope before connecting a target.</text>
+<text x="58" y="1063" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1063" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Reference: docs/hardware/bare_reset_driver.md, docs/hardware/bare_all_protocols_wiring.md §1, docs/hardware/bringup_checklist.md. Host-tested only;</text>
+<text x="74" y="1081" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">real-chip bring-up pending.</text>
+<text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/hvpp_wiring.svg</text>
+<text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
+</svg>

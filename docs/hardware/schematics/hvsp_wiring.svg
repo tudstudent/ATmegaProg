@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180">
+<style>text{font-family:Arial,Helvetica,sans-serif}</style>
+<rect x="0" y="0" width="1600" height="1180" rx="6" fill="#ffffff" stroke="#335" stroke-width="1.6"/>
+<rect x="14" y="14" width="1572" height="1152" rx="10" fill="none" stroke="#333333" stroke-width="2"/>
+<text x="36" y="52" font-size="22" font-weight="bold" text-anchor="start" fill="#111111">HVSP wiring — direct HVSP header D44-D49/A8 + reset driver</text>
+<text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">Bare direct header for 8-pin (profile 12) and 14-pin (profile 13) HVSP parts via a passive adapter + external target VDD</text>
+<line x1="36" y1="94" x2="1564" y2="94" stroke="#999999" stroke-width="1" stroke-linecap="round"/>
+<rect x="45" y="140" width="520" height="367" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="45" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="57" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">MEGA 2560 — BARE HVSP HEADER</text>
+<rect x="46" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="53" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Mega pin</text>
+<text x="209.0" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Signal / net</text>
+<line x1="201.0" y1="176" x2="201.0" y2="506" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="370.2" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Shield equivalent</text>
+<line x1="362.2" y1="176" x2="362.2" y2="506" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D44 (PL5, logical 31)</text>
+<text x="209.0" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">HVSP_SCI</text>
+<text x="370.2" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">ZIF profiles 4/5 via 4053</text>
+<line x1="46" y1="229" x2="564" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D45 (PL4, logical 32)</text>
+<text x="209.0" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">HVSP_SDI / PEN0</text>
+<text x="370.2" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">same</text>
+<line x1="46" y1="256" x2="564" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D46 (PL3, logical 33)</text>
+<text x="209.0" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">HVSP_SII / PEN1</text>
+<text x="370.2" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">same</text>
+<line x1="46" y1="283" x2="564" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="283" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D47 (PL2, logical 34)</text>
+<text x="209.0" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">HVSP_SDO / PEN2 (input)</text>
+<text x="370.2" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">same</text>
+<line x1="46" y1="310" x2="564" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D48 (PL1, logical 35)</text>
+<text x="209.0" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">HVSP_PEN0 (14-pin)</text>
+<text x="370.2" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">profile 13</text>
+<line x1="46" y1="337" x2="564" y2="337" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="337" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D49 (PL0, logical 36)</text>
+<text x="209.0" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">HVSP_PEN1 (14-pin)</text>
+<text x="370.2" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">profile 13</text>
+<line x1="46" y1="364" x2="564" y2="364" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="383" font-size="10.380116959064328" font-weight="normal" text-anchor="start" fill="#111111">A8/D62 (PK0, logical 37)</text>
+<text x="209.0" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">HVSP_PEN2 (14-pin)</text>
+<text x="370.2" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">profile 13</text>
+<line x1="46" y1="391" x2="564" y2="391" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="391" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="410" font-size="10.380116959064328" font-weight="normal" text-anchor="start" fill="#111111">A9/D63 (PK1, logical 38)</text>
+<text x="209.0" y="410" font-size="9.564652371669915" font-weight="normal" text-anchor="start" fill="#111111">HVSP_PEN3 (reserved, input)</text>
+<text x="370.2" y="410" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">—</text>
+<line x1="46" y1="418" x2="564" y2="418" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="437" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D39/D40</text>
+<text x="209.0" y="437" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">12V_EN / SINK_EN</text>
+<text x="370.2" y="437" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">→ reset driver HVPP_Reset</text>
+<line x1="46" y1="445" x2="564" y2="445" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="445" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="464" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">—</text>
+<text x="209.0" y="464" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VDD_5V (external target)</text>
+<text x="370.2" y="464" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">shield switched 5 V</text>
+<line x1="46" y1="472" x2="564" y2="472" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="491" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<text x="209.0" y="491" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<text x="370.2" y="491" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">shield common ground</text>
+<line x1="46" y1="499" x2="564" y2="499" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1035" y="140" width="520" height="367" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="1035" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="1047" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">TARGET — HVSP DIP8 / DIP14 ADAPTER</text>
+<rect x="1036" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="1043" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Signal</text>
+<text x="1173.0" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">DIP8 profile 12</text>
+<line x1="1165.0" y1="176" x2="1165.0" y2="506" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1365.4" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">DIP14 profile 13</text>
+<line x1="1357.4" y1="176" x2="1357.4" y2="506" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">RESET / dW</text>
+<text x="1173.0" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 1 → HVPP_Reset</text>
+<text x="1365.4" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 4 → HVPP_Reset</text>
+<line x1="1036" y1="229" x2="1554" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">SCI</text>
+<text x="1173.0" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 2 ← D44</text>
+<text x="1365.4" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 2 ← D44</text>
+<line x1="1036" y1="256" x2="1554" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">SDI</text>
+<text x="1173.0" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 5 ↔ D45</text>
+<text x="1365.4" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 7 ↔ D45</text>
+<line x1="1036" y1="283" x2="1554" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="283" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">SII</text>
+<text x="1173.0" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 6 ↔ D46</text>
+<text x="1365.4" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 8 ↔ D46</text>
+<line x1="1036" y1="310" x2="1554" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">SDO</text>
+<text x="1173.0" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 7 ← D47 (input)</text>
+<text x="1365.4" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 9 ← D47 (input)</text>
+<line x1="1036" y1="337" x2="1554" y2="337" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="337" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PEN0</text>
+<text x="1173.0" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 5 = D45</text>
+<text x="1365.4" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 13 ← D48</text>
+<line x1="1036" y1="364" x2="1554" y2="364" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PEN1</text>
+<text x="1173.0" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 6 = D46</text>
+<text x="1365.4" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 12 ← D49</text>
+<line x1="1036" y1="391" x2="1554" y2="391" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="391" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="410" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PEN2</text>
+<text x="1173.0" y="410" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 7 = D47</text>
+<text x="1365.4" y="410" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 11 ← A8/D62</text>
+<line x1="1036" y1="418" x2="1554" y2="418" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="437" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VCC</text>
+<text x="1173.0" y="437" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 8 external +5 V</text>
+<text x="1365.4" y="437" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 1 external +5 V</text>
+<line x1="1036" y1="445" x2="1554" y2="445" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="445" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="464" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<text x="1173.0" y="464" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 4 common</text>
+<text x="1365.4" y="464" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 14 common</text>
+<line x1="1036" y1="472" x2="1554" y2="472" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="491" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">unused</text>
+<text x="1173.0" y="491" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pin 3 XTAL2 NC</text>
+<text x="1365.4" y="491" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">pins 3,5,6,10 NC</text>
+<line x1="1036" y1="499" x2="1554" y2="499" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="610" y="145" width="380" height="204" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
+<text x="622" y="168" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">RESET DRIVER + PROFILE SELECTION</text>
+<text x="622" y="189" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Target RESET connects to HVPP_Reset from the</text>
+<text x="622" y="207" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">external D39/D40 all-MOSFET reset driver</text>
+<text x="622" y="225" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">(Q1 IRF9540N/IRF4905 high-side, Q2/Q3 IRLZ44N).</text>
+<text x="622" y="243" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Profile 12 (default, 8-pin wiring): D44 SCI,</text>
+<text x="622" y="261" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D45 SDI, D46 SII, D47 SDO; D48/D49/A8 inputs.</text>
+<text x="622" y="279" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Profile 13 (build -DATMEGAPROG_BARE_HVSP_PACKAGE=13):</text>
+<text x="622" y="297" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">adds PEN0=D48, PEN1=D49, PEN2=A8; D47 SDO.</text>
+<text x="622" y="315" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">ATtiny15L 16-pulse SCI mode is auto-selected</text>
+<text x="622" y="333" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">by HVSP ENTER latchCycles &gt;= 16 (host t15).</text>
+<rect x="610" y="560" width="380" height="110" rx="6" fill="#fff8ec" stroke="#8a5a00" stroke-width="2.0"/>
+<text x="622" y="581" font-size="14" font-weight="bold" text-anchor="start" fill="#7a4d00">EXTERNAL SUPPLY  +5 V / +12 V</text>
+<text x="622" y="599" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">External target VDD (+5 V) + +12 V reset rail; common ground.</text>
+<circle cx="634" cy="655" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="646" y="660" font-size="11.2" font-weight="bold" text-anchor="start" fill="#111111">VDD / VCC</text>
+<circle cx="766" cy="655" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="778" y="660" font-size="11.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<rect x="40" y="815" width="1520" height="300" rx="6" fill="#fffdf5" stroke="#8a7a33" stroke-width="1.8"/>
+<text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
+<text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Bare HVSP uses the direct header D44-D49/A8 plus the shared HVPP_Reset output from the external D39/D40 reset driver; target VCC must be external</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">+5.00 V and RESET must never connect to a Mega GPIO.</text>
+<text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Profile 12 (default) maps an 8-pin DIP/SOIC HVSP part: SCI=D44(pin2), SDI=D45(pin5), SII=D46(pin6), SDO=D47(pin7), RESET=HVPP_Reset(pin1), VCC=pin8,</text>
+<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">GND=pin4.</text>
+<text x="58" y="943" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Profile 13 (built with -DATMEGAPROG_BARE_HVSP_PACKAGE=13) maps a 14-pin part: SCI=D44(pin2), SDI=D45(pin7), SII=D46(pin8), SDO=D47(pin9),</text>
+<text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">PEN0=D48(pin13), PEN1=D49(pin12), PEN2=A8/D62(pin11), RESET=HVPP_Reset(pin4), VCC=pin1, GND=pin14.</text>
+<text x="58" y="983" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Any HVSP-capable part can be wired to either direct header preset through a passive adapter; the presets are fixture pin positions, not target</text>
+<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">restrictions. ATtiny15L uses the profile-12 pins with 16-pulse SCI mode selected by the host ENTER latchCycles.</text>
+<text x="58" y="1023" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Shield uses ZIF40 profiles 4/5 with built-in 4053 HV routing; no external header wiring is needed. Add a 100 nF decoupling capacitor at target</text>
+<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">VCC/GND; keep the reset driver connected to one target at a time.</text>
+<text x="58" y="1063" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1063" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Reference: docs/hardware/bare_reset_driver.md, docs/hardware/bare_all_protocols_wiring.md §4, docs/protocol-reference.md. Host-tested only; hardware</text>
+<text x="74" y="1081" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">bring-up pending.</text>
+<text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/hvsp_wiring.svg</text>
+<text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
+</svg>

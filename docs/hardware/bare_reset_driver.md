@@ -13,6 +13,8 @@ bare Mega 2560 fixture and is independent of any other rig/project schematics.
 
 Raster/PDF copies: [`bare_reset_driver.png`](bare_reset_driver.png),
 [`bare_reset_driver.pdf`](bare_reset_driver.pdf).
+Per-protocol wiring schematics for every protocol are indexed in
+[`schematics/README.md`](schematics/README.md).
 
 ## Why this circuit
 

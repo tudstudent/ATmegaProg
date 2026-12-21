@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180">
+<style>text{font-family:Arial,Helvetica,sans-serif}</style>
+<rect x="0" y="0" width="1600" height="1180" rx="6" fill="#ffffff" stroke="#335" stroke-width="1.6"/>
+<rect x="14" y="14" width="1572" height="1152" rx="10" fill="none" stroke="#333333" stroke-width="2"/>
+<text x="36" y="52" font-size="22" font-weight="bold" text-anchor="start" fill="#111111">PDI wiring — XMEGA programming/debug interface</text>
+<text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">Default software bit-bang on XPROG header D41/D42 (shield logical pins 2/3/40) + external 3.3 V XMEGA VCC</text>
+<line x1="36" y1="94" x2="1564" y2="94" stroke="#999999" stroke-width="1" stroke-linecap="round"/>
+<rect x="45" y="140" width="520" height="205" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="45" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="57" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">MEGA 2560 — PDI / XPROG CONNECTIONS</text>
+<rect x="46" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="53" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Mega pin</text>
+<text x="214.2" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Signal / net</text>
+<line x1="206.2" y1="176" x2="206.2" y2="344" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="370.2" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Shield equivalent</text>
+<line x1="362.2" y1="176" x2="362.2" y2="344" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D41 (PG0, logical 21)</text>
+<text x="214.2" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PDI_CLK</text>
+<text x="370.2" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">XPROG adapter pin 2</text>
+<line x1="46" y1="229" x2="564" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D42 (PL7, logical 22)</text>
+<text x="214.2" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PDI_DATA</text>
+<text x="370.2" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">XPROG adapter pin 3</text>
+<line x1="46" y1="256" x2="564" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">—</text>
+<text x="214.2" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VCC_XMEGA (3.3 V ext.)</text>
+<text x="370.2" y="275" font-size="10.037214247740565" font-weight="normal" text-anchor="start" fill="#111111">XPROG pin 1 HIGH-Z (never driven)</text>
+<line x1="46" y1="283" x2="564" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="283" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<text x="214.2" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<text x="370.2" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">XPROG adapter pin 40</text>
+<line x1="46" y1="310" x2="564" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D43 (logical 23)</text>
+<text x="214.2" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">unused</text>
+<text x="370.2" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">XPROG adapter pin 4 (unused)</text>
+<line x1="46" y1="337" x2="564" y2="337" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1035" y="140" width="520" height="178" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="1035" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="1047" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">TARGET — XMEGA PDI</text>
+<rect x="1036" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="1043" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Target pin</text>
+<text x="1193.8" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Net / connect</text>
+<line x1="1185.8" y1="176" x2="1185.8" y2="317" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1344.6" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Notes</text>
+<line x1="1336.6" y1="176" x2="1336.6" y2="317" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PDI_CLK / RESET</text>
+<text x="1193.8" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PDI_CLK_TGT</text>
+<text x="1344.6" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">through 3.3 V level-safe adapter</text>
+<line x1="1036" y1="229" x2="1554" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PDI_DATA</text>
+<text x="1193.8" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PDI_DATA_TGT</text>
+<text x="1344.6" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">bidirectional half-duplex</text>
+<line x1="1036" y1="256" x2="1554" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VCC / AVCC</text>
+<text x="1193.8" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VCC_XMEGA</text>
+<text x="1344.6" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">external 3.30 V only</text>
+<line x1="1036" y1="283" x2="1554" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="283" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<text x="1193.8" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<text x="1344.6" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">common ground</text>
+<line x1="1036" y1="310" x2="1554" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="610" y="145" width="380" height="156" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
+<text x="622" y="168" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">LEVEL-SAFE ADAPTER (mandatory for 3.3 V)</text>
+<text x="622" y="189" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">PDI_CLK: Mega 5 V output → 1 kΩ series +</text>
+<text x="622" y="208" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  2 kΩ to GND (3.2 V divider) or 3.3 V buffer.</text>
+<text x="622" y="227" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">PDI_DATA: bidirectional BSS138 pass-MOSFET</text>
+<text x="622" y="246" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  shifter or 74LVC1T45; 10 kΩ pull-ups on both sides</text>
+<text x="622" y="265" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  (target side to 3.3 V; Mega side to 5 V).</text>
+<text x="622" y="284" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Never connect 5 V Mega pins directly to XMEGA.</text>
+<rect x="620" y="325" width="154" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="628" y="341" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">PDI_CLK (Mega 5V)</text>
+<line x1="774" y1="340" x2="800" y2="340" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<line x1="800" y1="340" x2="800" y2="370" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<polyline points="800,370 809,375.8333333333333 791,387.5 809,399.1666666666667 791,410.8333333333333 809,422.5 791,434.1666666666667 800,440" fill="none" stroke="#8a3b12" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="800" y1="440" x2="800" y2="470" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<text x="816" y="403" font-size="11.5" font-weight="normal" text-anchor="start" fill="#8a3b12">1 kΩ series</text>
+<text x="816" y="419" font-size="10.5" font-weight="normal" text-anchor="start" fill="#555555">1/4 W</text>
+<rect x="630" y="455" width="162" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="638" y="471" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">PDI_CLK_TGT (3.3V)</text>
+<line x1="800" y1="470" x2="800" y2="500" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<polyline points="800,500 809,505.8333333333333 791,517.5 809,529.1666666666666 791,540.8333333333334 809,552.5 791,564.1666666666666 800,570" fill="none" stroke="#8a3b12" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="800" y1="570" x2="800" y2="600" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<text x="816" y="533" font-size="11.5" font-weight="normal" text-anchor="start" fill="#8a3b12">2 kΩ to GND</text>
+<text x="816" y="549" font-size="10.5" font-weight="normal" text-anchor="start" fill="#555555">1/4 W</text>
+<line x1="800" y1="600" x2="800" y2="618" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<line x1="784" y1="618" x2="816" y2="618" stroke="#111111" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="790" y1="625" x2="810" y2="625" stroke="#111111" stroke-width="2.2" stroke-linecap="round"/>
+<line x1="796" y1="632" x2="804" y2="632" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<text x="822" y="626" font-size="11.5" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<rect x="620" y="675" width="162" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="628" y="691" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">PDI_DATA (Mega 5V)</text>
+<text x="812" y="694" font-size="11.3" font-weight="bold" text-anchor="start" fill="#1d4e89">→ low side of bidirectional adapter</text>
+<rect x="1035" y="360" width="520" height="80" rx="6" fill="#f5f5ff" stroke="#444488" stroke-width="2.0"/>
+<text x="1047" y="383" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">BSS138 / 74LVC1T45 (bidirectional DATA)</text>
+<text x="1047" y="404" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Low side (Mega/5 V) ↔ high side (XMEGA/3.3 V);</text>
+<text x="1047" y="423" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">10 kΩ pull-ups to 5 V and 3.3 V; GND common.</text>
+<rect x="1035" y="465" width="520" height="105" rx="6" fill="#fff8ec" stroke="#8a5a00" stroke-width="2.0"/>
+<text x="1047" y="486" font-size="14" font-weight="bold" text-anchor="start" fill="#7a4d00">EXTERNAL SUPPLY  +3.30 V</text>
+<text x="1047" y="504" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">External XMEGA VCC only; shield pin 1 never drives it.</text>
+<circle cx="1059" cy="555" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="1071" y="560" font-size="11.2" font-weight="bold" text-anchor="start" fill="#111111">VDD / VCC</text>
+<circle cx="1191" cy="555" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="1203" y="560" font-size="11.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<rect x="40" y="815" width="1520" height="300" rx="6" fill="#fffdf5" stroke="#8a7a33" stroke-width="1.8"/>
+<text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
+<text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Default PDI transport is bit-banged on D41=PDI_CLK, D42=PDI_DATA, common GND (~500 kHz nominal); shield uses XPROG adapter logical pins 2/3/40.</text>
+<text x="58" y="885" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="885" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">XMEGA VCC is 3.3 V class and must be supplied externally; shield XPROG pin 1 is kept high-Z/input and the bare Mega never drives target VCC. Never</text>
+<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">connect XMEGA VCC to 5 V.</text>
+<text x="58" y="925" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="925" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Mega 2560 I/O is 5 V: PDI_CLK needs a series divider/buffer to 3.3 V and bidirectional PDI_DATA needs a level-safe adapter (recommended BSS138</text>
+<text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">pass-MOSFET with pull-ups or 74LVC1T45).</text>
+<text x="58" y="965" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="965" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Add 100 nF decoupling at XMEGA VCC/GND. Keep PDI_CLK/PDI_DATA short and verify target-side signals stay within 0-3.6 V before connecting.</text>
+<text x="58" y="987" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="987" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Optional faster USART3 PDI transport is shown separately in pdi_usart_fast_path.svg; it is opt-in via XPRG_PARAM_PDI_USART=1.</text>
+<text x="58" y="1009" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1009" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Reference: docs/hardware/xprog_adapter.md and docs/hardware/bare_all_protocols_wiring.md §3; host tests only, hardware bring-up pending.</text>
+<text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/pdi_wiring.svg</text>
+<text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
+</svg>

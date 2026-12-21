@@ -3,6 +3,9 @@
 The firmware implements JTAG programming on both frontends through XPROG
 mode JTAG (`CMD_XPROG_SETMODE` mode `1`, then the normal `CMD_XPROG` `0x50`
 commands; see [`../protocol-reference.md`](../protocol-reference.md)).
+The JTAG wiring schematic (SVG/PNG/PDF) is
+[`schematics/jtag_wiring.svg`](schematics/jtag_wiring.svg) (renders and
+protocol index in [`schematics/README.md`](schematics/README.md)).
 JTAG needs four signals plus ground:
 
 | Signal | Direction (programmer) | Notes |

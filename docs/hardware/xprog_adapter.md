@@ -16,6 +16,10 @@ implemented and compiled for shield and bare.
   requires a level-safe adapter (Mega outputs 5 V, XMEGA is 3.3 V)** — see
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
 
+Per-protocol wiring diagrams (SVG/PNG/PDF) for TPI, PDI (bit-bang and USART3
+fast path), UPDI and debugWIRE are indexed in
+[`schematics/README.md`](schematics/README.md).
+
 Capabilities in `FrontendCaps` are `hasTpi = true`, `hasPdi = true`,
 `hasUpdi = true`, `hasJtag = true` and `hasDebugWire = true` on both
 frontends. Engine sources: `src/targets/tpi.*`, `src/targets/pdi.*`,
