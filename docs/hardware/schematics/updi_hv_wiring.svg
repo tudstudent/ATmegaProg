@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180">
+<style>text{font-family:Arial,Helvetica,sans-serif}</style>
+<rect x="0" y="0" width="1600" height="1180" rx="6" fill="#ffffff" stroke="#335" stroke-width="1.6"/>
+<rect x="14" y="14" width="1572" height="1152" rx="10" fill="none" stroke="#333333" stroke-width="2"/>
+<text x="36" y="52" font-size="22" font-weight="bold" text-anchor="start" fill="#111111">UPDI 12 V HV activation — external pulse/protection adapter</text>
+<text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">Shield 4053 route to ZIF pin 4 (XPROG_RESET) or bare D39/D40 HVPP_Reset driver -&gt; R_HV -&gt; target UPDI/RESET; UPDI DATA through R_DATA + 5.1 V clamp</text>
+<line x1="36" y1="94" x2="1564" y2="94" stroke="#999999" stroke-width="1" stroke-linecap="round"/>
+<rect x="45" y="140" width="520" height="205" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="45" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="57" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">MEGA 2560 — HV-UPDI PULSE SOURCE</text>
+<rect x="46" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="53" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Mega pin</text>
+<text x="209.0" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Signal / net</text>
+<line x1="201.0" y1="176" x2="201.0" y2="344" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="354.6" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Notes</text>
+<line x1="346.6" y1="176" x2="346.6" y2="344" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="221" font-size="10.380116959064328" font-weight="normal" text-anchor="start" fill="#111111">ZIF pin 4 / PF4 (shield)</text>
+<text x="209.0" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">HV_PULSE</text>
+<text x="354.6" y="221" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">4053 12 V route (HV_apply(4)); max 1 ms</text>
+<line x1="46" y1="229" x2="564" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D39/D40 driver (bare)</text>
+<text x="209.0" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">HV_PULSE</text>
+<text x="354.6" y="248" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">HVPP_Reset output; sink off -&gt; 12 V -&gt; high-Z</text>
+<line x1="46" y1="256" x2="564" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D42 / ZIF pin 3</text>
+<text x="209.0" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">UPDI_DATA</text>
+<text x="354.6" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">normal open-drain UPDI data</text>
+<line x1="46" y1="283" x2="564" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="283" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VPP_CSENSE D2 (shield)</text>
+<text x="209.0" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">fault sense</text>
+<text x="354.6" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">aborts pulse on fault; bare none</text>
+<line x1="46" y1="310" x2="564" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<text x="209.0" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<text x="354.6" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">board + target ground</text>
+<line x1="46" y1="337" x2="564" y2="337" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1035" y="140" width="520" height="151" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="1035" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="1047" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">TARGET — UPDI DEVICE</text>
+<rect x="1036" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="1043" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Target pin</text>
+<text x="1214.6" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Net / connect</text>
+<line x1="1206.6" y1="176" x2="1206.6" y2="290" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1349.8" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Notes</text>
+<line x1="1341.8" y1="176" x2="1341.8" y2="290" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">UPDI (often shared RESET)</text>
+<text x="1214.6" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">UPDI_NODE</text>
+<text x="1349.8" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">12 V override pulse then UPDI</text>
+<line x1="1036" y1="229" x2="1554" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VCC / AVCC</text>
+<text x="1214.6" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VDD_TGT</text>
+<text x="1349.8" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">external 5 V or 3.3 V per part</text>
+<line x1="1036" y1="256" x2="1554" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<text x="1214.6" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<text x="1349.8" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">common ground</text>
+<line x1="1036" y1="283" x2="1554" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="610" y="255" width="138" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="618" y="271" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">HV_PULSE (12 V)</text>
+<line x1="770" y1="270" x2="790" y2="270" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<line x1="790" y1="270" x2="805" y2="270" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<polyline points="805,270 810.8333333333334,278 822.5,262 834.1666666666666,278 845.8333333333334,262 857.5,278 869.1666666666666,262 875,270" fill="none" stroke="#8a3b12" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="875" y1="270" x2="890" y2="270" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<text x="840" y="250" font-size="11.5" font-weight="normal" text-anchor="middle" fill="#8a3b12">R_HV 100 Ω</text>
+<line x1="890" y1="270" x2="960" y2="270" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<line x1="960" y1="260" x2="960" y2="520" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<line x1="760" y1="320" x2="760" y2="340" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<polyline points="760,340 769,345.8333333333333 751,357.5 769,369.1666666666667 751,380.8333333333333 769,392.5 751,404.1666666666667 760,410" fill="none" stroke="#8a3b12" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="760" y1="410" x2="760" y2="430" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<text x="776" y="373" font-size="11.5" font-weight="normal" text-anchor="start" fill="#8a3b12">4.7-10 kΩ pull-up</text>
+<text x="776" y="389" font-size="10.5" font-weight="normal" text-anchor="start" fill="#555555">1/4 W</text>
+<line x1="760" y1="430" x2="760" y2="520" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<rect x="700" y="295" width="74" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="708" y="311" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">VDD_TGT</text>
+<rect x="610" y="455" width="146" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="618" y="471" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">UPDI_DATA (Mega)</text>
+<line x1="770" y1="470" x2="790" y2="470" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<line x1="790" y1="470" x2="805" y2="470" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<polyline points="805,470 810.8333333333334,478 822.5,462 834.1666666666666,478 845.8333333333334,462 857.5,478 869.1666666666666,462 875,470" fill="none" stroke="#8a3b12" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="875" y1="470" x2="890" y2="470" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<text x="840" y="450" font-size="11.5" font-weight="normal" text-anchor="middle" fill="#8a3b12">R_DATA 1 kΩ</text>
+<line x1="890" y1="470" x2="960" y2="470" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<circle cx="960" cy="470" r="3.5" fill="#111111" stroke="#111111" stroke-width="1"/>
+<circle cx="800" cy="470" r="3.5" fill="#1d4e89" stroke="#1d4e89" stroke-width="1"/>
+<line x1="800" y1="470" x2="800" y2="590" stroke="#1d4e89" stroke-width="2" stroke-linecap="round"/>
+<text x="812" y="585" font-size="10.5" font-weight="normal" text-anchor="start" fill="#1d4e89">D_Z 5.1 V clamp (cathode to line, anode GND)</text>
+<line x1="800" y1="590" x2="960" y2="590" stroke="#1d4e89" stroke-width="1" stroke-linecap="round"/>
+<line x1="800" y1="600" x2="800" y2="618" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<line x1="784" y1="618" x2="816" y2="618" stroke="#111111" stroke-width="2.4" stroke-linecap="round"/>
+<line x1="790" y1="625" x2="810" y2="625" stroke="#111111" stroke-width="2.2" stroke-linecap="round"/>
+<line x1="796" y1="632" x2="804" y2="632" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<text x="822" y="626" font-size="11.5" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<rect x="760" y="505" width="90" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="768" y="521" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">UPDI_NODE</text>
+<rect x="610" y="640" width="380" height="156" rx="6" fill="#f5f5ff" stroke="#444488" stroke-width="2.0"/>
+<text x="622" y="663" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">3.3 V TARGET LEVEL SHIFT (user wiring)</text>
+<text x="622" y="684" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Mega 2560 I/O is 5 V only. For 3.3 V-class</text>
+<text x="622" y="703" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">UPDI parts use a TXS0108E (or equivalent</text>
+<text x="622" y="722" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">auto-direction/level-safe adapter) between</text>
+<text x="622" y="741" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Mega side and target; power it from target</text>
+<text x="622" y="760" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">3.3 V VDD and keep the HV pulse path rated.</text>
+<text x="622" y="779" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">This is wiring, not a 2560 protocol limit.</text>
+<rect x="610" y="760" width="380" height="104" rx="6" fill="#fff8ec" stroke="#8a5a00" stroke-width="2.0"/>
+<text x="622" y="781" font-size="14" font-weight="bold" text-anchor="start" fill="#7a4d00">EXTERNAL SUPPLY  +5 V / +3.3 V</text>
+<text x="622" y="799" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">External target VDD; POR must be released before the 12 V</text>
+<text x="622" y="813" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">pulse.</text>
+<circle cx="634" cy="849" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="646" y="854" font-size="11.2" font-weight="bold" text-anchor="start" fill="#111111">VDD / VCC</text>
+<circle cx="766" cy="849" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="778" y="854" font-size="11.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<rect x="40" y="815" width="1520" height="300" rx="6" fill="#fffdf5" stroke="#8a7a33" stroke-width="1.8"/>
+<text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
+<text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Software: SET_PARAM XPRG_PARAM_12V_UPDI_ACTIVATION (0x07)=1 arms a one-shot HV pulse for the next UPDI ENTER (0 clears, &gt;1 ILLEGAL_PARAM);</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">XPRG_PARAM_UPDI_HV_PULSE_US (0x1E, 2-byte BE, 100..1000 us, default 500).</text>
+<text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Microchip UPDI 12 V override: reset recommended, target VDD present and POR released before the pulse; pulse 100 us..1 ms, then tri-state; UPDI stays</text>
+<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">in reset until the line is driven low (normal BREAK/SYNCH flow follows).</text>
+<text x="58" y="943" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Shield: 12 V is routed by the stock 4053 only to ZIF logical pin 4 (XPROG_RESET) and checked against VPP_CSENSE. Adapter: pin 4 -&gt; R_HV 100 Ω -&gt;</text>
+<text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">target UPDI node; pin 3 -&gt; R_DATA 1 kΩ -&gt; node; 5.1 V clamp at pin 3; pull-up 4.7-10 kΩ to target VDD. Never apply 12 V directly to pin 3.</text>
+<text x="58" y="983" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Bare: reuse the all-MOSFET D39/D40 reset driver output (HVPP_Reset, R4=100 Ω). Firmware turns sink off, applies 12 V for the pulse, then leaves</text>
+<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">D39=D40=0 (high-Z); connect output -&gt; R_HV 100 Ω -&gt; UPDI node, D42 -&gt; R_DATA 1 kΩ -&gt; node, 5.1 V clamp at D42, pull-up 4.7-10 kΩ. Never connect 12 V</text>
+<text x="74" y="1019" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">to D42.</text>
+<text x="58" y="1041" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">3.3 V-class targets: Mega 2560 is 5 V-only; add a TXS0108E-like level-safe adapter (or BSS138/74LVC1T45 equivalent) powered from target VDD. This is</text>
+<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">external circuit/wiring, not a protocol limitation; verify clamp/level protection before power-on.</text>
+<text x="58" y="1081" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1081" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host-tested only (virtual-time pulse width, 4053 route, D39/D40 dead-time/high-Z, fault abort, one-shot flag); hardware bring-up pending. See</text>
+<text x="74" y="1099" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">docs/hardware/xprog_adapter.md and docs/hardware/bare_all_protocols_wiring.md.</text>
+<text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/updi_hv_wiring.svg</text>
+<text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
+</svg>

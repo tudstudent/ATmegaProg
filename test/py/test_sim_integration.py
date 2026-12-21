@@ -194,13 +194,22 @@ class GeneralCommandSimTests(unittest.TestCase):
                             expect_status=s.STATUS_CMD_FAILED)
             client.transact(s.CMD_XPROG_SETMODE, b"",
                             expect_status=s.STATUS_CMD_FAILED)
-            # UPDI SET_PARAM: two-byte FLPAGESIZE/NVMCMD_ADDRX accepted,
-            # 12 V UPDI activation rejected with ILLEGAL_PARAM (no HV path).
+            # UPDI SET_PARAM: two-byte FLPAGESIZE/NVMCMD_ADDRX accepted;
+            # 12 V UPDI activation is a 0/1 one-shot flag (HV pulse path);
+            # pulse width parameter 0x1E is 100..1000 us (2-byte BE).
             frame = client.transact(0x50, b"\x07\x06\x20\x00", expect_status=None)
             self.assertEqual(frame.body, bytes([0x50, 0x07, 0x00]))
             frame = client.transact(0x50, b"\x07\x05\x00\x40", expect_status=None)
             self.assertEqual(frame.body, bytes([0x50, 0x07, 0x00]))
             frame = client.transact(0x50, b"\x07\x07\x01", expect_status=None)
+            self.assertEqual(frame.body, bytes([0x50, 0x07, 0x00]))
+            frame = client.transact(0x50, b"\x07\x07\x00", expect_status=None)
+            self.assertEqual(frame.body, bytes([0x50, 0x07, 0x00]))
+            frame = client.transact(0x50, b"\x07\x07\x02", expect_status=None)
+            self.assertEqual(frame.body, bytes([0x50, 0x07, 0x04]))
+            frame = client.transact(0x50, b"\x07\x1e\x01\xf4", expect_status=None)
+            self.assertEqual(frame.body, bytes([0x50, 0x07, 0x00]))
+            frame = client.transact(0x50, b"\x07\x1e\x00\x63", expect_status=None)
             self.assertEqual(frame.body, bytes([0x50, 0x07, 0x04]))
             # Return to PDI mode for the gating check below.
             self.assertTrue(client.transact(s.CMD_XPROG_SETMODE, b"\x00").is_ok())

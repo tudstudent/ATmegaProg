@@ -38,6 +38,9 @@ void updiSendDoubleBreak();
 // Session init: STCS CTRLB=CCDETDIS, STCS CTRLA=IBDLY, LDCS STATUSA != 0;
 // on error/zero falls back to double BREAK + re-init once.
 uint8_t updiLinkInit(Session& s);
+// Release the HV-UPDI frontend path if a 12 V activation pulse was used this
+// session (called on LEAVE and failure cleanup; no pin activity otherwise).
+void updiReleaseHv(Session& s);
 
 // Raw 8E2 UART byte TX/RX on the single-wire DATA line (open-drain TX) at
 // Session::xprogUpdiBitUs.

@@ -28,6 +28,8 @@
 /* Session::xprogUpdiFlags bits */
 #define XPROG_UPDI_FLAG_ADDR24              0x01  // SIB NVM type != '0'
 #define XPROG_UPDI_FLAG_CHIP_ERASE_TO_ENTER 0x02  // one-shot unlock in ENTER
+#define XPROG_UPDI_FLAG_12V_ACTIVATION      0x04  // one-shot 12 V HV-UPDI pulse request
+#define XPROG_UPDI_FLAG_12V_USED            0x08  // HV pulse applied; release frontend on leave/cleanup
 
 struct Session {
   /* ---- STK500v2 parser state ---- */
@@ -71,6 +73,7 @@ struct Session {
   uint32_t xprogUpdiBootSize;     // default 0 (XPRG_PARAM_UPDI_BOOT_SIZE, 0x1B)
   uint32_t xprogUpdiFlashBase;    // default 0 (XPRG_PARAM_UPDI_FLASH_BASE, 0x1C)
   uint32_t xprogUpdiFlashSize;    // default 0 (XPRG_PARAM_UPDI_FLASH_SIZE, 0x1D)
+  uint16_t xprogUpdiHvPulseUs;    // default 500 (XPRG_PARAM_UPDI_HV_PULSE_US, 0x1E)
   bool    xprogPdiUsart;          // PDI fast path over ATmega2560 USART3 (XPROG vendor param 0xE0)
   uint8_t xprogPdiBitUs;          // PDI bit-bang half-bit delay us (0xE1, default 1)
   uint16_t xprogPdiUsartBaudKhz;  // PDI USART3 sync baud kHz (0xE2, default 2000)

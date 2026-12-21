@@ -45,7 +45,7 @@ Related hardware docs:
       3.3 V-only input without attenuation. Verify XMEGA PDI_CLK/PDI_DATA and
       UPDI DATA never exceed 3.3 V before connecting a 3.3 V target. UPDI
       needs an external DATA pull-up to target VDD; never apply 12 V to the
-      UPDI DATA pin (HV-UPDI activation requires an external 12 V pulse adapter; never apply 12 V directly to the UPDI DATA pin). debugWIRE needs
+      UPDI DATA pin (HV-UPDI activation uses the external 12 V pulse/protection adapter on shield ZIF pin 4 or bare D39/D40 reset-driver output through R_HV/R_DATA/clamp/pull-up; never apply 12 V directly to the UPDI DATA pin). For 3.3 V targets add a TXS0108E-like level-safe adapter powered from target VDD; this is wiring, not a 2560 protocol limit. debugWIRE needs
       an external 10–20 kΩ pull-up from target RESET/dW to target VDD, no
       RESET capacitor/external reset source, and external target VCC; never
       connect target VCC to a Mega pin. Use open-drain-compatible wiring for

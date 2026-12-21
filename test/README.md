@@ -7,7 +7,7 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **283** C++ tests in `host_tests_bare`, **277** in
+Current host results: **287** C++ tests in `host_tests_bare`, **281** in
 `host_tests_shield`, and **3** in the focused `host_tests_bare_vcc` build
 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), all 0 failed; **31** Python tests in
 `test/py` (including the golden vector suite and XPROG SETMODE simulator checks,
@@ -123,7 +123,8 @@ test/
 │   ├── test_updi_enter.cpp          UPDI pins/VCC safety/BREAK/double-BREAK/SIB/key/enter/leave, locked/unlock, timeouts/errors
 │   ├── test_updi_mem.cpp            UPDI DATA/SIB reads, flash/EEPROM/userrow/fuse/lock writes, page-size/bounds, PHY errors, >256-byte pages
 │   ├── test_updi_erase.cpp          UPDI NVMCTRL v0/v2/v3/v4/v5/v6 command matrix + erase types/page-size validation/unset-geometry CRC
-│   ├── test_updi_geometry_crc.cpp   UPDI section geometry params (0x18..0x1D), emulated CRC-16/CCITT-FALSE correctness/validation/errors, APP/BOOT section erase emulation/validation/error stop
+│   ├── test_updi_geometry_crc.cpp
+│   ├── test_updi_hv.cpp              UPDI 12V HV activation one-shot/pulse width, shield 4053/D9+fault and bare D39/D40 pulse, high-Z release   UPDI section geometry params (0x18..0x1D), emulated CRC-16/CCITT-FALSE correctness/validation/errors, APP/BOOT section erase emulation/validation/error stop
 │   ├── jtag_test_utils.h            JTAG/XPROG request builders, variant/page-size/ENTER helpers, READ_MEM payload helper
 │   ├── fake_jtag_tap.h              bit-level IEEE 1149.1 TAP, FakeJtagChain multi-device series model (TDO-to-TDI
 │   │                                order, bypass offsets) and classic AVR JTAG target (IDCODE, PROG_ENABLE 0xA370,
@@ -546,6 +547,14 @@ updated general/device/package/session tests and Python sim tests):**
   byte-level USART TPI responder, XPROG DATA/CLK pins left inputs, timeout
   cleanup and RX framing/parity/overrun error mapping to FAILED; runs on both
   frontends.
+* UPDI 12 V HV activation (`test_updi_hv.cpp`): `12V_UPDI_ACTIVATION (0x07)`
+  accepts 0/1 (one-shot armed/cleared; >1 ILLEGAL_PARAM; malformed FAILED) and
+  `UPDI_HV_PULSE_US (0x1E)` 2-byte BE 100..1000 us (default 500; out-of-range
+  ILLEGAL_PARAM, no pin activity). Armed ENTER checks shield 4053 select route
+  to ZIF pin 4 + D9 active-low pulse width + VPP_CSENSE fault abort/cleanup,
+  bare D40 sink-off/dead-time/D39 pulse/high-Z release/no DOM overlap, normal
+  UPDI BREAK/link/SIB/key flow after the pulse, one-shot consumption on the
+  next ENTER, LEAVE HV release and no target VCC drive.
 * PDI hardware-USART fast path (`test_pdi_usart.cpp`): vendor XPROG SET_PARAM
   `PDI_USART (0xE0)` accepts 0 (default bit-bang) / 1 (USART3 sync 8E2
   master on D14/D15 + XCK3 TQFP pin 65) and rejects other values/lengths;
@@ -1000,8 +1009,8 @@ combined baseline update documented in `tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 60,856 B (limit 63,898; baseline 60,856) | 2,239 B (limit 2,350; baseline 2,239) |
-| `bare_atmega64a` | 41,726 B (limit 43,812; baseline 41,726) | 978 B (limit 1,026; baseline 978) |
+| `shield` | 61,436 B (limit 63,898; baseline 60,856) | 2,241 B (limit 2,350; baseline 2,239) |
+| `bare_atmega64a` | 42,214 B (limit 43,812; baseline 41,726) | 980 B (limit 1,026; baseline 978) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

@@ -70,7 +70,7 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **283 tests, 0 failed**; shield **277 tests, 0
+- **C++ host tests:** bare **287 tests, 0 failed**; shield **281 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`); plus **3 tests, 0 failed**
   in the focused `host_tests_bare_vcc` binary compiled with
   `-DATMEGAPROG_BARE_VCC_SWITCH=1` (optional D3/PE5 VCC load switch and
@@ -95,9 +95,9 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **60,856 B flash / 2,239 B RAM**
-  (baseline 60,856 / 2,239, limit 63,898 / 2,350); bare **41,726 B flash /
-  978 B RAM** (baseline 41,726 / 978, limit 43,812 / 1,026). The combined
+- **Firmware size/symbol gate:** shield **61,436 B flash / 2,241 B RAM**
+  (baseline 60,856 / 2,239, limit 63,898 / 2,350); bare **42,214 B flash /
+  980 B RAM** (baseline 41,726 / 978, limit 43,812 / 1,026). The combined
   integration tree includes the STK500v2 general-command/entry-timing code,
   debugWIRE >64 KiB/partial-page support, optional TPI USART3 fast path and
   UPDI CRC/section-erase emulation; the final combined baseline update is
@@ -255,6 +255,14 @@ erase/write/program commands exist in the tool).
   direction switch, timeout cleanup on RX drop and hardware RX
   framing/parity/overrun error mapping to `XPRG_ERR_FAILED`; runs on both
   frontends.
+- **UPDI HV (`test_updi_hv.cpp`, both frontends):** `XPRG_PARAM_12V_UPDI_ACTIVATION`
+  one-shot flag and `XPRG_PARAM_UPDI_HV_PULSE_US` (0x1E, 100..1000 us, default
+  500) validation/no-activity; armed ENTER pulse on shield (SELA/SELB/SELC route
+  to logical pin 4, D9 active-low 12 V pulse width, VPP_CSENSE fault abort) and
+  bare (D40 sink off, 2 us dead time, D39 12 V pulse, high-Z release, no
+  overlap), normal UPDI BREAK/link/SIB/key flow after the pulse, one-shot
+  consumption on a second ENTER, LEAVE HV release (shield 12 V off; bare
+  D39/D40 off/high-Z) and no target VCC drive.
 - **UPDI (`test_updi_xprog/enter/mem/erase/geometry_crc.cpp`, both frontends):**
   `test_updi_xprog.cpp` covers `hasUpdi`, SETMODE UPDI acceptance/unknown
   rejection (JTAG is covered by the JTAG suites), UPDI SET_PARAM storage/
@@ -499,7 +507,9 @@ frontends:
   ATmega2560 synchronous-master ceiling at 16 MHz; TPI: `TPI_USART` 0xE5,
   `TPI_USART_BAUD_KHZ` 0xE6, 50..2000 kHz default 1 MHz, 2 MHz TPI target
   limit). Their real-chip timing/level-shifter behavior remains part of
-  manual hardware bring-up, like the bit-bang paths.
+  manual hardware bring-up, like the bit-bang paths. 12 V HV-UPDI pulse timing, the
+external R_HV/R_DATA/clamp/pull-up adapter and 3.3 V TXS0108E-style level
+shifting are host-tested only and remain bench-validation items.
 - Real hardware electrical timing, HV current limits, XMEGA/UPDI/JTAG/debugWIRE
   level-shifter behavior and avrdude/Python end-to-end programming are manual
   hardware checklist items, not host tests. Stock avrdude 8.3 cannot use XPROG

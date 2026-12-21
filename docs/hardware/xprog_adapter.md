@@ -68,12 +68,17 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
   the target UPDI pin to XPROG DATA only (shield pin 3 / bare D42), add an
   external pull-up (for example 4.7 kΩ to target VDD; the Mega uses open-drain
   signalling: drive low for 0 and release for 1), and use a level-safe adapter
-  for 3.3 V targets because Mega 2560 I/O is 5 V. **No 12 V HV-UPDI pulse is
-  generated**: `XPRG_PARAM_12V_UPDI_ACTIVATION=1` is rejected with
-  `XPRG_ERR_ILLEGAL_PARAM`; never apply 12 V to the DATA pin. Locked UPDI
-  parts are unlocked by the software chip-erase key (`CHIP_ERASE_TO_ENTER`),
-  which erases the device; fuse-disabled UPDI needs a separate HV-UPDI
-  programmer.
+  for 3.3 V targets because Mega 2560 I/O is 5 V only. A TXS0108E (or
+  equivalent auto-direction level translator, or BSS138 pass-MOSFET array)
+  powered from the target 3.3 V rail is a suitable user-supplied wiring
+  solution; 3.3 V parts are not a protocol limitation, just a level-shifting
+  adapter requirement. `XPRG_PARAM_12V_UPDI_ACTIVATION=1` arms the firmware
+  12 V HV-UPDI pulse for the next ENTER; the pulse uses the external
+  HV-UPDI protection adapter described below (shield 4053 route to ZIF pin 4
+  or bare D39/D40 reset-driver output), never the DATA pin directly. Locked
+  UPDI parts are unlocked by the software chip-erase key
+  (`CHIP_ERASE_TO_ENTER`), which erases the device; fuse-disabled UPDI parts
+  (RSTPINCFG/reset override) use the 12 V HV-UPDI pulse path.
 * **Bare frontend:** logical VCC (19) and GND (20) are no-op placeholders, so
   external target VCC must be present before TPI/PDI/UPDI `ENTER` and GND is
   hardwired. TPI direct wiring accepts external 5 V; PDI **requires** a
@@ -280,7 +285,8 @@ as PDI, so the USART setup is the same 8E2 synchronous master (UCPOL=1). The
   half-bit guard after stop 2. CLK/RESET/VCC are inputs for UPDI; VCC is never
   driven.
 * **ENTER/LEAVE:** ENTER drives GND low, keeps VCC/CLK/RESET input, releases
-  DATA high, sends BREAK, runs link init (`STCS CTRLB <- 0x08`,
+  DATA high; if `12V_UPDI_ACTIVATION` was armed it pulses the external HV path
+  for `UPDI_HV_PULSE_US` (see below), waits 1 ms, then sends BREAK, runs link init (`STCS CTRLB <- 0x08`,
   `STCS CTRLA <- 0x80`, `LDCS STATUSA != 0`, with double-BREAK fallback),
   reads the 32-byte SIB to select NVMCTRL v0/v2/v3/v4/v5/v6 (and 16/24-bit
   datalink), checks `ASI_SYS_STATUS.LOCKSTATUS`, optionally unlocks a locked
@@ -295,8 +301,9 @@ as PDI, so the USART setup is the same 8E2 synchronous master (UCPOL=1). The
   geometry parameters `UPDI_APP_BASE`/`UPDI_APP_SIZE` (0x18/0x19),
   `UPDI_BOOT_BASE`/`UPDI_BOOT_SIZE` (0x1A/0x1B),
   `UPDI_FLASH_BASE`/`UPDI_FLASH_SIZE` (0x1C/0x1D) (4-byte BE, body length 7,
-  default 0 = unset, stored verbatim and validated at use), and rejects
-  `12V_UPDI_ACTIVATION=1` with `XPRG_ERR_ILLEGAL_PARAM`; `READ_MEM` handles
+  default 0 = unset, stored verbatim and validated at use),
+  `12V_UPDI_ACTIVATION` (0x07, 0/1 one-shot HV pulse flag) and
+  `UPDI_HV_PULSE_US` (0x1E, 2-byte BE, 100..1000 us, default 500); `READ_MEM` handles
   `DATA` and `SIB`; `WRITE_MEM` handles `DATA`, flash `APPL`/`BOOT`, `EEPROM`,
   `FUSE`, `LOCKBITS` and `USERSIG`; `ERASE` handles chip, flash pages, EEPROM,
   EEPROM pages, user row and firmware-emulated `APP`/`BOOT` section erase
@@ -319,6 +326,105 @@ as PDI, so the USART setup is the same 8E2 synchronous master (UCPOL=1). The
   STK500v2/XPROG client. Use the host simulator/tests and
   [`../protocol-reference.md`](../protocol-reference.md) for the exact frame
   sequence.
+
+## 12 V HV-UPDI activation (external pulse/protection adapter required)
+
+Microchip's UPDI 12 V override (e.g. tinyAVR 1-series DS section 34.3.2.2)
+enables UPDI on a RESET/UPDI pin whose reset/GPIO function would otherwise
+prevent UPDI, by applying a 12 V pulse to that pin. Primary-source sequence and
+limits:
+
+- Target VDD must be present and the Power-on Reset (POR) must be released
+  before the 12 V pulse is applied. Resetting the device before the sequence
+  is recommended. The firmware cannot sense target POR on the UPDI line; wait
+  for target power-up/POR release before issuing `ENTER_PROGMODE`.
+- Recommended pulse duration is **100 us to 1 ms**, then tri-state the line.
+  `XPRG_PARAM_UPDI_HV_PULSE_US` (0x1E, 2-byte BE, 100..1000, default 500 us)
+  selects it.
+- The rising edge resets UPDI; after tri-stating, UPDI remains in reset until
+  the debugger drives the RESET/UPDI line low. That releases UPDI reset and
+  starts the normal enable sequence (line low/TUPDI release, then SYNCH).
+- When enabled by 12 V, only a POR restores the default RESET pin setting;
+  `UPDIDIS` in CTRLB resets UPDI but leaves the pin in UPDI configuration.
+
+Firmware protocol:
+
+1. `SET_PARAM 12V_UPDI_ACTIVATION (0x07) = 1` arms a **one-shot** pulse flag
+   (`0` clears it, other values `XPRG_ERR_ILLEGAL_PARAM`; wrong length
+   `XPRG_ERR_FAILED`).
+2. `ENTER_PROGMODE` consumes the flag, pulses the frontend HV path for
+   `UPDI_HV_PULSE_US`, checks the shield `VPP_CSENSE` fault input, releases the
+   pulse path to high-Z/12 V off and waits 1 ms before the normal UPDI BREAK /
+   link initialization / SIB / NVMProg flow. A shield fault aborts with
+   `XPRG_ERR_FAILED` and leaves UPDI pins safe with no UPDI frames sent.
+3. `LEAVE_PROGMODE` and failure cleanup release the HV path and clear the
+   one-shot/USED flags. A second ENTER without re-arming performs no pulse.
+
+### Shield wiring (ZIF pin 4 4053 route + adapter)
+
+The stock shield's 4053/12 V switch cannot route HV to ZIF pin 3 (UPDI DATA);
+it supports logical pins 1, 4, 9, 10, 31 and 41. ZIF **pin 4** is the XPROG
+RESET logical pin (`XPROG_PIN_RESET`, PF4), so the firmware routes the 12 V
+pulse there via `HV_apply(4)` and uses `VPP_CSENSE` (D2) for fault abort.
+Keep UPDI DATA on ZIF pin 3. Build the external HV-UPDI protection adapter:
+
+```
+shield ZIF pin 4 (HV_PULSE) --[ R_HV 100 ohm ]--+-- target UPDI/RESET pin
+shield ZIF pin 3 (UPDI_DATA) --[ R_DATA 1 kohm ]-+-- (same node)
+                                               |
+                              D_Z 5.1 V clamp  |  (cathode to line, anode GND)
+                              R_PU 4.7-10 kohm |  to target VDD
+```
+
+- With R_HV = 100 ohm, R_DATA = 1 kohm and a 5.1 V clamp at the pin-3 side,
+  the target node sits near 11.4 V during the 12 V pulse while the Mega
+  pin-3 side is clamped to about 5.1 V. Never connect 12 V directly to pin 3
+  or to the Mega DATA pin.
+- Connect the 4.7-10 kohm pull-up from the target UPDI line to target VDD
+  (5 V for 5 V parts; for 3.3 V-class parts use a level-safe adapter and a
+  clamp appropriate to the target). Keep leads short and decouple target VDD.
+- Shield logical VCC pin 1 stays high-Z/input for UPDI (external target VDD
+  required). Select the target's UPDI pin wiring on the adapter; the normal
+  UPDI schematic (`updi_wiring.svg`) covers non-HV sessions. The HV-UPDI
+  schematic is `updi_hv_wiring.svg`/`.png`/`.pdf`.
+
+### Bare wiring (shared D39/D40 reset driver)
+
+Bare reuses the existing all-MOSFET `HVPP_Reset` driver output (D39 = 12 V
+high-side enable, D40 = reset-low sink enable; see
+[`bare_reset_driver.md`](bare_reset_driver.md)). During the HV-UPDI pulse the
+firmware sets D40 = 0 (sink off), waits 2 us, sets D39 = 1 (12 V on) for the
+pulse width, then D39 = 0 and leaves D40 = 0 so both Q1 and Q3 are off and
+the driver output is high-Z (pulled to target VDD by R5/external pull-up).
+After LEAVE/cleanup both D39 and D40 remain off (high-Z). Connect:
+
+```
+D39/D40 reset-driver output (HVPP_Reset) --[ R_HV 100 ohm ]--+-- target UPDI/RESET
+D42 (XPROG DATA)                         --[ R_DATA 1 kohm ]--+-- (same node)
+                                                              |
+                                             D_Z 5.1 V clamp  |  (at D42 side)
+                                             R_PU 4.7-10 kohm |  to target VDD
+```
+
+The reset driver already has R4 = 100 ohm in series with the 12 V switch;
+adding the external R_HV 100 ohm makes the total HV series resistance about
+200 ohm, still giving a target-node pulse near 11.5 V with the 1 kohm/clamp
+branch. D42 is clamped to ~5.1 V from the 12 V pulse; never connect 12 V
+directly to D42. Bare target VDD remains external (5 V or 3.3 V per part) and
+common ground is required. Target VCC is never driven by the Mega.
+
+### 3.3 V targets ? level shifting is user wiring, not a limitation
+
+The ATmega2560 is a 5 V device and its GPIO cannot directly drive 3.3 V-only
+inputs. That is a board-level wiring constraint, not a protocol limitation:
+use a **TXS0108E** (auto-direction level translator) or equivalent level-safe
+adapter powered from the target 3.3 V rail, or a BSS138/74LVC1T45-based
+open-drain-compatible circuit, between the Mega UPDI DATA/clamp side and the
+target UPDI pin. Ensure the 12 V pulse branch is still designed for the
+target's 12 V-override input and that the clamp/translator protects every
+Mega and target pin. The same wiring principle applies to PDI/JTAG/TPI on 3.3 V
+devices. Hardware testing of the HV pulse and level-shifter wiring is still
+pending.
 
 ## debugWIRE direct-wire pin and wiring
 

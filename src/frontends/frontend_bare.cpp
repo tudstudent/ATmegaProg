@@ -119,6 +119,33 @@ bool frontendHvFault() {
   return false;
 }
 
+bool frontendUpdiHvPulse(uint16_t pulseUs) {
+  // Reuse the shared all-MOSFET D39/D40 reset driver output as the 12 V
+  // HV-UPDI pulse source. Sink off first, 2 us dead time, high-side on for
+  // pulseUs, then 12 V off and leave both MOSFETs off so the driver output
+  // is high-Z (pulled to target VDD by R5/external pull-up).
+  const uint8_t d39 = (uint8_t)(1u << BARE_BIT_PG2);
+  const uint8_t d40 = (uint8_t)(1u << BARE_BIT_PG1);
+  halDdrSet(HAL_PORTG, halDdrGet(HAL_PORTG) | d39 | d40);
+  halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) & ~d39);  // 12 V off
+  halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) & ~d40);  // sink off
+  halDelayUs(2);
+  halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) | d39);   // 12 V on
+  halDelayUs(pulseUs);
+  halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) & ~d39);  // 12 V off
+  halDelayUs(2);
+  // D40 remains off -> both Q1 and Q3 off -> driver output high-Z.
+  return true;
+}
+
+void frontendUpdiHvRelease() {
+  const uint8_t d39 = (uint8_t)(1u << BARE_BIT_PG2);
+  const uint8_t d40 = (uint8_t)(1u << BARE_BIT_PG1);
+  halDdrSet(HAL_PORTG, halDdrGet(HAL_PORTG) | d39 | d40);
+  halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) & ~(d39 | d40));
+  halDelayUs(2);
+}
+
 void frontendDisconnect() {
   // Keep 12 V off and RESET held low while external target VDD remains present.
   halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) & ~(1 << BARE_BIT_PG2));

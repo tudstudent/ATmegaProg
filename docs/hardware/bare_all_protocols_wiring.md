@@ -472,7 +472,7 @@ pending.**
 
 | XPROG header signal | Mega pin | Target UPDI pin | Notes |
 |---|---|---|---|
-| DATA | D42 | UPDI (often shared with RESET) | Single-wire open-drain UPDI; add an external pull-up (e.g. 4.7 k?) to target VDD |
+| DATA | D42 | UPDI (often shared with RESET) | Single-wire open-drain UPDI; add an external pull-up (e.g. 4.7 kOhm) to target VDD; 5.1 V clamp + 1 kOhm series resistor when HV-UPDI is wired |
 | GND | GND | Target GND | Common ground |
 | VCC | External target VDD supply | Target VCC/AVCC | **Never Mega-driven**; 5 V or 3.3 V per part |
 | CLK, RESET | D41, D43 | Not connected | Firmware sets them to inputs for UPDI |
@@ -483,15 +483,30 @@ pending.**
 - UPDI framing defaults to ~100 kbaud (10 us bit time, 8E2), selectable
   4..100 us with `XPRG_PARAM_UPDI_BIT_US` (0xE3); the initial BREAK scales as
   16 bit times, while double-BREAK recovery stays fixed at 40 ms/100 ms.
-- **3.3 V-class UPDI parts:** Mega 2560 I/O is 5 V, so use a level-safe
-  bidirectional adapter (for example a BSS138-style pass-MOSFET shifter with
-  pull-ups to the target 3.3 V rail, or an equivalent open-drain-compatible
-  shifter). Use an external 3.3 V target supply; never connect target VCC to
-  a Mega pin or to the 5 V shield VCC pin.
-- **12 V HV-UPDI activation (external adapter):** the standard wiring has no 12 V switch on D42; `XPRG_PARAM_12V_UPDI_ACTIVATION=1` is rejected with `XPRG_ERR_ILLEGAL_PARAM` and the firmware never drives 12 V on DATA. Never connect the +12 V reset rail or a 12 V supply directly to D42; a fuse-disabled UPDI part needs an external HV-UPDI adapter/programmer. A locked UPDI device can be
+- **3.3 V-class UPDI parts:** Mega 2560 I/O is 5 V only, so use a
+  level-safe adapter (for example a TXS0108E auto-direction level translator
+  or a BSS138-style pass-MOSFET shifter with pull-ups to the target 3.3 V
+  rail). Use an external 3.3 V target supply; never connect target VCC to
+  a Mega pin or to the 5 V shield VCC pin. This level-shifting wiring is a
+  board requirement, not a protocol limitation.
+- **12 V HV-UPDI activation (external protection adapter; reuses D39/D40 reset driver):**
+  `XPRG_PARAM_12V_UPDI_ACTIVATION (0x07) = 1` arms a one-shot 12 V pulse for
+  the next UPDI `ENTER` (0 clears, >1 `XPRG_ERR_ILLEGAL_PARAM`);
+  `XPRG_PARAM_UPDI_HV_PULSE_US (0x1E)` selects 100..1000 us (2-byte BE,
+  default 500). Firmware drives the shared all-MOSFET reset-driver output:
+  D40 sink off, 2 us dead time, D39 high-side on for the pulse width, then
+  D39 off and D40 stays off (both MOSFETs off -> output high-Z). External
+  adapter required: reset-driver output (`HVPP_Reset`) -> **R_HV 100 ohm** ->
+  target UPDI/RESET node; **D42** -> **R_DATA 1 kohm** -> same node;
+  **5.1 V clamp** (Zener, cathode to D42 side, anode GND); **4.7-10 kohm
+  pull-up** from target UPDI node to target VDD. Never connect 12 V
+  directly to D42. Target VDD must be present and POR released before ENTER;
+  after the pulse tri-states, the normal UPDI BREAK/SYNCH flow follows. See
+  [`xprog_adapter.md`](xprog_adapter.md) and
+  `schematics/updi_hv_wiring.svg`. A locked UPDI device can still be
   unlocked in software by setting `CHIP_ERASE_TO_ENTER=1` before `ENTER`
   (uses the `NVMErase` key and erases the chip, clearing the lock); a part
-  whose UPDI fuse has been disabled needs a separate HV-UPDI programmer.
+  whose UPDI fuse has been disabled uses the 12 V HV-UPDI path above.
 - **Read-only validation path:** stock avrdude 8.3 cannot select XPROG over
   this firmware's serial `STK500_2` identity (same limitation as TPI/PDI), and
   `tools/xprog_pdi_smoke.py` is PDI-only. There is no dedicated read-only UPDI
