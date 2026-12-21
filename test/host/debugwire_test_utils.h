@@ -70,7 +70,7 @@ inline void setModeDebugWire(Session& s, uint8_t seq = 0x10) {
 }
 
 inline void configureDw(Session& s, uint8_t& seq, uint16_t flashPage = 128,
-                        uint16_t spmPc = 0x3F00) {
+                        uint16_t spmPc = 0x3F00, uint8_t rampzAddr = 0) {
   std::vector<uint8_t> out =
       testutil::send(s, seq++, param16Body(XPRG_PARAM_FLPAGESIZE, flashPage));
   xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
@@ -89,6 +89,12 @@ inline void configureDw(Session& s, uint8_t& seq, uint16_t flashPage = 128,
   out = testutil::send(s, seq++, param16Body(XPRG_PARAM_DW_SPM_PC, spmPc));
   xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
                          XPRG_ERR_OK);
+  if (rampzAddr != 0) {
+    out = testutil::send(
+        s, seq++, param8Body(XPRG_PARAM_DW_RAMPZ_ADDR, rampzAddr));
+    xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_SET_PARAM,
+                           XPRG_ERR_OK);
+  }
 }
 
 inline void enterDebugWire(Session& s, FakeDebugWireTarget& target,

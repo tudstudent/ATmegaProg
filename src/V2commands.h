@@ -172,7 +172,8 @@
 #define XPRG_PARAM_DW_DWDR_ADDR             0x10  // 1 byte I/O address of DWDR
 #define XPRG_PARAM_DW_SPMCSR_ADDR           0x11  // 1 byte I/O address of SPMCSR
 #define XPRG_PARAM_DW_EEPROM_REGS           0x12  // 4 bytes I/O: EEARH,EEARL,EECR,EEDR
-#define XPRG_PARAM_DW_SPM_PC                0x13  // 2 bytes big-endian word PC for SPM
+#define XPRG_PARAM_DW_SPM_PC                0x13  // 2 bytes big-endian word PC for SPM (0..0xFFFF)
+#define XPRG_PARAM_DW_RAMPZ_ADDR            0x14  // 1 byte I/O address of RAMPZ (1..0x3F; 0=disabled, default)
 #define XPRG_PARAM_DW_SPM_DELAY_MS          0x15  // 1 byte: post-SPM delay in ms (0..50, default 5)
 #define XPRG_PARAM_DW_EEPROM_DELAY_MS       0x16  // 1 byte: debugWIRE EEPROM byte delay in ms (0..50, default 5)
 // UPDI section geometry (vendor; host supplies because the UPDI engine has no

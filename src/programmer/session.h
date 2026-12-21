@@ -89,6 +89,7 @@ struct Session {
   uint8_t dwDwdrAddr;             // DWDR I/O address (XPRG_PARAM_DW_DWDR_ADDR)
   uint8_t dwSpmcsrAddr;           // SPMCSR I/O address (XPRG_PARAM_DW_SPMCSR_ADDR)
   uint8_t dwEepRegs[4];           // EEARH, EEARL, EECR, EEDR I/O addresses
+  uint8_t dwRampzAddr;            // RAMPZ I/O address (0x14; 0=disabled, default)
   uint16_t dwSpmPc;               // word PC in boot/NRWW section for SPM
   uint8_t dwSpmDelayMs;           // post-SPM delay ms (0x15, default 5)
   uint8_t dwEepromDelayMs;        // EEPROM byte-write delay ms (0x16, default 5)

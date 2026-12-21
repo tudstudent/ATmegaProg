@@ -205,11 +205,18 @@ uint8_t handleXprogSetParam(Session& s) {
       for (uint8_t i = 0; i < 4; i++) s.dwEepRegs[i] = s.msgBuffer[3 + i];
       return XPRG_ERR_OK;
     }
+    case XPRG_PARAM_DW_RAMPZ_ADDR: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 0x3F) return XPRG_ERR_ILLEGAL_PARAM;
+      s.dwRampzAddr = value;
+      return XPRG_ERR_OK;
+    }
     case XPRG_PARAM_DW_SPM_PC: {
       if (s.msgLength != 5) return XPRG_ERR_FAILED;
-      const uint16_t value = readBe16(&s.msgBuffer[3]);
-      if (value > 0x7FFF) return XPRG_ERR_ILLEGAL_PARAM;
-      s.dwSpmPc = value;
+      // debugWIRE D0 is a full 16-bit word PC (0..0xFFFF); flash page
+      // programming still rejects 0 as an unconfigured SPM PC.
+      s.dwSpmPc = readBe16(&s.msgBuffer[3]);
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_DW_SPM_DELAY_MS: {

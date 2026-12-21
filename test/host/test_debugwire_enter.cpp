@@ -124,7 +124,7 @@ TEST_CASE(debugwire_capability_mode_and_params) {
   expectXprog(out, 0x23, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
   CHECK_EQ((int)s.dwSpmPc, 0x3F00);
 
-  // Illegal I/O addresses / SPM PC are rejected without mutating state.
+  // Illegal I/O addresses are rejected without mutating state.
   out = testutil::send(s, 0x24, param8Body(XPRG_PARAM_DW_DWDR_ADDR, 0x40));
   expectXprog(out, 0x24, XPRG_CMD_SET_PARAM, XPRG_ERR_ILLEGAL_PARAM);
   CHECK_EQ((int)s.dwDwdrAddr, 0x31);
@@ -136,8 +136,19 @@ TEST_CASE(debugwire_capability_mode_and_params) {
                                   0x1F, 0x20));
   expectXprog(out, 0x26, XPRG_CMD_SET_PARAM, XPRG_ERR_ILLEGAL_PARAM);
   CHECK_EQ((int)s.dwEepRegs[1], 0x21);
+  // debugWIRE D0 carries a full 16-bit word PC (0..0xFFFF); 0 is stored but
+  // remains an unconfigured SPM PC for flash page programming.
   out = testutil::send(s, 0x27, param16Body(XPRG_PARAM_DW_SPM_PC, 0x8000));
-  expectXprog(out, 0x27, XPRG_CMD_SET_PARAM, XPRG_ERR_ILLEGAL_PARAM);
+  expectXprog(out, 0x27, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  CHECK_EQ((int)s.dwSpmPc, 0x8000);
+  out = testutil::send(s, 0x28, param16Body(XPRG_PARAM_DW_SPM_PC, 0xFFFF));
+  expectXprog(out, 0x28, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  CHECK_EQ((int)s.dwSpmPc, 0xFFFF);
+  out = testutil::send(s, 0x29, param16Body(XPRG_PARAM_DW_SPM_PC, 0x0000));
+  expectXprog(out, 0x29, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
+  CHECK_EQ((int)s.dwSpmPc, 0x0000);
+  out = testutil::send(s, 0x2A, param16Body(XPRG_PARAM_DW_SPM_PC, 0x3F00));
+  expectXprog(out, 0x2A, XPRG_CMD_SET_PARAM, XPRG_ERR_OK);
   CHECK_EQ((int)s.dwSpmPc, 0x3F00);
 
   const std::vector<std::vector<uint8_t> > badParams = {

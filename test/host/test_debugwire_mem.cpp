@@ -182,15 +182,16 @@ TEST_CASE(debugwire_flash_page_and_readback) {
   out = testutil::send(s, 0x34, readBody(XPRG_MEM_TYPE_BOOT, 0x0080, 16));
   expectXprog(out, 0x34, XPRG_CMD_READ_MEM, XPRG_ERR_OK, page2);
 
-  // Alignment/page-size/length/range validation with no wire activity.
+  // Page-size/cross-page/range validation with no wire activity. (Partial
+  // in-page writes are valid read-modify-write; see
+  // test_debugwire_partial_page.cpp. >64 KiB needs DW_RAMPZ_ADDR; see
+  // test_debugwire_over64k.cpp.)
   const std::vector<std::vector<uint8_t> > bad = {
-      writeBody(XPRG_MEM_TYPE_APPL, 0, 0x0041, page),       // unaligned
-      writeBody(XPRG_MEM_TYPE_APPL, 0, 0x0040, byteSeq(0, 8)),
-      writeBody(XPRG_MEM_TYPE_APPL, 0, 0x0040, byteSeq(0, 14)),
-      writeBody(XPRG_MEM_TYPE_APPL, 0, 0x10000, page),      // beyond 64K
-      writeBody(XPRG_MEM_TYPE_APPL, 0, 0xFFF8, page),       // crosses 64K
-      readBody(XPRG_MEM_TYPE_APPL, 0xFFFF, 2),
-      readBody(XPRG_MEM_TYPE_APPL, 0x10000, 1),
+      writeBody(XPRG_MEM_TYPE_APPL, 0, 0x0041, page),       // crosses page
+      writeBody(XPRG_MEM_TYPE_APPL, 0, 0x10000, page),      // >64K, no RAMPZ
+      writeBody(XPRG_MEM_TYPE_APPL, 0, 0xFFF8, page),       // crosses page
+      readBody(XPRG_MEM_TYPE_APPL, 0xFFFF, 2),              // >64K, no RAMPZ
+      readBody(XPRG_MEM_TYPE_APPL, 0x10000, 1),             // >64K, no RAMPZ
   };
   uint8_t seq = 0x40;
   for (const std::vector<uint8_t>& body : bad) {
