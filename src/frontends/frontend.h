@@ -69,6 +69,20 @@ void frontendDisconnect();
 // No-op when the frontend has no such switch.
 void frontendVccSwitch(bool on);
 
+/*
+  AVR068/STK500 programmable oscillator (PARAM_OSC_PSCALE 0x96 /
+  PARAM_OSC_CMATCH 0x97). pscale is masked & 0x07; effective 0 stops and
+  releases the clock-out pin, nonzero enables/updates the square wave on the
+  frontend clock-out pin (D13/PB7: shield logical ZIF47, bare logical 47) for
+  user wiring to the target XTAL1/CLKI. With fsys = 16 MHz:
+      f_out = F_CPU / (effective_prescaler * (cmatch + 1) * 2)
+  The clock stays off at boot until a host SET or the shield UI manual
+  xtalSetup() toggle. PB7 uses the Timer1 OC1C hardware toggle on both
+  frontends; arbitrary shield ZIF pins requested through xtalSetup() use the
+  Timer2 CTC ISR fallback.
+*/
+void frontendClockOutSet(uint8_t pscale, uint8_t cmatch);
+
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 #include "frontend_shield.h"
 #elif ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560

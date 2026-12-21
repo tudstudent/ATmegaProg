@@ -108,6 +108,15 @@ class GeneralCommandSimTests(unittest.TestCase):
             ok = client.set_parameter(s.PARAM_VTARGET, 45)
             self.assertTrue(ok.is_ok())
             self.assertEqual(client.get_parameter(s.PARAM_VTARGET), 45)
+            # Oscillator params are stored/read back raw and control clock-out.
+            self.assertTrue(client.set_parameter(s.PARAM_OSC_PSCALE, 3).is_ok())
+            self.assertEqual(client.get_parameter(s.PARAM_OSC_PSCALE), 3)
+            self.assertTrue(client.set_parameter(s.PARAM_OSC_CMATCH, 200).is_ok())
+            self.assertEqual(client.get_parameter(s.PARAM_OSC_CMATCH), 200)
+            self.assertTrue(client.set_parameter(s.PARAM_OSC_PSCALE, 0x0B).is_ok())
+            self.assertEqual(client.get_parameter(s.PARAM_OSC_PSCALE), 11)
+            self.assertTrue(client.set_parameter(s.PARAM_OSC_PSCALE, 0).is_ok())
+            self.assertEqual(client.get_parameter(s.PARAM_OSC_PSCALE), 0)
             # Unknown GET/SET parameters -> STATUS_CMD_FAILED (0xC0).
             client.transact(s.CMD_GET_PARAMETER, bytes([0x77]),
                             expect_status=s.STATUS_CMD_FAILED)

@@ -66,6 +66,8 @@ struct State {
   bool clockActive = false;
   uint8_t clockPort = 0;
   uint8_t clockMask = 0;
+  uint8_t clockPscale = 0;
+  uint8_t clockCmatch = 0;
   int clockStartCnt = 0;
   int clockStopCnt = 0;
 
@@ -270,6 +272,8 @@ int tpiUsartEndCount() { return detail::st().tpiUsartEndCnt; }
 bool clockOutActive() { return detail::st().clockActive; }
 uint8_t clockOutPort() { return detail::st().clockPort; }
 uint8_t clockOutMask() { return detail::st().clockMask; }
+uint8_t clockOutPscale() { return detail::st().clockPscale; }
+uint8_t clockOutCmatch() { return detail::st().clockCmatch; }
 int clockOutStartCount() { return detail::st().clockStartCnt; }
 int clockOutStopCount() { return detail::st().clockStopCnt; }
 
@@ -446,13 +450,17 @@ uint8_t halPdiUsartRecvByte(uint8_t& out) {
   return s.pdiUsartRxHook(s.pdiUsartCtx, &out);
 }
 
-void halClockOutStart(uint8_t port, uint8_t bitMask) {
+void halClockOutStart(uint8_t port, uint8_t bitMask, uint8_t pscale,
+                      uint8_t cmatch) {
   hosthal::detail::State& s = hosthal::detail::st();
   s.clockActive = true;
   s.clockPort = port;
   s.clockMask = bitMask;
+  s.clockPscale = pscale;
+  s.clockCmatch = cmatch;
   s.clockStartCnt++;
-  hosthal::detail::logEvent(hosthal::EventType::ClockOutStart, port, bitMask);
+  hosthal::detail::logEvent(hosthal::EventType::ClockOutStart, port, bitMask,
+                            ((uint32_t)pscale << 8) | cmatch);
 }
 void halClockOutStop(void) {
   hosthal::detail::State& s = hosthal::detail::st();

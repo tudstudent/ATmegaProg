@@ -2,9 +2,10 @@
   hal_avr.cpp
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
-  AVR-only, non-inline HAL pieces: Arduino hardware SPI wrapper and the
-  shield Timer2 clock output (100 kHz on an arbitrary ZIF pin, previously
-  inline in frontend_shield.h).
+  AVR-only, non-inline HAL pieces: Arduino hardware SPI wrapper, the
+  programmable AVR068/STK500 clock output (Timer1 OC1C hardware toggle on
+  PB7/D13 for both frontends; shield-only Timer2 CTC ISR fallback for
+  arbitrary ZIF pins) and the CMD_OSCCAL AVR053 calibration clock (Timer4).
 */
 
 #include "hal.h"
@@ -187,69 +188,185 @@ static volatile uint8_t* halAvrPinReg(uint8_t port) {
 }
 
 /* ---- STK500v2 CMD_OSCCAL calibration clock (AVR053 C-clock) ----
-   Timer1 CTC compare-match ISR toggles the selected MOSI pin via PINx.
-   At 16 MHz OCR1A=243 gives a compare match every 244 CPU cycles
+   Timer4 CTC compare-match ISR toggles the selected MOSI pin via PINx.
+   At 16 MHz OCR4A=243 gives a compare match every 244 CPU cycles
    (15.25 us half period -> 32,786.9 Hz, +0.058% from 32,768 Hz, well
-   inside the AVR053 +/-1% target accuracy). Timer1 is not used elsewhere. */
+   inside the AVR053 +/-1% target accuracy). Timer4 is free on both
+   frontends: Timer1 drives the PB7 clock output, Timer0 is the Arduino
+   millis/micros timebase and Timer3 is used for the shield LED_RUN PWM. */
 static volatile uint8_t* halCalPinReg = 0;
 static volatile uint8_t  halCalPinMask = 1;
 
 void halCalClockStart(uint8_t port, uint8_t bitMask) {
   halCalPinReg = halAvrPinReg(port);
   halCalPinMask = bitMask;
+  uint8_t sreg = SREG;
   cli();
-  TCCR1A = 0;
-  TCCR1B = (1 << WGM12) | (1 << CS10);  // CTC, prescaler 1 (16 MHz)
-  TCNT1 = 0;
-  OCR1A = 243;                         // 244 cycles = 15.25 us half period
-  TIFR1 = (1 << OCF1A);
-  TIMSK1 = (1 << OCIE1A);
-  sei();
+  TCCR4A = 0;
+  TCCR4B = 0;
+  TCNT4 = 0;
+  OCR4A = 243;                         // 244 cycles = 15.25 us half period
+  TIFR4 = (1 << OCF4A) | (1 << TOV4);
+  TIMSK4 = (1 << OCIE4A);
+  TCCR4B = (1 << WGM42) | (1 << CS40); // CTC, prescaler 1 (16 MHz), start last
+  SREG = sreg;
 }
 
 void halCalClockStop(void) {
+  uint8_t sreg = SREG;
+  cli();
+  TIMSK4 = 0;
+  TCCR4B = 0;
+  TCCR4A = 0;
+  TCNT4 = 0;
+  TIFR4 = (1 << OCF4A) | (1 << TOV4);
+  SREG = sreg;
+}
+
+ISR(TIMER4_COMPA_vect) {
+  *halCalPinReg = halCalPinMask;       // writing 1 to PINx toggles PORTx
+}
+
+/* ---- programmable AVR068/STK500 clock output ----
+   PB7 (Arduino D13) is OC1C (ATmega2560 DS 2549Q Table 13-6 / section
+   13.3.2). Timer1 CTC mode (WGM13:12 = 01, TOP = OCR1A) with non-PWM
+   COM1C1:0 = 01 toggles OC1C on compare match; OCR1C = OCR1A makes the C
+   comparator match once per timer cycle, giving a 50% duty square wave
+   with no CPU/interrupt load:
+       f_out = F_CPU / (ps * (cmatch + 1) * 2)
+   AVR068 prescalers 3 (/32) and 5 (/128) are realised exactly by keeping
+   a smaller Timer1 prescaler and scaling OCR1A (4*cmatch+3 / 2*cmatch+1),
+   so OCR1A stays <= 1023 for every cmatch byte. */
+static bool halOc1cActive = false;
+
+static void halClockOutDisconnectTimersLocked(void) {
+  // Stop and disconnect Timer1 (OC1C output compare released).
   TIMSK1 = 0;
   TCCR1B = 0;
   TCCR1A = 0;
-}
-
-ISR(TIMER1_COMPA_vect) {
-  *halCalPinReg = halCalPinMask;       // writing 1 to PINx toggles PORTx
+  TCNT1 = 0;
+  TIFR1 = (1 << OCF1A) | (1 << OCF1B) | (1 << OCF1C) | (1 << TOV1);
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+  TIMSK2 = 0;
+  TCCR2B = 0;
+  TCCR2A = 0;
+  TCNT2 = 0;
+  TIFR2 = (1 << OCF2A) | (1 << TOV2);
+#endif
 }
 
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 /*
-  Timer2 CTC clock output. The ISR toggles the output pin by writing the bit
-  mask to PINx (writing 1 to PINx toggles PORTx), same as the original
-  frontend_shield.h implementation.
+  Timer2 CTC fallback clock output for arbitrary shield ZIF pins. The ISR
+  toggles the output pin once per compare match by writing the bit mask to
+  PINx (writing 1 to PINx toggles PORTx). TCCR2B CS bits 1..7 use the same
+  /1.. /1024 prescaler table as AVR068. OCR2A is clamped upward so the
+  timer period is at least ~32 CPU cycles (avoids interrupt storms on
+  manual high-frequency requests); the PB7/Timer1 hardware path above is
+  never clamped.
 */
 static volatile uint8_t* halXtalPinPort = 0;
 static volatile uint8_t  halXtalPinMask = 1;
 
-void halClockOutStart(uint8_t port, uint8_t bitMask) {
-  halXtalPinPort = halAvrPinReg(port);
-  halXtalPinMask = bitMask;
-
-  cli();
-  TCCR2A = (1 << WGM21);    // CTC mode
-  TCCR2B = (1 << CS20);     // Prescaler = 1 (16 MHz)
-  OCR2A = 80;               // ~100 kHz
-  TIMSK2 = (1 << OCIE2A);
-  sei();
-}
-
-void halClockOutStop(void) {
-  TIMSK2 = 0;
+static uint8_t halClockOutTimer2MinOcr(uint8_t ps) {
+  // Minimum OCR2A so that ps * (OCR2A + 1) >= 32 CPU cycles.
+  if (ps >= 3) return 0;
+  if (ps == 2) return 3;   // /8:  4 ticks (OCR2A+1=4) -> 32 cycles
+  return 31;               // /1: 32 ticks (OCR2A+1=32) -> 32 cycles
 }
 
 ISR(TIMER2_COMPA_vect) {
-  *halXtalPinPort = halXtalPinMask;
-  *halXtalPinPort = halXtalPinMask;
+  *halXtalPinPort = halXtalPinMask;    // single toggle per compare match
 }
-#else
-/* Bare fixture: no clock output hardware. */
-void halClockOutStart(uint8_t /*port*/, uint8_t /*bitMask*/) {}
-void halClockOutStop(void) {}
 #endif
+
+void halClockOutStart(uint8_t port, uint8_t bitMask, uint8_t pscale,
+                      uint8_t cmatch) {
+  const uint8_t ps = (uint8_t)(pscale & 0x07);
+  if (ps == 0) {
+    halClockOutStop();
+    return;
+  }
+
+  const uint8_t sreg = SREG;
+  cli();
+  halClockOutDisconnectTimersLocked();
+
+  if (port == HAL_PORTB && bitMask == 0x80) {
+    uint8_t cs = 1;
+    uint16_t ocr = cmatch;
+    switch (ps) {
+      case 1: cs = 1; ocr = cmatch; break;                        // /1
+      case 2: cs = 2; ocr = cmatch; break;                        // /8
+      case 3: cs = 2; ocr = (uint16_t)(4u * cmatch + 3u); break;  // /8 * (4n)
+      case 4: cs = 3; ocr = cmatch; break;                        // /64
+      case 5: cs = 3; ocr = (uint16_t)(2u * cmatch + 1u); break;  // /64 * (2n)
+      case 6: cs = 4; ocr = cmatch; break;                        // /256
+      default: cs = 5; ocr = cmatch; break;                       // /1024
+    }
+    // Drive PB7 low before the compare output takes over, then configure
+    // Timer1 CTC toggle OC1C with OCR1C = OCR1A; start TCCR1B last.
+    PORTB &= (uint8_t)~(1u << 7);
+    DDRB |= (uint8_t)(1u << 7);
+    TCCR1A = 0;
+    TCCR1B = 0;
+    TCNT1 = 0;
+    OCR1A = ocr;
+    OCR1C = ocr;
+    TIFR1 = (1 << OCF1A) | (1 << OCF1B) | (1 << OCF1C) | (1 << TOV1);
+    TIMSK1 = 0;
+    TCCR1A = (1 << COM1C0);               // toggle OC1C on compare match
+    TCCR1B = (uint8_t)((1 << WGM12) | cs); // CTC, prescaler bits, start
+    halOc1cActive = true;
+  } else {
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+    // Release PB7 if the hardware OC1C output was previously active.
+    if (halOc1cActive) {
+      DDRB &= (uint8_t)~(1u << 7);
+      PORTB &= (uint8_t)~(1u << 7);
+      halOc1cActive = false;
+    }
+    halXtalPinPort = halAvrPinReg(port);
+    halXtalPinMask = bitMask;
+    uint8_t ocr2 = cmatch;
+    const uint8_t minOcr = halClockOutTimer2MinOcr(ps);
+    if (ocr2 < minOcr) ocr2 = minOcr;
+    TCCR2A = 0;
+    TCCR2B = 0;
+    TCNT2 = 0;
+    OCR2A = ocr2;
+    TIFR2 = (1 << OCF2A) | (1 << TOV2);
+    TCCR2A = (1 << WGM21);   // CTC mode
+    TIMSK2 = (1 << OCIE2A);
+    TCCR2B = ps;              // CS22:20 = AVR068 prescaler 1..7, start last
+#else
+    // Bare frontend: only the PB7/Timer1 OC1C hardware path exists.
+    if (halOc1cActive) {
+      DDRB &= (uint8_t)~(1u << 7);
+      PORTB &= (uint8_t)~(1u << 7);
+      halOc1cActive = false;
+    }
+    (void)port;
+    (void)bitMask;
+#endif
+  }
+  SREG = sreg;
+}
+
+void halClockOutStop(void) {
+  const uint8_t sreg = SREG;
+  cli();
+  halClockOutDisconnectTimersLocked();
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+  halXtalPinPort = 0;
+  halXtalPinMask = 0;
+#endif
+  if (halOc1cActive) {
+    DDRB &= (uint8_t)~(1u << 7);   // release PB7 to input when stopped
+    PORTB &= (uint8_t)~(1u << 7);
+    halOc1cActive = false;
+  }
+  SREG = sreg;
+}
 
 #endif /* __AVR__ */

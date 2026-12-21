@@ -70,13 +70,18 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **288 tests, 0 failed**; shield **282 tests, 0
+- **C++ host tests:** bare **291 tests, 0 failed**; shield **285 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`); plus **3 tests, 0 failed**
   in the focused `host_tests_bare_vcc` binary compiled with
   `-DATMEGAPROG_BARE_VCC_SWITCH=1` (optional D3/PE5 VCC load switch and
   HVPP/HVSP `toggleVtg`). Bare/shield run all ISP, TPI, PDI, UPDI, JTAG,
   debugWIRE, XPROG-wrapper and HVSP memory/poll/validation suites on their
   real frontend pin maps, plus bare-specific pin/ISP/HVSP and ATtiny15L tests.
+  The oscillator/clock-out additions add one dedicated general-command test
+  per frontend (live PSCALE/CMATCH start/update/stop, raw masking, malformed
+  no-activity), two shield frontend tests (`frontendClockOutSet` + manual
+  `xtalSetup` configured values/masking/switching) and two bare frontend
+  tests (D13/PB7 mapping + HAL control, init/disconnect preservation).
   The STK500v2 completeness suite (`test_stk500v2_completeness.cpp`) adds 12
   tests per frontend (SET_DEVICE_PARAMETERS, OSCCAL, FIRMWARE_UPGRADE,
   PARAM_DATA, ISP entry/leave timing, TPI discharge delay) plus one shield-only
@@ -95,15 +100,17 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **61,656 B flash / 2,241 B RAM**
-  (baseline 60,856 / 2,239, limit 63,898 / 2,350); bare **42,500 B flash /
-  980 B RAM** (baseline 41,726 / 978, limit 43,812 / 1,026). The combined
-  integration tree includes the STK500v2 general-command/entry-timing code,
-  debugWIRE >64 KiB/partial-page support, optional TPI USART3 fast path,
-  UPDI CRC/section-erase emulation and 12 V HV-UPDI pulse support; the final
-  combined baseline update is
-  documented in `BASELINE_HISTORY` in `tools/check_size.py`. All PlatformIO
-  size/symbol checks pass.
+- **Firmware size/symbol gate:** shield **62,210 B flash / 2,244 B RAM**
+  (baseline 60,856 / 2,239, limit 63,898 / 2,350); bare **42,780 B flash /
+  981 B RAM** (baseline 41,726 / 978, limit 43,812 / 1,026). The tree includes
+  the STK500v2 general-command/entry-timing code, debugWIRE >64 KiB/
+  partial-page support, optional TPI USART3 fast path, UPDI CRC/section-erase
+  emulation, 12 V HV-UPDI pulse support and the STK500 programmable clock-out
+  (Timer1 OC1C on both frontends, shield Timer2 fallback, Timer4 calibration
+  clock); the clock-out branch stays within the existing +5% limits and needs
+  no baseline change. The final combined baseline is documented in
+  `BASELINE_HISTORY` in `tools/check_size.py`. All PlatformIO size/symbol
+  checks pass (bare has no Timer2 symbols; shield keeps its Timer2 ISR).
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
 
 ## Coverage map (implemented tests)
@@ -118,8 +125,11 @@ erase/write/program commands exist in the tool).
 - `test_commands_baseline.cpp`, `test_commands_general.cpp`,
   `test_stk500v2_completeness.cpp`, session/device/package/frontend tests:
   SIGN_ON, GET/SET_PARAMETER (`SCK_DURATION` 1-byte and 2-byte 0xC0,
-  `DISCHARGEDELAY`, `PARAM_DATA` live HVPP bus read, unknown -> FAILED,
-  truncated no partial writes), LOAD_ADDRESS exact length, SET_CONTROL_STACK
+  `DISCHARGEDELAY`, `PARAM_DATA` live HVPP bus read, `PARAM_OSC_PSCALE`/
+  `PARAM_OSC_CMATCH` live clock-out start/update/stop with raw-value GET and
+  `& 0x07` hardware masking, malformed SETs never touch the clock, unknown ->
+  FAILED, truncated no partial writes), LOAD_ADDRESS exact length,
+  SET_CONTROL_STACK
   exact 33 bytes, status LED vendor param 0x2A, signature lookups, package
   offsets, capability flags and pin mappings. `CMD_SET_DEVICE_PARAMETERS`
   (`0x04`) exact 21-byte round-trip/storage and malformed length no-mutation;
@@ -394,20 +404,26 @@ erase/write/program commands exist in the tool).
 
 - `test_frontend_bare.cpp`, `test_frontend_shield.cpp`,
   `test_package_db.cpp`: logical pin maps (including bare extended
-  21-23/24-27/31-38 and JTAG 41-44 to PG0/PL7..PL0/PB0..PB3/PK0-1/PG5/PE3/
-  PH3/PH4), D39/D40 reset/HV
-  dead-time trace, 4053 `HV_apply` truth table, VCC/HV/fault hooks, Timer2
-  clock-out, package offsets, SHIELD/BARE pin register state including SDO
-  input/HVSP setup, bare profiles 12/13 rows/modes, init/disconnect extended
-  pin safe states.
+  21-23/24-27/31-38, JTAG 41-44 to PG0/PL7..PL0/PB0..PB3/PK0-1/PG5/PE3/
+  PH3/PH4, and clock-out 47 to PB7), D39/D40 reset/HV
+  dead-time trace, 4053 `HV_apply` truth table, VCC/HV/fault hooks,
+  programmable clock-out (`frontendClockOutSet` start/update/raw-mask/stop on
+  D13/PB7 HAL_PORTB 0x80, shield manual `xtalSetup` 47 vs Timer2-fallback pin 9,
+  bare mapping and init/disconnect preservation), package offsets, SHIELD/BARE
+  pin register state including SDO input/HVSP setup, bare profiles 12/13
+  rows/modes, init/disconnect extended pin safe states.
+  `CMD_OSCCAL` coverage checks the fake HAL calibration start/stop port/mask;
+  AVR builds use Timer4 for that clock and Timer1 OC1C for clock-out.
 - Size/symbol gate (`tools/check_size.py`): both PlatformIO envs build
   offline; bare ELF forbidden symbols exclude only truly absent UI/U8g2/
   Wire/signature-table/Timer2 symbols (all protocol engines including UPDI
-  and debugWIRE are linked on bare) while retaining `packageTable`/
-  `HVxPpinsTable`; shield retains UI/signature/Timer2 symbols; both
-  flash/RAM baselines are updated explicitly per branch in
-  `BASELINE_HISTORY`; the current debugWIRE-full baseline is 57,804/2,189
-  shield and 38,898/926 bare.
+  and debugWIRE are linked on bare, and clock-out uses Timer1 OC1C with no
+  Timer2 fallback) while retaining `packageTable`/`HVxPpinsTable`; shield
+  retains UI/signature/Timer2 symbols (Timer2 ISR remains the arbitrary-ZIF-pin
+  fallback); both flash/RAM baselines are updated explicitly per branch in
+  `BASELINE_HISTORY`; current sizes on `feature/stk500-clockout` are
+  62,210 B flash / 2,244 B RAM shield and 42,780 B flash / 981 B RAM bare
+  (within the existing baselines/limits, no baseline change).
 
 ## Fake target models
 

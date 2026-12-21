@@ -4,9 +4,9 @@
 
   Bare Mega 2560 direct-wired frontend: capability descriptor and frontend
   hooks (reset-low sink D40/PG1, 12 V switch D39/PG2, non-overlapping dead
-  time). All protocol engines (ISP, HVPP, HVSP, TPI, PDI/XPROG) are compiled
-  and dispatched; target VCC is always external and never driven by
-  the Mega. Uses HAL only.
+  time, AVR068/STK500 clock output on D13/PB7 via Timer1 OC1C). All protocol
+  engines (ISP, HVPP, HVSP, TPI, PDI/XPROG) are compiled and dispatched;
+  target VCC is always external and never driven by the Mega. Uses HAL only.
 */
 
 #include "../config.h"
@@ -25,7 +25,7 @@ const FrontendCaps g_frontendCaps = {
   (ATMEGAPROG_BARE_VCC_SWITCH != 0),  // hasVccSwitch optional D3/PE5 load switch
   false,  // hasHvFaultSense no VPP_CSENSE divider on bare fixture
   false,  // hasUi
-  false,  // hasClockOut
+  true,   // hasClockOut    D13/PB7 OC1C hardware clock output via STK500 OSC params
   true,   // hasTpi          XPROG header D41/D42/D43, external VCC
   true,   // hasPdi          XPROG header D41/D42, external 3.3 V + level shift
   true,   // hasUpdi         XPROG header DATA D42 only, external target VCC
@@ -158,6 +158,18 @@ void frontendDisconnect() {
   halDdrSet(HAL_PORTD, halDdrGet(HAL_PORTD) & ~(1 << BARE_BIT_PD7));
   halPortSet(HAL_PORTD, halPortGet(HAL_PORTD) & ~(1 << BARE_BIT_PD7));
   releaseExtendedPins();
+}
+
+void frontendClockOutSet(uint8_t pscale, uint8_t cmatch) {
+  const uint8_t eff = (uint8_t)(pscale & 0x07);
+  if (eff == 0) {
+    halClockOutStop();
+    zifMode(BARE_LP_CLOCKOUT, HAL_INPUT);
+    return;
+  }
+  zifWrite(BARE_LP_CLOCKOUT, false);  // start low before Timer1 takes over
+  zifMode(BARE_LP_CLOCKOUT, HAL_OUTPUT);
+  halClockOutStart(HAL_PORTB, 0x80, eff, cmatch);  // D13/PB7 = OC1C
 }
 
 void frontendVccSwitch(bool on) {

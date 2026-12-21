@@ -137,6 +137,12 @@ TEST_CASE(general_set_get_all_one_byte_parameters) {
   CHECK_EQ((int)s.PARAM_VADJUST_VAL, 48);
   CHECK_EQ((int)s.PARAM_OSC_PSCALE_VAL, 2);
   CHECK_EQ((int)s.PARAM_OSC_CMATCH_VAL, 70);
+  // Setting OSC_PSCALE/CMATCH live-starts/updates the hardware clock-out.
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTB);
+  CHECK_EQ((int)hosthal::clockOutMask(), 0x80);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 2);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 70);
   CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 9);
   CHECK_EQ((int)s.PARAM_RESET_POLARITY_VAL, 0);
   CHECK_EQ((int)s.PARAM_CONTROLLER_INIT_VAL, 5);
@@ -188,6 +194,9 @@ TEST_CASE(general_sck_duration_one_and_two_byte_parameters) {
 
 TEST_CASE(general_set_parameter_unknown_and_malformed) {
   Session s = fresh();
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  CHECK_EQ(hosthal::clockOutStartCount(), 0);
+  CHECK_EQ(hosthal::clockOutStopCount(), 0);
   // Prime values so stale-buffer reads would be detectable.
   CHECK(testutil::send(s, 0x70, {CMD_SET_PARAMETER, PARAM_VTARGET, 45}).size() > 0);
   CHECK(testutil::send(s, 0x71, {CMD_SET_PARAMETER, PARAM2_SCK_DURATION, 0x12, 0x34}).size() > 0);
@@ -201,13 +210,111 @@ TEST_CASE(general_set_parameter_unknown_and_malformed) {
   expectFailed(s, 0x75, {CMD_SET_PARAMETER, PARAM_VTARGET}, CMD_SET_PARAMETER);
   expectFailed(s, 0x76, {CMD_SET_PARAMETER, PARAM2_SCK_DURATION, 0x56}, CMD_SET_PARAMETER);
   expectFailed(s, 0x77, {CMD_SET_PARAMETER, 0xC1, 0x56}, CMD_SET_PARAMETER);  // unknown 2-byte, truncated
+  expectFailed(s, 0x79, {CMD_SET_PARAMETER, PARAM_OSC_PSCALE}, CMD_SET_PARAMETER);
+  expectFailed(s, 0x7A, {CMD_SET_PARAMETER, PARAM_OSC_CMATCH}, CMD_SET_PARAMETER);
   CHECK_EQ((int)s.PARAM_VTARGET_VAL, 45);            // untouched by malformed/unknown SET
   CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 0x1234);   // no partial 2-byte write
+  // Malformed oscillator SETs never start or stop the clock.
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  CHECK_EQ(hosthal::clockOutStartCount(), 0);
+  CHECK_EQ(hosthal::clockOutStopCount(), 0);
+  CHECK_EQ((int)s.PARAM_OSC_PSCALE_VAL, 1);
+  CHECK_EQ((int)s.PARAM_OSC_CMATCH_VAL, 80);
 
   // Session still works after malformed frames.
   expectSimpleResponse(testutil::send(s, 0x78, {CMD_SET_PARAMETER, PARAM_VTARGET, 40}),
                        0x78, CMD_SET_PARAMETER, STATUS_CMD_OK);
   CHECK_EQ((int)s.PARAM_VTARGET_VAL, 40);
+}
+
+TEST_CASE(general_oscillator_parameters_control_clock_output) {
+  frontendClockOutSet(0, 80);  // release static frontend state from earlier tests
+  Session s = fresh();
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  CHECK_EQ(hosthal::clockOutStartCount(), 0);
+  CHECK_EQ(hosthal::clockOutStopCount(), 0);
+
+  // SET PSCALE=3 activates immediately with the default cmatch 80.
+  expectSimpleResponse(
+      testutil::send(s, 0xD0, {CMD_SET_PARAMETER, PARAM_OSC_PSCALE, 3}),
+      0xD0, CMD_SET_PARAMETER, STATUS_CMD_OK);
+  CHECK_EQ((int)s.PARAM_OSC_PSCALE_VAL, 3);
+  CHECK_EQ((int)s.PARAM_OSC_CMATCH_VAL, 80);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTB);
+  CHECK_EQ((int)hosthal::clockOutMask(), 0x80);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 3);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 80);
+  CHECK_EQ(hosthal::clockOutStartCount(), 1);
+  CHECK_EQ(hosthal::clockOutStopCount(), 0);
+
+  // SET CMATCH=200 updates the running clock live.
+  expectSimpleResponse(
+      testutil::send(s, 0xD1, {CMD_SET_PARAMETER, PARAM_OSC_CMATCH, 200}),
+      0xD1, CMD_SET_PARAMETER, STATUS_CMD_OK);
+  CHECK_EQ((int)s.PARAM_OSC_CMATCH_VAL, 200);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 3);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 200);
+  CHECK_EQ(hosthal::clockOutStartCount(), 2);
+  expectGetByte(s, 0xD2, PARAM_OSC_PSCALE, 3);
+  expectGetByte(s, 0xD3, PARAM_OSC_CMATCH, 200);
+
+  // Raw pscale > 7 is stored/read back raw (0x0B = 11) but hardware masks &7.
+  expectSimpleResponse(
+      testutil::send(s, 0xD4, {CMD_SET_PARAMETER, PARAM_OSC_PSCALE, 0x0B}),
+      0xD4, CMD_SET_PARAMETER, STATUS_CMD_OK);
+  CHECK_EQ((int)s.PARAM_OSC_PSCALE_VAL, 0x0B);
+  expectGetByte(s, 0xD5, PARAM_OSC_PSCALE, 0x0B);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 3);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 200);
+
+  // SET PSCALE=0 stops and releases the clock-out pin.
+  expectSimpleResponse(
+      testutil::send(s, 0xD6, {CMD_SET_PARAMETER, PARAM_OSC_PSCALE, 0}),
+      0xD6, CMD_SET_PARAMETER, STATUS_CMD_OK);
+  CHECK_EQ((int)s.PARAM_OSC_PSCALE_VAL, 0);
+  expectGetByte(s, 0xD7, PARAM_OSC_PSCALE, 0);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x80, 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB) & 0x80, 0);
+  CHECK_EQ(hosthal::clockOutStopCount(), 1);
+
+  // SET CMATCH alone while pscale is 0 stores the value without restarting.
+  const int startsBefore = hosthal::clockOutStartCount();
+  expectSimpleResponse(
+      testutil::send(s, 0xD8, {CMD_SET_PARAMETER, PARAM_OSC_CMATCH, 50}),
+      0xD8, CMD_SET_PARAMETER, STATUS_CMD_OK);
+  CHECK_EQ((int)s.PARAM_OSC_CMATCH_VAL, 50);
+  expectGetByte(s, 0xD9, PARAM_OSC_CMATCH, 50);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  CHECK_EQ(hosthal::clockOutStartCount(), startsBefore);
+
+  // CMATCH=0 then PSCALE=1 starts the clock with 1/0.
+  expectSimpleResponse(
+      testutil::send(s, 0xDA, {CMD_SET_PARAMETER, PARAM_OSC_CMATCH, 0}),
+      0xDA, CMD_SET_PARAMETER, STATUS_CMD_OK);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  expectSimpleResponse(
+      testutil::send(s, 0xDB, {CMD_SET_PARAMETER, PARAM_OSC_PSCALE, 1}),
+      0xDB, CMD_SET_PARAMETER, STATUS_CMD_OK);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 1);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 0);
+  CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTB);
+  CHECK_EQ((int)hosthal::clockOutMask(), 0x80);
+  expectGetByte(s, 0xDC, PARAM_OSC_PSCALE, 1);
+  expectGetByte(s, 0xDD, PARAM_OSC_CMATCH, 0);
+
+  // Raw pscale 8 masks to effective 0 and stops/releases too.
+  expectSimpleResponse(
+      testutil::send(s, 0xDE, {CMD_SET_PARAMETER, PARAM_OSC_PSCALE, 8}),
+      0xDE, CMD_SET_PARAMETER, STATUS_CMD_OK);
+  CHECK_EQ((int)s.PARAM_OSC_PSCALE_VAL, 8);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x80, 0);
+  expectGetByte(s, 0xDF, PARAM_OSC_PSCALE, 8);
 }
 
 TEST_CASE(general_get_parameter_unknown_and_malformed) {

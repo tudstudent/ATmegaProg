@@ -173,10 +173,12 @@ int tpiUsartBeginCount();
 uint32_t tpiUsartBaudHz();
 int tpiUsartEndCount();
 
-// ---- clock output (shield Timer2 stand-in) ----
+// ---- clock output (Timer1 OC1C / Timer2 stand-in) ----
 bool clockOutActive();
 uint8_t clockOutPort();
 uint8_t clockOutMask();
+uint8_t clockOutPscale();
+uint8_t clockOutCmatch();
 int clockOutStartCount();
 int clockOutStopCount();
 

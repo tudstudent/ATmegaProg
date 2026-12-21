@@ -74,10 +74,14 @@ includes only `hal/hal.h`; it never includes Arduino headers. The HAL covers:
 - time/delays: `halMillis`, `halDelayMs`, `halDelayUs`;
 - raw AVR port bank: `halPortGet/Set`, `halDdrGet/Set`, `halPinGet` (ports A-L);
 - Arduino-numbered pins: `halPinMode/DigitalWrite/DigitalRead` (shield 4053/LEDs/keys/VCC-sense);
-- serial byte stream, hardware SPI, clock-output capture, and the
-  `halCalClockStart/Stop` AVR053 calibration clock output (AVR Timer1 CTC ISR,
-  244 cycles/half period = 32,786.9 Hz on the selected MOSI port/bit; host
-  fake records start/stop port/mask events);
+- serial byte stream, hardware SPI, `halClockOutStart(port, bitMask, pscale,
+  cmatch)` / `halClockOutStop` programmable AVR068/STK500 clock output (AVR
+  Timer1 OC1C hardware toggle on PB7/D13 for both frontends; shield-only
+  Timer2 CTC ISR fallback for arbitrary ZIF pins with OCR2A clamped to >= 32
+  CPU-cycle period), and the `halCalClockStart/Stop` AVR053 calibration clock
+  output (AVR Timer4 CTC ISR, 244 cycles/half period = 32,786.9 Hz on the
+  selected MOSI port/bit; Timer4 is free on both frontends). The host fake
+  records start/stop port/mask/pscale/cmatch events;
 - UI/status trace hooks (`hal/ui.h`).
 
 On AVR these map to `hal_avr.*` / `ui_u8g2.cpp`; on the host build
@@ -98,12 +102,14 @@ describes compile-time capabilities:
 | `hasIsp`, `hasHvsp`, `hasHvpp` | true, true, true | true, true, true |
 | `hasZif`, `hasIdc06` | true, true | false, true (direct D50-D53 header) |
 | `drivesVcc`, `hasVccSwitch`, `hasHvFaultSense` | true, false (ZIF VCC pins), true (VPP_CSENSE D2) | false, optional D3/PE5 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), false |
-| `hasUi`, `hasClockOut` | true, true | false, false |
+| `hasUi`, `hasClockOut` | true, true | false, true (D13/PB7 Timer1 OC1C) |
 | `hasTpi`, `hasPdi`, `hasUpdi`, `hasJtag`, `hasDebugWire` | true, true, true, true, true | true, true, true, true, true |
 
 - **Shield**: ZIF40 with 4053 HV routing (logical pin -> port/bit mapping in
   `frontend_shield.h`), IDC06 ISP connector, VCC switching, HV fault sense,
-  100 kHz clock-out, OLED/keys/status LEDs, and XPROG adapter pins
+  programmable AVR068/STK500 clock-out on dedicated D13/PB7 (logical 47,
+  Timer1 OC1C hardware; arbitrary ZIF pins via manual `xtalSetup()` Timer2
+  CTC ISR fallback), OLED/keys/status LEDs, and XPROG adapter pins
   (VCC=1, CLK=2, DATA=3, RESET=4, GND=40; see
   [`hardware/xprog_adapter.md`](hardware/xprog_adapter.md)). UPDI uses DATA
   pin 3 only with external target VCC/level-safe wiring and never drives
@@ -134,6 +140,11 @@ describes compile-time capabilities:
   - debugWIRE dedicated D2/PE4 (logical 39, `DEBUGWIRE_PIN_DATA`), released
     input low by `frontendInit()`/`frontendDisconnect()`/`releaseExtendedPins()`;
     external 10–20 kΩ pull-up to target VDD and external target VCC required;
+  - programmable clock output D13/PB7 (logical 47, `BARE_LP_CLOCKOUT`,
+    `hasClockOut=true`): AVR068 `PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH` drive
+    PB7 via the Timer1 OC1C hardware toggle (no Timer2 fallback on bare);
+    wire to target XTAL1/CLKI (3.3 V level-safe adapter for 3.3 V parts).
+    `frontendInit()`/`frontendDisconnect()` preserve an active PB7 clock;
   - HVSP D44-D49 + A8 (logical 31..37) with compile-time wiring preset 12
     (8-pin positions, default) or 13 (14-pin positions) selected by
     `ATMEGAPROG_BARE_HVSP_PACKAGE`; target VCC comes from an external target
@@ -156,9 +167,9 @@ describes compile-time capabilities:
     input/low while preserving the reset-driver bits and unrelated port bits.
   Supported command families: general, ISP, HVPP, HVSP (incl. STK600
   aliases), XPROG/TPI, XPROG/PDI-XMEGA, XPROG/UPDI, XPROG/JTAG and XPROG/debugWIRE (mode 4). There is
-  no UI, ZIF signature detection, clock-out or HV fault sense on bare;
-  built-in VCC switching is absent by default (fixed target VCC is external,
-  with the optional D3/PE5 load switch above).
+  no UI, ZIF signature detection or HV fault sense on bare; built-in VCC
+  switching is absent by default (fixed target VCC is external, with the
+  optional D3/PE5 load switch above).
   Wiring/circuits: [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
 - **Reset driver**: standalone all-MOSFET bare-fixture schematic/BOM/netlist/
   equations/checks in
@@ -209,12 +220,18 @@ PlatformIO (`platformio.ini`):
 `tools/check_size.py` enforces a +5% tolerance over accepted per-branch
 baselines with hard Mega 2560 limits (253,952 B flash / 8,192 B RAM) and
 symbol isolation (bare must not contain UI/U8g2/Wire/signature-table/Timer2
-symbols; shield must retain UI/signature/Timer2). All protocol engines
-(ISP/HVPP/HVSP/TPI/PDI/XPROG) are now linked on both frontends; only truly
-absent UI/menu symbols stay forbidden on bare. Every baseline update is
-explicit and recorded in `BASELINE_HISTORY` in the script. Current accepted
-| shield | 59,972 B (baseline) | 62,970 B | 1,979 B (baseline) | 2,077 B |
-| bare_atmega64a | 40,842 B (baseline) | 42,884 B | 718 B (baseline) | 753 B |
+symbols; shield must retain UI/signature/Timer2). Both frontends include the
+Timer1 OC1C clock-out hardware and the Timer4 calibration clock; bare has no
+Timer2 fallback, so Timer2 symbols remain forbidden only there. All protocol
+engines (ISP/HVPP/HVSP/TPI/PDI/XPROG) are now linked on both frontends; only
+truly absent UI/menu symbols stay forbidden on bare. Every baseline update is
+explicit and recorded in `BASELINE_HISTORY` in the script. Current sizes on
+`feature/stk500-clockout` (within the existing +5% limits; no baseline change):
+
+| env | current flash | flash limit (baseline) | current RAM | RAM limit (baseline) |
+|---|---:|---:|---:|---:|
+| shield | 62,210 B | 63,898 B (60,856 B) | 2,244 B | 2,350 B (2,239 B) |
+| bare_atmega64a | 42,780 B | 43,812 B (41,726 B) | 981 B | 1,026 B (978 B) |
 
 History: baseline `b12558f` shield 32,158 B/1,825 B RAM, bare 10,338 B/570 B
 RAM; updates in parser/params/HVPP/ISP-limp/XPROG-TPI/HVSP branches; bare
@@ -222,7 +239,7 @@ all-protocols baseline 11,216 B -> 20,748 B flash and 607 B -> 617 B RAM;
 `feature/hvsp-attiny15-bare-hvpp-adapters` baseline shield 40,410 -> 40,636 B
 and bare 20,748 -> 20,942 B; `feature/updi-xprog` added the UPDI engine on
 both frontends (+5,304 B flash, +22 B RAM); the combined integration baseline
-was shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-cleanup` removed the legacy AT89 entries and added the optional USART3 PDI fast path, `feature/jtag-xprog` added JTAG, and `feature/debugwire` added debugWIRE; the combined integration baseline is shield 54,916 B/1,921 B RAM and bare 36,010 B/658 B RAM, followed by runtime timing/JTAG updates, `feature/updi-full` (emulated UPDI CRC/section erase), `feature/debugwire-full` (>64 KiB RAMPZ/ELPM+SPM, partial-page read-modify-write, full 16-bit SPM PC), `feature/tpi-usart` and `feature/stk500v2-completeness` (general commands/entry timing, optional bare D3/PE5 VCC load switch). See the comments in `tools/check_size.py` for the current explicit baseline.
+was shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-cleanup` removed the legacy AT89 entries and added the optional USART3 PDI fast path, `feature/jtag-xprog` added JTAG, and `feature/debugwire` added debugWIRE; the combined integration baseline is shield 54,916 B/1,921 B RAM and bare 36,010 B/658 B RAM, followed by runtime timing/JTAG updates, `feature/updi-full` (emulated UPDI CRC/section erase), `feature/debugwire-full` (>64 KiB RAMPZ/ELPM+SPM, partial-page read-modify-write, full 16-bit SPM PC), `feature/tpi-usart` and `feature/stk500v2-completeness` (general commands/entry timing, optional bare D3/PE5 VCC load switch); `feature/stk500-clockout` (AVR068/STK500 programmable clock on both frontends: Timer1 OC1C PB7 hardware on both, shield-only Timer2 fallback with clamp, CMD_OSCCAL moved Timer1 -> Timer4) adds +554 B flash / +3 B RAM shield and +280 B flash / +1 B RAM bare over the prior integration actuals (61,656/2,241 and 42,500/980); still within the existing +5% limits, so the baseline is unchanged. See the comments in `tools/check_size.py` for the current explicit baseline.
 
 ## Protocol and target support matrix
 

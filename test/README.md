@@ -7,7 +7,7 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke
 and read-only XPROG/PDI smoke tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **288** C++ tests in `host_tests_bare`, **282** in
+Current host results: **291** C++ tests in `host_tests_bare`, **285** in
 `host_tests_shield`, and **3** in the focused `host_tests_bare_vcc` build
 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), all 0 failed; **31** Python tests in
 `test/py` (including the golden vector suite and XPROG SETMODE simulator checks,
@@ -83,11 +83,11 @@ test/
 │   ├── test_device_db.cpp    signature lookup (ATmega64A 1E 96 02, clones, unknown)
 │   ├── test_package_db.cpp   package profiles, DIP offsets, setupISP/setupHVxP,
 │   │                         SHIELD + BARE pin registers after pin setup
-│   ├── test_frontend_bare.cpp    D22-D40 map, D39/D40 dead-time trace, hooks, no-op optional VCC switch
+│   ├── test_frontend_bare.cpp    D22-D40 map, D39/D40 dead-time trace, hooks, D13/PB7 clock-out, no-op optional VCC switch
 │   ├── test_frontend_bare_vcc.cpp optional bare D3/PE5 VCC load switch (compiled only in host_tests_bare_vcc with -DATMEGAPROG_BARE_VCC_SWITCH=1)
-│   ├── test_frontend_shield.cpp  ZIF map, 4053 HV_apply table, hooks, xtalSetup
+│   ├── test_frontend_shield.cpp  ZIF map, 4053 HV_apply table, hooks, frontendClockOutSet/xtalSetup clock-out
 │   ├── test_commands_baseline.cpp   general commands golden responses + UI trace hooks
-│   ├── test_commands_general.cpp    parameter compat (1/2-byte), validation, control stack, XPROG_SETMODE, LED hook
+│   ├── test_commands_general.cpp    parameter compat (1/2-byte), OSC_PSCALE/CMATCH live clock-out, validation, control stack, XPROG_SETMODE, LED hook
 │   ├── test_stk500v2_completeness.cpp SET_DEVICE_PARAMETERS validation/storage, OSCCAL AVR053 handshake, FIRMWARE_UPGRADE validation, PARAM_DATA, ISP entry/leave timing, TPI PARAM_DISCHARGEDELAY (both frontends)
 │   ├── hvpp_test_utils.h            shared HVPP trace/decode helpers for the three suites below
 │   ├── test_hvpp_correctness.cpp    HVPP validation/gating, poll timeout, chip erase
@@ -183,7 +183,7 @@ test binary / simulator twice:
 | Variant | Compile flag | Frontend under test |
 |---|---|---|
 | `bare` | `-DATMEGAPROG_FRONTEND=2` | `frontend_bare` (all protocols: target-independent fixed-signal HVPP fixture D22-D40 + reset driver, ISP D50-D53, XPROG D41-D43, JTAG D4-D7, debugWIRE D2/PE4, HVSP D44-D49/A8 wiring presets 12/13) |
-| `shield` | `-DATMEGAPROG_FRONTEND=1` | `frontend_shield` (ZIF40/4053, IDC06, Timer2 clock-out, fake UI sink) |
+| `shield` | `-DATMEGAPROG_FRONTEND=1` | `frontend_shield` (ZIF40/4053, IDC06, D13/PB7 Timer1 OC1C clock-out + Timer2 ISR fallback for arbitrary ZIF pins, fake UI sink) |
 
 Common sources compiled into every host binary: `programmer/session.cpp`,
 `protocol/{frame,parser,commands,cmd_general,cmd_xprog,cmd_isp,cmd_hvpp,cmd_hvsp}.cpp`,
@@ -208,8 +208,10 @@ specific tests and bare-only mapping/profile tests are guarded accordingly.
   for `DDR=0`, otherwise the `PORT` bit (AVR pull-up on/off; floating reads
   low). This lets the real `zifMode/zifWrite/zifRead` code run verbatim.
 * **Event trace:** ordered `hosthal::events()` (port/DDR writes, pin writes,
-  delays, serial writes, SPI transfers, clock-out, UI calls) and filtered
-  `delayEvents()` for timing/order assertions (e.g. D39/D40 dead time).
+  delays, serial writes, SPI transfers, clock-out with `c = (pscale << 8) |
+  cmatch`, UI calls) and filtered `delayEvents()` for timing/order assertions
+  (e.g. D39/D40 dead time). Clock-out getters also expose active state,
+  port/mask, pscale/cmatch and start/stop counts.
 * **Pin observer:** `hosthal::setPinObserver(cb, ctx)` installs a synchronous
   callback after every port/DDR write (cleared by `reset()`). The TPI fake
   target uses it to decode clock edges, drive DATA on read clocks and model
@@ -300,7 +302,11 @@ pointed at a real COM port via `SerialTransport`.
   (`STATUS_CMD_FAILED`) with `STKError = CMD_SET_PARAMETER`; no stale reads or
   partial writes. Parameters `>= 0xC0` are 2-byte big-endian (hi, lo).
 * Handled params: `VTARGET`/`VADJUST` (permissive 1-byte store, no strict
-  50 mV rejection), `OSC_PSCALE`, `OSC_CMATCH`, `SCK_DURATION` (1-byte SET
+  50 mV rejection), `OSC_PSCALE`/`OSC_CMATCH` (raw values stored/read back;
+  every SET applies live to the AVR068 clock output on D13/PB7: pscale masked
+  `& 0x07`, effective 0 stops and releases, nonzero starts/updates
+  `f_out = F_CPU/(ps*(cmatch+1)*2)`; malformed SETs never touch the clock;
+  default stored 1/80, clock off at boot), `SCK_DURATION` (1-byte SET
   zero-extends into the `uint16_t` storage), `PARAM2_SCK_DURATION` (0xC0,
   full 16-bit SET), `RESET_POLARITY`, `CONTROLLER_INIT`, `DISCHARGEDELAY`
   (0xA4, STK600 TPI param: ms delay applied after each TPI RESET toggle in
@@ -343,7 +349,7 @@ pointed at a real COM port via `SerialTransport`.
   body stores all 20 legacy fields in Session (`deviceParamsLoaded`), malformed
   lengths fail with no mutation/activity, and ENTER is not gated because
   avrdude STK500v2 never sends 0x04. `CMD_OSCCAL` (0x05) exact body `[05]`
-  drives the HAL calibration clock on MOSI (Timer1 CTC ISR ~32.787 kHz on AVR,
+  drives the HAL calibration clock on MOSI (Timer4 CTC ISR ~32.787 kHz on AVR,
   fake start/stop port/mask + 5 us sample loop on host), detects 8 MISO
   transitions (success) / 32 consecutive low samples (failure) / 32 ms timeout
   (≈1024 nominal C-clock cycles), releases active ISP first, rejects malformed
@@ -740,11 +746,15 @@ updated general/device/package/session tests and Python sim tests):**
   legacy non-pollIndex path is unchanged. `LEAVE_PROGMODE_ISP` uses the
   shared `releaseIspPins()` (reset inactive, end still-active hardware SPI,
   `virtualSpi().end()`, pins to inputs, `setupISP(false)`, limp step 0).
-* Clock output: ScratchMonkey's Timer1 1 MHz slave-clock output is
-  intentionally **not** auto-enabled by `ENTER_PROGMODE_ISP` — the stock
-  Mega2560 shield has no safe dedicated ISP clock pin (D11 is KEY_DOWN and a
-  ZIF XTAL pin may carry a crystal). The manual shield `xtalSetup()` helper
-  remains available.
+* Clock output: ScratchMonkey's 1 MHz slave-clock output is intentionally
+  **not** auto-enabled by `ENTER_PROGMODE_ISP`. The programmable AVR068/STK500
+  oscillator (`PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`, defaults 1/80 ≈ 98.77 kHz
+  at 16 MHz) is started/updated only by host SET or the shield UI helper on
+  the dedicated D13/PB7 clock-out pin (logical 47; Timer1 OC1C hardware on
+  both frontends). The shield manual `xtalSetup(p)` helper remains available
+  for arbitrary ZIF pins via the Timer2 ISR fallback (OCR2A clamped to a
+  >=32-cycle timer period), and D11/`KEY_DOWN` is no longer used for clock
+  output. `CMD_OSCCAL` uses Timer4 for the AVR053 calibration clock.
 
 **Hardened HVPP command behavior (locked by `test_hvpp_correctness.cpp`,
 `test_hvpp_program_sequences.cpp`, `test_hvpp_control_stack.cpp`,
@@ -1009,15 +1019,17 @@ combined baseline update documented in `tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 61,656 B (limit 63,898; baseline 60,856) | 2,241 B (limit 2,350; baseline 2,239) |
-| `bare_atmega64a` | 42,500 B (limit 43,812; baseline 41,726) | 980 B (limit 1,026; baseline 978) |
+| `shield` | 62,210 B (limit 63,898; baseline 60,856) | 2,244 B (limit 2,350; baseline 2,239) |
+| `bare_atmega64a` | 42,780 B (limit 43,812; baseline 41,726) | 981 B (limit 1,026; baseline 978) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
 symbols and must keep `packageTable`/`HVxPpinsTable`; all protocol engines
-are now expected on bare (they are no longer forbidden). `shield` must keep
+are now expected on bare (they are no longer forbidden), and bare clock-out
+uses Timer1 OC1C plus Timer4 for `CMD_OSCCAL` (no Timer2). `shield` must keep
 `signatureTable`, `display`, `u8g2_font_lubB14_tr` and the Timer2 ISR
-(`__vector_39`). Uses PlatformIO's `toolchain-atmelavr` `avr-size`/`avr-nm`
+(`__vector_39`, arbitrary-ZIF-pin clock-out fallback). Uses PlatformIO's
+`toolchain-atmelavr` `avr-size`/`avr-nm`
 (found automatically) or `AVR_SIZE`/`AVR_NM` env vars / `PATH`.
 
 ## Known warnings / limitations
@@ -1032,5 +1044,6 @@ are now expected on bare (they are no longer forbidden). `shield` must keep
   need scope verification on hardware (see
   [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
 * The AVR app layer (`src/app/app_shield.cpp`, `src/ATmegaProg.ino`), `ui_u8g2.cpp` and `hal_avr.*` are intentionally not built for
-  the host, so OLED drawing, Timer2 ISR register setup and `appInit/appPoll`
-  are covered only by AVR builds + the fake UI/clock-out capture.
+  the host, so OLED drawing, Timer1 OC1C / Timer2 ISR / Timer4 register setup
+  and `appInit/appPoll` are covered only by AVR builds + the fake
+  UI/clock-out capture.

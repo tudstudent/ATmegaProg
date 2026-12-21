@@ -2,8 +2,9 @@
   frontend_shield.cpp
   part of ATmegaProg-fixture (derived from rocob/ATmegaProg)
 
-  Stock ATmegaProg shield frontend: 4053 HV routing, clock-out setup and
-  reset/HV hooks (moved from frontend_shield.h). Uses HAL only.
+  Stock ATmegaProg shield frontend: 4053 HV routing, programmable
+  AVR068/STK500 clock-out setup and reset/HV hooks (moved from
+  frontend_shield.h). Uses HAL only.
 */
 
 #include "../config.h"
@@ -13,6 +14,9 @@
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 
 volatile uint8_t xtalPin = 0;
+// Last configured AVR068 oscillator pscale/cmatch (effective pscale & 7).
+static uint8_t xtalPscale = 1;
+static uint8_t xtalCmatch = 80;
 
 const FrontendCaps g_frontendCaps = {
   true,   // hasIsp
@@ -69,20 +73,50 @@ void HV_apply(uint8_t p) {
 }
 
 /*
-  Enable/disable the ~100 kHz clock output on ZIF logical pin p.
-  Original implementation: Timer2 CTC, prescaler 1, OCR2A=80, ISR toggling
-  the pin; register-level part now lives in hal_avr.cpp.
+  Manual/UI clock output enable/disable on ZIF logical pin p.
+  Pin 47 (D13/PB7) uses the Timer1 OC1C hardware square wave; other logical
+  pins use the Timer2 CTC ISR fallback. Uses the last configured AVR068
+  oscillator pscale/cmatch; if the host stopped the clock (effective pscale
+  0), a manual UI start overrides the local prescaler to 1.
 */
 void xtalSetup(uint8_t p) {
   if (!p || p > 48) { // ZERO disable timer
     halClockOutStop();
-    zifMode(xtalPin, HAL_INPUT);
+    if (xtalPin) zifMode(xtalPin, HAL_INPUT);
     xtalPin = 0;
     return;
   }
+  if (xtalPin && xtalPin != p) {
+    // Switching logical pins: release the previous pin to input.
+    halClockOutStop();
+    zifMode(xtalPin, HAL_INPUT);
+    xtalPin = 0;
+  }
+  uint8_t eff = (uint8_t)(xtalPscale & 0x07);
+  if (eff == 0) eff = 1;        // manual UI start override
   zifMode(p, HAL_OUTPUT);       // Enable output clock
   xtalPin = p;
-  halClockOutStart(shieldPort(p), (uint8_t)(1 << (p & 7)));
+  halClockOutStart(shieldPort(p), (uint8_t)(1 << (p & 7)), eff, xtalCmatch);
+}
+
+void frontendClockOutSet(uint8_t pscale, uint8_t cmatch) {
+  const uint8_t eff = (uint8_t)(pscale & 0x07);
+  xtalPscale = eff;
+  xtalCmatch = cmatch;
+  if (eff == 0) {
+    halClockOutStop();
+    if (xtalPin) {
+      zifMode(xtalPin, HAL_INPUT);
+      xtalPin = 0;
+    }
+    return;
+  }
+  if (!xtalPin) {
+    xtalPin = 47;               // dedicated D13/PB7 clock-out pin (ZIF logical 47)
+    zifMode(xtalPin, HAL_OUTPUT);
+  }
+  halClockOutStart(shieldPort(xtalPin), (uint8_t)(1 << (xtalPin & 7)), eff,
+                   xtalCmatch);
 }
 
 // --- frontend hooks ---------------------------------------------------------

@@ -53,7 +53,13 @@ Primary protocol references: Microchip AVR068, avrdude git (`src/avrdude.conf.in
   simulator process via stdin/stdout (or MemoryTransport in Python unit tests).
 - Hardware SPI (`halSpiBegin/Transfer/End`): forward each `halSpiTransfer(byte)` to the attached fake ISP target's
   `transfer(byte)` and emit `EV_SPI_BYTE`.
-- Clock-out (`halClockOutStart(pin,kHz)`): record only (HVPP/ISP tests do not need the 100 kHz shield clock ISR).
+- Clock-out (`halClockOutStart(port, bitMask, pscale, cmatch)` /
+  `halClockOutStop`): record port, bitMask and the live AVR068 pscale/cmatch
+  parameters (getters `clockOutPscale()`/`clockOutCmatch()`; the
+  `ClockOutStart` event packs `c = (pscale << 8) | cmatch`) plus start/stop
+  counts. HVPP/ISP tests do not need a signal-level clock ISR; frontend tests
+  verify PB7 (D13, HAL_PORTB/0x80) selection, raw-pscale masking, live
+  CMATCH updates, stop/release and manual shield `xtalSetup()` values.
 - Target hooks: the host build includes the real `frontend_bare.cpp`/`frontend_shield.cpp` code; `frontendResetLow`,
   `frontendHvOn`, `frontendHvOff` update PG1/PG2 or HVxP_ON_12V/SELA..C via HAL and therefore appear as ordinary port /
   Arduino-pin events. The fake target watches those physical bits, not hook calls. (Optional explicit `EV_HOOK` is
@@ -90,6 +96,7 @@ Primary protocol references: Microchip AVR068, avrdude git (`src/avrdude.conf.in
 | JTAG TMS | PORTE PE3 | D5 | out (logical 42) |
 | JTAG TDI | PORTH PH3 | D6 | out (logical 43) |
 | JTAG TDO | PORTH PH4 | D7 | **input** (logical 44; target drives via `driveExternal`) |
+| CLOCKOUT | PORTB PB7 | D13 | out, Timer1 OC1C hardware clock output (logical 47; AVR068 OSC_PSCALE/CMATCH) |
 
 Control byte from PORTC: `bit0=BS2, bit1=PAGEL, bit2=XA1, bit3=XA0, bit4=BS1, bit5=WR, bit6=OE, bit7=RDY`.
 `zifWrite(logical)` updates only the mapped bit; `dataWrite()` writes bits individually via PORTA bit sets

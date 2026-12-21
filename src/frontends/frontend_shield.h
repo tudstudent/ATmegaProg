@@ -145,6 +145,12 @@ inline bool frontendFastDataMode(const uint8_t[8], uint8_t) { return false; }
 inline bool frontendFastDataWrite(const uint8_t[8], uint8_t) { return false; }
 inline bool frontendFastDataRead(const uint8_t[8], uint8_t&) { return false; }
 
-/* Clock output on a ZIF logical pin (Timer2 ISR, implemented in hal_avr.cpp). */
+/*
+  Manual/UI clock output on a ZIF logical pin (hal_avr.cpp). Pin 47 (D13/PB7)
+  uses the Timer1 OC1C hardware toggle; arbitrary logical pins use the Timer2
+  CTC ISR fallback. Uses the last configured AVR068 oscillator pscale/cmatch
+  (initial defaults 1/80; manual start overrides an effective pscale 0 to 1).
+  frontendClockOutSet() (frontend.h) is the host-parameterized entry point.
+*/
 void xtalSetup(uint8_t p);
 extern volatile uint8_t xtalPin;

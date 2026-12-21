@@ -26,6 +26,11 @@ validate **every protocol engine on real chips**:
 - Optional target-VCC load switch on free pin **D3/PE5** for HVPP/HVSP
   `toggleVtg` (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, section 1.2): gates the
   external target VDD supply, Mega never drives target VCC directly
+- Optional programmable AVR068/STK500 clock output on **D13/PB7** (logical
+  47, Timer1 OC1C hardware toggle, section 1.3): AVR068 `PARAM_OSC_PSCALE`/
+  `PARAM_OSC_CMATCH` control a hardware square wave for user wiring to target
+  XTAL1/CLKI (separate from HVPP fixture XTAL1 on D38/PD7; level-safe adapter
+  for 3.3 V targets)
 
 All safety rules in
 [`bringup_checklist.md`](bringup_checklist.md) apply. Use **spare targets
@@ -55,7 +60,7 @@ input/low state by `frontendInit()` and `frontendDisconnect()`.
 | D35 | PC2 | 10 | XA1 | HVPP | Fixed-signal HVPP fixture |
 | D36 | PC1 | 9 | PAGEL | HVPP | Fixed-signal HVPP fixture |
 | D37 | PC0 | 13 | BS2 | HVPP | Fixed-signal HVPP fixture (unused for 20-pin profiles 2/3) |
-| D38 | PD7 | 17 | XTAL1 (clock out) | HVPP | Fixed-signal HVPP fixture |
+| D38 | PD7 | 17 | XTAL1 (HVPP clock pulses) | HVPP | Fixed-signal HVPP fixture; PD7/T0 is an external clock input, NOT the programmable clock-out (use D13/PB7) |
 | D39 | PG2 | — | RESET 12 V switch enable | Reset driver | Active HIGH: Q2 IRLZ44N drives Q1 IRF9540N/IRF4905 high-side P-MOSFET |
 | D40 | PG1 | — | RESET-low sink enable | Reset driver | Active HIGH: Q3 IRLZ44N low-side N-MOSFET sink |
 | D4 | PG5 | 41 | JTAG_TCK | JTAG | TCK output (classic AVR 5 V direct; XMEGA 3.3 V via level-safe adapter) |
@@ -79,6 +84,7 @@ input/low state by `frontendInit()` and `frontendDisconnect()`.
 | D51 | PB2 | 25 | ISP_MOSI | ISP | Mega hardware SPI MOSI |
 | D52 | PB1 | 27 | ISP_SCK | ISP | Mega hardware SPI SCK |
 | D53 | PB0 | 24 | ISP_RESET | ISP | Target RESET (active low) |
+| D13 | PB7 | 47 | CLOCKOUT | STK500 oscillator | Timer1 OC1C hardware clock output (AVR068 `PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`); wire to target XTAL1/CLKI; not D38/PD7; 3.3 V level-safe adapter for 3.3 V targets |
 | GND | — | 20 | Common ground | all | Hardwired; logical GND 20 no-op |
 | — | — | 19 | External target VCC | all | External target VDD supply; logical VCC 19 no-op |
 
@@ -120,7 +126,7 @@ target-specific socket. Every HVPP-capable AVR uses the same Mega signals:
 | OE | 14 | D31 (PC6) | Output | Output enable, active low |
 | WR | 15 | D32 (PC5) | Output | Write pulse, active low |
 | RDY/BSY | 16 | D30 (PC7) | Input | Target ready/busy (only input line) |
-| XTAL1 | 17 | D38 (PD7) | Output | Clock pulses during address/data/command load and entry |
+| XTAL1 | 17 | D38 (PD7) | Output | Clock pulses during address/data/command load and entry (HVPP fixture; not the programmable clock-out) |
 | RESET | 18 | `HVPP_Reset` via D39/D40 driver | Reset driver only | 12 V HV/reset node; **never connect to a Mega GPIO** |
 | VCC | 19 | external target VDD | External 5.00 V | Level = target; Mega never drives it |
 | GND | 20 | common ground | Hardwired | Common with Mega, target and +12 V driver supply |
@@ -305,6 +311,35 @@ limit and 100 nF decoupling still apply. On the shield, the built-in ZIF
 of the shield pin map. This optional circuit is documented here and in
 [`schematics/bare_vcc_switch.svg`](schematics/bare_vcc_switch.svg) (PNG/PDF
 alongside).
+
+### 1.3 Programmable clock output (D13/PB7, logical 47)
+
+Both frontends provide the AVR068/STK500 programmable clock output on the
+dedicated **D13/PB7** pin (logical ID 47). On the bare fixture this is a free
+Mega pin not shared with ISP, HVPP, XPROG, HVSP, JTAG, debugWIRE or the VCC
+switch. `frontendInit()`/`frontendDisconnect()` preserve an active clock
+output on PB7.
+
+- **Hardware:** PB7 alternate function OC1C (ATmega2560 DS 2549Q Table 13-6 /
+  §13.3.2). Timer1 runs in CTC mode (`WGM13:12 = 01`, TOP = `OCR1A`) with
+  non-PWM `COM1C1:0 = 01` (toggle OC1C on compare match) and `OCR1C = OCR1A`,
+  producing a 50% duty square wave with no interrupt load.
+- **Formula / parameters:** at fsys = 16 MHz,
+  `f_out = F_CPU / (ps * (cmatch + 1) * 2)`. Raw `PARAM_OSC_PSCALE` (`0x96`,
+  default 1) is masked `& 0x07`: 0 stopped, 1 /1, 2 /8, 3 /32, 4 /64,
+  5 /128, 6 /256, 7 /1024; effective 0 stops and releases PB7 to input.
+  `PARAM_OSC_CMATCH` (`0x97`, default 80) sets the compare value; default
+  1/80 = 98,765.4 Hz, 1/0 = 8 MHz. SET parameters apply live; the clock is
+  off at boot until a host SET.
+- **Wiring:** connect **D13/PB7** to the target **XTAL1/CLKI** (common GND).
+  This is **not** the HVPP fixture XTAL1 on D38/PD7: PD7/T0 is an external
+  clock input used to pulse XTAL1 during HVPP entry/programming and cannot
+  generate a hardware clock output. Do not confuse the two pins.
+- **Level safety:** Mega outputs are 5 V. For 3.3 V-class targets (XMEGA PDI
+  clocking, 3.3 V tinyAVR/megaAVR UPDI parts, etc.) use a 3.3 V level-safe
+  adapter/buffer (e.g. 74LVC1T45 or resistor divider + clamp) powered from
+  target VDD, or only use the clock output on 5 V targets. Never drive a
+  3.3 V XTAL1/CLKI pin directly from a 5 V Mega pin.
 
 ## 2. ISP direct header (ATmega644 / 5 V classic AVR)
 

@@ -4,8 +4,8 @@
 
   Inline AVR implementation of the portable HAL (Arduino core + direct
   register access). Included from hal.h when compiling for AVR.
-  The non-inline AVR-only parts (hardware SPI, Timer2 clock output) live in
-  hal_avr.cpp.
+  The non-inline AVR-only parts (hardware SPI, Timer1 OC1C / Timer2 clock
+  output, Timer4 calibration clock) live in hal_avr.cpp.
 */
 
 #pragma once

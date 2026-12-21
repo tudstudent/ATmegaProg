@@ -225,10 +225,11 @@ void handleEnterProgmodeIsp(Session& s) {
 
   resetTarget(s);
 
-  // Shield clock-output note: ScratchMonkey's Timer1 1 MHz slave-clock output
-  // is intentionally not auto-enabled on ENTER: the stock Mega2560 shield has
-  // no safe dedicated ISP clock pin (D11 is KEY_DOWN; a ZIF XTAL pin may have
-  // a crystal). The manual shield xtalSetup() helper stays available.
+  // Clock output note: the programmable AVR068/STK500 oscillator
+  // (PARAM_OSC_PSCALE/CMATCH) is not auto-enabled on ISP ENTER. Hosts start
+  // it explicitly on the dedicated D13/PB7 clock-out pin (logical 47) for
+  // wiring to target XTAL1/CLKI; the shield UI manual xtalSetup() helper
+  // remains available. D11/KEY_DOWN is no longer used for clock output.
   if (s.targetISP == IDC06) {
     zifMode(IDC06_PIN_RESET, HAL_OUTPUT);
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560

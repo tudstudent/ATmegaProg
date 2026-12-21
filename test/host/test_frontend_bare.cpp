@@ -34,11 +34,16 @@ void expectAllPortsZeroExcept(uint8_t port, uint8_t ddr, uint8_t out) {
   }
 }
 
+void resetBareClockState() {
+  frontendClockOutSet(0, 80);
+  hosthal::reset();
+}
+
 }  // namespace
 
 TEST_CASE(frontend_bare_capabilities_and_pin_constants) {
   // Bare direct-wired frontend enables all protocol engines; only ZIF/UI/
-  // VCC switching/fault sense/clock-out remain unavailable by default.
+  // VCC switching/fault sense remain unavailable by default.
   CHECK_EQ(g_frontendCaps.hasIsp, true);
   CHECK_EQ(g_frontendCaps.hasHvsp, true);
   CHECK_EQ(g_frontendCaps.hasHvpp, true);
@@ -48,7 +53,7 @@ TEST_CASE(frontend_bare_capabilities_and_pin_constants) {
   CHECK_EQ(g_frontendCaps.hasVccSwitch, false);  // optional -D...SWITCH=1
   CHECK_EQ(g_frontendCaps.hasHvFaultSense, false);
   CHECK_EQ(g_frontendCaps.hasUi, false);
-  CHECK_EQ(g_frontendCaps.hasClockOut, false);
+  CHECK_EQ(g_frontendCaps.hasClockOut, true);
   CHECK_EQ(g_frontendCaps.hasTpi, true);
   CHECK_EQ(g_frontendCaps.hasPdi, true);
   CHECK_EQ(g_frontendCaps.hasUpdi, true);
@@ -58,6 +63,8 @@ TEST_CASE(frontend_bare_capabilities_and_pin_constants) {
   CHECK_EQ((int)BARE_PIN_XTAL, 38);
   CHECK_EQ((int)BARE_PIN_RESET_12V, 39);
   CHECK_EQ((int)BARE_PIN_RESET_LOW, 40);
+  CHECK_EQ((int)BARE_LP_CLOCKOUT, 47);
+  CHECK_EQ((int)BARE_BIT_PB7, 7);
 
   CHECK_EQ((int)IDC06_PIN_RESET, 24);
   CHECK_EQ((int)IDC06_PIN_MOSI, 25);
@@ -169,6 +176,7 @@ TEST_CASE(frontend_bare_extended_protocol_pins_map_to_ports) {
       {37, HAL_PORTK, 0},  // A8  HVSP_PEN2 (PK0)
       {38, HAL_PORTK, 1},  // A9  HVSP_PEN3 (PK1)
       {39, HAL_PORTE, 4},  // D2  DEBUGWIRE dW/RESET (PE4)
+      {47, HAL_PORTB, 7},  // D13 CLOCKOUT (PB7/OC1C)
   };
   for (const Entry& e : table) {
     const uint8_t mask = (uint8_t)(1u << e.bit);
@@ -196,6 +204,7 @@ TEST_CASE(frontend_bare_extended_protocol_pins_map_to_ports) {
   }
 
   // Placeholders (VCC=19, GND=20, RESET=18) and unmapped IDs have no mapping.
+  // Logical 47 is now the mapped D13/PB7 clock output.
   for (uint8_t lp : {0, 18, 19, 20, 28, 29, 30, 40}) {
     uint8_t port = 0;
     uint8_t mask = 0;
@@ -231,7 +240,7 @@ TEST_CASE(frontend_bare_extended_pins_read_from_pin_registers) {
 
 TEST_CASE(frontend_bare_reserved_and_out_of_range_pins_are_noops) {
   const uint8_t ignored[] = {0, BARE_LP_RESET, BARE_LP_VCC, BARE_LP_GND,
-                             28, 29, 30, 39, 40};
+                             28, 29, 30, 40};
   for (uint8_t lp : ignored) {
     hosthal::reset();
     zifMode(lp, HAL_OUTPUT);
@@ -470,6 +479,92 @@ TEST_CASE(frontend_bare_init_and_disconnect_release_extended_pins) {
   CHECK_EQ((int)hosthal::portReg(HAL_PORTK), 0xFC);
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTL), 0);
   CHECK_EQ((int)hosthal::portReg(HAL_PORTL), 0);
+}
+
+TEST_CASE(frontend_bare_clockout_maps_to_pb7_and_controls_hal) {
+  resetBareClockState();
+  CHECK_EQ(hosthal::clockOutActive(), false);
+
+  frontendClockOutSet(3, 200);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTB);
+  CHECK_EQ((int)hosthal::clockOutMask(), 0x80);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 3);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 200);
+  CHECK_EQ(hosthal::clockOutStartCount(), 1);
+  CHECK_EQ(hosthal::clockOutStopCount(), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x80, 0x80);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB) & 0x80, 0);
+  // Pin is written low, set as output, then the timer is started.
+  const std::vector<hosthal::Event>& ev = hosthal::events();
+  int writeIdx = -1, ddrIdx = -1, startIdx = -1;
+  for (size_t i = 0; i < ev.size(); i++) {
+    if (ev[i].type == hosthal::EventType::PortWrite &&
+        ev[i].a == HAL_PORTB && writeIdx < 0) writeIdx = (int)i;
+    if (ev[i].type == hosthal::EventType::DdrWrite &&
+        ev[i].a == HAL_PORTB && ddrIdx < 0) ddrIdx = (int)i;
+    if (ev[i].type == hosthal::EventType::ClockOutStart && startIdx < 0)
+      startIdx = (int)i;
+  }
+  CHECK(writeIdx >= 0 && ddrIdx > writeIdx && startIdx > ddrIdx);
+  if (startIdx >= 0) {
+    CHECK_EQ((int)ev[startIdx].a, (int)HAL_PORTB);
+    CHECK_EQ((int)ev[startIdx].b, 0x80);
+    CHECK_EQ((int)ev[startIdx].c, (int)((3 << 8) | 200));
+  }
+
+  // Live update keeps the pin driven and updates pscale/cmatch.
+  frontendClockOutSet(5, 77);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 5);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 77);
+  CHECK_EQ(hosthal::clockOutStartCount(), 2);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x80, 0x80);
+
+  // Raw pscale masks &7: 0x0A -> 2, 0x0B -> 3.
+  frontendClockOutSet(0x0A, 60);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 2);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 60);
+  frontendClockOutSet(0x0B, 20);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 3);
+
+  // Effective pscale 0 stops and releases PB7 to input low.
+  frontendClockOutSet(0, 20);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  CHECK_EQ(hosthal::clockOutStopCount(), 1);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x80, 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB) & 0x80, 0);
+
+  // Raw pscale 8 also masks to 0 stops/releases.
+  frontendClockOutSet(1, 10);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  frontendClockOutSet(8, 10);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  CHECK_EQ(hosthal::clockOutStopCount(), 2);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x80, 0);
+}
+
+TEST_CASE(frontend_bare_init_and_disconnect_preserve_clock_output) {
+  resetBareClockState();
+  frontendClockOutSet(3, 100);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+
+  hosthal::clearEvents();
+  frontendInit();
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x80, 0x80);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB) & 0x80, 0);
+  frontendDisconnect();
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x80, 0x80);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB) & 0x80, 0);
+  for (const hosthal::Event& e : hosthal::events()) {
+    CHECK(e.type != hosthal::EventType::ClockOutStop);
+  }
+  frontendClockOutSet(0, 80);
+  CHECK_EQ(hosthal::clockOutActive(), false);
 }
 
 TEST_CASE(frontend_bare_hv_fault_is_always_false) {

@@ -68,14 +68,23 @@ void    halSpiBeginTransaction(uint32_t clockHz);
 void    halSpiEnd(void);
 uint8_t halSpiTransfer(uint8_t b);
 
-/* ---- clock output (shield Timer2 ISR); port/bitMask identify the pin ---- */
-void    halClockOutStart(uint8_t port, uint8_t bitMask);
+/* ---- programmable AVR068/STK500 clock output ----
+   port/bitMask identify the output pin. PB7 (HAL_PORTB, mask 0x80 = Arduino
+   D13) uses the Timer1 OC1C hardware toggle on both frontends; other shield
+   pins fall back to a Timer2 CTC ISR toggling the pin (shield only).
+   pscale is the raw AVR068 prescaler selector, masked & 0x07 on hardware:
+     0 stopped; 1 /1; 2 /8; 3 /32; 4 /64; 5 /128; 6 /256; 7 /1024
+   cmatch is the AVR068 compare match byte. f_out = F_CPU/(ps*(cmatch+1)*2).
+   pscale effective 0 stops and releases the pin. */
+void    halClockOutStart(uint8_t port, uint8_t bitMask, uint8_t pscale,
+                         uint8_t cmatch);
 void    halClockOutStop(void);
 
 /* ---- STK500v2 CMD_OSCCAL calibration clock output (AVR053 C-clock) ----
-   Drives a ~32.7869 kHz square wave (Timer1 CTC ISR at 16 MHz: 244 cycles
-   per half period) on the given port/bit (ISP MOSI pin). The host fake
-   records the requested port/mask and start/stop events for tests. */
+   Drives a ~32.7869 kHz square wave (Timer4 CTC ISR at 16 MHz: 244 cycles
+   per half period) on the given port/bit (ISP MOSI pin). Timer4 is free on
+   both frontends (Timer1 is the clock-output timer). The host fake records
+   the requested port/mask and start/stop events for tests. */
 void    halCalClockStart(uint8_t port, uint8_t bitMask);
 void    halCalClockStop(void);
 

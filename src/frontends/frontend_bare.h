@@ -46,6 +46,8 @@
     42     JTAG_TMS        -> D5       = PE3               direct JTAG header
     43     JTAG_TDI        -> D6       = PH3               direct JTAG header
     44     JTAG_TDO        -> D7       = PH4 (input)       direct JTAG header
+    47     CLOCKOUT        -> D13      = PB7               OC1C hardware clock out
+                                                          (wire to target XTAL1/CLKI)
     (D3/PE5 is reserved for the optional external target-VCC load switch,
      not a logical protocol pin; see BARE_PIN_VCC_SWITCH below.)
 
@@ -72,9 +74,11 @@
     GPIO. The bare fixture has no 12 V current-sense channel; protect the
     target with the external supply current limit.
 
-  All extended pins are put into safe input/low state by frontendInit() and
-  frontendDisconnect(); placeholders 18/19/20 and unmapped IDs are no-ops in
-  zifMode/zifWrite/zifRead.
+  All extended protocol pins are put into safe input/low state by
+  frontendInit() and frontendDisconnect(); the D13/PB7 clock output (logical
+  47) is left alone by those hooks so an active STK500 oscillator is not
+  stopped by unrelated protocol release. Placeholders 18/19/20 and unmapped
+  IDs are no-ops in zifMode/zifWrite/zifRead.
 
   Register access goes through the portable HAL port bank so this file is
   Arduino-independent.
@@ -155,6 +159,11 @@
 #define BARE_LP_DEBUGWIRE   39
 #define DEBUGWIRE_PIN_DATA  BARE_LP_DEBUGWIRE
 
+// Programmable AVR068/STK500 clock output on D13 = PB7 = OC1C (Timer1
+// hardware toggle; logical ID 47, same clock-out pin as the shield). User
+// wires D13 to target XTAL1/CLKI (3.3 V level-safe adapter for 3.3 V parts).
+#define BARE_LP_CLOCKOUT    47
+
 // Optional bare target-VCC high-side load-switch control (D3/PE5, free pin).
 // Only active when built with -DATMEGAPROG_BARE_VCC_SWITCH=1; see
 // docs/hardware/bare_all_protocols_wiring.md. Logical VCC 19 remains a no-op
@@ -192,6 +201,7 @@
 #define BARE_BIT_PB1  1
 #define BARE_BIT_PB2  2
 #define BARE_BIT_PB3  3
+#define BARE_BIT_PB7  7
 #define BARE_BIT_PE4  4
 #define BARE_BIT_PL0  0
 #define BARE_BIT_PL1  1
@@ -245,6 +255,7 @@ inline bool barePinMap(uint8_t pinIdx, uint8_t& port, uint8_t& mask) {
     case BARE_LP_JTAG_TDI: port = HAL_PORTH; mask = (1u << BARE_BIT_PH3); return true;
     case BARE_LP_JTAG_TDO: port = HAL_PORTH; mask = (1u << BARE_BIT_PH4); return true;
     case BARE_LP_DEBUGWIRE: port = HAL_PORTE; mask = (1u << BARE_BIT_PE4); return true;
+    case BARE_LP_CLOCKOUT: port = HAL_PORTB; mask = (1u << BARE_BIT_PB7); return true;
     default: return false;
   }
 }

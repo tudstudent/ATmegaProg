@@ -137,10 +137,13 @@ void handleSetParameter(Session& s) {
       s.PARAM_VADJUST_VAL = (uint8_t)value;
       break;
     case PARAM_OSC_PSCALE:
+      // Store raw value for GET; hardware masks &7, so 0/8.. stops.
       s.PARAM_OSC_PSCALE_VAL = (uint8_t)value;
+      frontendClockOutSet(s.PARAM_OSC_PSCALE_VAL, s.PARAM_OSC_CMATCH_VAL);
       break;
     case PARAM_OSC_CMATCH:
       s.PARAM_OSC_CMATCH_VAL = (uint8_t)value;
+      frontendClockOutSet(s.PARAM_OSC_PSCALE_VAL, s.PARAM_OSC_CMATCH_VAL);
       break;
     case PARAM_SCK_DURATION:
       // 1-byte form: replace the value (zero-extended into the uint16 storage).

@@ -13,8 +13,9 @@ with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
 shield ELF keeps its U8g2 UI, signature table and Timer2 ISR. The bare
-frontend now enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/XPROG), so
-only truly absent UI/menu symbols remain forbidden there.
+frontend now enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/XPROG),
+so only truly absent UI/menu symbols remain forbidden there; bare clock-out
+uses the Timer1 OC1C hardware path and CMD_OSCCAL uses Timer4 (no Timer2).
 
 Exit codes: 0 = pass, 1 = budget/symbol violation, 2 = build/tool error.
 """
@@ -213,6 +214,19 @@ TOLERANCE_DEFAULT = 0.05
 #     mode bit0=0) later adds +220 B shield / +286 B bare flash: current sizes
 #     are shield 61656 B flash / 2241 B RAM and bare 42500 B flash / 980 B RAM,
 #     still within the +5% limits.
+#   feature/stk500-clockout:        implements the AVR068/STK500 programmable
+#     clock output (PARAM_OSC_PSCALE/CMATCH applied live) on both frontends:
+#     Timer1 OC1C hardware CTC toggle on PB7/D13 (exact /1../1024 prescalers,
+#     no interrupt) for both frontends, shield-only Timer2 CTC ISR fallback for
+#     arbitrary ZIF pins (single toggle per match, OCR2A clamped to >=32-cycle
+#     period) and CMD_OSCCAL AVR053 calibration clock moved Timer1 -> Timer4.
+#     Actual sizes: shield 62210 B flash / 2244 B RAM (+554/+3 over the prior
+#     integration actual 61656/2241; +1354/+5 over baseline 60856/2239) and bare
+#     42780 B flash / 981 B RAM (+280/+1 over 42500/980; +1054/+3 over baseline
+#     41726/978). Bare now has clock-out (Timer1 OC1C) and Timer4 calibration
+#     clock but still contains no Timer2 symbols; shield keeps Timer2 ISR
+#     (__vector_39). Both remain within the existing +5% limits
+#     (shield 63898/2350, bare 43812/1026), so no baseline update is needed.
 ENVS = {
     "shield": {
         "baseline_flash": 60856,  # final combined baseline (see BASELINE_HISTORY)
@@ -229,8 +243,10 @@ ENVS = {
         "max_ram": 8192,
         "forbidden_symbols": [
             # Bare has no OLED/keys/LED UI, ZIF signature detection or Timer2
-            # clock output; all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/JTAG/XPROG)
-            # are now linked on bare and are therefore NOT forbidden.
+            # clock-output fallback (clock-out uses Timer1 OC1C; CMD_OSCCAL
+            # uses Timer4); all protocol engines
+            # (ISP/HVPP/HVSP/TPI/PDI/UPDI/JTAG/XPROG) are now linked on bare
+            # and are therefore NOT forbidden.
             "u8g2", "U8G2", "u8x8", r"\bdisplay\b", r"\bWire\b", "TwoWire", r"\btwi_",
             "signatureTable", "TIMER2_COMPA_vect", "__vector_39", r"\bfindDevice\b",
             r"\bdetectMCUsize\b",

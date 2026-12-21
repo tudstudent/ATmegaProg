@@ -118,8 +118,9 @@ void appShieldInit(Session& s) {
   // setup ATmega328
   s.currentMCUpackage = 0;
 
-  // run xtal clock
-  //xtalSetup(48);
+  // manual clock-out test helper (dedicated D13/PB7 clock output; the host
+  // STK500 OSC_PSCALE/CMATCH parameters start/update it automatically)
+  //xtalSetup(47);
   //delay(2000);
   //xtalSetup(0);
 

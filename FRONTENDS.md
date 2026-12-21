@@ -36,7 +36,8 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
 | Target VCC switching | yes (ZIF VCC pins, `drivesVcc`) | no by default (external target VDD supply); optional external high-side load switch on free D3/PE5 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, `hasVccSwitch`) honors HVPP/HVSP `toggleVtg`/`powerOffDelay` without the Mega driving VCC directly |
 | Bare aux circuits (`+12 V` reset/HV-UPDI, VCC switch) | n/a | user-supplied external circuits per `docs/hardware/schematics/` (`bare_reset_driver`, `bare_vcc_switch`, `updi_hv_wiring`); Mega never drives target VCC or 3.3 V logic |
-| HV fault sense (`VPP_CSENSE`) / clock-out | yes | no (fault sense always false; no clock-out) |
+| HV fault sense (`VPP_CSENSE`) | yes | no (fault sense always false) |
+| Programmable clock-out (AVR068 `PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`) | yes — dedicated D13/PB7 (logical 47) Timer1 OC1C hardware square wave; arbitrary ZIF pins via manual `xtalSetup()` Timer2 ISR fallback | yes — dedicated D13/PB7 (logical 47) Timer1 OC1C hardware square wave; wire to target XTAL1/CLKI |
 
 UPDI, JTAG and debugWIRE are implemented on both frontends. UPDI is
 host-tested only (hardware bring-up pending); native UPDI NVMCTRL has no
@@ -134,7 +135,12 @@ for the host harness and test layers.
 ## Shield fixture
 
 - ZIF40 socket with 4053 HV routing, IDC06 ISP connector, VCC switching,
-  `VPP_CSENSE` fault sense, 100 kHz clock-out, OLED/keys/status LEDs.
+  `VPP_CSENSE` fault sense, programmable AVR068/STK500 clock-out on dedicated
+  D13/PB7 (logical 47; Timer1 OC1C hardware toggle, default 1/80 ≈ 98.77 kHz
+  at 16 MHz, live-controlled by `PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`;
+  effective pscale 0 stops/releases; manual `xtalSetup(p)` on other ZIF pins
+  uses the Timer2 CTC ISR fallback with OCR2A clamped for ≥32-cycle period),
+  OLED/keys/status LEDs.
 - XPROG/TPI, PDI/XMEGA and UPDI via the logical ZIF40 XPROG adapter described
   in [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md)
   (VCC=1, CLK=2, DATA=3, RESET=4, GND=40; TPI tinyAVRs accept shield 5 V
@@ -150,6 +156,10 @@ for the host harness and test layers.
   VDD, external target VCC, common ground, no capacitor/external reset source;
   the engine sets XPROG VCC logical pin 1 to input/high-Z and never drives
   any pin high.
+- Programmable clock-out pin D13/PB7 (logical 47) is the same physical pin as
+  the bare frontend: wire it to the target XTAL1/CLKI for clocked ISP/HV
+  experiments; use a 3.3 V level-safe adapter for 3.3 V targets. The
+  `CMD_OSCCAL` calibration clock runs on Timer4 on both frontends.
 
 ## Bare direct-wire fixture (`bare_atmega64a`)
 
@@ -166,7 +176,7 @@ for the host harness and test layers.
 | OE | D31 | PC6 | 14 |
 | WR | D32 | PC5 | 15 |
 | RDY/BSY | D30 | PC7 (input) | 16 |
-| XTAL1 (clock out) | D38 | PD7 | 17 |
+| XTAL1 (HVPP clock pulses) | D38 | PD7 | 17 |
 | RESET placeholder (external reset driver) | — | — | 18 |
 | VCC placeholder (external target VDD supply) | — | — | 19 |
 | GND placeholder (hardwired) | — | — | 20 |
@@ -206,6 +216,7 @@ preserve unrelated port bits and the D39/D40 reset-driver state.
 | 43 | D6 | PH3 | JTAG TDI |
 | 44 | D7 | PH4 | JTAG TDO (input) |
 | 39 | D2 | PE4 | DEBUGWIRE dW/RESET (single-wire open-drain, dedicated) |
+| 47 | D13 | PB7 | CLOCKOUT: programmable AVR068/STK500 clock output (Timer1 OC1C hardware toggle); wire to target XTAL1/CLKI; 3.3 V level-safe adapter needed for 3.3 V targets |
 
 XPROG adapter macros on bare: `XPROG_PIN_VCC=19`, `XPROG_PIN_CLK=21`,
 `XPROG_PIN_DATA=22`, `XPROG_PIN_RESET=23`, `XPROG_PIN_GND=20` (UPDI uses only
@@ -221,7 +232,14 @@ reuse the no-op placeholders 19/20 (external target VCC, hardwired ground).
 Shield keeps its own 1/2/3/4/40 macros unchanged. The debugWIRE pin macro
 `DEBUGWIRE_PIN_DATA` is logical 39 (dedicated D2/PE4) on bare and logical 41
 (`IDC06_PIN_RESET`) on shield; `frontendInit()`/`frontendDisconnect()`/
-`releaseExtendedPins()` keep D2/PE4 released input low.
+`releaseExtendedPins()` keep D2/PE4 released input low. The bare clock output
+is logical 47 (D13/PB7, `BARE_LP_CLOCKOUT`, `hasClockOut=true`): the
+AVR068/STK500 oscillator (`PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`) drives D13/PB7
+with the Timer1 OC1C hardware toggle (same pin as the shield; no Timer2
+fallback or Timer2 symbols on bare). Wire D13 to the target XTAL1/CLKI with a
+3.3 V level-safe adapter for 3.3 V parts; it is distinct from the HVPP fixture
+XTAL1 on D38/PD7 (T0 external clock input). `frontendInit()`/
+`frontendDisconnect()` preserve an active clock output on PB7.
 
 ### ISP on bare
 

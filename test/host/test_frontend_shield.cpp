@@ -28,6 +28,13 @@ uint8_t shieldPortOf(uint8_t lp) {
 }
 uint8_t shieldMaskOf(uint8_t lp) { return (uint8_t)(1 << (lp & 7)); }
 
+// Release any clock-out pin left active by an earlier test and reset the
+// fake HAL/event log (frontend static state otherwise persists across tests).
+void resetShieldClockState() {
+  frontendClockOutSet(0, 80);
+  hosthal::reset();
+}
+
 }  // namespace
 
 TEST_CASE(frontend_shield_capabilities) {
@@ -220,18 +227,20 @@ TEST_CASE(frontend_shield_disconnect_is_noop) {
 }
 
 TEST_CASE(frontend_shield_xtal_setup_maps_pin_and_controls_clock_out) {
-  hosthal::reset();
+  resetShieldClockState();
   CHECK_EQ((int)xtalPin, 0);
   CHECK_EQ(hosthal::clockOutActive(), false);
 
   hosthal::clearEvents();
-  xtalSetup(47);  // logical 47 -> port B bit 7
+  xtalSetup(47);  // logical 47 -> port B bit 7 (OC1C hardware)
   CHECK_EQ((int)xtalPin, 47);
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0x80);
   CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0x00);
   CHECK_EQ(hosthal::clockOutActive(), true);
   CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTB);
   CHECK_EQ((int)hosthal::clockOutMask(), 0x80);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 1);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 80);
   CHECK_EQ(hosthal::clockOutStartCount(), 1);
   CHECK_EQ(hosthal::clockOutStopCount(), 0);
   const std::vector<hosthal::Event>& ev = hosthal::events();
@@ -239,6 +248,9 @@ TEST_CASE(frontend_shield_xtal_setup_maps_pin_and_controls_clock_out) {
   if (ev.size() == 2) {
     CHECK(ev[0].type == hosthal::EventType::DdrWrite);
     CHECK(ev[1].type == hosthal::EventType::ClockOutStart);
+    CHECK_EQ((int)ev[1].a, (int)HAL_PORTB);
+    CHECK_EQ((int)ev[1].b, 0x80);
+    CHECK_EQ((int)ev[1].c, (int)((1 << 8) | 80));
   }
 
   xtalSetup(0);  // disable
@@ -248,11 +260,13 @@ TEST_CASE(frontend_shield_xtal_setup_maps_pin_and_controls_clock_out) {
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0x00);
   CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0x00);
 
-  xtalSetup(9);  // logical 9 -> port K bit 1
+  xtalSetup(9);  // logical 9 -> port K bit 1 (Timer2 ISR fallback)
   CHECK_EQ((int)xtalPin, 9);
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTK), 0x02);
   CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTK);
   CHECK_EQ((int)hosthal::clockOutMask(), 0x02);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 1);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 80);
 
   xtalSetup(49);  // out of range (> 48) -> disable
   CHECK_EQ((int)xtalPin, 0);
@@ -260,6 +274,126 @@ TEST_CASE(frontend_shield_xtal_setup_maps_pin_and_controls_clock_out) {
   CHECK_EQ(hosthal::clockOutStopCount(), 2);
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTK), 0x00);
   CHECK_EQ((int)hosthal::portReg(HAL_PORTK), 0x00);
+}
+
+TEST_CASE(frontend_shield_clockout_set_starts_updates_masks_and_stops) {
+  resetShieldClockState();
+  CHECK_EQ(hosthal::clockOutActive(), false);
+
+  frontendClockOutSet(3, 200);
+  CHECK_EQ((int)xtalPin, 47);  // D13/PB7 dedicated clock-out pin
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0x80);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0x00);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTB);
+  CHECK_EQ((int)hosthal::clockOutMask(), 0x80);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 3);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 200);
+  CHECK_EQ(hosthal::clockOutStartCount(), 1);
+  CHECK_EQ(hosthal::clockOutStopCount(), 0);
+  bool sawStart = false;
+  for (const hosthal::Event& e : hosthal::events()) {
+    if (e.type == hosthal::EventType::ClockOutStart) {
+      sawStart = true;
+      CHECK_EQ((int)e.a, (int)HAL_PORTB);
+      CHECK_EQ((int)e.b, 0x80);
+      CHECK_EQ((int)e.c, (int)((3 << 8) | 200));
+    }
+  }
+  CHECK(sawStart);
+
+  // Live update on the active pin: no release/re-init, new pscale/cmatch.
+  hosthal::clearEvents();
+  frontendClockOutSet(2, 100);
+  CHECK_EQ((int)xtalPin, 47);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0x80);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 2);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 100);
+  CHECK_EQ(hosthal::clockOutStartCount(), 2);
+  CHECK_EQ(hosthal::clockOutStopCount(), 0);
+  bool sawDdr = false;
+  for (const hosthal::Event& e : hosthal::events()) {
+    if (e.type == hosthal::EventType::DdrWrite ||
+        e.type == hosthal::EventType::ClockOutStop) {
+      sawDdr = true;
+    }
+  }
+  CHECK(!sawDdr);
+
+  // Raw pscale is stored masked to its low 3 bits: 0x0A -> 2.
+  frontendClockOutSet(0x0A, 50);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 2);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 50);
+
+  // Effective pscale 0 stops the clock and releases the pin to input.
+  frontendClockOutSet(0, 50);
+  CHECK_EQ((int)xtalPin, 0);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  CHECK_EQ(hosthal::clockOutStopCount(), 1);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x80, 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB) & 0x80, 0);
+
+  // Raw pscale 8 also masks to 0 and stops/releases; raw 0x0B starts as 3.
+  frontendClockOutSet(1, 10);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  frontendClockOutSet(8, 10);
+  CHECK_EQ((int)xtalPin, 0);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  CHECK_EQ(hosthal::clockOutStopCount(), 2);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x80, 0);
+
+  frontendClockOutSet(0x0B, 20);
+  CHECK_EQ((int)xtalPin, 47);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 3);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 20);
+  frontendClockOutSet(0, 80);
+  CHECK_EQ((int)xtalPin, 0);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+}
+
+TEST_CASE(frontend_shield_clockout_manual_xtal_uses_configured_params) {
+  resetShieldClockState();
+  frontendClockOutSet(4, 120);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 4);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 120);
+
+  // Host stops the clock (effective pscale 0) but leaves cmatch 120 stored.
+  frontendClockOutSet(0, 120);
+  CHECK_EQ((int)xtalPin, 0);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+
+  // Manual UI start overrides the stopped prescaler to 1, keeps cmatch.
+  xtalSetup(47);
+  CHECK_EQ((int)xtalPin, 47);
+  CHECK_EQ(hosthal::clockOutActive(), true);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 1);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 120);
+
+  // Switching pins releases the previous pin to input.
+  xtalSetup(9);
+  CHECK_EQ((int)xtalPin, 9);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x80, 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTK), 0x02);
+  CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTK);
+  CHECK_EQ((int)hosthal::clockOutMask(), 0x02);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 1);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 120);
+
+  xtalSetup(47);
+  CHECK_EQ((int)xtalPin, 47);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTK) & 0x02, 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB), 0x80);
+  CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTB);
+  CHECK_EQ((int)hosthal::clockOutMask(), 0x80);
+
+  xtalSetup(0);
+  CHECK_EQ((int)xtalPin, 0);
+  CHECK_EQ(hosthal::clockOutActive(), false);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x80, 0);
 }
 
 #endif /* ATMEGAPROG_FRONTEND_SHIELD */
