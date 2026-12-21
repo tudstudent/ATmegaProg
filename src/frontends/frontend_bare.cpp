@@ -22,6 +22,7 @@ const FrontendCaps g_frontendCaps = {
   false,  // hasZif          no ZIF socket / no package power switching
   true,   // hasIdc06        direct D50-D53 ISP header uses IDC06 path
   false,  // drivesVcc       external supply provides target VDD; VCC logical 19 is no-op
+  (ATMEGAPROG_BARE_VCC_SWITCH != 0),  // hasVccSwitch optional D3/PE5 load switch
   false,  // hasHvFaultSense no VPP_CSENSE divider on bare fixture
   false,  // hasUi
   false,  // hasClockOut
@@ -76,6 +77,15 @@ void frontendInit() {
   halPortSet(HAL_PORTG, halPortGet(HAL_PORTG) | (1 << BARE_BIT_PG1));    // D40 = 1, RESET pulled low
   halDdrSet(HAL_PORTG, halDdrGet(HAL_PORTG) | (1 << BARE_BIT_PG1));
 
+#if ATMEGAPROG_BARE_VCC_SWITCH
+  // Optional external high-side load switch on D3/PE5 defaults ON after init
+  // so an installed switch is transparent for ISP/TPI/PDI/UPDI/JTAG and for
+  // HVPP/HVSP entries with toggleVtg=0. HVPP/HVSP ENTER with toggleVtg!=0
+  // pulses it off for powerOffDelay and back on.
+  halPortSet(HAL_PORTE, halPortGet(HAL_PORTE) | (1 << BARE_BIT_PE5));
+  halDdrSet(HAL_PORTE, halDdrGet(HAL_PORTE) | (1 << BARE_BIT_PE5));
+#endif
+
   // Bus/control/XTAL and all extended protocol pins start as inputs, low
   // (no drive into any connected target).
   halDdrSet(HAL_PORTA, 0x00); halPortSet(HAL_PORTA, 0x00);
@@ -121,6 +131,16 @@ void frontendDisconnect() {
   halDdrSet(HAL_PORTD, halDdrGet(HAL_PORTD) & ~(1 << BARE_BIT_PD7));
   halPortSet(HAL_PORTD, halPortGet(HAL_PORTD) & ~(1 << BARE_BIT_PD7));
   releaseExtendedPins();
+}
+
+void frontendVccSwitch(bool on) {
+#if ATMEGAPROG_BARE_VCC_SWITCH
+  halDdrSet(HAL_PORTE, halDdrGet(HAL_PORTE) | (1 << BARE_BIT_PE5));
+  if (on) halPortSet(HAL_PORTE, halPortGet(HAL_PORTE) | (1 << BARE_BIT_PE5));
+  else    halPortSet(HAL_PORTE, halPortGet(HAL_PORTE) & ~(1 << BARE_BIT_PE5));
+#else
+  (void)on;
+#endif
 }
 
 #endif /* ATMEGAPROG_FRONTEND_BARE_MEGA2560 */

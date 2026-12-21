@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180">
+<style>text{font-family:Arial,Helvetica,sans-serif}</style>
+<rect x="0" y="0" width="1600" height="1180" rx="6" fill="#ffffff" stroke="#335" stroke-width="1.6"/>
+<rect x="14" y="14" width="1572" height="1152" rx="10" fill="none" stroke="#333333" stroke-width="2"/>
+<text x="36" y="52" font-size="22" font-weight="bold" text-anchor="start" fill="#111111">Bare optional target-VCC load switch — D3/PE5 (HVPP/HVSP toggleVtg)</text>
+<text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">External all-MOSFET high-side switch gating the external target VDD supply; build with -DATMEGAPROG_BARE_VCC_SWITCH=1</text>
+<line x1="36" y1="94" x2="1564" y2="94" stroke="#999999" stroke-width="1" stroke-linecap="round"/>
+<rect x="45" y="140" width="520" height="178" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="45" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="57" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">MEGA 2560 — CONTROL AND SUPPLY NETS</text>
+<rect x="46" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="53" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Mega pin</text>
+<text x="198.60000000000002" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Signal / net</text>
+<line x1="190.60000000000002" y1="176" x2="190.60000000000002" y2="317" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="339.0" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Notes</text>
+<line x1="331.0" y1="176" x2="331.0" y2="317" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D3 (PE5, Arduino D3)</text>
+<text x="198.60000000000002" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VCC_SWITCH_EN</text>
+<text x="339.0" y="221" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">Free pin; optional build drives output HIGH at init (= switch on)</text>
+<line x1="46" y1="229" x2="564" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<text x="198.60000000000002" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<text x="339.0" y="248" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">Mega GND, Q5 source, external target VDD supply GND</text>
+<line x1="46" y1="256" x2="564" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">—</text>
+<text x="198.60000000000002" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VDDU_EXT</text>
+<text x="339.0" y="275" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">External target VDD (+5 V typical); current limit ~0.10 A</text>
+<line x1="46" y1="283" x2="564" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="283" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">—</text>
+<text x="198.60000000000002" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VCC_TGT_SW</text>
+<text x="339.0" y="302" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">Switched target VCC/AVCC (Q4 drain) + 100 nF decoupling</text>
+<line x1="46" y1="310" x2="564" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1035" y="140" width="520" height="259" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="1035" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="1047" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">LOAD SWITCH — REFDES / CONNECTIONS</text>
+<rect x="1036" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="1043" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Ref</text>
+<text x="1115.8" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Part / value</text>
+<line x1="1107.8" y1="176" x2="1107.8" y2="398" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1297.8" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Connections</text>
+<line x1="1289.8" y1="176" x2="1289.8" y2="398" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">Q5</text>
+<text x="1115.8" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">2N7002 / BSS138 / IRLZ44N</text>
+<text x="1297.8" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">N-MOSFET: G ← R13/D3; S → GND; D → R16</text>
+<line x1="1036" y1="229" x2="1554" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">Q4</text>
+<text x="1115.8" y="248" font-size="9.824561403508772" font-weight="normal" text-anchor="start" fill="#111111">AO3401A / IRLML6402 / IRF9540N</text>
+<text x="1297.8" y="248" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">P-MOSFET: S → VDDU_EXT; G ← R15 &amp; R16; D → VCC_TGT_SW</text>
+<line x1="1036" y1="256" x2="1554" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">R13</text>
+<text x="1115.8" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">1 kΩ</text>
+<text x="1297.8" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D3 (PE5) → Q5 gate</text>
+<line x1="1036" y1="283" x2="1554" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="283" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">R14</text>
+<text x="1115.8" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">100 kΩ</text>
+<text x="1297.8" y="302" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">Q5 gate pull-down to GND (Q5/Q4 off when D3 Hi-Z)</text>
+<line x1="1036" y1="310" x2="1554" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">R15</text>
+<text x="1115.8" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">10 kΩ</text>
+<text x="1297.8" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">Q4 gate-source pull-up to VDDU_EXT</text>
+<line x1="1036" y1="337" x2="1554" y2="337" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="337" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">R16</text>
+<text x="1115.8" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">100 Ω</text>
+<text x="1297.8" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">Q5 drain → Q4 gate</text>
+<line x1="1036" y1="364" x2="1554" y2="364" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">C1</text>
+<text x="1115.8" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">100 nF ceramic</text>
+<text x="1297.8" y="383" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">Target VCC_TGT_SW → GND, close to target VCC/AVCC</text>
+<line x1="1036" y1="391" x2="1554" y2="391" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="610" y="145" width="380" height="204" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
+<text x="622" y="168" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">OPERATION (FIRMWARE + HARDWARE)</text>
+<text x="622" y="189" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Default build: hasVccSwitch=false, D3 untouched,</text>
+<text x="622" y="207" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">logical VCC 19 stays a no-op placeholder.</text>
+<text x="622" y="225" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Optional build -DATMEGAPROG_BARE_VCC_SWITCH=1:</text>
+<text x="622" y="243" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  frontendInit(): D3 output HIGH -&gt; Q5 on -&gt; Q4 on.</text>
+<text x="622" y="261" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  HVPP/HVSP ENTER toggleVtg != 0:</text>
+<text x="622" y="279" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">    D3 LOW -&gt; target VCC off -&gt; powerOffDelay ms</text>
+<text x="622" y="297" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">    -&gt; D3 HIGH -&gt; target VCC on.</text>
+<text x="622" y="315" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  toggleVtg == 0: VCC stays on (no off pulse).</text>
+<text x="622" y="333" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D3 LOW/input -&gt; Q4 off; Mega never drives VCC directly.</text>
+<rect x="610" y="350" width="380" height="204" rx="6" fill="#fff7f0" stroke="#8a4a1a" stroke-width="2.0"/>
+<text x="622" y="373" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">SAFETY / LIMITS</text>
+<text x="622" y="394" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">External target VDD remains the ONLY target power source;</text>
+<text x="622" y="412" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">the Mega only switches Q5/Q4 gate drive on D3/PE5.</text>
+<text x="622" y="430" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Choose Q4 logic-level with VGS &gt;= max target VDD and</text>
+<text x="622" y="448" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">VDS &gt;= external target VDD; verify pinout before use.</text>
+<text x="622" y="466" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Do NOT route this switch output to 12 V RESET/HVPP_Reset.</text>
+<text x="622" y="484" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">For 3.3 V targets use a level-safe P-MOSFET/load switch</text>
+<text x="622" y="502" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">and keep common ground; never connect target VCC to D3.</text>
+<text x="622" y="520" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Default off when D3 is Hi-Z via R14/R15; init turns it on.</text>
+<text x="622" y="538" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Logical XPROG/TPI/PDI/UPDI/JTAG VCC 19 remains a no-op.</text>
+<rect x="610" y="565" width="380" height="115" rx="6" fill="#fff8ec" stroke="#8a5a00" stroke-width="2.0"/>
+<text x="622" y="586" font-size="14" font-weight="bold" text-anchor="start" fill="#7a4d00">EXTERNAL SUPPLY  +5 V ext. target VDD</text>
+<text x="622" y="604" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">Switched to VCC_TGT_SW by Q4 (drain); use level-safe parts for</text>
+<text x="622" y="618" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">3.3 V targets.</text>
+<circle cx="634" cy="665" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="646" y="670" font-size="11.2" font-weight="bold" text-anchor="start" fill="#111111">VDD / VCC</text>
+<circle cx="766" cy="665" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="778" y="670" font-size="11.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<rect x="40" y="815" width="1520" height="300" rx="6" fill="#fffdf5" stroke="#8a7a33" stroke-width="1.8"/>
+<text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
+<text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">This circuit is optional: it gives the bare Mega 2560 an external target-VCC load switch on free pin D3/PE5 so HVPP/HVSP ENTER can honor AVR068</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">toggleVtg and powerOffDelay.</text>
+<text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Build flag: add -DATMEGAPROG_BARE_VCC_SWITCH=1 to the bare_atmega64a build_flags (default 0 leaves D3 untouched and keeps external target VDD</text>
+<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">permanently on).</text>
+<text x="58" y="943" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Behavior: frontendInit() drives D3 HIGH (switch on). HVPP/HVSP ENTER with toggleVtg != 0 drives D3 LOW, waits powerOffDelay ms, then drives D3 HIGH</text>
+<text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">again; toggleVtg == 0 leaves target VCC on.</text>
+<text x="58" y="983" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">The logical VCC placeholder 19 remains a no-op for TPI/PDI/UPDI/JTAG safety; the switch only gates the external target-VDD supply and never connects a</text>
+<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Mega pin directly to target VCC.</text>
+<text x="58" y="1023" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Shield frontend: uses ZIF VCC1/VCC2 pins (drivesVcc=true); no D3 switch is used. Full pin maps/circuit notes:</text>
+<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">docs/hardware/bare_all_protocols_wiring.md §1.2; host-tested with test_frontend_bare_vcc.cpp, hardware bring-up pending.</text>
+<text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/bare_vcc_switch.svg</text>
+<text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
+</svg>

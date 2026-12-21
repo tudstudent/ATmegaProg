@@ -64,6 +64,17 @@ uint8_t tpiSioAddr(uint8_t reg) {
   return (uint8_t)(((reg & 0x30) << 1) | (reg & 0x0F));
 }
 
+// Drive TPI RESET and apply PARAM_DISCHARGEDELAY (STK600 0xA4, ms) whenever
+// the reset line is toggled. On STK600 this parameter is the high-resistance
+// (510 ohm) reset interval; our hardware has no switched series resistor, so
+// the firmware honors the programmed time as a delay after each RESET edge to
+// give an external reset capacitor the same charge/discharge settling window.
+void tpiWriteReset(Session& s, bool level) {
+  zifMode(XPROG_PIN_RESET, HAL_OUTPUT);
+  zifWrite(XPROG_PIN_RESET, level);
+  if (s.PARAM_DISCHARGEDELAY_VAL) halDelayMs(s.PARAM_DISCHARGEDELAY_VAL);
+}
+
 // Send one bit: set DATA while CLK low, setup delay, CLK high, CLK low.
 void tpiSendBit(Session& s, bool bit) {
   const uint8_t delay = s.xprogTpiDelayUs;
@@ -178,11 +189,11 @@ uint8_t tpiEnter(Session& s) {
   zifMode(XPROG_PIN_DATA, HAL_OUTPUT);
   zifWrite(XPROG_PIN_CLK, false);
   zifWrite(XPROG_PIN_DATA, false);
-  zifWrite(XPROG_PIN_RESET, true);
+  tpiWriteReset(s, true);
   zifWrite(XPROG_PIN_VCC, true);
   halDelayMs(150);
 
-  zifWrite(XPROG_PIN_RESET, false);
+  tpiWriteReset(s, false);
   halDelayMs(10);
 
   // Keep TPIDATA high for >= 16 clocks (ScratchMonkey sends 32 HIGH clocks).
@@ -232,8 +243,8 @@ uint8_t tpiEnter(Session& s) {
 
 void tpiLeave(Session& s) {
   // ScratchMonkey Stop: RESET high, DATA/CLK inputs, no protocol frames.
-  zifMode(XPROG_PIN_RESET, HAL_OUTPUT);
-  zifWrite(XPROG_PIN_RESET, true);
+  // PARAM_DISCHARGEDELAY is honored on the RESET toggle (see tpiWriteReset).
+  tpiWriteReset(s, true);
   zifMode(XPROG_PIN_DATA, HAL_INPUT);
   zifMode(XPROG_PIN_CLK, HAL_INPUT);
   s.progMode = STK_PROGMODE_NONE;

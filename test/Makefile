@@ -73,6 +73,7 @@ TEST_FILES := \
 	test_frontend_shield.cpp \
 	test_commands_baseline.cpp \
 	test_commands_general.cpp \
+	test_stk500v2_completeness.cpp \
 	test_hvpp_hardware_baseline.cpp \
 	test_hvpp_correctness.cpp \
 	test_hvpp_program_sequences.cpp \
@@ -109,6 +110,11 @@ TEST_FILES := \
 	test_debugwire_mem.cpp
 TEST_SRCS := $(addprefix $(HOST_DIR)/,$(TEST_FILES))
 
+# Optional bare VCC-switch compile variant (focused tests only).
+BARE_VCC_TEST_SRCS := $(HOST_DIR)/test_main.cpp $(HOST_DIR)/test_runner.cpp \
+	$(HOST_DIR)/test_frontend_bare_vcc.cpp
+BARE_VCC_BIN := $(BUILD)/host_tests_bare_vcc$(EXE)
+
 TEST_BINS := $(BUILD)/host_tests_bare$(EXE) $(BUILD)/host_tests_shield$(EXE)
 SIM_BINS := $(BUILD)/sim_main_bare$(EXE) $(BUILD)/sim_main_shield$(EXE)
 
@@ -118,7 +124,7 @@ HOST_INCLUDES := -I$(SRC_DIR) -I$(HOST_DIR)
 
 all: host_tests sim_main
 
-host_tests: $(TEST_BINS)
+host_tests: $(TEST_BINS) $(BARE_VCC_BIN)
 
 sim_main: $(SIM_BINS)
 
@@ -131,6 +137,10 @@ $(BUILD)/host_tests_shield$(EXE): $(CORE_SRCS) $(CORE_HDRS) $(HOST_LIB_SRCS) $(T
 	@$(MKDIR_BUILD)
 	$(CXX) $(CXXFLAGS) -DATMEGAPROG_FRONTEND=1 $(HOST_INCLUDES) $(CORE_SRCS) $(HOST_LIB_SRCS) $(TEST_SRCS) -o $@
 
+$(BARE_VCC_BIN): $(CORE_SRCS) $(CORE_HDRS) $(HOST_LIB_SRCS) $(BARE_VCC_TEST_SRCS) $(HOST_HDRS)
+	@$(MKDIR_BUILD)
+	$(CXX) $(CXXFLAGS) -DATMEGAPROG_FRONTEND=2 -DATMEGAPROG_BARE_VCC_SWITCH=1 $(HOST_INCLUDES) $(CORE_SRCS) $(HOST_LIB_SRCS) $(BARE_VCC_TEST_SRCS) -o $@
+
 # ---- Host firmware simulators ----------------------------------------------
 $(BUILD)/sim_main_bare$(EXE): $(CORE_SRCS) $(CORE_HDRS) $(HOST_LIB_SRCS) $(HOST_DIR)/sim_main.cpp $(HOST_HDRS)
 	@$(MKDIR_BUILD)
@@ -141,11 +151,13 @@ $(BUILD)/sim_main_shield$(EXE): $(CORE_SRCS) $(CORE_HDRS) $(HOST_LIB_SRCS) $(HOS
 	$(CXX) $(CXXFLAGS) -DATMEGAPROG_FRONTEND=1 $(HOST_INCLUDES) $(CORE_SRCS) $(HOST_LIB_SRCS) $(HOST_DIR)/sim_main.cpp -o $@
 
 # ---- Run C++ tests ----------------------------------------------------------
-check: $(TEST_BINS)
+check: $(TEST_BINS) $(BARE_VCC_BIN)
 	@echo "== host_tests [bare_atmega64a] =="
 	@"$(BUILD)/host_tests_bare$(EXE)"
 	@echo "== host_tests [shield] =="
 	@"$(BUILD)/host_tests_shield$(EXE)"
+	@echo "== host_tests [bare_atmega64a + ATMEGAPROG_BARE_VCC_SWITCH=1] =="
+	@"$(BARE_VCC_BIN)"
 
 clean:
 	@$(RMDIR_BUILD)

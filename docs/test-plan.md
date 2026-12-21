@@ -70,14 +70,18 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **258 tests, 0 failed**; shield **251 tests, 0
-  failed** (`host_tests_bare`, `host_tests_shield`). Bare runs all ISP, TPI,
-  PDI, UPDI, JTAG, debugWIRE, XPROG-wrapper and HVSP memory/poll/validation
-  suites on its real frontend pin map, plus bare-specific pin/ISP/HVSP and
-  ATtiny15L tests. The UPDI suites add 25 tests per frontend (17 existing plus
-  8 in `test_updi_geometry_crc.cpp`), JTAG adds 19, debugWIRE adds 8, the PDI
-  USART fast path adds 5 and the XPROG runtime timing-parameter suite
-  (`test_xprog_timing_params.cpp`) adds 7 per frontend.
+- **C++ host tests:** bare **271 tests, 0 failed**; shield **265 tests, 0
+  failed** (`host_tests_bare`, `host_tests_shield`); plus **3 tests, 0 failed**
+  in the focused `host_tests_bare_vcc` binary compiled with
+  `-DATMEGAPROG_BARE_VCC_SWITCH=1` (optional D3/PE5 VCC load switch and
+  HVPP/HVSP `toggleVtg`). Bare/shield run all ISP, TPI, PDI, UPDI, JTAG,
+  debugWIRE, XPROG-wrapper and HVSP memory/poll/validation suites on their
+  real frontend pin maps, plus bare-specific pin/ISP/HVSP and ATtiny15L tests.
+  The STK500v2 completeness suite (`test_stk500v2_completeness.cpp`) adds 12
+  tests per frontend (SET_DEVICE_PARAMETERS, OSCCAL, FIRMWARE_UPGRADE,
+  PARAM_DATA, ISP entry/leave timing, TPI discharge delay) plus one shield-only
+  ZIF40 OSCCAL pin-path test; HVPP/HVSP/ISP timing tests were extended and the
+  existing UPDI/JTAG/debugWIRE/PDI-USART/XPROG-timing suites remain intact.
 - **Tools unit tests:** **17 tests, 0 failed** (8 `test_serial_smoke.py` +
   9 `test_xprog_pdi_smoke.py`); there is no dedicated UPDI smoke tool yet.
 - **Golden vectors:** `test/py/golden_vectors.json` (82 vectors: 67 baseline,
@@ -90,15 +94,14 @@ erase/write/program commands exist in the tool).
   XPROG: SETMODE TPI returns `STATUS_CMD_OK` instead of `STATUS_CMD_UNKNOWN`).
   Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **58,678 B flash / 1,956 B RAM**
-  (limit 60,036 / 2,028; combined timing + JTAG baseline 57,178 / 1,932, delta
-  +1,500 B flash / +24 B RAM); bare **39,772 B flash / 693 B RAM** (limit
-  40,185 / 702; baseline 38,272 / 669, same +1,500 B flash / +24 B RAM from
-  the UPDI geometry Session fields, CRC and APP/BOOT section-erase
-  emulation). Both remain within the existing +5% limits, so no baseline
-  update is needed; all earlier baseline updates, including the combined
-  integration baseline, are documented in `BASELINE_HISTORY` in
-  `tools/check_size.py`.
+- **Firmware size/symbol gate:** shield **59,972 B flash / 1,979 B RAM**
+  (baseline 59,972 / 1,979, limit 62,970 / 2,077); bare **40,842 B flash /
+  718 B RAM** (baseline 40,842 / 718, limit 42,884 / 753). The
+  `feature/stk500v2-completeness` branch adds the general-command/entry-timing
+  completeness code and Session fields; because the previous +5% limits were
+  exceeded on bare (40,185 B flash / 702 B RAM) and nearly reached on shield,
+  the baseline was explicitly updated and documented in `BASELINE_HISTORY` in
+  `tools/check_size.py`. All PlatformIO size/symbol checks pass.
 - **Hardware:** no rig/scope/avrdude/Python validation has been run yet.
 
 ## Coverage map (implemented tests)
@@ -110,12 +113,21 @@ erase/write/program commands exist in the tool).
   rejection/resync, zero-length `[00 C9]` response without dispatch, bad
   checksum `[B0 B0]` response, bad token/header drop, 100 ms inter-byte
   timeout boundary, concatenated/garbage input, seeded fuzz + canaries.
-- `test_commands_baseline.cpp`, `test_commands_general.cpp`, session/device/
-  package/frontend tests: SIGN_ON, GET/SET_PARAMETER (`SCK_DURATION` 1-byte
-  and 2-byte 0xC0, `DISCHARGEDELAY`, unknown -> FAILED, truncated no partial
-  writes), LOAD_ADDRESS exact length, SET_CONTROL_STACK exact 33 bytes,
-  LoadAddress, status LED vendor param 0x2A, signature lookups, package
-  offsets, capability flags and pin mappings. XPROG wrapper/general tests run
+- `test_commands_baseline.cpp`, `test_commands_general.cpp`,
+  `test_stk500v2_completeness.cpp`, session/device/package/frontend tests:
+  SIGN_ON, GET/SET_PARAMETER (`SCK_DURATION` 1-byte and 2-byte 0xC0,
+  `DISCHARGEDELAY`, `PARAM_DATA` live HVPP bus read, unknown -> FAILED,
+  truncated no partial writes), LOAD_ADDRESS exact length, SET_CONTROL_STACK
+  exact 33 bytes, status LED vendor param 0x2A, signature lookups, package
+  offsets, capability flags and pin mappings. `CMD_SET_DEVICE_PARAMETERS`
+  (`0x04`) exact 21-byte round-trip/storage and malformed length no-mutation;
+  `CMD_OSCCAL` (`0x05`) AVR053 success/timeout/MISO-low/malformed/conflict and
+  active-ISP transition with clock start/stop port/mask and safe pin cleanup;
+  `CMD_FIRMWARE_UPGRADE` (`0x07`) exact magic/length validation and honest
+  FAILED; ISP entry `stabDelay`/`cmdexeDelay`/`byteDelay` (normal + retry) and
+  LEAVE pre/post delays; TPI `PARAM_DISCHARGEDELAY` reset-toggle timing; all on
+  both frontends. Optional bare D3/PE5 VCC switch and `toggleVtg` are covered
+  by the focused `host_tests_bare_vcc` build. XPROG wrapper/general tests run
   on both frontends; bare SETMODE TPI/PDI/UPDI accepted, invalid modes FAILED.
 
 ### HVPP (`test_hvpp_*`)
@@ -134,7 +146,9 @@ erase/write/program commands exist in the tool).
   override, 8 ops x 4 byte-select mapping, primitives, stack traces, plus the
   generic bare HVPP test (any HVPP part package + uploaded control stack).
 - `test_hvpp_timing.cpp`: ENTER/LEAVE timing, VCC power-off/stab delays,
-  delta/dead-time, XTAL pulses, RDY wait, read page caching; bare vs shield.
+  `toggleVtg` (off only when nonzero; switch on bare optional build), `progModeDelay`
+  after RDY-ready entry, LEAVE `stabDelay` + `resetDelay`, delta/dead-time,
+  XTAL pulses, RDY wait, read page caching; bare vs shield.
 - `test_hvpp_data_bus.cpp`: bare PA0..7 atomic fast path and fallbacks.
 - Bare reset driver schematic/BOM/netlist: `docs/hardware/bare_reset_driver.*`;
   host frontend tests assert D39/D40 non-overlap and 2 µs dead time.
@@ -146,7 +160,10 @@ erase/write/program commands exist in the tool).
   IDC06-style hardware SPI, forced `targetISP=IDC06`, no `setupISP` package
   calls regardless of session package, reset on D53/PB0, PB0-PB3 pin modes,
   and clean LEAVE release of only those pins; bare test for all commands
-  outside ISP mode still gated without activity.
+  outside ISP mode still gated without activity. `test_stk500v2_completeness.cpp`
+  additionally verifies ENTER `stabDelay`/`cmdexeDelay`/`byteDelay` ordering
+  (normal and multi-loop sync) and LEAVE pre/post delay timing, plus invalid
+  chip-erase pollMethod rejection, on both frontends.
 - `test_isp_program_read.cpp`: extended address, flash word pairs, page
   commits/mode bits, EEPROM bytes, value/RDY polls, read memory bounds (runs
   on both frontends, exercising bare hardware SPI path).
@@ -166,12 +183,14 @@ erase/write/program commands exist in the tool).
   truncated/out-of-range validation on both frontends; shield keeps
   no-package TOUT; bare auto-selects the compile-time direct-header wiring
   preset (12/13) and enters/leaves successfully.
-- `test_hvsp_enter_leave.cpp`: shield tests (VCC powerOffDelay/syncCycles/
-  reset delays, fault cleanup, LEAVE safe idle, STK600 aliases 0x3D/0x3E, SDO
-  input setup) plus bare tests for auto profile selection, external-VCC
-  no-op placeholders, D39/D40 reset-driver sequencing (2 µs dead time,
-  non-overlap), safe LEAVE release and HVSP->HVPP switching using the generic
-  fixed-signal fixture without overwriting `currentMCUpackage`.
+- `test_hvsp_enter_leave.cpp`: shield tests (toggleVtg VCC powerOffDelay/
+  syncCycles/reset delays, stabDelay/cmdexeDelay timing, fault cleanup, LEAVE
+  safe idle + optional delays, STK600 aliases 0x3D/0x3E, SDO input setup)
+  plus bare tests for auto profile selection, external-VCC no-op placeholders
+  (hardware constraint without optional switch), D39/D40 reset-driver
+  sequencing (2 µs dead time, non-overlap), safe LEAVE release and HVSP->HVPP
+  switching using the generic fixed-signal fixture without overwriting
+  `currentMCUpackage`.
 - `test_hvsp_mem.cpp`: chip erase, flash page/word program and page-cache
   read, EEPROM page/byte program/read, fuse/lock/signature/OSCCAL, 272-byte
   read limit, zero-length reads; runs on both shield package 4 and bare
@@ -207,6 +226,9 @@ erase/write/program commands exist in the tool).
   word write/read, limits, malformed, PHY parity/stop/timeout. Bare tests
   assert VCC/GND placeholders are unmapped/no-op and D41/D42/D43 mapping
   works end-to-end with `fake_tpi_target.h`; shield tests remain unchanged.
+  `test_stk500v2_completeness.cpp` verifies `PARAM_DISCHARGEDELAY` virtual-time
+  delays on TPI LEAVE and on both TPI ENTER reset toggles (preset before ENTER)
+  on both frontends.
 - `test_pdi_phy/mem/erase_crc.cpp`: enable timing/VCC safety/key/NVMEN; PHY
   errors/LEAVE reset-clear retries/tristate/gating; LDS/repeat reads,
   flash/EEPROM/usersig/fuse/lock writes, 256-byte limits; erase types,

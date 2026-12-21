@@ -17,6 +17,7 @@
 #include "frontends/frontend.h"
 #include "hal/hal.h"
 #include "host_hal.h"
+#include "commands_test_utils.h"
 #include "test_runner.h"
 
 namespace {
@@ -37,13 +38,14 @@ void expectAllPortsZeroExcept(uint8_t port, uint8_t ddr, uint8_t out) {
 
 TEST_CASE(frontend_bare_capabilities_and_pin_constants) {
   // Bare direct-wired frontend enables all protocol engines; only ZIF/UI/
-  // VCC switching/fault sense/clock-out remain unavailable.
+  // VCC switching/fault sense/clock-out remain unavailable by default.
   CHECK_EQ(g_frontendCaps.hasIsp, true);
   CHECK_EQ(g_frontendCaps.hasHvsp, true);
   CHECK_EQ(g_frontendCaps.hasHvpp, true);
   CHECK_EQ(g_frontendCaps.hasZif, false);
   CHECK_EQ(g_frontendCaps.hasIdc06, true);
   CHECK_EQ(g_frontendCaps.drivesVcc, false);
+  CHECK_EQ(g_frontendCaps.hasVccSwitch, false);  // optional -D...SWITCH=1
   CHECK_EQ(g_frontendCaps.hasHvFaultSense, false);
   CHECK_EQ(g_frontendCaps.hasUi, false);
   CHECK_EQ(g_frontendCaps.hasClockOut, false);
@@ -475,6 +477,28 @@ TEST_CASE(frontend_bare_hv_fault_is_always_false) {
   CHECK_EQ(frontendHvFault(), false);
   hosthal::setPinInput(2, true);  // shield VPP_CSENSE pin number, unused on bare
   CHECK_EQ(frontendHvFault(), false);
+}
+
+TEST_CASE(frontend_bare_vcc_switch_disabled_is_noop) {
+  hosthal::reset();
+  frontendInit();
+  hosthal::clearEvents();
+  // Default build has no VCC switch: frontendVccSwitch() must not drive D3/PE5
+  // or any other pin.
+  frontendVccSwitch(true);
+  frontendVccSwitch(false);
+  CHECK(!cmdtest::hasHardwareActivity());
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTE), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTE), 0);
+  // D3/PE5 is reserved for the optional circuit even in default builds: free
+  // of all protocol pin mappings.
+  CHECK_EQ((int)BARE_PIN_VCC_SWITCH, 3);
+  for (uint8_t lp = 0; lp <= 63; lp++) {
+    uint8_t port = 0, mask = 0;
+    if (frontendLogicalPin(lp, port, mask)) {
+      CHECK(!(port == HAL_PORTE && mask == (uint8_t)(1u << BARE_BIT_PE5)));
+    }
+  }
 }
 
 #endif /* ATMEGAPROG_FRONTEND_BARE_MEGA2560 */

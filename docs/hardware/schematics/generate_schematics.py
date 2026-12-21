@@ -699,11 +699,63 @@ def draw_hvsp():
     ])
 
 
+def draw_bare_vcc_switch():
+    svg = Svg("Bare optional target-VCC load switch \u2014 D3/PE5 (HVPP/HVSP toggleVtg)",
+              "External all-MOSFET high-side switch gating the external target VDD supply; build with -DATMEGAPROG_BARE_VCC_SWITCH=1")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 CONTROL AND SUPPLY NETS", ["Mega pin", "Signal / net", "Notes"], [
+        ("D3 (PE5, Arduino D3)", "VCC_SWITCH_EN", "Free pin; optional build drives output HIGH at init (= switch on)"),
+        ("GND", "GND (common)", "Mega GND, Q5 source, external target VDD supply GND"),
+        ("\u2014", "VDDU_EXT", "External target VDD (+5 V typical); current limit ~0.10 A"),
+        ("\u2014", "VCC_TGT_SW", "Switched target VCC/AVCC (Q4 drain) + 100 nF decoupling"),
+    ], [0.28, 0.27, 0.45])
+    connector(svg, 1035, 140, 520, "LOAD SWITCH \u2014 REFDES / CONNECTIONS", ["Ref", "Part / value", "Connections"], [
+        ("Q5", "2N7002 / BSS138 / IRLZ44N", "N-MOSFET: G \u2190 R13/D3; S \u2192 GND; D \u2192 R16"),
+        ("Q4", "AO3401A / IRLML6402 / IRF9540N", "P-MOSFET: S \u2192 VDDU_EXT; G \u2190 R15 & R16; D \u2192 VCC_TGT_SW"),
+        ("R13", "1 k\u03a9", "D3 (PE5) \u2192 Q5 gate"),
+        ("R14", "100 k\u03a9", "Q5 gate pull-down to GND (Q5/Q4 off when D3 Hi-Z)"),
+        ("R15", "10 k\u03a9", "Q4 gate-source pull-up to VDDU_EXT"),
+        ("R16", "100 \u03a9", "Q5 drain \u2192 Q4 gate"),
+        ("C1", "100 nF ceramic", "Target VCC_TGT_SW \u2192 GND, close to target VCC/AVCC"),
+    ], [0.14, 0.35, 0.51])
+    block(svg, 610, 145, 380, "OPERATION (FIRMWARE + HARDWARE)", [
+        "Default build: hasVccSwitch=false, D3 untouched,",
+        "logical VCC 19 stays a no-op placeholder.",
+        "Optional build -DATMEGAPROG_BARE_VCC_SWITCH=1:",
+        "  frontendInit(): D3 output HIGH -> Q5 on -> Q4 on.",
+        "  HVPP/HVSP ENTER toggleVtg != 0:",
+        "    D3 LOW -> target VCC off -> powerOffDelay ms",
+        "    -> D3 HIGH -> target VCC on.",
+        "  toggleVtg == 0: VCC stays on (no off pulse).",
+        "D3 LOW/input -> Q4 off; Mega never drives VCC directly.",
+    ], line_h=18)
+    block(svg, 610, 350, 380, "SAFETY / LIMITS", [
+        "External target VDD remains the ONLY target power source;",
+        "the Mega only switches Q5/Q4 gate drive on D3/PE5.",
+        "Choose Q4 logic-level with VGS >= max target VDD and",
+        "VDS >= external target VDD; verify pinout before use.",
+        "Do NOT route this switch output to 12 V RESET/HVPP_Reset.",
+        "For 3.3 V targets use a level-safe P-MOSFET/load switch",
+        "and keep common ground; never connect target VCC to D3.",
+        "Default off when D3 is Hi-Z via R14/R15; init turns it on.",
+        "Logical XPROG/TPI/PDI/UPDI/JTAG VCC 19 remains a no-op.",
+    ], fill="#fff7f0", stroke="#8a4a1a", line_h=18)
+    supply(svg, 610, 565, 380, 115, "+5 V ext. target VDD",
+           "Switched to VCC_TGT_SW by Q4 (drain); use level-safe parts for 3.3 V targets.")
+    finish("bare_vcc_switch", svg, "VCC switch (optional)", [
+        "This circuit is optional: it gives the bare Mega 2560 an external target-VCC load switch on free pin D3/PE5 so HVPP/HVSP ENTER can honor AVR068 toggleVtg and powerOffDelay.",
+        "Build flag: add -DATMEGAPROG_BARE_VCC_SWITCH=1 to the bare_atmega64a build_flags (default 0 leaves D3 untouched and keeps external target VDD permanently on).",
+        "Behavior: frontendInit() drives D3 HIGH (switch on). HVPP/HVSP ENTER with toggleVtg != 0 drives D3 LOW, waits powerOffDelay ms, then drives D3 HIGH again; toggleVtg == 0 leaves target VCC on.",
+        "The logical VCC placeholder 19 remains a no-op for TPI/PDI/UPDI/JTAG safety; the switch only gates the external target-VDD supply and never connects a Mega pin directly to target VCC.",
+        "Shield frontend: uses ZIF VCC1/VCC2 pins (drivesVcc=true); no D3 switch is used. Full pin maps/circuit notes: docs/hardware/bare_all_protocols_wiring.md \u00a71.2; host-tested with test_frontend_bare_vcc.cpp, hardware bring-up pending.",
+    ])
+
+
 def main():
     draws = [
         ("isp_wiring", draw_isp),
         ("hvpp_wiring", draw_hvpp),
         ("hvsp_wiring", draw_hvsp),
+        ("bare_vcc_switch", draw_bare_vcc_switch),
         ("tpi_wiring", draw_tpi),
         ("pdi_wiring", draw_pdi),
         ("pdi_usart_fast_path", draw_pdi_usart),

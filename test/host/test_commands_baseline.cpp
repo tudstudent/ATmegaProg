@@ -99,20 +99,22 @@ TEST_CASE(commands_load_address_and_short_frame) {
   CHECK_EQ(s.STKP_address, (uint32_t)0x12345678);
 }
 
-TEST_CASE(commands_fixed_unknown_and_generic_unknown_status) {
+TEST_CASE(commands_known_general_commands_and_generic_unknown_status) {
   Session s = fresh();
+  // 0x04/0x05/0x07 are known AVR068 commands: malformed bodies return
+  // STATUS_CMD_FAILED (0xC0) and latch STKError to the command byte.
   std::vector<uint8_t> out =
       testutil::send(s, 0x17, {CMD_SET_DEVICE_PARAMETERS, 0x41, 0, 1, 0, 1});
-  expectSimpleResponse(out, 0x17, CMD_SET_DEVICE_PARAMETERS, STATUS_CMD_UNKNOWN);
-  CHECK_EQ((int)s.STKError, 0);
+  expectSimpleResponse(out, 0x17, CMD_SET_DEVICE_PARAMETERS, STATUS_CMD_FAILED);
+  CHECK_EQ((int)s.STKError, CMD_SET_DEVICE_PARAMETERS);
 
   out = testutil::send(s, 0x18, {CMD_OSCCAL, 0x00});
-  expectSimpleResponse(out, 0x18, CMD_OSCCAL, STATUS_CMD_UNKNOWN);
-  CHECK_EQ((int)s.STKError, 0);
+  expectSimpleResponse(out, 0x18, CMD_OSCCAL, STATUS_CMD_FAILED);
+  CHECK_EQ((int)s.STKError, CMD_OSCCAL);
 
   out = testutil::send(s, 0x19, {CMD_FIRMWARE_UPGRADE, 0x00});
-  expectSimpleResponse(out, 0x19, CMD_FIRMWARE_UPGRADE, STATUS_CMD_UNKNOWN);
-  CHECK_EQ((int)s.STKError, 0);
+  expectSimpleResponse(out, 0x19, CMD_FIRMWARE_UPGRADE, STATUS_CMD_FAILED);
+  CHECK_EQ((int)s.STKError, CMD_FIRMWARE_UPGRADE);
 
   // Unknown command byte: STATUS_CMD_UNKNOWN (0xC9) + STKError = cmd; the
   // "FAILED" uiTraceLine is unchanged.

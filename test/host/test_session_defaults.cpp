@@ -72,6 +72,10 @@ TEST_CASE(session_defaults_state_flags) {
   CHECK_EQ((int)s.viewMode, 0);
   CHECK_EQ((int)s.STKP_address, 0);
   CHECK_EQ(s.controlStackLoaded, false);
+  CHECK_EQ(s.deviceParamsLoaded, false);
+  CHECK_EQ((int)s.deviceCode, 0);
+  CHECK_EQ((int)s.devicePageSize, 0);
+  CHECK_EQ(s.deviceFlashSize, (uint32_t)0);
   CHECK_EQ((int)s.xprogMode, 0);
   CHECK_EQ(s.xprogNvmBase, (uint32_t)0x010001C0);
   CHECK_EQ((int)s.xprogEepPageSize, 32);

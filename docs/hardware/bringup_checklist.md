@@ -67,6 +67,11 @@ pio run -e bare_atmega64a -t upload --upload-port COMx
 # Optional 14-pin HVSP wiring preset 13 (ATtiny24/44/84): add
 # -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to the bare_atmega64a build_flags, rebuild,
 # and reflash. Default 12 = 8-pin direct-header wiring preset.
+#
+# Optional D3/PE5 external target-VDD load switch (enables toggleVtg power
+# cycling): add -DATMEGAPROG_BARE_VCC_SWITCH=1 to bare_atmega64a build_flags
+# and fit the Q4/Q5 circuit in docs/hardware/bare_all_protocols_wiring.md §1.2.
+# Default build leaves D3 untouched and VCC permanently external.
 ```
 
 - [ ] Confirm the Mega runs the intended image:
@@ -74,7 +79,14 @@ pio run -e bare_atmega64a -t upload --upload-port COMx
       `"STK500_2"`, safe read-only checks pass; no programming commands sent).
 - [ ] Confirm `bare_atmega64a` boot safe state: 12 V OFF, RESET-low sink ON
       (D39=0, D40=1), D4-D7 (JTAG) and D41-D53/A8/A9 all inputs low, no
-      heat/odour.
+      heat/odour. Default build: D3/PE5 remains input/low. If built with the
+      optional VCC switch (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), D3/PE5 goes
+      output HIGH after `frontendInit()` (switch ON, transparent target
+      power); verify D3 LOW/inputs turn the external load switch off before
+      connecting a target and that `HVPP/HVSP ENTER` with `toggleVtg=1`
+      pulses D3 low for `powerOffDelay` ms then high. With the default build,
+      `toggleVtg`/`powerOffDelay` are skipped on bare because target VCC is
+      permanently external (hardware constraint, not a protocol limit).
 - [ ] Run host self-tests before touching hardware:
       `python tools\serial_smoke.py --self-test`,
       `python tools\xprog_pdi_smoke.py --self-test`.
@@ -102,6 +114,16 @@ Reference: [`bare_reset_driver.md`](bare_reset_driver.md).
         continuing (hardware-dependent, document the value used).
 - [ ] Scope `RDY/BSY` (D30) and `WR` (D32) during a harmless HVPP read:
       RDY goes high when ready; WR commit pulse width matches the command.
+- [ ] Optional bare VCC switch (§1.2): unpowered/Hi-Z D3 must leave the
+      external target VDD load switch OFF (R14/R15 pull Q5/Q4 off). With
+      `-DATMEGAPROG_BARE_VCC_SWITCH=1` and rails on, D3≈5 V after init and
+      switched target VCC≈external target VDD; HVPP/HVSP ENTER `toggleVtg=1`
+      shows D3 low for `powerOffDelay` ms then high. Never connect D3 or
+      target VCC directly to the +12 V RESET rail.
+- [ ] Optional bare VCC switch is not required for any protocol; if fitted
+      verify 3.3 V protocol targets still see level-safe wiring and that the
+      logical VCC placeholder 19 never drives a pin (D3 is the only switch
+      control).
 
 ## 3. Bare-only validation matrix (no shield)
 

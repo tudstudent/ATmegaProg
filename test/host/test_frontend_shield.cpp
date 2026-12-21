@@ -37,6 +37,7 @@ TEST_CASE(frontend_shield_capabilities) {
   CHECK_EQ(g_frontendCaps.hasZif, true);
   CHECK_EQ(g_frontendCaps.hasIdc06, true);
   CHECK_EQ(g_frontendCaps.drivesVcc, true);
+  CHECK_EQ(g_frontendCaps.hasVccSwitch, false);
   CHECK_EQ(g_frontendCaps.hasHvFaultSense, true);
   CHECK_EQ(g_frontendCaps.hasUi, true);
   CHECK_EQ(g_frontendCaps.hasClockOut, true);

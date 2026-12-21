@@ -48,6 +48,23 @@
 #ifndef ATMEGAPROG_BARE_HVSP_PACKAGE
 #define ATMEGAPROG_BARE_HVSP_PACKAGE 12
 #endif
+
+/*
+  Optional bare-frontend target-VCC switch circuit on D3 / PE5.
+  0 (default) keeps the bare frontend's target VCC permanently external and
+  the logical VCC placeholder a no-op. Set to 1 (e.g.
+  -DATMEGAPROG_BARE_VCC_SWITCH=1) when the optional external high-side load
+  switch described in docs/hardware/bare_all_protocols_wiring.md is fitted:
+  frontendInit() turns the switch on and HVPP/HVSP ENTER honors toggleVtg
+  (VCC off, powerOffDelay, VCC on). The Mega still never drives target VCC
+  directly; only the external load-switch control pin is driven.
+*/
+#ifndef ATMEGAPROG_BARE_VCC_SWITCH
+#define ATMEGAPROG_BARE_VCC_SWITCH 0
+#endif
+#if (ATMEGAPROG_BARE_VCC_SWITCH != 0) && (ATMEGAPROG_BARE_VCC_SWITCH != 1)
+#error "ATMEGAPROG_BARE_VCC_SWITCH must be 0 or 1"
+#endif
 #if (ATMEGAPROG_BARE_HVSP_PACKAGE != 12) && \
     (ATMEGAPROG_BARE_HVSP_PACKAGE != 13)
 #error "ATMEGAPROG_BARE_HVSP_PACKAGE must be 12 (8-pin) or 13 (14-pin)"

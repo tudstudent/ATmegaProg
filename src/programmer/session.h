@@ -114,6 +114,28 @@ struct Session {
      Both controlStack and controlStackLoaded stay zero/false by default. */
   uint8_t controlStack[32];
   bool controlStackLoaded;            // default false
+
+  /* ---- Legacy STK500 CMD_SET_DEVICE_PARAMETERS (0x04) storage ----
+     20-byte AVR061/AVR068 structure (cmd byte excluded). Stored verbatim for
+     compatibility; STK500v2 per-command fields remain authoritative and
+     ENTER is deliberately not gated on deviceParamsLoaded (avrdude's
+     stk500v2/stk500pp/stk500hvsp never send 0x04). */
+  bool deviceParamsLoaded;            // default false
+  uint8_t deviceCode;
+  uint8_t deviceRevision;
+  uint8_t deviceProgType;
+  uint8_t deviceParMode;
+  uint8_t devicePolling;
+  uint8_t deviceSelfTimed;
+  uint8_t deviceLockBytes;
+  uint8_t deviceFuseBytes;
+  uint8_t deviceFlashPollVal1;
+  uint8_t deviceFlashPollVal2;
+  uint8_t deviceEepromPollVal1;
+  uint8_t deviceEepromPollVal2;
+  uint16_t devicePageSize;
+  uint16_t deviceEepromSize;
+  uint32_t deviceFlashSize;
   uint8_t xprogMode;                  // default 0 = XPRG_MODE_PDI (CMD_XPROG_SETMODE)
 
   /* ---- Engine / target state ---- */

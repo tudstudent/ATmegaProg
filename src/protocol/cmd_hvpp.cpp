@@ -17,13 +17,17 @@
     the stack primitives in targets/hvpp.cpp (Session::controlStack when the
     host uploaded one, else the built-in default stack). kInit is not applied
     on entry.
-  - ENTER_PP timing: powerOffDelay ms is honored only on frontends that
-    switch target VCC (g_frontendCaps.drivesVcc: VCC explicitly low, delay,
-    VCC high; skipped on bare where external supply provides VCC permanently); stabDelay
-    ms is added after the always-kept 100 us stabilization. progModeDelay and
-    toggleVtg are parsed/stored only (unused, as in ScratchMonkey).
-  - LEAVE_PP honors resetDelayMs (body byte 2) when msgLength >= 3; short
-    frames (min length 1) treat resetDelayMs as 0. Byte 1 (stabDelay) unused.
+  - ENTER_PP timing: toggleVtg != 0 power-cycles target VCC (off ->
+    powerOffDelay ms if nonzero -> on) on frontends that can switch VCC
+    (g_frontendCaps.drivesVcc: shield ZIF VCC pins; g_frontendCaps.hasVccSwitch:
+    optional bare D3/PE5 external load switch). toggleVtg == 0 leaves VCC on
+    without an off pulse, as specified by AVR068. On bare without the optional
+    switch target VCC is external and permanent (hardware constraint).
+    stabDelay ms is added after the always-kept 100 us stabilization.
+    progModeDelay ms is honored after successful RDY-ready entry (before OK).
+  - LEAVE_PP honors stabDelay (byte 1) before shutdown when msgLength >= 2 and
+    resetDelayMs (byte 2) after safe idle when msgLength >= 3; short frames
+    (min length 1) treat absent fields as 0.
   - READ_FLASH_PP/READ_EEPROM_PP load their command once and reload the
     address high byte only when the 256-address page changes.
 */
@@ -105,10 +109,10 @@ void handleEnterProgmodePp(Session& s) {
   }
 
   s.STKP_stabDelay =    s.msgBuffer[1];   // ms used for pin stabilization (after 100 us)
-  s.STKP_progModeDelay= s.msgBuffer[2];   // parsed/stored only (unused; ScratchMonkey ignores it)
+  s.STKP_progModeDelay= s.msgBuffer[2];   // ms delay after successful mode entry
   s.STKP_latchCycles =  s.msgBuffer[3];   // 5 Number of xtal cycles used to latch OSCCAL
-  s.STKP_toggleVtg =    s.msgBuffer[4];   // parsed/stored only (ToggleVtg not implemented)
-  s.STKP_powerOffDelay= s.msgBuffer[5];   // ms off-delay on VCC-switching frontends (skipped on bare)
+  s.STKP_toggleVtg =    s.msgBuffer[4];   // nonzero = toggle/cycle VCC on entry
+  s.STKP_powerOffDelay= s.msgBuffer[5];   // ms off-delay after VCC off when toggling
   s.STKP_resetDelayMs = s.msgBuffer[6];   // ms delay between +12V applied and reset going high
   s.STKP_resetDelayUs = s.msgBuffer[7];   // x10us delay after resetDelayMs (total ms + us*10)
 
@@ -119,18 +123,35 @@ void handleEnterProgmodePp(Session& s) {
   dataWrite(s, 0x00);
 
   // 2. Target power sequencing with RESET held low first.
-  //    Shield (drivesVcc): explicitly drive VCC pins low, wait powerOffDelay
-  //    (ms) if nonzero, then turn VCC on.
-  //    Bare fixture: VCC is supplied permanently by the external target supply and cannot be
-  //    switched off, so both the VCC writes and the powerOffDelay are skipped;
-  //    frontendResetLow() drives D40 high to sink RESET.
+  //    toggleVtg != 0 (AVR068): switch target VCC off, wait powerOffDelay ms
+  //    if nonzero, then switch VCC on. Shield: ZIF VCC pins (drivesVcc).
+  //    Bare with optional D3/PE5 load switch: frontendVccSwitch().
+  //    toggleVtg == 0: VCC stays on (set up by package setup / frontendInit);
+  //    no off pulse and powerOffDelay is not applicable.
+  //    Bare without the optional switch: VCC is supplied permanently by the
+  //    external target supply and cannot be switched (hardware constraint).
   frontendResetLow(s.currentMCU.RESET, true);
-  if (g_frontendCaps.drivesVcc) {
-    zifWrite(s.currentMCU.VCC1, false);
-    if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, false);
-    if (s.STKP_powerOffDelay) halDelayMs(s.STKP_powerOffDelay);
-    zifWrite(s.currentMCU.VCC1, true);          // Zapni VCC (5V)
-    if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, true);
+  if (s.STKP_toggleVtg) {
+    if (g_frontendCaps.drivesVcc) {
+      zifWrite(s.currentMCU.VCC1, false);
+      if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, false);
+      if (s.STKP_powerOffDelay) halDelayMs(s.STKP_powerOffDelay);
+      zifWrite(s.currentMCU.VCC1, true);          // Zapni VCC (5V)
+      if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, true);
+    } else if (g_frontendCaps.hasVccSwitch) {
+      frontendVccSwitch(false);
+      if (s.STKP_powerOffDelay) halDelayMs(s.STKP_powerOffDelay);
+      frontendVccSwitch(true);
+    }
+  } else {
+    // toggleVtg == 0: no off pulse; bring target VCC up from the setup
+    // low state on VCC-switching frontends.
+    if (g_frontendCaps.drivesVcc) {
+      zifWrite(s.currentMCU.VCC1, true);
+      if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, true);
+    } else if (g_frontendCaps.hasVccSwitch) {
+      frontendVccSwitch(true);
+    }
   }
   // Stabilization: keep the original 100 us power-up delay, then honor the
   // protocol stabDelay (ms) when nonzero (valid wait on both frontends).
@@ -186,16 +207,20 @@ void handleEnterProgmodePp(Session& s) {
   if (!timeout) {
     respondError(s, STATUS_RDY_BSY_TOUT);
   } else {
+    // progModeDelay: AVR068 delay in connection with EnterProgMode command
+    // execution, applied after successful entry before any following command.
+    if (s.STKP_progModeDelay) halDelayMs(s.STKP_progModeDelay);
     respondOk(s);
   }
 }
 
 void handleLeaveProgmodePp(Session& s) {
   if (!validatePp(s, 1)) return;
-  // AVR068 LEAVE_PP body: [cmd, stabDelay, resetDelayMs]. stabDelay (byte 1)
-  // is unused; resetDelayMs (byte 2) is honored when present (msgLength >= 3)
-  // and defaults to 0 for short frames (branch-5 min length 1 kept).
+  // AVR068 LEAVE_PP body: [cmd, stabDelay, resetDelayMs]. Optional fields
+  // default to 0 for short frames (min length 1 kept).
+  const uint8_t stabDelay = s.msgLength >= 2 ? s.msgBuffer[1] : 0;
   const uint8_t resetDelayMs = s.msgLength >= 3 ? s.msgBuffer[2] : 0;
+  if (stabDelay) halDelayMs(stabDelay);
   uiTraceLine(s, "EndPP");
   frontendHvOff();
   setupHVxP(s, hvppProfile(s), false);

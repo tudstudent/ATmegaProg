@@ -34,7 +34,7 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | XPROG/JTAG (classic AVR variant 1, XMEGA default variant 2) | yes via passive JTAG header on ZIF pins 5/6/7/8 = TCK/TMS/TDI/TDO, GND=40; VCC pin 1 input-only, external target VCC | yes via direct D4/D5/D6/D7 = TCK/TMS/TDI/TDO header; external target VCC only |
 | XPROG/debugWIRE (classic AVR with DWEN fuse programmed) | yes via IDC06 connector RESET logical pin 41 as open-drain dW/RESET, external target VCC | yes via dedicated D2/PE4 logical pin 39, external target VCC |
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
-| Target VCC switching | yes | no (target VDD always from an external target VDD supply) |
+| Target VCC switching | yes (ZIF VCC pins, `drivesVcc`) | no by default (external target VDD supply); optional external high-side load switch on free D3/PE5 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, `hasVccSwitch`) honors HVPP/HVSP `toggleVtg`/`powerOffDelay` without the Mega driving VCC directly |
 | HV fault sense (`VPP_CSENSE`) / clock-out | yes | no (fault sense always false; no clock-out) |
 
 UPDI, JTAG and debugWIRE are implemented on both frontends. UPDI is
@@ -58,7 +58,12 @@ power-cycled). Hardware/electrical requirements for the direct-wire setups:
 
 - Classic AVR ISP/HVPP/HVSP targets require **external target VCC** on bare
   (5 V for classic AVR/HVSP parts; XMEGA is 3.3 V only). The bare `VCC`/`GND`
-  logical pins 19/20 are no-op placeholders; real GND is hardwired.
+  logical pins 19/20 are no-op placeholders; real GND is hardwired. An optional
+  D3/PE5-controlled external high-side load switch
+  (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, see
+  [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
+  §1.2) only gates that external supply for HVPP/HVSP `toggleVtg`; the Mega
+  never drives target VCC.
 - UPDI requires an external target VCC supply (5 V or 3.3 V per part), an
   external pull-up on the single-wire DATA line to target VDD, and level-safe
   wiring for 3.3 V-class parts because Mega I/O is 5 V.
@@ -101,6 +106,8 @@ pio run -e shield
 pio run -e bare_atmega64a
 # optional 14-pin HVSP profile 13 (ATtiny24/44/84): add
 # -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to bare_atmega64a build_flags
+# optional D3/PE5 external target-VDD load switch (toggleVtg): add
+# -DATMEGAPROG_BARE_VCC_SWITCH=1 to bare_atmega64a build_flags
 ```
 
 Outputs are in `.pio/build/<env>/firmware.hex` / `firmware.elf`.

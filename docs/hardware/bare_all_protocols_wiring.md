@@ -23,6 +23,9 @@ validate **every protocol engine on real chips**:
   debugWIRE via the dedicated **D2/PE4** direct-wire pin (logical 39) with
   external target VCC and an external 10–20 kΩ pull-up from RESET/dW to target
   VDD (no RESET capacitor or external reset source)
+- Optional target-VCC load switch on free pin **D3/PE5** for HVPP/HVSP
+  `toggleVtg` (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, section 1.2): gates the
+  external target VDD supply, Mega never drives target VCC directly
 
 All safety rules in
 [`bringup_checklist.md`](bringup_checklist.md) apply. Use **spare targets
@@ -63,6 +66,7 @@ input/low state by `frontendInit()` and `frontendDisconnect()`.
 | D42 | PL7 | 22 | XPROG_DATA | TPI / PDI / UPDI | TPIDATA / PDI_DATA / UPDI_DATA half-duplex (UPDI single-wire open-drain) |
 | D43 | PL6 | 23 | XPROG_RESET | TPI only | TPI target RESET; unused for PDI/UPDI |
 | D2 | PE4 | 39 | DEBUGWIRE_DATA | debugWIRE | Dedicated single-wire open-drain dW/RESET; external 10–20 kΩ pull-up to target VDD, external target VCC; released input low at init/disconnect |
+| D3 | PE5 | — | VCC_SWITCH_EN (optional) | HVPP/HVSP toggleVtg | Optional external high-side target-VDD load-switch control (build `-DATMEGAPROG_BARE_VCC_SWITCH=1`, see §1.2); default build leaves it untouched; not a logical protocol pin |
 | D44 | PL5 | 31 | HVSP_SCI | HVSP | Also TPI/PDI uses separate pins |
 | D45 | PL4 | 32 | HVSP_SDI | HVSP | Profile 12: PEN0/SDI; profile 13: SDI |
 | D46 | PL3 | 33 | HVSP_SII | HVSP | Profile 12: PEN1/SII; profile 13: SII |
@@ -262,6 +266,45 @@ decoupling near the VCC/AVCC pins. The same pin-mapping method applies to
 other HVPP-capable packages not listed above: connect each target package pin
 to the corresponding fixture signal from the target datasheet and let the
 host supply the part-specific control stack.
+
+### 1.2 Optional bare target-VCC load switch (D3/PE5, `toggleVtg` support)
+
+By default the bare fixture leaves target VCC permanently on from the external
+target VDD supply (logical VCC 19 is a no-op placeholder). The AVR068
+`toggleVtg` field in HVPP/HVSP ENTER can be supported on bare without
+conflicting with any protocol pin by fitting an optional external high-side
+load switch controlled by **D3 (PE5)**, a free Mega pin not used by HVPP, ISP,
+XPROG, HVSP, JTAG or debugWIRE. Compile the bare firmware with
+`-DATMEGAPROG_BARE_VCC_SWITCH=1` (PlatformIO `build_flags`: add
+`-DATMEGAPROG_BARE_VCC_SWITCH=1` to `bare_atmega64a`); the default build keeps
+`drivesVcc=false`, `hasVccSwitch=false` and leaves D3 untouched.
+
+Reference circuit (all-MOSFET, active-high enable, external supply remains the
+only target VDD source):
+
+| Ref | Value / part | Connections / notes |
+|---|---|---|
+| Q5 | Logic-level N-MOSFET (2N7002, BSS138, IRLZ44N) | Gate ← D3 via R13 1 kΩ; R14 100 kΩ gate pull-down to GND; source → GND; drain → R16 |
+| Q4 | Logic-level P-MOSFET (AO3401A, IRLML6402, IRF9540N/IRF4905; VDS ≥ target VDD, VGS ≥ 5 V) | Source → external target VDD (+5 V typical); gate ← R15 10 kΩ to source and ← R16 100 Ω from Q5 drain; drain → switched target VCC |
+| R13 | 1 kΩ | D3 series gate resistor for Q5 |
+| R14 | 100 kΩ | Q5 gate pull-down (keeps Q5/Q4 off when D3 is Hi-Z) |
+| R15 | 10 kΩ | Q4 gate-source pull-up to external target VDD |
+| R16 | 100 Ω | Series resistor between Q5 drain and Q4 gate (limits gate discharge current) |
+| C1 | 100 nF ceramic | Close to the target VCC/AVCC and GND pins |
+
+Behavior with the option enabled: `frontendInit()` drives D3/PE5 output HIGH so
+the switch defaults **on** (transparent for ISP/TPI/PDI/UPDI/JTAG and for HVPP/
+HVSP entries with `toggleVtg=0`). HVPP `CMD_ENTER_PROGMODE_PP` and HVSP
+`CMD_ENTER_PROGMODE_HVSP` with `toggleVtg != 0` drive D3 low (target VCC off),
+wait `powerOffDelay` ms when nonzero, then drive D3 high (target VCC on). D3
+low/input turns Q4 off; D3 high turns Q4 on through Q5; the Mega never drives
+target VCC directly and the logical XPROG/TPI/PDI/UPDI/JTAG VCC placeholder 19
+stays a no-op, so 3.3 V protocols remain safe. External target VDD current
+limit and 100 nF decoupling still apply. On the shield, the built-in ZIF
+`VCC1`/`VCC2` switching (`drivesVcc=true`) is used instead and D3 is not part
+of the shield pin map. This optional circuit is documented here and in
+[`schematics/bare_vcc_switch.svg`](schematics/bare_vcc_switch.svg) (PNG/PDF
+alongside).
 
 ## 2. ISP direct header (ATmega644 / 5 V classic AVR)
 
