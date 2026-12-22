@@ -78,8 +78,7 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
   keep that current away from the target pin. A TXS0108E (or
   equivalent auto-direction level translator, or BSS138 pass-MOSFET array)
   powered from the target 3.3 V rail is a suitable user-supplied wiring
-  solution; 3.3 V parts are not a protocol limitation, just a level-shifting
-  adapter requirement. `XPRG_PARAM_12V_UPDI_ACTIVATION=1` arms the firmware
+  solution; 3.3 V parts require a level-shifting adapter. `XPRG_PARAM_12V_UPDI_ACTIVATION=1` arms the firmware
   12 V HV-UPDI pulse for the next ENTER; the pulse uses the external
   HV-UPDI protection adapter described below (shield 4053 route to ZIF pin 4
   or bare D39/D40 reset-driver output), never the DATA pin directly. Locked
@@ -130,7 +129,7 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
   1000 kHz = 1 MHz): the TPI 8E2 frame is identical to PDI, so the same
   USART3 synchronous master (UCPOL=1) is used. The 2 MHz upper bound is the
   TPI target AC limit (ATtiny4/5/9/10 DS40002060A Table 17-9, 1/tCLCL max
-  2 MHz), not an ATmega2560 limit. Wiring is described in "Optional
+  2 MHz; repo-cited). Wiring is described in "Optional
   hardware-USART TPI fast path" below and shown in
   `schematics/tpi_usart_fast_path.svg`; the default bit-bang wiring remains
   unchanged when the parameter is 0.
@@ -294,9 +293,9 @@ as PDI, so the USART setup is the same 8E2 synchronous master (UCPOL=1). The
   high for >= 32 TPICLK cycles (>= 16 required), then runs TPIPCR/TPIIR,
   SKEY, NVMEN polling and all memory commands over USART3. LEAVE tristates
   TXD3/RXD3/XCK3, drives RESET high and leaves VCC/GND as set.
-- Protocol facts and timing: Microchip ATtiny4/5/9/10 datasheet DS40002060A
-  section 15.3 (TPI physical layer/enabling) and Table 17-9 (TPICLK max
-  2 MHz), ATmega2560 datasheet USART synchronous master timing, and
+- Protocol facts and timing (repo-cited): Microchip ATtiny4/5/9/10 datasheet
+  DS40002060A section 15.3 (TPI physical layer/enabling) and Table 17-9
+  (TPICLK max 2 MHz), ATmega2560 datasheet USART synchronous master timing, and
   AVRISP-MKII `XPROGTarget_EnableTargetTPI` (same USART3 8E2 method).
 
 ## UPDI physical layer and engine
@@ -444,11 +443,10 @@ branch. D42 is clamped to ~5.1 V from the 12 V pulse; never connect 12 V
 directly to D42. Bare target VDD remains external (5 V or 3.3 V per part) and
 common ground is required. Target VCC is never driven by the Mega.
 
-### 3.3 V targets — level shifting is user wiring, not a limitation
+### 3.3 V targets — level-shifting wiring
 
 The ATmega2560 is a 5 V device and its GPIO cannot directly drive 3.3 V-only
-inputs. That is a board-level wiring constraint, not a protocol limitation:
-use a **TXS0108E** (auto-direction level translator) or equivalent level-safe
+inputs. Use a **TXS0108E** (auto-direction level translator) or equivalent level-safe
 adapter powered from the target 3.3 V rail, or a BSS138/74LVC1T45-based
 open-drain-compatible circuit, between the Mega UPDI DATA/clamp side and the
 target UPDI pin. Ensure the 12 V pulse branch is still designed for the

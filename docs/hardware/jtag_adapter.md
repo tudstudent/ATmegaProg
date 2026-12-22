@@ -23,12 +23,17 @@ see [`../protocol-reference.md`](../protocol-reference.md)):
   programming/BS/OCD ENTER the IDCODE part number selects the row and
   auto-populates flash page size/mode, EEPROM page size, OCDR/SREG/SP/SPMCSR
   (incl. extended-data `STS` address for ATmega64/128)/RAMPZ/EEPROM I/O
-  addresses, SPM PC and BSR/IR/opcodes with zero per-device `SET_PARAM`;
+  addresses, SPM PC and (for the 54 rows / 80 parts that carry them)
+  BSR/IR/opcodes with zero per-device `SET_PARAM`;
   explicit host `SET_PARAM` overrides win and unknown/custom parts keep the
-  host-supplied path. `USERCODE` remains host-supplied (not defined by the
-  cited AVR BSDL/datasheets), ATmega406 has no published BSR, and >128 KiB
-  parts (ATmega2560/2561/256RFR2/2564RFR2) tabulate `JTAG_SPM_PC=0` so OCD
-  flash writes fail cleanly under the 16-bit PC model.
+  host-supplied path. Of the 55 rows / 81 parts, 54 rows / 80 parts carry
+  BSR/IR/opcodes; `USERCODE` remains host-supplied (not defined by the cited
+  AVR BSDL/datasheets), ATmega406 stores `bsBsrBits=0` (the cited datasheet
+  2548F §26/§28.7.5 in `tools/classic_jtag_bsdl.json` records no
+  boundary-scan chain/BSDL; repo-cited, not independently re-checked) and
+  needs a host BSR length, and >128 KiB parts
+  (ATmega2560/2561/256RFR2/2564RFR2) tabulate `JTAG_SPM_PC=0` so OCD flash
+  writes fail cleanly under the 16-bit PC model.
 
 Boundary scan and OCD are separate sessions from classic JTAG programming:
 `BS_ENTER` (0x30) and `OCD_ENTER` (0x4E) require `progMode == NONE` and cannot
@@ -241,8 +246,10 @@ flow:
 
 1. `SETMODE` JTAG, `SET_PARAM` `JTAG_VARIANT=1`, optional chain/TCK params.
 2. No per-device BSDL `SET_PARAM` is required for the 55 tabulated signatures
-   (81 parts): `JTAG_BS_ENTER` applies the IDCODE-selected row (BSR length,
-   4-bit IR, public opcodes; sources in `tools/classic_jtag_bsdl.json`).
+   (81 parts; 54 rows / 80 parts carry BSR/IR/opcodes in the table, while
+   ATmega406 stores `bsBsrBits=0` and needs a host BSR length): `JTAG_BS_ENTER`
+   applies the IDCODE-selected row (BSR length, 4-bit IR, public opcodes;
+   sources in `tools/classic_jtag_bsdl.json`).
    Optional host overrides: `JTAG_BSDL_PART` (0 auto via IDCODE, 1 expect
    ATmega128, 2 expect ATmega16), `JTAG_BSDL_BSR_LEN` (0..1024 bits; nonzero
    explicit length wins), `JTAG_BSDL_IR_LEN` (1..32, default 4), and
@@ -254,10 +261,11 @@ flow:
    examples: ATmega128 (part `0x9702`) = 205 bits (ATmega128 datasheet
    Table 106), ATmega16 (`0x9403`) = 141, ATmega16U4 (`0x9488`) = 89,
    ATmega324PB (`0x9517`) = 59, ATmega2560 (`0x9801`) = 165, AT90CAN/USB =
-   201/89. ATmega406 (`0x9507`) has no published boundary-scan chain/BSDL
-   (`bs_bsr_bits = 0`), so `BS_ENTER` fails cleanly unless the host supplies
-   `JTAG_BSDL_BSR_LEN`; unknown/custom IDCODEs likewise need host BSR/opcode
-   values. `USERCODE` is not defined by the cited AVR BSDL/datasheet sources,
+   201/89. ATmega406 (`0x9507`) stores `bs_bsr_bits = 0`: the cited ATmega406
+   datasheet 2548F §26/§28.7.5 in `tools/classic_jtag_bsdl.json` records no
+   boundary-scan chain/BSDL (repo-cited, not independently re-checked), so
+   `BS_ENTER` fails cleanly unless the host supplies `JTAG_BSDL_BSR_LEN`;
+   unknown/custom IDCODEs likewise need host BSR/opcode values. `USERCODE` is not defined by the cited AVR BSDL/datasheet sources,
    so that class is rejected until the host supplies the opcode; HIGHZ is not
    an AVR instruction (AVR_RESET tri-states pins). `XPRG_CMD_GET_DEVICE`
    (kind `4`) reports the selected row while the boundary session is active.
@@ -321,22 +329,28 @@ host flow:
   RAMPZ) is saved and restored around access. Fuses/lockbits/signature are
   not available during debug; leave OCD and use classic JTAG programming.
 - **Limits (genuine):** classic JTAGICE/Avr060 debug uses a 16-bit word PC
-  (`0x0000..0xFFFF`; parts above 64K words such as ATmega2560 are outside
-  this model and excluded from PyAvrOCD `MKI_PARTS`). For the >128 KiB flash
-  parts (ATmega2560/2561/256RFR2/2564RFR2) the table sets `JTAG_SPM_PC = 0`
-  because the top boot page is unreachable with the 16-bit PC/JMP; OCD flash
-  writes therefore fail cleanly before pin activity, while flash reads and
-  other debug operations still work. Four comparators with the PDMSB/range-
-  mask exclusion; classic AVR CPU EEPROM has no page buffer, so EEPROM is
-  byte-programmed via EECR with EEPM modes and EEPE ready polling, while
-  `JTAG_EEPROM_PAGE_SIZE` (table-filled from avrdude EEPROM page size, host
-  overridable) groups/splits write chunks at the configured page boundaries
-  and commits each chunk byte-by-byte (CPU interface has no page register;
-  page buffer exists only in parallel/SPI/JTAG programming interfaces).
-  `USERCODE` opcode and cell-to-pin mapping remain host-supplied/raw scans;
-  ATmega406 has no published BSR and needs a host `JTAG_BSDL_BSR_LEN`; all
-  other I/O addresses and BSR/IR/opcodes are tabulated for supported parts and
-  host-supplied only for unknown/custom devices or explicit overrides.
+  (`0x0000..0xFFFF`; repo-cited AVR060 pp. 4–5 / FreeICE measured IR `0x0A`
+  PC read; parts above 64K words such as ATmega2560 are outside this model and
+  excluded from PyAvrOCD `MKI_PARTS`). BCR bit 14 is recorded by FreeICE as
+  the +4/+2 break PC-read offset selector (repo-cited measurement, not
+  independently re-verified); no 24-bit PC/EIND extension is implemented, and
+  whether an undocumented mechanism exists on silicon is unverified. For the
+  >128 KiB flash parts (ATmega2560/2561/256RFR2/2564RFR2) the table sets
+  `JTAG_SPM_PC = 0` because the top boot page is unreachable with the 16-bit
+  PC/JMP; OCD flash writes therefore fail cleanly before pin activity, while
+  flash reads and other debug operations still work. Four comparators with
+  the PDMSB/range-mask exclusion; classic AVR CPU EEPROM has no page buffer,
+  so EEPROM is byte-programmed via EECR with EEPM modes and EEPE ready
+  polling, while `JTAG_EEPROM_PAGE_SIZE` (table-filled from avrdude EEPROM
+  page size, host overridable) groups/splits write chunks at the configured
+  page boundaries and commits each chunk byte-by-byte (CPU interface has no
+  page register; page buffer exists only in parallel/SPI/JTAG programming
+  interfaces). `USERCODE` opcode and cell-to-pin mapping remain
+  host-supplied/raw scans; ATmega406 stores `bsBsrBits=0` and needs a host
+  `JTAG_BSDL_BSR_LEN` (cited datasheet 2548F §26/§28.7.5 records no
+  boundary-scan chain/BSDL; repo-cited, not independently re-checked); all
+  other I/O addresses and BSR/IR/opcodes are tabulated for supported parts
+  and host-supplied only for unknown/custom devices or explicit overrides.
 - **GDB:** `tools/avr_jtag_gdbstub.py --self-test` runs offline; hardware
   mode needs `--allow-debug`, `--port COMx` and optional part parameters for
   the host-side stub's own memory-map decisions (see `--help`; defaults are

@@ -146,8 +146,8 @@
 <text x="58" y="983" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">XMEGA JTAG requires Fuse Byte 4 JTAGEN programmed and MCUCR.JTAGD clear. Classic AVR JTAG auto-applies its IDCODE-matched row from the built-in</text>
 <text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">55-signature/81-part table (flash page size and page mode 1 virtual page registers or 2 8-bit Flash Data Byte Register, EEPROM page size,</text>
-<text x="74" y="1019" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">OCDR/SREG/SP/SPMCSR/RAMPZ/EEPROM addresses, SPM PC, BSDL BSR/IR/opcodes) with zero per-device SET_PARAM; host overrides win and unknown parts keep</text>
-<text x="74" y="1037" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">host parameters.</text>
+<text x="74" y="1019" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">OCDR/SREG/SP/SPMCSR/RAMPZ/EEPROM addresses, SPM PC, BSDL BSR/IR/opcodes for 54 rows/80 parts; ATmega406 stores bsBsrBits=0 and needs a host BSR</text>
+<text x="74" y="1037" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">length) with zero per-device SET_PARAM; host overrides win and unknown parts keep host parameters.</text>
 <text x="58" y="1059" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Classic AVR JTAG also implements full IEEE 1149.1 boundary scan (BS_* 0x30-0x34), the classic AVR JTAG OCD debugger (OCD_* 0x40-0x4F) and the GDB RSP</text>
 <text x="74" y="1077" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">stub tools/avr_jtag_gdbstub.py. XMEGA JTAG IDCODE auto-selects the shared XMEGA table (16 JTAG rows / 21 parts).</text>

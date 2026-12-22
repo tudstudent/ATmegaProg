@@ -69,11 +69,12 @@ high-Z release). Both need the external HV-UPDI protection adapter (R_HV 100
 ohm, R_DATA 1 kohm, 5.1 V clamp, 4.7-10 kohm pull-up); never apply 12 V
 directly to the UPDI DATA pin. Locked parts also support software
 chip-erase-to-enter unlock. 3.3 V-class targets need a user-supplied level-safe
-adapter because Mega 2560 I/O is 5 V only (e.g. TXS0108E auto-direction
-translator or BSS138 shifter) — wiring, not a protocol limitation. JTAG is supported for XMEGA (default variant 2, PDICOM/9-bit
+adapter powered from target VDD because Mega 2560 I/O is 5 V only (e.g. a
+TXS0108E auto-direction translator or BSS138 shifter). JTAG is supported for XMEGA (default variant 2, PDICOM/9-bit
 frames carrying the PDI byte protocol) and classic AVR (variant 1 with the
 built-in 55-signature/81-part table auto-selecting virtual page registers or
-FDBR page mode, OCD register map and BSDL BSR/IR/opcodes); see
+FDBR page mode, OCD register map and BSR/IR/opcodes for 54 rows / 80 parts;
+ATmega406 stores no BSR and needs a host BSR length); see
 [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md). debugWIRE is
 implemented as XPROG mode 4 (host-tested only) with the complete debugWIRE
 programming/OCD surface: signature/ID, CPU registers/SREG/SP/PC, SRAM, flash
@@ -99,8 +100,9 @@ page-register streaming only when the AVR is first in the chain closest to
 TDI, `chainPos == chainLen-1`, otherwise rejected before activity per
 ATmega128 doc2467 pp. 306–307), IEEE 1149.1 boundary
 scan (`BS_*` 0x30–0x34: IDCODE/BYPASS/EXTEST/SAMPLE-PRELOAD/AVR_RESET plus
-host USERCODE/BSDL overrides for custom parts, built-in table BSR/IR/opcodes
-for all 55 signatures/81 parts with raw IR/DR scans and chains) and the classic
+host USERCODE/BSDL overrides for custom parts, built-in 55-signature/81-part
+table lookups with raw IR/DR scans and chains; 54 rows / 80 parts carry
+BSR/IR/opcodes, ATmega406 stores no BSR and needs a host BSR length) and the classic
 AVR JTAG OCD debugger (`OCD_*` 0x40–0x4F: halt/continue/step/reset/run-to/
 wait-stop, word PC, CPU/SREG/SP/SRAM/flash/EEPROM access, four hardware
 comparators with PDMSB/PDSB range-mask mutual exclusion, flow/step/BREAK
@@ -108,16 +110,18 @@ causes, raw OCD registers, one-word EXEC_INSTR, clean leave) with host GDB RSP
 stub `tools/avr_jtag_gdbstub.py`. At programming/BS/OCD ENTER the IDCODE
 selects the classic table row and fills page size/mode, EEPROM page size,
 OCDR/SREG/SP/SPMCSR (incl. extended-data `STS` on ATmega64/128)/RAMPZ/EEPROM
-I/O addresses, SPM PC and BSR/IR/opcodes with zero per-device `SET_PARAM`;
+I/O addresses, SPM PC and (for the 54 rows / 80 parts that carry them)
+BSR/IR/opcodes with zero per-device `SET_PARAM`;
 host overrides win and unknown/custom parts keep the host-supplied path.
-Genuine classic-JTAG limits (raw JTAG OCD 16-bit word PC model per AVR060
-pp. 4–5 / FreeICE measured IR 0x0A PC read; no primary source documents a
-24-bit PC/EIND OCD extension and BCR bit14 is the measured +4/+2 break-PC
-read offset, not PC24; >64K-word parts like ATmega2560 set SPM_PC=0 and fail
-OCD flash writes cleanly, OCDEN fuse + lock bits clear, four
-comparators with range/PDMSB exclusion, byte-wise EEPROM, USERCODE/cell-to-pin
-mapping and ATmega406 BSR host-supplied) are documented in `README.md` and
-`docs/hardware/jtag_adapter.md`.
+Genuine classic-JTAG limits (raw JTAG OCD 16-bit word PC model per repo-cited
+AVR060 pp. 4–5 / FreeICE measured IR 0x0A PC read; BCR bit14 recorded by
+FreeICE as the +4/+2 break-PC read offset selector — repo-cited, not
+independently re-verified — and no 24-bit PC/EIND extension is implemented;
+>64K-word parts like ATmega2560 set SPM_PC=0 and fail OCD flash writes
+cleanly, OCDEN fuse + lock bits clear, four comparators with range/PDMSB
+exclusion, byte-wise EEPROM, USERCODE/cell-to-pin mapping host-supplied, and
+ATmega406 stores no BSR and needs a host BSR length) are documented in
+`README.md` and `docs/hardware/jtag_adapter.md`.
 Hardware/electrical requirements for the direct-wire
 setups:
 
@@ -416,7 +420,9 @@ programmer types sharing the framed serial protocol:
 - HVSP tiny (direct header preset 12/13 wiring): `-c stk500hvsp -p t85` / `-p t84`; ATtiny15L uses `-p t15` (16-pulse SCI mode selected automatically from the host's HVSP ENTER `latchCycles`).
 
 ```powershell
-# Read-only HVPP preflight (dry-run by default; -Execute runs it on a spare):
+# Read-only HVPP preflight (manual-only operator helper requiring PowerShell
+# and avrdude; not part of the automated test suite; dry-run by default;
+# -Execute runs it on a spare):
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Execute
 
@@ -446,7 +452,8 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   `XPRG_PARAM_JTAG_VARIANT=1`; its IDCODE selects the built-in classic table
   row at programming/BS/OCD ENTER and auto-populates page size/mode, EEPROM
   page size, OCDR/SREG/SP/SPMCSR/RAMPZ/EEPROM I/O addresses, SPM PC and
-  BSR/IR/opcodes with zero per-device `SET_PARAM` (host overrides win; unknown
+  BSR/IR/opcodes for the 54 rows / 80 parts that carry them with zero
+  per-device `SET_PARAM` (host overrides win; unknown
   parts keep host-supplied values). It then uses the documented
   `APPL`/`EEPROM`/`FUSE`/`LOCKBITS`/`FACTORY_CALIBRATION` mapping and exposes
   boundary scan (`0x30`–`0x34`, BSDL overrides `0x30`–`0x33`) and the full OCD
@@ -516,4 +523,5 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   `serial_smoke.py`, `test_serial_smoke.py`, `xprog_pdi_smoke.py`,
   `test_xprog_pdi_smoke.py`, `avr_dw_gdbstub.py`, `test_avr_dw_gdbstub.py`,
   `avr_jtag_gdbstub.py`, `test_avr_jtag_gdbstub.py`,
-  `avrdude_preflight.ps1`
+  `avrdude_preflight.ps1` (manual-only operator helper requiring PowerShell
+  and avrdude; dry-run by default; not part of the automated test suite)

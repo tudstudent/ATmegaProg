@@ -595,8 +595,8 @@ mapped VCC pin is never output (`vccEverOutput()`).
   Instruction (16-bit, 32-bit two-word, and `0xFFFF0000` PC read), `0x0B`
   Access OCD Registers (21-bit write bit20=RW/addr/data, 5-bit read latch +
   16-bit read), `0x0C` AVR_RESET. OCD register map: PSB0/PSB1/PDMSB/PDSB,
-  BCR (RUNTIMER/bit14 break PC-read +4/+2 offset (old PC24 label, not a 24-bit
-  PC select)/EN_STEP/EN_FLOW/EN_PSB0/EN_PSB1/BMASK/EN_PDMSB/EN_PDSB/
+  BCR (RUNTIMER/bit14 modeled as the repo-cited FreeICE break PC-read +4/+2
+  offset selector and not used for PC width; old PC24 label)/EN_STEP/EN_FLOW/EN_PSB0/EN_PSB1/BMASK/EN_PDMSB/EN_PDSB/
   mode bits), BSR (SOFT/FORCE/PDMSB/PDSB/PSB1/PSB0/FLOW/STEP), OCDR readback
   high byte, Control/Status bit15 EN_OCDR. A compact AVR CPU interpreter
   executes the instructions used by the firmware (LDI/MOV/OUT/IN/LD/ST X/

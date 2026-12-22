@@ -50,7 +50,7 @@ Related hardware docs:
       3.3 V-only input without attenuation. Verify XMEGA PDI_CLK/PDI_DATA and
       UPDI DATA never exceed 3.3 V before connecting a 3.3 V target. UPDI
       needs an external DATA pull-up to target VDD; never apply 12 V to the
-      UPDI DATA pin (HV-UPDI activation uses the external 12 V pulse/protection adapter on shield ZIF pin 4 or bare D39/D40 reset-driver output through R_HV/R_DATA/clamp/pull-up; never apply 12 V directly to the UPDI DATA pin). For 3.3 V targets add a TXS0108E-like level-safe adapter powered from target VDD; this is wiring, not a 2560 protocol limit. debugWIRE needs
+      UPDI DATA pin (HV-UPDI activation uses the external 12 V pulse/protection adapter on shield ZIF pin 4 or bare D39/D40 reset-driver output through R_HV/R_DATA/clamp/pull-up; never apply 12 V directly to the UPDI DATA pin). For 3.3 V targets add a TXS0108E-like level-safe adapter powered from target VDD. debugWIRE needs
       an external 10–20 kΩ pull-up from target RESET/dW to target VDD, no
       RESET capacitor/external reset source, and external target VCC; never
       connect target VCC to a Mega pin. Use open-drain-compatible wiring for
@@ -65,8 +65,9 @@ Related hardware docs:
       hardware over debugWIRE (programming-interface feature only). Classic AVR
       JTAG implements the full programming interface, IEEE 1149.1 boundary scan
       (`BS_*` 0x30–0x34: IDCODE/BYPASS/EXTEST/SAMPLE-PRELOAD/AVR_RESET/host
-      BSDL USERCODE, built-in 55-signature/81-part table with BSR/IR/opcodes
-      from `tools/classic_jtag_bsdl.json`, raw IR/DR scans, chains) and the
+      BSDL USERCODE, built-in 55-signature/81-part table lookups from
+      `tools/classic_jtag_bsdl.json` with BSR/IR/opcodes for 54 rows / 80 parts
+      and ATmega406 storing `bsBsrBits=0`, raw IR/DR scans, chains) and the
       classic JTAG OCD debugger (`OCD_*` 0x40–0x4F: halt/run/step/reset/run-to,
       word PC, CPU/SREG/SP/SRAM/flash/EEPROM access, four hardware comparators
       with PDMSB/PDSB range-mask exclusion, flow/step/software-BREAK causes,
@@ -74,14 +75,18 @@ Related hardware docs:
       `tools/avr_jtag_gdbstub.py`. At programming/BS/OCD ENTER the IDCODE
       selects the classic table row and populates page size/mode, EEPROM page
       size, OCDR/SREG/SP/SPMCSR (incl. extended-data `STS` on ATmega64/128)/
-      RAMPZ/EEPROM I/O addresses, SPM PC and BSR/IR/opcodes with zero
-      per-device `SET_PARAM`; host overrides win and unknown/custom parts keep
+      RAMPZ/EEPROM I/O addresses, SPM PC and (for the 54 rows / 80 parts that
+      carry them) BSR/IR/opcodes with zero per-device `SET_PARAM`; host
+      overrides win and unknown/custom parts keep
       host parameters. OCD requires the OCDEN fuse programmed and lock bits
       clear; classic JTAGICE/Avr060 debug is limited to 16-bit word PC parts
       (≤64K words; >128 KiB parts such as ATmega2560 tabulate `SPM_PC=0` so
       OCD flash writes fail cleanly while reads/other debug work).
-      USERCODE/cell-to-pin mapping and ATmega406 BSR remain host-supplied (no
-      published BSR). Verify boundary scan only with known-safe
+      USERCODE/cell-to-pin mapping remain host-supplied; ATmega406 stores
+      `bsBsrBits=0` (the cited datasheet 2548F §26/§28.7.5 in
+      `tools/classic_jtag_bsdl.json` records no boundary-scan chain/BSDL;
+      repo-cited, not independently re-checked) and needs a host BSR length.
+      Verify boundary scan only with known-safe
       pull-ups/loads and stop on any unexpected pin drive.
 - [ ] A Bus Pirate v4 / logic analyzer may be used as an optional independent
       monitor/reference; never drive two masters simultaneously on the same
@@ -119,7 +124,7 @@ pio run -e bare_mega2560 -t upload --upload-port COMx
       pulses D3 low for `powerOffDelay` ms then high. With the default build,
       `toggleVtg`/`powerOffDelay` are skipped on bare because target VCC is
       permanently external (board/fixture configuration without the optional
-      switch, not a protocol limit).
+      switch control pin).
 - [ ] Run host self-tests before touching hardware:
       `python tools\serial_smoke.py --self-test`,
       `python tools\xprog_pdi_smoke.py --self-test`.
@@ -201,12 +206,14 @@ a passive adapter per [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring
 section 1.1 and let avrdude send that part's control stack. The commands below
 use a spare ATmega64A as an example. Connect **only the spare target** (never
 the original chip). Ensure external target VDD = 5.00 V and external +12 V
-reset-driver supply present. Use the read-only preflight:
+reset-driver supply present. Use the read-only preflight (`tools/avrdude_preflight.ps1`
+is a manual-only operator helper requiring PowerShell and avrdude on PATH;
+it is dry-run by default and is not part of the automated host test suite):
 
 ```powershell
 # Safe default: prints the exact command/warnings without running avrdude.
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx
-# Actually run the read-only preflight on the spare:
+# Actually run the read-only preflight on the spare (-Execute):
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Execute
 ```
 

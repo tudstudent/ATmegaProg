@@ -679,7 +679,7 @@ def draw_updi_hv():
         "auto-direction/level-safe adapter) between",
         "Mega side and target; power it from target",
         "3.3 V VDD and keep the HV pulse path rated.",
-        "This is wiring, not a 2560 protocol limit.",
+        "Level-safe adapter required for 3.3 V targets.",
     ], fill="#f5f5ff", stroke="#444488")
     supply(svg, 610, 760, 380, 40, "+5 V / +3.3 V", "External target VDD; POR must be released before the 12 V pulse.")
     finish("updi_hv_wiring", svg, "UPDI HV", [
@@ -687,7 +687,7 @@ def draw_updi_hv():
         "Microchip UPDI 12 V override: reset recommended, target VDD present and POR released before the pulse; pulse 100 us..1 ms, then tri-state; UPDI stays in reset until the line is driven low (normal BREAK/SYNCH flow follows).",
         "Shield: 12 V is routed by the stock 4053 only to ZIF logical pin 4 (XPROG_RESET) and checked against VPP_CSENSE. Adapter: pin 4 -> R_HV 100 \u03a9 -> target UPDI node; pin 3 -> R_DATA 1 k\u03a9 -> node; 5.1 V clamp at pin 3; pull-up 4.7-10 k\u03a9 to target VDD. Never apply 12 V directly to pin 3.",
         "Bare: reuse the all-MOSFET D39/D40 reset driver output (HVPP_Reset, R4=100 \u03a9). Firmware turns sink off, applies 12 V for the pulse, then leaves D39=D40=0 (high-Z); connect output -> R_HV 100 \u03a9 -> UPDI node, D42 -> R_DATA 1 k\u03a9 -> node, 5.1 V clamp at D42, pull-up 4.7-10 k\u03a9. Never connect 12 V to D42.",
-        "3.3 V-class targets: Mega 2560 is 5 V-only; add a TXS0108E-like level-safe adapter (or BSS138/74LVC1T45 equivalent) powered from target VDD. This is external circuit/wiring, not a protocol limitation; verify clamp/level protection before power-on.",
+        "3.3 V-class targets: Mega 2560 is 5 V-only; add a TXS0108E-like level-safe adapter (or BSS138/74LVC1T45 equivalent) powered from target VDD; verify clamp/level protection before power-on.",
         "Host-tested only (virtual-time pulse width, 4053 route, D39/D40 dead-time/high-Z, fault abort, one-shot flag); hardware bring-up pending. See docs/hardware/xprog_adapter.md and docs/hardware/bare_all_protocols_wiring.md.",
     ])
 
@@ -732,7 +732,7 @@ def draw_jtag():
         "Bare: wire D4=TCK, D5=TMS, D6=TDI, D7=TDO (Mega input) and common GND; target VCC is always external and never driven by the Mega. Shield: passive header on logical ZIF pins 5/6/7/8/40, with VCC pin 1 input-only.",
         "Classic 5 V AVR JTAG can be wired directly (optional 33-100 \u03a9 series resistors). XMEGA JTAG is 3.3 V: use a 3.3 V buffer/level shifter on TCK/TMS/TDI and level-safe TDO wiring; never apply 5 V or 12 V to JTAG pins.",
         "Runtime TCK half-period JTAG_HALF_US (1..50 us, default 2 us ~ 250 kHz) and multi-device scan chains 1..16 (JTAG_CHAIN_LEN/JTAG_CHAIN_POS, others BYPASS). XPROG mode 1 defaults to XMEGA variant 2 (PDICOM 9-bit frames); classic AVR hosts set XPRG_PARAM_JTAG_VARIANT=1.",
-        "XMEGA JTAG requires Fuse Byte 4 JTAGEN programmed and MCUCR.JTAGD clear. Classic AVR JTAG auto-applies its IDCODE-matched row from the built-in 55-signature/81-part table (flash page size and page mode 1 virtual page registers or 2 8-bit Flash Data Byte Register, EEPROM page size, OCDR/SREG/SP/SPMCSR/RAMPZ/EEPROM addresses, SPM PC, BSDL BSR/IR/opcodes) with zero per-device SET_PARAM; host overrides win and unknown parts keep host parameters.",
+        "XMEGA JTAG requires Fuse Byte 4 JTAGEN programmed and MCUCR.JTAGD clear. Classic AVR JTAG auto-applies its IDCODE-matched row from the built-in 55-signature/81-part table (flash page size and page mode 1 virtual page registers or 2 8-bit Flash Data Byte Register, EEPROM page size, OCDR/SREG/SP/SPMCSR/RAMPZ/EEPROM addresses, SPM PC, BSDL BSR/IR/opcodes for 54 rows/80 parts; ATmega406 stores bsBsrBits=0 and needs a host BSR length) with zero per-device SET_PARAM; host overrides win and unknown parts keep host parameters.",
         "Classic AVR JTAG also implements full IEEE 1149.1 boundary scan (BS_* 0x30-0x34), the classic AVR JTAG OCD debugger (OCD_* 0x40-0x4F) and the GDB RSP stub tools/avr_jtag_gdbstub.py. XMEGA JTAG IDCODE auto-selects the shared XMEGA table (16 JTAG rows / 21 parts).",
         "Use short leads, common ground and 100 nF decoupling at target VCC. One target at a time. Reference: docs/hardware/jtag_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.",
     ])

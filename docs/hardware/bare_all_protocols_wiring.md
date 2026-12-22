@@ -601,8 +601,7 @@ host-tested only; hardware bring-up pending.**
   level-safe adapter (for example a TXS0108E auto-direction level translator
   or a BSS138-style pass-MOSFET shifter with pull-ups to the target 3.3 V
   rail). Use an external 3.3 V target supply; never connect target VCC to
-  a Mega pin or to the 5 V shield VCC pin. This level-shifting wiring is a
-  board requirement, not a protocol limitation.
+  a Mega pin or to the 5 V shield VCC pin.
 - **12 V HV-UPDI activation (external protection adapter; reuses D39/D40 reset driver):**
   `XPRG_PARAM_12V_UPDI_ACTIVATION (0x07) = 1` arms a one-shot 12 V pulse for
   the next UPDI `ENTER` (0 clears, >1 `XPRG_ERR_ILLEGAL_PARAM`);
@@ -650,13 +649,17 @@ JTAG OCD debugger (`OCD_*` 0x40–0x4F; requires OCDEN fuse programmed, lock
 bits clear and external target VCC; the host GDB stub helper
 `tools/avr_jtag_gdbstub.py` can be used for source-level debugging). The
 built-in classic JTAG table (55 unique signatures / 81 avrdude `PM_JTAG` parts;
-BSR/IR/opcodes cited in `tools/classic_jtag_bsdl.json`) auto-applies at
+54 rows / 80 parts carry BSR/IR/opcodes cited in `tools/classic_jtag_bsdl.json`)
+auto-applies at
 programming/BS/OCD ENTER from IDCODE, populating page size/mode, EEPROM page
 size, OCDR/SREG/SP/SPMCSR (incl. extended-data `STS` for ATmega64/128)/RAMPZ/
-EEPROM I/O addresses, SPM PC and BSR/IR/opcodes with zero per-device
-`SET_PARAM`; host overrides win and unknown/custom parts keep host-supplied
-parameters. ATmega406 has no published BSR (`BS_ENTER` needs a host BSR
-length), USERCODE/cell-to-pin mapping is host-supplied, and >128 KiB parts
+EEPROM I/O addresses, SPM PC and (for the 54 rows / 80 parts that carry them)
+BSR/IR/opcodes with zero per-device `SET_PARAM`; host overrides win and
+unknown/custom parts keep host-supplied
+parameters. ATmega406 stores `bsBsrBits=0` (the cited datasheet 2548F
+§26/§28.7.5 in `tools/classic_jtag_bsdl.json` records no boundary-scan
+chain/BSDL; repo-cited, not independently re-checked; `BS_ENTER` needs a host
+BSR length), USERCODE/cell-to-pin mapping is host-supplied, and >128 KiB parts
 (ATmega2560/2561/256RFR2/2564RFR2) fail OCD flash writes cleanly under the
 16-bit PC model. Details, wiring rules, limits and host interface are in
 [`jtag_adapter.md`](jtag_adapter.md).

@@ -102,7 +102,7 @@
 <text x="622" y="722" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">auto-direction/level-safe adapter) between</text>
 <text x="622" y="741" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Mega side and target; power it from target</text>
 <text x="622" y="760" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">3.3 V VDD and keep the HV pulse path rated.</text>
-<text x="622" y="779" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">This is wiring, not a 2560 protocol limit.</text>
+<text x="622" y="779" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Level-safe adapter required for 3.3 V targets.</text>
 <rect x="610" y="760" width="380" height="104" rx="6" fill="#fff8ec" stroke="#8a5a00" stroke-width="2.0"/>
 <text x="622" y="781" font-size="14" font-weight="bold" text-anchor="start" fill="#7a4d00">EXTERNAL SUPPLY  +5 V / +3.3 V</text>
 <text x="622" y="799" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">External target VDD; POR must be released before the 12 V</text>
@@ -127,8 +127,8 @@
 <text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">D39=D40=0 (high-Z); connect output -&gt; R_HV 100 Ω -&gt; UPDI node, D42 -&gt; R_DATA 1 kΩ -&gt; node, 5.1 V clamp at D42, pull-up 4.7-10 kΩ. Never connect 12 V</text>
 <text x="74" y="1019" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">to D42.</text>
 <text x="58" y="1041" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">3.3 V-class targets: Mega 2560 is 5 V-only; add a TXS0108E-like level-safe adapter (or BSS138/74LVC1T45 equivalent) powered from target VDD. This is</text>
-<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">external circuit/wiring, not a protocol limitation; verify clamp/level protection before power-on.</text>
+<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">3.3 V-class targets: Mega 2560 is 5 V-only; add a TXS0108E-like level-safe adapter (or BSS138/74LVC1T45 equivalent) powered from target VDD; verify</text>
+<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">clamp/level protection before power-on.</text>
 <text x="58" y="1081" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="1081" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host-tested only (virtual-time pulse width, 4053 route, D39/D40 dead-time/high-Z, fault abort, one-shot flag); hardware bring-up pending. See</text>
 <text x="74" y="1099" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">docs/hardware/xprog_adapter.md and docs/hardware/bare_all_protocols_wiring.md.</text>

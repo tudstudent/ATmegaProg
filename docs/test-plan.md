@@ -45,7 +45,8 @@ python tools/gen_device_tables.py --check    # generated table up to date vs avr
 python tools/check_device_tables.py          # integrity/uniqueness/range/source-consistency gates
 python tools/check_size.py --build      # pio run -e shield -e bare_mega2560
 
-# Safe hardware smoke, in-memory self-tests, read-only preflight/PDI smoke:
+# Safe hardware smoke, in-memory self-tests, read-only PDI smoke, and the
+# manual-only avrdude preflight (not part of the automated suite):
 python tools/serial_smoke.py --self-test
 python tools/serial_smoke.py --list
 python tools/serial_smoke.py --port COM5 --baud 115200
@@ -65,8 +66,10 @@ avrdude 8.3 cannot select XPROG over the serial STK500_2 identity, so UPDI
 hardware validation currently requires a custom/generic STK500v2/XPROG client
 (and is pending). debugWIRE has the full GDB RSP stub helper
 `tools/avr_dw_gdbstub.py` (`--self-test` offline; hardware `--port/--tcp/
---allow-debug`). `tools/avrdude_preflight.ps1` prints (or with `-Execute` runs) the
-read-only `stk500pp` signature/fuse/lock preflight and warns that it is for a
+--allow-debug`). `tools/avrdude_preflight.ps1` is a **manual-only operator
+helper** (requires PowerShell and avrdude on PATH; not part of the automated
+test suite): it prints the read-only `stk500pp` signature/fuse/lock preflight by
+default, with `-Execute` runs it, and warns that it is for a
 **spare target only**. `tools/xprog_pdi_smoke.py` requires explicit
 `--allow-pdi-read` for hardware and only sends SIGN_ON, XPROG_SETMODE(PDI),
 XPROG ENTER_PROGMODE, read-only READ_MEM and XPROG LEAVE_PROGMODE (no
@@ -199,9 +202,11 @@ erase/write/program commands exist in the tool).
   (`0x04`) exact 21-byte round-trip/storage and malformed length no-mutation;
   `CMD_OSCCAL` (`0x05`) AVR053 success/timeout/MISO-low/malformed/conflict and
   active-ISP transition with clock start/stop port/mask and safe pin cleanup;
-  `CMD_FIRMWARE_UPGRADE` (`0x07`) exact magic/length validation and honest
-  FAILED (firmware-scope unimplemented bootloader handoff, not a protocol
-  limit); ISP entry `stabDelay`/`cmdexeDelay`/`byteDelay` (normal + retry) and
+  `CMD_FIRMWARE_UPGRADE` (`0x07`) exact 11-byte body/magic validation and
+  deliberate `STATUS_CMD_FAILED` with no side effects (ATmegaProg is not an
+  Atmel STK500/STK600/AVRISP programmer and has no Atmel-compatible upgrade
+  mode; firmware updates use the Arduino Mega 2560 bootloader via PlatformIO
+  or `avrdude -c wiring`); ISP entry `stabDelay`/`cmdexeDelay`/`byteDelay` (normal + retry) and
   LEAVE pre/post delays; TPI `PARAM_DISCHARGEDELAY` reset-toggle timing; all on
   both frontends. Optional bare D3/PE5 VCC switch and `toggleVtg` are covered
   by the focused `host_tests_bare_vcc` build. XPROG wrapper/general tests run
@@ -299,7 +304,7 @@ erase/write/program commands exist in the tool).
   syncCycles/reset delays, stabDelay/cmdexeDelay timing, fault cleanup, LEAVE
   safe idle + optional delays, STK600 aliases 0x3D/0x3E, SDO input setup)
   plus bare tests for auto profile selection, external-VCC no-op placeholders
-  (board/fixture configuration without optional switch, not a protocol limit), D39/D40 reset-driver
+  (board/fixture configuration without optional switch control), D39/D40 reset-driver
   sequencing (2 µs dead time, non-overlap), safe LEAVE release and HVSP->HVPP
   switching using the generic fixed-signal fixture without overwriting
   `currentMCUpackage`.
@@ -590,8 +595,9 @@ erase/write/program commands exist in the tool).
   fallback; debugWIRE all 54 rows identity, ATmega328P flash/EEPROM without
   `SET_PARAM`, ATtiny13 EEARH-absent EEPROM, ATtiny2313 vs ATtiny2313A DWDR
   `0x1F`/`0x27` probe, host overrides/unknown fallback; classic AVR JTAG
-  all-entry OCD+boundary-scan zero-`SET_PARAM` auto-config (BSR/IR/opcodes and
-  GET_DEVICE kind 4; ATmega406 BS_ENTER clean failure), representative OCD
+  all-entry OCD+boundary-scan zero-`SET_PARAM` auto-config (BSR/IR/opcodes for
+  the rows that carry them; GET_DEVICE kind 4; ATmega406 no-BSR clean
+  failure), representative OCD
   flash/EEPROM/extended-SPMCSR/debug ops incl. ATmega2560 clean write failure,
   host overrides and unknown Atmel IDCODE fallback, classic programming
   auto-config for mode 1 virtual page registers and mode 2 FDBR.
@@ -736,21 +742,23 @@ frontends:
   and the ATmega16U4/32U4/AT90USB-class 8-bit Flash Data Byte Register
   protocol (`JTAG_PAGE_MODE=2`), multi-device scan chains, runtime
   `JTAG_HALF_US` timing, the generated 55-signature/81-part classic JTAG table
-  (all-entry zero-`SET_PARAM` OCD+boundary-scan auto-config, extended-data
+  (54 rows / 80 parts carry BSR/IR/opcodes; ATmega406 stores no BSR; all-entry
+  zero-`SET_PARAM` OCD+boundary-scan auto-config, extended-data
   SPMCSR 0x68 on ATmega64/128, FDBR vs virtual page mode selection, host
   overrides and unknown IDCODE fallback), full IEEE 1149.1 boundary scan
   (`BS_*` 0x30–0x34, raw scans, chain positions) and the classic AVR JTAG OCD
   debugger (`OCD_*` 0x40–0x4F, four comparators/range mask/flow/step/BREAK
   causes, CPU/SRAM/flash/EEPROM debug memory, PC/step/reset/run-to, clean
   leave) plus the JTAG GDB stub tests; genuine limits (OCDEN fuse + lock bits
-  clear, raw JTAG OCD 16-bit word PC model per AVR060 pp. 4–5 / FreeICE
-  measured IR 0x0A PC read with no documented 24-bit PC/EIND mechanism and
-  BCR bit14 being the +4/+2 break PC-read offset rather than PC24, excluding
-  >64K-word parts like ATmega2560 where `JTAG_SPM_PC=0` makes OCD flash writes
-  fail cleanly, PDMSB/PDSB range-mask exclusion, byte-wise EEPROM,
-  USERCODE/cell-to-pin mapping and ATmega406 BSR host-supplied, fuses/lock
-  unavailable during debug) are documented in `docs/protocol-reference.md`
-  and `docs/hardware/jtag_adapter.md`.
+  clear, repo-cited raw JTAG OCD 16-bit word PC model per AVR060 pp. 4–5 /
+  FreeICE measured IR 0x0A PC read; BCR bit14 recorded by FreeICE as the +4/+2
+  break PC-read offset selector — repo-cited, not independently re-verified —
+  and no 24-bit PC/EIND extension is implemented, excluding >64K-word parts
+  like ATmega2560 where `JTAG_SPM_PC=0` makes OCD flash writes fail cleanly,
+  PDMSB/PDSB range-mask exclusion, byte-wise EEPROM, USERCODE/cell-to-pin
+  mapping host-supplied, and ATmega406 storing no BSR and needing a host BSR
+  length, fuses/lock unavailable during debug) are documented in
+  `docs/protocol-reference.md` and `docs/hardware/jtag_adapter.md`.
   debugWIRE tests cover the open-drain 8N1
   PHY/auto-baud, ENTER/LEAVE, signature/ID, registers, SRAM, flash page
   programming (including >64 KiB RAMPZ/ELPM+SPM and partial-page

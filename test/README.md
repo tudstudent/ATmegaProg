@@ -214,8 +214,10 @@ RSP stub + XPROG mode-4 debug client + `--self-test`; hardware requires
 `--allow-debug`), `test_avr_dw_gdbstub.py` (14 unit tests),
 `avr_jtag_gdbstub.py` (classic AVR JTAG GDB RSP stub + XPROG mode-1/OCD debug
 client + `--self-test`; hardware requires `--allow-debug`),
-`test_avr_jtag_gdbstub.py` (14 unit tests), `avrdude_preflight.ps1` (read-only
-`stk500pp` preflight wrapper), `gen_device_tables.py` (regenerates
+`test_avr_jtag_gdbstub.py` (14 unit tests), `avrdude_preflight.ps1`
+(manual-only read-only `stk500pp` preflight helper requiring PowerShell and
+avrdude, dry-run by default; not covered by the automated test suite),
+`gen_device_tables.py` (regenerates
 `src/targets/prog_device_db.cpp` from avrdude primary sources and
 `tools/avrdude_snapshot/` and `tools/classic_jtag_bsdl.json`; default offline,
 `--avrdude-src`/`AVRDUDE_SRC` optional; `--check` verifies up-to-date),
@@ -342,11 +344,13 @@ pointed at a real COM port via `SerialTransport`.
   applies fields as documented fallbacks/gates/bounds while STK500v2
   per-command fields remain authoritative, `OSCCAL` (`0x05`) runs the AVR053
   calibration handshake on the ISP path or classic AVR JTAG TDI/TDO path, and
-  `FIRMWARE_UPGRADE` (`0x07`) validates the
-  10-byte `"fwupgrade"` field and honestly returns `STATUS_CMD_FAILED` because
-  no verified bootloader handoff is implemented (firmware-scope unimplemented
-  feature, not a target/protocol limit). Malformed frames fail with
-  `STKError = cmd` and no pin activity.
+  `FIRMWARE_UPGRADE` (`0x07`) validates the exact 11-byte body/`"fwupgrade"`
+  magic and deliberately returns `STATUS_CMD_FAILED` with no side effects
+  because ATmegaProg is not an Atmel STK500/STK600/AVRISP programmer and has no
+  Atmel-compatible upgrade mode (Atmel software may invoke it and must receive
+  FAILED; firmware updates use the Arduino Mega 2560 bootloader via PlatformIO
+  or `avrdude -c wiring`). Malformed frames fail with `STKError = cmd` and no
+  pin activity.
 
 **Hardened general commands / parameters (locked by
 `test_commands_general.cpp`, updated baseline tests and Python sim tests):**
@@ -434,8 +438,11 @@ pointed at a real COM port via `SerialTransport`.
   unsupported active HVPP/HVSP/TPI/PDI/UPDI/debugWIRE/XMEGA-JTAG sessions with
   no activity, and leaves programmer pins released. `CMD_FIRMWARE_UPGRADE` (0x07) requires
   exact body 11 (`"fwupgrade"` + NUL) and returns `STATUS_CMD_FAILED` with
-  `STKError = cmd` and no pin activity/reset/jump (firmware-scope unimplemented
-  bootloader handoff, not a target/protocol/hardware limitation; no fake `OK`).
+  `STKError = cmd` and no pin activity/reset/jump or other side effects because
+  ATmegaProg is not an Atmel STK500/STK600/AVRISP programmer and has no
+  Atmel-compatible upgrade mode (Atmel software may invoke it and must receive
+  FAILED; firmware updates use the Arduino Mega 2560 bootloader via PlatformIO
+  or `avrdude -c wiring`; no fake `OK`).
 
 **XPROG wrapper, TPI/PDI/UPDI/JTAG engines (locked by `test_xprog_wrapper.cpp`,
 `test_tpi_*.cpp`, `test_pdi_*.cpp`, `test_updi_*.cpp`, `test_jtag_*.cpp`,
@@ -448,7 +455,8 @@ updated general/device/package/session tests and Python sim tests):**
   parts (85 AVR, 47 tinyAVR incl. 9 `*auto`, 8 megaAVR; 9 merged aliases),
   debugWIRE 54 / 87 parts (25 merged alias groups), classic AVR JTAG
   55 unique signatures / 81 `PM_JTAG` parts (BSDL/IR/opcode/page-mode from
-  `tools/classic_jtag_bsdl.json`; 54 with BSR, ATmega406 `bsBsrBits=0`).
+  `tools/classic_jtag_bsdl.json`; 54 rows / 80 parts with BSR/IR/opcodes,
+  ATmega406 `bsBsrBits=0`).
   At `ENTER_PROGMODE` (and classic `BS_ENTER`/`OCD_ENTER`):
   PDI reads the signature at `0x01000090` using NVM CMD `READNVM 0x43` +
   `LDS`; XMEGA JTAG maps IDCODE part bits 27:12 (revision ignored) = `(sig[1]
@@ -742,7 +750,9 @@ updated general/device/package/session tests and Python sim tests):**
   `BS_*` 0x30–0x34, `jtag_bsdl.*`, params `JTAG_BSDL_IR_LEN`/`BSR_LEN`/
   `OPCODE`/`PART` 0x30–0x33 as host overrides): `BS_ENTER` validates config +
   Atmel IDCODE, clears previous selection and applies the built-in
-  55-signature/81-part row (BSR/IR/opcodes from `tools/classic_jtag_bsdl.json`)
+  55-signature/81-part table (54 rows / 80 parts carry BSR/IR/opcodes from
+  `tools/classic_jtag_bsdl.json`; ATmega406 stores `bsBsrBits=0` and needs a
+  host BSR length)
   before resolving BSR (explicit host length wins; ATmega128 `0x9702`=205,
   ATmega16 `0x9403`=141, ATmega16U4 89, ATmega324PB 59, ATmega406 no BSR ->
   host override required; chains require 4-bit IR), `BS_LOAD_IR` class 0..5
@@ -769,13 +779,14 @@ updated general/device/package/session tests and Python sim tests):**
   RAMPZ), EEPROM EECR byte reads/writes with EEPM modes 0/1/2, page-size chunk
   grouping, EEPE busy ready polling (busy-poll count, stuck-busy poll timeout
   returning `XPRG_ERR_TIMEOUT`, timeout-0 delay-only), fuse/lock/etc rejected
-  during debug; genuine limits (OCDEN fuse + lock bits clear, raw JTAG OCD
-  16-bit word PC model per AVR060 pp. 4–5 / FreeICE measured IR 0x0A PC read,
-  no primary-source 24-bit PC/EIND mechanism and BCR bit14 = +4/+2 break
-  PC-read offset rather than PC24, >128 KiB parts tabulating SPM_PC=0 so OCD
-  flash writes fail cleanly while reads work, 4 comparators, byte-wise EEPROM,
-  USERCODE/cell mapping and ATmega406 BSR host-supplied) documented in
-  `docs/protocol-reference.md`.
+  during debug; genuine limits (OCDEN fuse + lock bits clear, repo-cited raw
+  JTAG OCD 16-bit word PC model per AVR060 pp. 4–5 / FreeICE measured IR 0x0A
+  PC read; BCR bit14 recorded by FreeICE as the +4/+2 break PC-read offset
+  selector — repo-cited, not independently re-verified — and no 24-bit PC/EIND
+  extension is implemented, >128 KiB parts tabulating SPM_PC=0 so OCD flash
+  writes fail cleanly while reads work, 4 comparators, byte-wise EEPROM,
+  USERCODE/cell mapping host-supplied, and ATmega406 storing no BSR and needing
+  a host BSR length) documented in `docs/protocol-reference.md`.
 * debugWIRE (`targets/debugwire.cpp`, selected by `XPRG_MODE_DEBUGWIRE=4`,
   `STK_PROGMODE_DEBUGWIRE`): ENTER auto-detects the `0xF3` signature and
   populates `FLPAGESIZE`/DWDR/SPMCSR/EEPROM regs/SPM PC/RAMPZ/EEPROM page+mode
