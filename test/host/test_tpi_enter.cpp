@@ -204,6 +204,63 @@ TEST_CASE(tpi_leave_sends_no_frames_and_resets_pins) {
   CHECK(!pinLevelAt(-1, XPROG_PIN_CLK));
 }
 
+TEST_CASE(tpi_write_reset_no_low_glitch_around_discharge_sink) {
+  Session s = fresh();
+  FakeTpiTarget target;
+  enterTpi(s, target, 0x40);
+  std::vector<uint8_t> out = testutil::send(
+      s, 0x42, {CMD_SET_PARAMETER, PARAM_DISCHARGEDELAY, 10});
+  expectSimpleResponse(out, 0x42, CMD_SET_PARAMETER, STATUS_CMD_OK);
+  hosthal::clearEvents();
+  out = testutil::send(s, 0x43, {CMD_XPROG, XPRG_CMD_LEAVE_PROGMODE});
+  expectXprog(out, 0x43, XPRG_CMD_LEAVE_PROGMODE, XPRG_ERR_OK);
+
+  uint8_t resetPort = 0, resetMask = 0;
+  CHECK(frontendLogicalPin(XPROG_PIN_RESET, resetPort, resetMask));
+  const std::vector<hosthal::Event>& ev = hosthal::events();
+  const int delayIdx = findDelayMs(10);
+  CHECK(delayIdx >= 0);
+  // Sink off = first DDR write on the discharge pin clearing DISCHARGE_MASK
+  // after the 10 ms discharge delay.
+  int sinkOff = -1;
+  for (int i = delayIdx + 1; i < (int)ev.size(); i++) {
+    if (ev[i].type == hosthal::EventType::DdrWrite &&
+        ev[i].a == DISCHARGE_PORT &&
+        (ev[i].b & DISCHARGE_MASK) == 0) {
+      sinkOff = i;
+      break;
+    }
+  }
+  CHECK(sinkOff >= 0);
+  // Replay the RESET pin from the start: from the sink-off event onwards it
+  // must never be actively driven low (DDR output with PORT latch 0), and
+  // the high latch write must precede the DDR output enable.
+  bool ddrOut = false;
+  bool latch = false;
+  bool sawHighLatchBeforeDdr = false;
+  bool activeAfterSinkOff = false;
+  for (int i = 0; i < (int)ev.size(); i++) {
+    const hosthal::Event& e = ev[i];
+    if (e.type == hosthal::EventType::PortWrite && e.a == resetPort) {
+      latch = (e.b & resetMask) != 0;
+    } else if (e.type == hosthal::EventType::DdrWrite &&
+               e.a == resetPort) {
+      ddrOut = (e.b & resetMask) != 0;
+    }
+    if (i >= sinkOff && ddrOut) {
+      activeAfterSinkOff = true;
+      // DDR enabled after sink-off: latch must hold the intended high level,
+      // never the opposite/low level (glitch).
+      CHECK(latch);
+      if (latch) sawHighLatchBeforeDdr = true;
+    }
+  }
+  CHECK(activeAfterSinkOff);
+  CHECK(sawHighLatchBeforeDdr);
+  CHECK(pinDdrBit(XPROG_PIN_RESET));
+  CHECK(pinLevelAt(-1, XPROG_PIN_RESET));
+}
+
 TEST_CASE(tpi_enter_malformed_and_unattached_validation) {
   Session s = fresh();
   std::vector<uint8_t> out = testutil::send(

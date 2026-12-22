@@ -100,6 +100,35 @@ class DeviceTableTests(unittest.TestCase):
         self.assertEqual(manifest[0x9702]['bsr_bits'], 205)
         self.assertEqual(manifest[0x9488]['page_mode'], 2)
 
+    def test_xmega_jtag_idcode_parts_are_real_bsdl_values(self):
+        # XMEGA IDCODE part number is DEVID1:DEVID2 = (sig1<<8)|sig2.
+        tables = chk.parse_cpp_tables()
+        by_name = {e['name']: e for e in tables['xmega']}
+        expected = {
+            'ATxmega128A1': 0x974C,
+            'ATxmega128A1revD': 0x9741,
+            'ATxmega64A1': 0x964E,
+            'ATxmega128A3': 0x9742,
+            'ATxmega64A3': 0x9642,
+            'ATxmega192A3': 0x9744,
+            'ATxmega256A3': 0x9842,
+            'ATxmega256A3B': 0x9843,
+        }
+        for name, part in expected.items():
+            self.assertIn(name, by_name)
+            self.assertEqual(by_name[name]['jtagPart'], part, name)
+            self.assertEqual(by_name[name]['jtagPart'],
+                             (by_name[name]['sig1'] << 8) |
+                             by_name[name]['sig2'], name)
+        # Every JTAG-flagged XMEGA row follows the same rule and has a
+        # cross-check entry.
+        jtag_rows = [e for e in tables['xmega'] if e['flags'] & 2]
+        self.assertEqual(len(jtag_rows), 16)
+        self.assertEqual(set(e['name'] for e in jtag_rows),
+                         set(chk.XMEGA_BSDL_IDCODE))
+        for e in jtag_rows:
+            self.assertEqual(e['jtagPart'], chk.XMEGA_BSDL_IDCODE[e['name']])
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -595,7 +595,8 @@ mapped VCC pin is never output (`vccEverOutput()`).
   Instruction (16-bit, 32-bit two-word, and `0xFFFF0000` PC read), `0x0B`
   Access OCD Registers (21-bit write bit20=RW/addr/data, 5-bit read latch +
   16-bit read), `0x0C` AVR_RESET. OCD register map: PSB0/PSB1/PDMSB/PDSB,
-  BCR (RUNTIMER/PC24/EN_STEP/EN_FLOW/EN_PSB0/EN_PSB1/BMASK/EN_PDMSB/EN_PDSB/
+  BCR (RUNTIMER/bit14 break PC-read +4/+2 offset (old PC24 label, not a 24-bit
+  PC select)/EN_STEP/EN_FLOW/EN_PSB0/EN_PSB1/BMASK/EN_PDMSB/EN_PDSB/
   mode bits), BSR (SOFT/FORCE/PDMSB/PDSB/PSB1/PSB0/FLOW/STEP), OCDR readback
   high byte, Control/Status bit15 EN_OCDR. A compact AVR CPU interpreter
   executes the instructions used by the firmware (LDI/MOV/OUT/IN/LD/ST X/
@@ -605,6 +606,12 @@ mapped VCC pin is never output (`vccEverOutput()`).
   default I/O addresses (OCDR 0x31, SREG 0x3F, SPL 0x3D, SPH 0x3E, SPMCSR
   0x37, RAMPZ 0x3B, EEARH/EEARL/EECR/EEDR 0x1F/0x1E/0x1C/0x1D) and extended
   data-space SPMCSR (`setExtendedSpmcsrAddr`, e.g. 0x68 on ATmega64/128).
+  EEPROM models EEMPE/EEPE, EERE, EEPM modes 0 (atomic), 1 (erase only) and
+  2 (write only), plus EEPE busy polling (`setEepromBusyPolls(n)` returns
+  EEPE busy for n EECR reads; `setEepromStuckBusy(true)` holds EEPE forever;
+  `eepromProgramCount()`/`lastEepromMode()`/`eepromBusyPollsSeen()`/
+  `eepromBusy()` observations) for `test_jtag_ocd.cpp` ready-poll and timeout
+  tests.
   `applyDevice(ProgJtagDevice)` configures IDCODE, flash/EEPROM sizes, the
   complete I/O map, extended SPMCSR address, boundary length and IR width from
   a generated classic JTAG table row for all-entry auto-config tests. Four
@@ -681,7 +688,7 @@ open-drain and VCC-never-driven rules on both frontends.
 - [x] HVSP fake target per §3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).
 - [x] UPDI fake target per §3a implemented in `test/host/fake_updi_target.h` (virtual-time 8E2 UART, BREAK/double-BREAK, Data Link instructions, SIB/key/lock/NVMCTRL v0/v2..v6, error injection; used by `test_updi_*.cpp` on both frontends).
 - [x] JTAG fake targets per §3b implemented in `test/host/fake_jtag_tap.h` (TAP + classic AVR) and `test/host/fake_xmega_jtag_target.h` (XMEGA PDICOM/NVM) (used by `test_jtag_tap_classic.cpp` / `test_jtag_xmega.cpp` on both frontends; VCC never-driven and pin-map safety covered).
-- [x] Classic AVR JTAG boundary-scan + OCD fake target implemented in `test/host/fake_jtag_ocd_target.h` (used by `test_jtag_boundary.cpp`, `test_jtag_ocd.cpp` and the classic-JTAG auto-config tests in `test_prog_device_auto.cpp` on both frontends, incl. boundary register, OCD instruction/register protocol, CPU interpreter with LDS/STS, extended-data SPMCSR, four comparators/range mask, flash/EEPROM/SPM, `applyDevice(ProgJtagDevice)` and clean leave).
+- [x] Classic AVR JTAG boundary-scan + OCD fake target implemented in `test/host/fake_jtag_ocd_target.h` (used by `test_jtag_boundary.cpp`, `test_jtag_ocd.cpp` and the classic-JTAG auto-config tests in `test_prog_device_auto.cpp` on both frontends, incl. boundary register, OCD instruction/register protocol, CPU interpreter with LDS/STS, extended-data SPMCSR, four comparators/range mask, flash/EEPROM/SPM including EEPROM EEPM modes and EEPE busy/stuck-busy ready polling, `applyDevice(ProgJtagDevice)` and clean leave).
 ### Debugger/OCD and EEPROM ready model (extension v1 tests)
 
 The fake debugWIRE target models the debugger wire commands and EEPROM busy state

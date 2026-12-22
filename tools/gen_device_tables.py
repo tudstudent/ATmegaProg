@@ -480,7 +480,7 @@ def extract_xmega(parts):
             'aliases': [desc],
             'sig': sig,
             'flags': 1 | (2 if 'PM_XMEGAJTAG' in modes(p) else 0),
-            'jtag_part': ((sig[2] << 8) | sig[1]),
+            'jtag_part': ((sig[1] << 8) | sig[2]),
             'nvm_base': 0x01000000 | nvm_base,
         }
         for loc, f in [('flash', 'flash'), ('application', 'app'),

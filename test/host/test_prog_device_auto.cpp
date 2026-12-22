@@ -360,8 +360,10 @@ TEST_CASE(prog_auto_jtag_operations_and_idcode_version) {
   Session s = fresh();
   FakeXmegaJtagTarget t;
   t.applyDevice(d);
-  // Revision field is ignored for the table map.
-  t.setIdcode((0x5u << 28) | ((uint32_t)d.jtagPart << 12) |
+  // Revision field is ignored for the table map; ATxmega128A3 BSDL IDCODE
+  // part number is the literal 0x9742 (ATXMEGA128A3 = 0xX974203F).
+  CHECK_EQ((int)d.jtagPart, 0x9742);
+  t.setIdcode((0x5u << 28) | (0x9742u << 12) |
               (0x01Fu << 1) | 1u);
   std::vector<uint8_t> out =
       testutil::send(s, 0x10, {CMD_XPROG_SETMODE, XPRG_MODE_JTAG});

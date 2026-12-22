@@ -133,7 +133,9 @@ target-specific socket. Every HVPP-capable AVR uses the same Mega signals:
 | GND | 20 | common ground | Hardwired | Common with Mega, target and +12 V driver supply |
 
 The firmware always ENTERs HVPP using this fixed fixture routing (profile 10
-logical placeholders) on bare, without overwriting `currentMCUpackage`. The
+logical placeholders) on bare, setting `currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE`
+(10) so virtual routing/socket card IDs report the fixed fixture and no stale
+HVSP profile 12/13 remains. The
 host supplies the target part and its 32-byte HVPP control stack (avrdude
 `stk500pp` sends the part-specific `pp_controlstack` via
 `CMD_SET_CONTROL_STACK`; the firmware also has a built-in default stack).
@@ -325,13 +327,17 @@ output on PB7.
   §13.3.2). Timer1 runs in CTC mode (`WGM13:12 = 01`, TOP = `OCR1A`) with
   non-PWM `COM1C1:0 = 01` (toggle OC1C on compare match) and `OCR1C = OCR1A`,
   producing a 50% duty square wave with no interrupt load.
-- **Formula / parameters:** at fsys = 16 MHz,
-  `f_out = F_CPU / (ps * (cmatch + 1) * 2)`. Raw `PARAM_OSC_PSCALE` (`0x96`,
-  default 1) is masked `& 0x07`: 0 stopped, 1 /1, 2 /8, 3 /32, 4 /64,
-  5 /128, 6 /256, 7 /1024; effective 0 stops and releases PB7 to input.
-  `PARAM_OSC_CMATCH` (`0x97`, default 80) sets the compare value; default
-  1/80 = 98,765.4 Hz, 1/0 = 8 MHz. SET parameters apply live; the clock is
-  off at boot until a host SET.
+- **Formula / parameters:** because `SIGN_ON` reports `STK500_2`, the
+  AVR068/STK500 reference is **fsys = 7.3728 MHz** (the same `my.xtal` that
+  avrdude `stk500v2` uses): `f_avr068 = 7,372,800 / (ps * (cmatch + 1) * 2)`.
+  Raw `PARAM_OSC_PSCALE` (`0x96`, default 1) is masked `& 0x07`: 0 stopped,
+  1 /1, 2 /8, 3 /32, 4 /64, 5 /128, 6 /256, 7 /1024; effective 0 stops and
+  releases PB7 to input. `PARAM_OSC_CMATCH` (`0x97`, default 80) sets the
+  compare value; default 1/80 = 45,511 Hz AVR068. The firmware converts the
+  requested divider to the closest ATmega2560 Timer1 divider at F_CPU = 16 MHz
+  (`f_hw = 16,000,000 / (2 * ps_hw * (cmatch_hw + 1))`; 16/7.3728 = 625/288;
+  default 1/80 -> ps_hw 1, cmatch_hw 175 = 45,455 Hz, -0.12%). SET parameters
+  apply live; the clock is off at boot until a host SET.
 - **Wiring:** connect **D13/PB7** to the target **XTAL1/CLKI** (common GND).
   This is **not** the HVPP fixture XTAL1 on D38/PD7: PD7/T0 is an external
   clock input used to pulse XTAL1 during HVPP entry/programming and cannot
@@ -658,7 +664,8 @@ D44-D49/A8), selected with XPROG `XPRG_MODE_DEBUGWIRE = 4`.
   complete classic debugWIRE programming and debugger/OCD surface: signature/ID,
   registers/SRAM/flash/EEPROM, debug commands `DW_*` 0x20–0x2B (halt/run/step/
   reset/PC/HWBP/offline instruction/WAIT_STOP), software BREAK breakpoints via
-  flash, one hardware comparator, and EEPROM EEPM modes/page grouping/EEPE ready
+  flash, one hardware comparator shared with run-to-cursor and single-step
+  (no multi-comparator hardware breakpoint set), and EEPROM EEPM modes/page grouping/EEPE ready
   polling (`DW_EEPROM_PAGE_SIZE` 0x17, `DW_EEPROM_MODE` 0x1F,
   `DW_EEPROM_READY_TIMEOUT_MS` 0xE7); classic AVR CPU EEPROM has no page buffer
   (parallel/SPI/JTAG programming only) and debugWIRE has no fuse/lock/user-

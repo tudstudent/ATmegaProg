@@ -33,7 +33,7 @@
 /* ProgJtagDevice::flags */
 #define PROG_JTAG_FLAG_BSDL       0x01u  /* built-in BSR length/opcodes */
 #define PROG_JTAG_FLAG_OCD        0x02u  /* OCD register map populated */
-#define PROG_JTAG_FLAG_FLASH_GT_64K_WORDS 0x04u  /* >128KiB: 16-bit PC cannot reach top page */
+#define PROG_JTAG_FLAG_FLASH_GT_64K_WORDS 0x04u  /* >128KiB: top page word PC beyond 16-bit OCD PC range */
 
 struct ProgXmegaDevice {
   char name[20];

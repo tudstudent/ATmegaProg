@@ -210,7 +210,7 @@ TEST_CASE(isp_sck_duration_maps_to_zif40_bitbang_pulse_width) {
       {2, 0x00, 0x00, 1},        // STK600 8 MHz request -> 1 us (<= 8 MHz)
       {2, 0x00, 0xC7, 13},       // STK600 199 -> 40 kHz -> ceil(12.5)=13 us
       {2, 0x07, 0xCF, 125},      // STK600 1999 -> 4 kHz -> 125 us exactly
-      {2, 0x12, 0x34, 292},      // 4660 -> 1716 Hz -> ceil(291.3)=292 us
+      {2, 0x0F, 0xFF, 257},      // STK600 max 4095 -> 1953 Hz -> ceil=257 us
   };
   for (const Case& c : cases) {
     Session s = fresh();

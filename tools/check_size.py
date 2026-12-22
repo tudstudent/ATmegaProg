@@ -7,8 +7,8 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         108,538 B flash / 2,429 B RAM (see BASELINE_HISTORY)
-    bare_atmega64a 88,940 B flash / 1,166 B RAM (see BASELINE_HISTORY)
+    shield         109,210 B flash / 2,445 B RAM (see BASELINE_HISTORY)
+    bare_atmega64a 89,624 B flash / 1,180 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -330,18 +330,34 @@ TOLERANCE_DEFAULT = 0.05
 #     int(1166*1.05)=1,224 B RAM (bare). Bare still has no Timer2 symbols; the
 #     device tables are PROGMEM/const data referenced only through pgm_read_*
 #     and are not the legacy signatureTable symbol.
+#   fix/firmware-audit-findings (firmware compliance/protocol audit fixes on
+#     base adffd66): XMEGA/classic IDCODE part order, classic JTAG page-mode-1
+#     first-in-chain streaming/rejection, GDB stub EEPROM memory map/configure-
+#     before-ENTER/TCP checksum framing, debugWIRE SREG preservation across
+#     flash page writes, TPI reset-driver latch-before-DDR glitch fix, legacy
+#     ENTER 0x53 poll and fuseBytes per-index decoding, AVR068 fsys=7.3728 MHz
+#     clock conversion, SCK duration range validation, bare HVPP profile 10
+#     selection and docs/tests. Exact combined sizes: shield 109,210 B flash
+#     (108,792 text / 418 data / 2,027 bss) / 2,445 B RAM (418 data + 2,027
+#     bss); bare 89,624 B flash (89,496 text / 128 data / 1,052 bss) / 1,180 B
+#     RAM (128 data + 1,052 bss). Over the previous baseline (108,538/2,429
+#     and 88,940/1,166) this is +672/+16 shield and +684/+14 bare. Explicit
+#     combined baseline update: baselines set to 109,210/2,445 (shield) and
+#     89,624/1,180 (bare); new +5% limits int(109210*1.05)=114,670 B flash /
+#     int(2445*1.05)=2,567 B RAM (shield), int(89624*1.05)=94,105 B flash /
+#     int(1180*1.05)=1,239 B RAM (bare). Bare still has no Timer2 symbols.
 ENVS = {
     "shield": {
-        "baseline_flash": 108538,  # feature/per-device-tables merged integration/complete (see BASELINE_HISTORY)
-        "baseline_ram": 2429,  # feature/per-device-tables merged integration/complete (see BASELINE_HISTORY)
+        "baseline_flash": 109210,  # fix/firmware-audit-findings (see BASELINE_HISTORY)
+        "baseline_ram": 2445,  # fix/firmware-audit-findings (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 88940,  # feature/per-device-tables merged integration/complete (see BASELINE_HISTORY)
-        "baseline_ram": 1166,  # feature/per-device-tables merged integration/complete (see BASELINE_HISTORY)
+        "baseline_flash": 89624,  # fix/firmware-audit-findings (see BASELINE_HISTORY)
+        "baseline_ram": 1180,  # fix/firmware-audit-findings (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [

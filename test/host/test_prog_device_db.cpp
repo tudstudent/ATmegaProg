@@ -119,7 +119,7 @@ TEST_CASE(prog_db_xmega_integrity_and_uniqueness) {
     CHECK(d.userSize > 0 && d.fuseSize > 0 && d.lockSize > 0);
     CHECK_EQ(d.sigBase, (uint32_t)0x01000090);
     CHECK_EQ((int)d.sigSize, 3);
-    CHECK_EQ((int)d.jtagPart, ((int)d.sig[2] << 8) | (int)d.sig[1]);
+    CHECK_EQ((int)d.jtagPart, ((int)d.sig[1] << 8) | (int)d.sig[2]);
     // Final signature page-calibration/prodsig ranges stay in the signature
     // memory area and fuse/lock inside the fuse page.
     CHECK_EQ(d.prodsigBase, (uint32_t)0x008E0200);
@@ -215,7 +215,9 @@ TEST_CASE(prog_db_known_xmega_entries) {
   CHECK(findXmegaSig(0x1E, 0x97, 0x4C, &d));
   CHECK_EQ(std::string(d.name), std::string("ATxmega128A1"));
   CHECK_EQ((int)d.flags, (int)(PROG_XMEGA_FLAG_PDI | PROG_XMEGA_FLAG_JTAG));
-  CHECK_EQ((int)d.jtagPart, 0x4C97);
+  // Real BSDL IDCODE_REGISTER part number (bits 27:12 = DEVID1:DEVID2):
+  // ATXMEGA128A1 IDCODE 0xX974C03F -> 0x974C (not byte-swapped).
+  CHECK_EQ((int)d.jtagPart, 0x974C);
   CHECK_EQ(d.nvmBase, (uint32_t)0x010001C0);
   CHECK_EQ((int)d.eepPageSize, 32);
   CHECK_EQ((int)d.flashPageSize, 512);
@@ -231,10 +233,22 @@ TEST_CASE(prog_db_known_xmega_entries) {
   CHECK_EQ(d.lockBase, (uint32_t)0x008F0027);
   CHECK_EQ(d.calibBase, (uint32_t)0x008E0200);
   uint16_t idx = 0;
-  CHECK(progDbFindXmegaByJtagPart(0x4C97, &idx));
+  CHECK(progDbFindXmegaByJtagPart(0x974C, &idx));
   ProgXmegaDevice jd;
   CHECK(progDbGetXmega(idx, &jd));
   CHECK_EQ(std::string(jd.name), std::string("ATxmega128A1"));
+  CHECK(!progDbFindXmegaByJtagPart(0x4C97, &idx));
+  // Additional literal BSDL IDCODE part numbers.
+  CHECK(findXmegaSig(0x1E, 0x96, 0x4E, &d));
+  CHECK_EQ(std::string(d.name), std::string("ATxmega64A1"));
+  CHECK_EQ((int)d.jtagPart, 0x964E);
+  CHECK(findXmegaSig(0x1E, 0x97, 0x42, &d));
+  CHECK_EQ((int)d.jtagPart, 0x9742);
+  CHECK(findXmegaSig(0x1E, 0x97, 0x41, &d));
+  CHECK_EQ(std::string(d.name), std::string("ATxmega128A1revD"));
+  CHECK_EQ((int)d.jtagPart, 0x9741);
+  CHECK(findXmegaSig(0x1E, 0x98, 0x42, &d));
+  CHECK_EQ((int)d.jtagPart, 0x9842);
   CHECK(findXmegaSig(0x1E, 0x94, 0x45, &d));
   CHECK_EQ(std::string(d.name), std::string("ATxmega16E5"));
   CHECK_EQ((int)d.flashPageSize, 128);

@@ -19,9 +19,17 @@ use requires an explicit --allow-debug flag because debugging can write flash
 
 Examples:
   python tools/avr_jtag_gdbstub.py --self-test
+  # Firmware ENTER auto-detects the classic AVR JTAG IDCODE and applies its
+  # built-in table (ATmega128: OCDR 0x22, extended-data SPMCSR 0x68, SREG/SP,
+  # EEPROM regs 0x1F/0x1E/0x1C/0x1D, RAMPZ 0x3B, 256-byte pages); do NOT send
+  # register/page SET_PARAM overrides for table parts:
+  python tools/avr_jtag_gdbstub.py --port COM5 --tcp 3333 --allow-debug \
+      --flash-size 131072
+  # Explicit overrides remain available for custom/unknown Atmel IDCODEs
+  # (only supplied options are sent before OCD_ENTER):
   python tools/avr_jtag_gdbstub.py --port COM5 --tcp 3333 --allow-debug \
       --flash-size 131072 --flash-page 256 --ocdr 0x22 \
-      --eeprom-regs 0x1F,0x1E,0x1C,0x1D --spmcsr 0x37 --rampz 0x3B
+      --eeprom-regs 0x1F,0x1E,0x1C,0x1D --rampz 0x3B --spm-pc 0xFF80
 """
 
 from __future__ import annotations
@@ -50,6 +58,7 @@ XPRG_CMD_LEAVE_PROGMODE = 0x02
 XPRG_CMD_WRITE_MEM = 0x04
 XPRG_CMD_READ_MEM = 0x05
 XPRG_CMD_SET_PARAM = 0x07
+XPRG_CMD_GET_DEVICE = 0x11
 
 XPRG_CMD_JTAG_OCD_GET_STATUS = 0x40
 XPRG_CMD_JTAG_OCD_HALT = 0x41
@@ -110,7 +119,11 @@ XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS = 0x2C
 
 XPRG_ERR_OK = 0
 BREAK_OPCODE = 0x9598
+# Standard AVR GDB memory map: SRAM/data at 0x800000-0x80FFFF, EEPROM at
+# 0x810000-0x81FFFF (each 64 KiB window); flash is below 0x800000.
 DATA_SPACE_BASE = 0x800000
+EEPROM_SPACE_BASE = 0x810000
+RSP_MAX_PACKET = 4096
 
 # GDB AVR register-packet layout: r0..r31, SREG, SPL, SPH, PCL, PCH, 0, 0 =
 # 39 bytes; PC is a byte address (word PC * 2) in the AVR GDB target layout.
@@ -139,6 +152,7 @@ class XprogJtagOcdSession:
         self.client = s.Stk500v2Client(transport, timeout_ms=max(1, timeout_ms),
                                        check_seq=False)
         self.seq = 0
+        self._variant_sent = False
 
     def _next_seq(self) -> int:
         value = self.seq
@@ -179,35 +193,75 @@ class XprogJtagOcdSession:
     def set_param(self, param: int, value: bytes) -> None:
         self.xprog_ok(XPRG_CMD_SET_PARAM, bytes((param,)) + value)
 
-    def configure(self, *, flash_page: int = 128, ocdr: int = 0x31,
-                  sreg: int = 0x3F, spl: int = 0x3D, sph: int = 0x3E,
-                  spmcsr: int = 0x37, rampz: int = 0x3B,
-                  eeprom_regs: bytes = b"\x1F\x1E\x1C\x1D",
-                  spm_pc: int = 0x0800, spm_delay_ms: int = 5,
-                  eep_delay_ms: int = 5, eep_page_size: int = 1,
-                  eep_mode: int = 0, eep_timeout_ms: int = 20) -> None:
-        self.set_param(XPRG_PARAM_JTAG_VARIANT,
-                       bytes((XPRG_JTAG_VARIANT_CLASSIC,)))
-        self.set_param(XPRG_PARAM_JTAG_PAGESIZE, _u16be(flash_page))
-        self.set_param(XPRG_PARAM_JTAG_OCDR_ADDR, bytes((ocdr,)))
-        self.set_param(XPRG_PARAM_JTAG_SREG_ADDR, bytes((sreg,)))
-        self.set_param(XPRG_PARAM_JTAG_SPL_ADDR, bytes((spl,)))
-        self.set_param(XPRG_PARAM_JTAG_SPH_ADDR, bytes((sph,)))
-        self.set_param(XPRG_PARAM_JTAG_SPMCSR_ADDR, bytes((spmcsr,)))
-        self.set_param(XPRG_PARAM_JTAG_RAMPZ_ADDR, bytes((rampz,)))
-        self.set_param(XPRG_PARAM_JTAG_EEPROM_REGS, eeprom_regs)
-        self.set_param(XPRG_PARAM_JTAG_SPM_PC, _u16be(spm_pc))
-        self.set_param(XPRG_PARAM_JTAG_SPM_DELAY_MS, bytes((spm_delay_ms,)))
-        self.set_param(XPRG_PARAM_JTAG_EEPROM_DELAY_MS, bytes((eep_delay_ms,)))
-        self.set_param(XPRG_PARAM_JTAG_EEPROM_PAGE_SIZE,
-                       _u16be(eep_page_size))
-        self.set_param(XPRG_PARAM_JTAG_EEPROM_MODE, bytes((eep_mode,)))
-        self.set_param(XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS,
-                       _u16be(eep_timeout_ms))
+    def _ensure_variant(self) -> None:
+        # Classic AVR variant selection is required before ENTER and is not
+        # a per-device register/page override.
+        if not self._variant_sent:
+            self.set_param(XPRG_PARAM_JTAG_VARIANT,
+                           bytes((XPRG_JTAG_VARIANT_CLASSIC,)))
+            self._variant_sent = True
+
+    def configure(self, *, flash_page: int | None = None,
+                  ocdr: int | None = None, sreg: int | None = None,
+                  spl: int | None = None, sph: int | None = None,
+                  spmcsr: int | None = None, rampz: int | None = None,
+                  eeprom_regs: bytes | None = None,
+                  spm_pc: int | None = None,
+                  spm_delay_ms: int | None = None,
+                  eep_delay_ms: int | None = None,
+                  eep_page_size: int | None = None,
+                  eep_mode: int | None = None,
+                  eep_timeout_ms: int | None = None) -> None:
+        """Send only explicitly supplied register/page overrides before
+        ENTER; None leaves the firmware IDCODE auto-detection table value
+        untouched. Variant 1 (classic AVR) is always selected."""
+        self._ensure_variant()
+        if flash_page is not None:
+            self.set_param(XPRG_PARAM_JTAG_PAGESIZE, _u16be(flash_page))
+        if ocdr is not None:
+            self.set_param(XPRG_PARAM_JTAG_OCDR_ADDR, bytes((ocdr,)))
+        if sreg is not None:
+            self.set_param(XPRG_PARAM_JTAG_SREG_ADDR, bytes((sreg,)))
+        if spl is not None:
+            self.set_param(XPRG_PARAM_JTAG_SPL_ADDR, bytes((spl,)))
+        if sph is not None:
+            self.set_param(XPRG_PARAM_JTAG_SPH_ADDR, bytes((sph,)))
+        if spmcsr is not None:
+            self.set_param(XPRG_PARAM_JTAG_SPMCSR_ADDR, bytes((spmcsr,)))
+        if rampz is not None:
+            self.set_param(XPRG_PARAM_JTAG_RAMPZ_ADDR, bytes((rampz,)))
+        if eeprom_regs is not None:
+            self.set_param(XPRG_PARAM_JTAG_EEPROM_REGS, eeprom_regs)
+        if spm_pc is not None:
+            self.set_param(XPRG_PARAM_JTAG_SPM_PC, _u16be(spm_pc))
+        if spm_delay_ms is not None:
+            self.set_param(XPRG_PARAM_JTAG_SPM_DELAY_MS,
+                           bytes((spm_delay_ms,)))
+        if eep_delay_ms is not None:
+            self.set_param(XPRG_PARAM_JTAG_EEPROM_DELAY_MS,
+                           bytes((eep_delay_ms,)))
+        if eep_page_size is not None:
+            self.set_param(XPRG_PARAM_JTAG_EEPROM_PAGE_SIZE,
+                           _u16be(eep_page_size))
+        if eep_mode is not None:
+            self.set_param(XPRG_PARAM_JTAG_EEPROM_MODE, bytes((eep_mode,)))
+        if eep_timeout_ms is not None:
+            self.set_param(XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS,
+                           _u16be(eep_timeout_ms))
 
     def enter(self) -> None:
         self.setmode()
+        self._ensure_variant()
         self.xprog_ok(XPRG_CMD_JTAG_OCD_ENTER)
+
+    def get_device(self) -> tuple[int, int, str]:
+        data = self.xprog_ok(XPRG_CMD_GET_DEVICE)
+        if len(data) < 23:
+            raise JtagOcdSessionError("short GET_DEVICE response")
+        kind = data[0]
+        idx = (data[1] << 8) | data[2]
+        name = data[3:23].split(b"\x00", 1)[0].decode("ascii", "replace")
+        return kind, idx, name
 
     def leave(self) -> None:
         self.xprog_ok(XPRG_CMD_JTAG_OCD_LEAVE)
@@ -379,6 +433,24 @@ class JtagGdbStub:
                                    data[done:done + n])
             done += n
 
+    def _eeprom_read(self, addr: int, length: int) -> bytes:
+        out = bytearray()
+        done = 0
+        while done < length:
+            n = min(64, length - done)
+            out += self.session.read_mem(XPRG_MEM_TYPE_EEPROM,
+                                         addr + done, n)
+            done += n
+        return bytes(out)
+
+    def _eeprom_write(self, addr: int, data: bytes) -> None:
+        done = 0
+        while done < len(data):
+            n = min(64, len(data) - done)
+            self.session.write_mem(XPRG_MEM_TYPE_EEPROM, 0, addr + done,
+                                   data[done:done + n])
+            done += n
+
     # ---- breakpoints ----------------------------------------------------
     def _write_flash_word(self, word_addr: int, word: int) -> None:
         self._flash_write(word_addr * 2,
@@ -403,7 +475,7 @@ class JtagGdbStub:
         return True
 
     def remove_sw_breakpoint(self, byte_addr: int) -> bool:
-        if byte_addr & 1:
+        if byte_addr & 1 or byte_addr < 0 or byte_addr >= self.flash_size:
             return False
         word = byte_addr // 2
         original = self.sw_breakpoints.pop(word, None)
@@ -452,7 +524,7 @@ class JtagGdbStub:
         return True
 
     def remove_hw_breakpoint(self, byte_addr: int) -> bool:
-        if byte_addr & 1:
+        if byte_addr & 1 or byte_addr < 0 or byte_addr >= self.flash_size:
             return False
         key = ("prog", byte_addr // 2)
         for slot, val in list(self.hw_slots.items()):
@@ -464,7 +536,7 @@ class JtagGdbStub:
     def insert_watchpoint(self, addr: int, kind: int, data_mode: int) -> bool:
         # The AVR hardware comparators compare an address only; support
         # single-byte watchpoints (kind must be 1).
-        if kind != 1:
+        if addr < 0 or addr > 0xFFFFFFFF or kind != 1:
             return False
         data_addr = ((addr - DATA_SPACE_BASE) & 0xFFFF
                      if addr >= DATA_SPACE_BASE else addr & 0xFFFF)
@@ -482,6 +554,8 @@ class JtagGdbStub:
         return True
 
     def remove_watchpoint(self, addr: int, data_mode: int) -> bool:
+        if addr < 0 or addr > 0xFFFFFFFF:
+            return False
         data_addr = ((addr - DATA_SPACE_BASE) & 0xFFFF
                      if addr >= DATA_SPACE_BASE else addr & 0xFFFF)
         key = ("data", data_mode, data_addr)
@@ -536,6 +610,13 @@ class JtagGdbStub:
         return "S05"
 
     def handle_command(self, cmd: str) -> str:
+        try:
+            return self._handle_command(cmd)
+        except (ValueError, IndexError, OverflowError, TypeError,
+                UnicodeError):
+            return "E01"
+
+    def _handle_command(self, cmd: str) -> str:
         if cmd == "":
             return ""
         c = cmd[0]
@@ -564,7 +645,10 @@ class JtagGdbStub:
                               0, 0))
             return self._hex(bytes(payload))
         if c == "G":
-            raw = bytes.fromhex(cmd[1:])
+            try:
+                raw = bytes.fromhex(cmd[1:])
+            except ValueError:
+                return "E01"
             if len(raw) < 32:
                 return "E01"
             self.session.write_mem(XPRG_MEM_TYPE_JTAG_REGS, 0, 0, raw[:32])
@@ -589,14 +673,23 @@ class JtagGdbStub:
                 return "E01"
             if length <= 0:
                 return ""
+            if addr < 0:
+                return "E01"
             if addr < DATA_SPACE_BASE:
                 if addr + length > self.flash_size:
                     return "E01"
                 return self._hex(self._flash_read(addr, length))
-            data_addr = addr % 0x10000
-            if data_addr + length > 0x10000:
-                return "E01"
-            return self._hex(self._data_read(data_addr, length))
+            if DATA_SPACE_BASE <= addr < EEPROM_SPACE_BASE:
+                data_addr = addr - DATA_SPACE_BASE
+                if data_addr + length > 0x10000:
+                    return "E01"
+                return self._hex(self._data_read(data_addr, length))
+            if EEPROM_SPACE_BASE <= addr < EEPROM_SPACE_BASE + 0x10000:
+                eep_addr = addr - EEPROM_SPACE_BASE
+                if eep_addr + length > 0x10000:
+                    return "E01"
+                return self._hex(self._eeprom_read(eep_addr, length))
+            return "E01"  # 0x82xxxx reserved/unknown space
         if c == "M":
             try:
                 head, hexdata = cmd[1:].split(":", 1)
@@ -605,17 +698,24 @@ class JtagGdbStub:
                 data = self._unescape_mem(hexdata)
             except ValueError:
                 return "E01"
-            if len(data) != length:
+            if addr < 0 or length < 0 or len(data) != length:
                 return "E01"
             if addr < DATA_SPACE_BASE:
                 if addr + length > self.flash_size:
                     return "E01"
                 self._flash_write(addr, data)
-            else:
-                data_addr = addr % 0x10000
+            elif DATA_SPACE_BASE <= addr < EEPROM_SPACE_BASE:
+                data_addr = addr - DATA_SPACE_BASE
                 if data_addr + length > 0x10000:
                     return "E01"
                 self._data_write(data_addr, data)
+            elif EEPROM_SPACE_BASE <= addr < EEPROM_SPACE_BASE + 0x10000:
+                eep_addr = addr - EEPROM_SPACE_BASE
+                if eep_addr + length > 0x10000:
+                    return "E01"
+                self._eeprom_write(eep_addr, data)
+            else:
+                return "E01"
             return "OK"
         if c == "Z" or c == "z":
             try:
@@ -624,6 +724,8 @@ class JtagGdbStub:
                 addr = int(parts[1], 16)
                 kind = int(parts[2], 16) if len(parts) > 2 else 1
             except (ValueError, IndexError):
+                return "E01"
+            if addr < 0:
                 return "E01"
             if bp_type == 0:  # software breakpoint
                 if c == "Z":
@@ -723,6 +825,7 @@ class _SelfTestJtagSession:
     def __init__(self, flash_size: int = 32768, flash_page: int = 128) -> None:
         self.flash = bytearray(b"\xff" * flash_size)
         self.data = bytearray(0x10000)
+        self.eeprom = bytearray(b"\xff" * 0x10000)
         self.regs = bytearray(32)
         self.pc = 0
         self.flash_page = flash_page
@@ -744,6 +847,8 @@ class _SelfTestJtagSession:
             return bytes(self.data[address:address + length])
         if mem_type in (XPRG_MEM_TYPE_APPL, XPRG_MEM_TYPE_BOOT):
             return bytes(self.flash[address:address + length])
+        if mem_type == XPRG_MEM_TYPE_EEPROM:
+            return bytes(self.eeprom[address:address + length])
         raise JtagOcdSessionError("bad mem type")
 
     def write_mem(self, mem_type: int, write_mode: int, address: int,
@@ -760,6 +865,9 @@ class _SelfTestJtagSession:
             if address // self.flash_page != (end - 1) // self.flash_page:
                 raise JtagOcdSessionError("cross-page flash write")
             self.flash[address:end] = data
+            return
+        if mem_type == XPRG_MEM_TYPE_EEPROM:
+            self.eeprom[address:address + len(data)] = data
             return
         raise JtagOcdSessionError("bad mem type")
 
@@ -1040,6 +1148,66 @@ def run_self_test(log=print) -> None:
     log("JTAG GDB stub self-test OK")
 
 
+class RspFramer:
+    """Incremental GDB RSP packet framer with checksum validation.
+
+    feed() returns ("packet", body) for a valid $body#xx frame,
+    ("nack", b"") for a bad-checksum/oversized frame (server replies "-"),
+    and ("interrupt", b"") for out-of-band 0x03 ctrl-C.
+    """
+
+    def __init__(self, max_packet: int = RSP_MAX_PACKET) -> None:
+        self.max_packet = max_packet
+        self._buf = bytearray()
+        self._in_packet = False
+        self._collect_chk = False
+        self._chk = bytearray()
+
+    def _reset(self) -> None:
+        self._buf.clear()
+        self._in_packet = False
+        self._collect_chk = False
+        self._chk.clear()
+
+    def feed(self, data: bytes) -> list[tuple[str, bytes]]:
+        events: list[tuple[str, bytes]] = []
+        for b in data:
+            if b == 0x03:
+                self._reset()
+                events.append(("interrupt", b""))
+                continue
+            if not self._in_packet:
+                if b == ord("$"):
+                    self._reset()
+                    self._in_packet = True
+                continue
+            if self._collect_chk:
+                self._chk.append(b)
+                if len(self._chk) < 2:
+                    continue
+                body = bytes(self._buf)
+                try:
+                    got = int(self._chk.decode("ascii"), 16)
+                except (ValueError, UnicodeDecodeError):
+                    got = -1
+                self._reset()
+                if got == (sum(body) & 0xFF):
+                    events.append(("packet", body))
+                else:
+                    events.append(("nack", b""))
+                continue
+            if b == ord("#"):
+                self._collect_chk = True
+                self._chk.clear()
+                continue
+            if len(self._buf) >= self.max_packet:
+                self._reset()
+                events.append(("nack", b""))
+                continue
+            self._buf.append(b)
+        return events
+
+
 def serve_gdb_tcp(stub: JtagGdbStub, listen_port: int,
                   host: str = "127.0.0.1", log=print) -> None:
     """Serve one GDB connection on a TCP port (RSP framing + ctrl-C)."""
@@ -1054,8 +1222,7 @@ def serve_gdb_tcp(stub: JtagGdbStub, listen_port: int,
         q: queue.Queue[bytes] = queue.Queue()
 
         def reader() -> None:
-            buf = bytearray()
-            in_packet = False
+            framer = RspFramer()
             while True:
                 try:
                     data = conn.recv(4096)
@@ -1063,21 +1230,16 @@ def serve_gdb_tcp(stub: JtagGdbStub, listen_port: int,
                     return
                 if not data:
                     return
-                for b in data:
-                    if b == 0x03:
+                for kind, payload in framer.feed(data):
+                    if kind == "interrupt":
                         stub.interrupt_requested = True
-                        continue
-                    if not in_packet:
-                        if b == ord("$"):
-                            in_packet = True
-                            buf.clear()
-                        continue
-                    if b == ord("#"):
-                        in_packet = False
-                        q.put(bytes(buf))
-                        buf.clear()
+                    elif kind == "nack":
+                        try:
+                            conn.sendall(b"-")
+                        except OSError:
+                            return
                     else:
-                        buf.append(b)
+                        q.put(payload)
 
         t = threading.Thread(target=reader, daemon=True)
         t.start()
@@ -1122,23 +1284,46 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-debug", action="store_true",
                         help="required for hardware: enables target control "
                              "and flash breakpoint writes")
-    parser.add_argument("--flash-size", type=int, default=32768)
-    parser.add_argument("--flash-page", type=int, default=128)
-    parser.add_argument("--ocdr", type=lambda x: int(x, 0), default=0x31,
-                        help="OCDR I/O address (ATmega128: 0x22, "
-                             "ATmega16/32/64: 0x31)")
-    parser.add_argument("--sreg", type=lambda x: int(x, 0), default=0x5F,
-                        help="SREG data-space address (I/O 0x3F + 0x20)")
-    parser.add_argument("--spl", type=lambda x: int(x, 0), default=0x5D,
-                        help="SPL data-space address (I/O 0x3D + 0x20)")
-    parser.add_argument("--sph", type=lambda x: int(x, 0), default=0x5E,
-                        help="SPH data-space address (I/O 0x3E + 0x20)")
+    parser.add_argument("--flash-size", type=int, default=32768,
+                        help="host GDB flash memory-map size (default 32768; "
+                             "ATmega128 = 131072)")
+    # Per-device register/page overrides default to None: default main() sends
+    # NO SET_PARAM overrides before OCD_ENTER (only the required classic JTAG
+    # variant), letting IDCODE auto-detection apply the firmware table.
+    parser.add_argument("--flash-page", type=int, default=None,
+                        help="override JTAG_PAGESIZE (default: firmware table)")
+    parser.add_argument("--ocdr", type=lambda x: int(x, 0), default=None,
+                        help="override OCDR I/O address (table: ATmega128 "
+                             "0x22, ATmega16/32/64 0x31)")
+    parser.add_argument("--sreg", type=lambda x: int(x, 0), default=None,
+                        help="override SREG data-space address (I/O 0x3F + "
+                             "0x20; host default 0x5F)")
+    parser.add_argument("--spl", type=lambda x: int(x, 0), default=None,
+                        help="override SPL data-space address (host default "
+                             "0x5D)")
+    parser.add_argument("--sph", type=lambda x: int(x, 0), default=None,
+                        help="override SPH data-space address (host default "
+                             "0x5E)")
     parser.add_argument("--eeprom-regs", type=_parse_ioreg_list,
-                        default=b"\x1F\x1E\x1C\x1D",
-                        help="EEARH,EEARL,EECR,EEDR I/O addresses")
-    parser.add_argument("--spmcsr", type=lambda x: int(x, 0), default=0x37)
-    parser.add_argument("--rampz", type=lambda x: int(x, 0), default=0x3B)
-    parser.add_argument("--spm-pc", type=lambda x: int(x, 0), default=0x0800)
+                        default=None,
+                        help="override EEARH,EEARL,EECR,EEDR I/O addresses")
+    parser.add_argument("--spmcsr", type=lambda x: int(x, 0), default=None,
+                        help="override low-I/O SPMCSR address (do not use for "
+                             "ATmega128/64 extended-data SPMCSR 0x68)")
+    parser.add_argument("--rampz", type=lambda x: int(x, 0), default=None,
+                        help="override JTAG_RAMPZ_ADDR I/O address")
+    parser.add_argument("--spm-pc", type=lambda x: int(x, 0), default=None,
+                        help="override JTAG_SPM_PC word address")
+    parser.add_argument("--spm-delay-ms", type=int, default=None,
+                        help="override JTAG_SPM_DELAY_MS")
+    parser.add_argument("--eep-delay-ms", type=int, default=None,
+                        help="override JTAG_EEPROM_DELAY_MS")
+    parser.add_argument("--eep-page-size", type=int, default=None,
+                        help="override JTAG_EEPROM_PAGE_SIZE")
+    parser.add_argument("--eep-mode", type=int, default=None,
+                        help="override JTAG_EEPROM_MODE")
+    parser.add_argument("--eep-timeout-ms", type=int, default=None,
+                        help="override JTAG_EEPROM_READY_TIMEOUT_MS")
     args = parser.parse_args(argv)
 
     if args.self_test:
@@ -1158,15 +1343,53 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         session = XprogJtagOcdSession(transport)
-        session.configure(
-            flash_page=args.flash_page, ocdr=args.ocdr,
-            sreg=args.sreg - 0x20, spl=args.spl - 0x20,
-            sph=args.sph - 0x20, spmcsr=args.spmcsr, rampz=args.rampz,
-            eeprom_regs=args.eeprom_regs, spm_pc=args.spm_pc)
+        # Send only explicitly supplied register/page overrides before
+        # OCD_ENTER; default path relies on firmware IDCODE table selection.
+        overrides: dict[str, object] = {}
+        if args.flash_page is not None:
+            overrides["flash_page"] = args.flash_page
+        if args.ocdr is not None:
+            overrides["ocdr"] = args.ocdr
+        if args.sreg is not None:
+            overrides["sreg"] = args.sreg - 0x20
+        if args.spl is not None:
+            overrides["spl"] = args.spl - 0x20
+        if args.sph is not None:
+            overrides["sph"] = args.sph - 0x20
+        if args.eeprom_regs is not None:
+            overrides["eeprom_regs"] = args.eeprom_regs
+        if args.spmcsr is not None:
+            overrides["spmcsr"] = args.spmcsr
+        if args.rampz is not None:
+            overrides["rampz"] = args.rampz
+        if args.spm_pc is not None:
+            overrides["spm_pc"] = args.spm_pc
+        if args.spm_delay_ms is not None:
+            overrides["spm_delay_ms"] = args.spm_delay_ms
+        if args.eep_delay_ms is not None:
+            overrides["eep_delay_ms"] = args.eep_delay_ms
+        if args.eep_page_size is not None:
+            overrides["eep_page_size"] = args.eep_page_size
+        if args.eep_mode is not None:
+            overrides["eep_mode"] = args.eep_mode
+        if args.eep_timeout_ms is not None:
+            overrides["eep_timeout_ms"] = args.eep_timeout_ms
+        if overrides:
+            session.configure(**overrides)
         session.enter()
+        try:
+            _kind, _idx, dev_name = session.get_device()
+            if dev_name:
+                print(f"JTAG OCD table device: {dev_name}")
+        except JtagOcdSessionError:
+            pass
         stub = JtagGdbStub(
-            session, flash_size=args.flash_size, flash_page=args.flash_page,
-            sreg_addr=args.sreg, spl_addr=args.spl, sph_addr=args.sph)
+            session, flash_size=args.flash_size,
+            flash_page=(args.flash_page
+                        if args.flash_page is not None else 128),
+            sreg_addr=(args.sreg if args.sreg is not None else 0x5F),
+            spl_addr=(args.spl if args.spl is not None else 0x5D),
+            sph_addr=(args.sph if args.sph is not None else 0x5E))
         try:
             serve_gdb_tcp(stub, args.tcp)
         finally:

@@ -279,13 +279,15 @@ void handleEnterProgmodeIsp(Session& s) {
   // msgBuffer[11]- cmd4 - eq 0x00
 
   // Legacy CMD_SET_DEVICE_PARAMETERS poll fallback: if the STK500v2 ENTER
-  // poll fields are zero and legacy params are loaded, use the legacy
-  // flashPollVal1/2 poll value and enable AVR polling (pollIndex 3) only if
-  // the legacy device declares polling support.
+  // poll fields are zero and legacy params are loaded, use the AVR ISP ENTER
+  // sync poll value from AVR068/AVR061 (0x53, the echo of command byte 2 in
+  // the AC 53 00 00 programming-enable sequence) and enable AVR polling
+  // (pollIndex 3) only if the legacy device declares polling support.
+  // deviceFlashPollVal1/2 are memory-readback poll values (AVR061 Table 5)
+  // used only by PROGRAM_FLASH/EEPROM termination, NOT by ENTER.
   if (s.deviceParamsLoaded) {
     if (s.STKP_pollValue == 0) {
-      s.STKP_pollValue = s.deviceFlashPollVal1 ? s.deviceFlashPollVal1
-                                               : s.deviceFlashPollVal2;
+      s.STKP_pollValue = 0x53;
     }
     if (s.STKP_pollIndex == 0 && s.STKP_pollValue != 0 &&
         s.devicePolling != 0) {
@@ -554,11 +556,34 @@ void handleReadEepromIsp(Session& s) {
   s.msgLength = p;
 }
 
+// Decode the fuse byte index (0 low, 1 high, 2 extended) from the 4-byte
+// AVR ISP fuse instruction bytes. Write commands: 0xAC 0xA0 / 0xAC 0xA8 /
+// 0xAC 0xA4 (ATmega128 datasheet doc2467 Table 129; avrdude.conf lfuse/
+// hfuse/efuse write formats). Read commands: 0x50 0x00 (low), 0x58 0x08
+// (high), 0x50 0x08 (extended) (same table, avrdude.conf read formats).
+// Note 0xAC 0x80 is Chip Erase, not a fuse write.
+bool ispFuseCommandIndex(const uint8_t cmd[4], uint8_t& index) {
+  if (cmd[0] == 0xAC) {
+    if (cmd[1] == 0xA0) { index = 0; return true; }
+    if (cmd[1] == 0xA8) { index = 1; return true; }
+    if (cmd[1] == 0xA4) { index = 2; return true; }
+    return false;
+  }
+  if (cmd[0] == 0x50 && cmd[1] == 0x00) { index = 0; return true; }
+  if (cmd[0] == 0x58 && cmd[1] == 0x08) { index = 1; return true; }
+  if (cmd[0] == 0x50 && cmd[1] == 0x08) { index = 2; return true; }
+  return false;
+}
+
 void handleProgramFuseIsp(Session& s) {
   if (!validateIsp(s, 5)) return;
-  if (s.deviceParamsLoaded && !legacyFuseAllowed(s, 0)) {
-    respondFailed(s);
-    return;
+  if (s.deviceParamsLoaded) {
+    uint8_t fuseIndex = 0;
+    if (!ispFuseCommandIndex(&s.msgBuffer[1], fuseIndex) ||
+        !legacyFuseAllowed(s, fuseIndex)) {
+      respondFailed(s);
+      return;
+    }
   }
   spi_transaction(s, &s.msgBuffer[1], 3);
   halDelayMs(20);
@@ -570,9 +595,13 @@ void handleProgramFuseIsp(Session& s) {
 
 void handleReadFuseIsp(Session& s) {
   if (!validateIspPollRead(s)) return;
-  if (s.deviceParamsLoaded && !legacyFuseAllowed(s, 0)) {
-    respondFailed(s);
-    return;
+  if (s.deviceParamsLoaded) {
+    uint8_t fuseIndex = 0;
+    if (!ispFuseCommandIndex(&s.msgBuffer[2], fuseIndex) ||
+        !legacyFuseAllowed(s, fuseIndex)) {
+      respondFailed(s);
+      return;
+    }
   }
   respondIspReadValue(s, ispReadPollByte(s));
 }

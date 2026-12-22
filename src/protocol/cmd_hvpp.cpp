@@ -107,6 +107,13 @@ void handleEnterProgmodePp(Session& s) {
   }
 
   const uint8_t profile = hvppProfile(s);
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+  // The bare fixed-signal HVPP fixture is package profile 10; select it as
+  // the active session package so virtual card/status queries deterministically
+  // report the fixture profile (0x05/0xF1) and never carry over stale HVSP
+  // preset 12/13 state from a previous session.
+  s.currentMCUpackage = profile;
+#endif
   // On the shield, no ZIF package selected -> timeout. On the bare frontend
   // the fixed-signal fixture is always available for any HVPP target.
   if (!profile) {

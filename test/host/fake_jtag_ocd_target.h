@@ -18,6 +18,9 @@
       IJMP/NOP/BREAK) plus flash/EEPROM/SPM/OCDR I/O registers, four
       hardware comparators with program/data/read/write/access/range mask
       modes, change-of-flow break, single step, and software BREAK stop.
+      EEPROM models EEMPE/EEPE, EERE, EEPM modes 0 (atomic), 1 (erase only)
+      and 2 (write only), plus EEPE busy polling (configurable busy reads or
+      stuck-busy) for ready-poll/timeout tests.
   ---------------------------- IMPORTANT ----------------------------
   chainBypassCount_ (set by FakeJtagChain to N-1) skips transport bits
   before the target window; drShiftBit receives only the device's own data
@@ -126,6 +129,15 @@ class FakeJtagOcdTarget : public FakeJtagTap {
   }
   void setFlashPageSize(uint16_t bytes) { flashPageSize_ = bytes; }
   void setExtendedSpmcsrAddr(uint8_t dataAddr) { extendedSpmcsrData_ = dataAddr; }
+  // EEPROM EEPE busy model: after an accepted EEPE write trigger, EECR bit1
+  // reads busy for `polls` EECR reads (the next read is ready), or forever
+  // while stuckBusy is set (EEMPE/EEPE writes are then ignored).
+  void setEepromBusyPolls(int polls) { eepromBusyPolls_ = polls > 0 ? polls : 0; }
+  void setEepromStuckBusy(bool on) { eepromStuckBusy_ = on; }
+  int eepromProgramCount() const { return eepromProgramCount_; }
+  uint8_t lastEepromMode() const { return lastEepromMode_; }
+  int eepromBusyPollsSeen() const { return eepromBusyPollsSeen_; }
+  bool eepromBusy() const { return eepromBusy_; }
 
   // Configure the fake from a generated classic JTAG table row (identity,
   // flash/EEPROM geometry, OCD I/O map, extended SPMCSR, boundary register).
@@ -254,16 +266,22 @@ class FakeJtagOcdTarget : public FakeJtagTap {
   void drUpdate(uint32_t input, uint32_t width) override {
     (void)input;
     (void)width;
+    // inBits_ holds the device's local Shift-DR TDI stream for every clock,
+    // including the N-1 extra chain clocks (other devices in BYPASS). A
+    // fixed-width parallel data register ends up with the LAST W bits
+    // shifted into it, exactly as in real silicon.
     const uint32_t n = (uint32_t)inBits_.size();
-    const uint32_t lo = bitsValue(inBits_, 0, n < 32 ? n : 32);
+    const uint32_t extra = (uint32_t)chainExtraBits_;
     if (ir_ == extestOpcode_ || ir_ == sampleOpcode_) {
+      const uint32_t w = (uint32_t)bsrBits_;
+      const uint32_t start = n > w ? n - w : 0;
       boundaryLatch_.assign(bsrBits_, 0);
-      for (uint32_t i = 0; i < bsrBits_ && i < n; i++) {
-        boundaryLatch_[i] = inBits_[i];
+      for (uint32_t i = 0; i < bsrBits_ && start + i < n; i++) {
+        boundaryLatch_[i] = inBits_[start + i];
       }
       if (ir_ == extestOpcode_) extestUpdateCount_++;
     } else if (ir_ == avrResetOpcode_) {
-      const bool assert = (n >= 1 && inBits_[0] != 0);
+      const bool assert = (n >= 1 && inBits_[n - 1] != 0);
       if (assert) {
         reset_ = true;
         running_ = false;
@@ -276,6 +294,8 @@ class FakeJtagOcdTarget : public FakeJtagTap {
         bsr_ = 0;
       }
     } else if (ir_ == execOpcode_) {
+      const uint32_t start = n > 32 ? n - 32 : 0;
+      const uint32_t lo = bitsValue(inBits_, start, n < 32 ? n : 32);
       if (n >= 32 && (lo & 0xFFFFu) == 0 && ((lo >> 16) & 0xFFFFu) == 0xFFFFu) {
         // 0xFFFF0000 read-PC scan: no instruction executed.
       } else if (n >= 32) {
@@ -286,9 +306,13 @@ class FakeJtagOcdTarget : public FakeJtagTap {
         execOne((uint16_t)(lo & 0xFFFFu), false);
       }
     } else if (ir_ == ocdAccessOpcode_) {
-      if (n == 5) {
+      if (n == 5u + extra) {
+        const uint32_t start = n - 5u;
+        const uint32_t lo = bitsValue(inBits_, start, 5);
         ocdLatchedAddr_ = (uint8_t)(lo & 0x0F);
-      } else if (n == 21) {
+      } else if (n == 21u + extra) {
+        const uint32_t start = n - 21u;
+        const uint32_t lo = bitsValue(inBits_, start, 21);
         const bool rw = ((lo >> 20) & 1u) != 0;
         const uint8_t addr = (uint8_t)((lo >> 16) & 0x0F);
         const uint16_t data = (uint16_t)(lo & 0xFFFFu);
@@ -422,6 +446,13 @@ class FakeJtagOcdTarget : public FakeJtagTap {
   uint8_t rampz_ = 0;
   uint8_t spmcsr_ = 0;
   uint8_t eepEempe_ = 0;
+  int eepromBusyPolls_ = 0;
+  int eepromBusyLeft_ = 0;
+  bool eepromStuckBusy_ = false;
+  bool eepromBusy_ = false;
+  int eepromProgramCount_ = 0;
+  int eepromBusyPollsSeen_ = 0;
+  uint8_t lastEepromMode_ = 0;
   uint8_t lastIr_ = 0x1;
   int forceBreakCount_ = 0;
   int runCount_ = 0;
@@ -448,7 +479,18 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     if (addr == spmcsrIo_) return spmcsr_;
     if (addr == eepIo_[0]) return io_[addr];
     if (addr == eepIo_[1]) return io_[addr];
-    if (addr == eepIo_[2]) return 0;  // EEPE ready (bit1=0), EERE self-clears
+    if (addr == eepIo_[2]) {
+      // EECR: EEPE (bit1) reads busy until the modeled program time expires;
+      // EERE is self-clearing and EEMPE never reads back.
+      if (eepromBusy_) {
+        eepromBusyPollsSeen_++;
+        if (eepromStuckBusy_) return 0x02;
+        if (eepromBusyLeft_ > 0) eepromBusyLeft_--;
+        if (eepromBusyLeft_ <= 0) eepromBusy_ = false;
+        return 0x02;
+      }
+      return 0;
+    }
     if (addr == eepIo_[3]) return io_[addr];
     return io_[addr];
   }
@@ -473,16 +515,30 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     }
     if (addr == eepIo_[2]) {
       if (value & 0x04u) eepEempe_ = 1;
-      if (value & 0x01u) {  // EERE: latch EEPROM byte into EEDR
+      if ((value & 0x01u) && !eepromBusy_) {
+        // EERE: latch EEPROM byte into EEDR (ignored while EEPE is busy).
         const uint16_t ea = (uint16_t)(((uint16_t)io_[eepIo_[0]] << 8) |
                                        io_[eepIo_[1]]);
         io_[eepIo_[3]] = eeprom(ea);
       }
-      if ((value & 0x02u) && eepEempe_) {
+      if ((value & 0x02u) && eepEempe_ && !eepromBusy_) {
         const uint16_t ea = (uint16_t)(((uint16_t)io_[eepIo_[0]] << 8) |
                                        io_[eepIo_[1]]);
-        if (ea < eeprom_.size()) eeprom_[ea] = io_[eepIo_[3]];
+        const uint8_t mode = (uint8_t)((value >> 4) & 0x03u);
+        if (ea < eeprom_.size()) {
+          if (mode == 1u) {
+            eeprom_[ea] = 0xFF;  // erase only
+          } else if (mode == 2u) {
+            eeprom_[ea] = (uint8_t)(eeprom_[ea] & io_[eepIo_[3]]);  // write
+          } else {
+            eeprom_[ea] = io_[eepIo_[3]];  // atomic erase+write
+          }
+        }
+        lastEepromMode_ = mode;
+        eepromProgramCount_++;
         eepEempe_ = 0;
+        eepromBusyLeft_ = eepromBusyPolls_;
+        eepromBusy_ = (eepromBusyPolls_ > 0) || eepromStuckBusy_;
       }
       return;
     }

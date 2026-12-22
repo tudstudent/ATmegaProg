@@ -402,12 +402,13 @@ TEST_CASE(hvsp_bare_enter_leave_profile_and_reset_driver) {
   CHECK_EQ((int)hosthal::portReg(HAL_PORTB), 0);
 }
 
-TEST_CASE(hvsp_bare_then_hvpp_uses_generic_fixture_without_package_change) {
+TEST_CASE(hvsp_bare_then_hvpp_selects_generic_fixture_profile) {
   Session s = fresh();
   frontendInit();
   // Enter HVSP first (bare profile 12/13), leave, then enter HVPP. HVPP
-  // uses the target-independent fixed-signal fixture (profile 10) regardless
-  // of the session package value, without overwriting it.
+  // uses the target-independent fixed-signal fixture (profile 10) and sets
+  // currentMCUpackage to that profile (deterministic virtual card IDs, no
+  // stale HVSP preset carryover).
   std::vector<uint8_t> out = testutil::send(s, 0x10, enterBodyDefault());
   expectSimpleResponse(out, 0x10, CMD_ENTER_PROGMODE_HVSP, STATUS_CMD_OK);
   CHECK_EQ((int)s.currentMCUpackage, (int)ATMEGAPROG_BARE_HVSP_PACKAGE);
@@ -420,7 +421,7 @@ TEST_CASE(hvsp_bare_then_hvpp_uses_generic_fixture_without_package_change) {
                        {CMD_ENTER_PROGMODE_PP, 0, 0, 6, 0, 0, 0, 0});
   expectSimpleResponse(out, 0x12, CMD_ENTER_PROGMODE_PP, STATUS_CMD_OK);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_HVPP);
-  CHECK_EQ((int)s.currentMCUpackage, (int)ATMEGAPROG_BARE_HVSP_PACKAGE);
+  CHECK_EQ((int)s.currentMCUpackage, (int)ATMEGAPROG_BARE_HVPP_PROFILE);
   CHECK_EQ((int)s.currentMCU.size, 40);
   CHECK_EQ((int)s.HVPP.PAGEL, 9);
   CHECK_EQ((int)s.HVPP.DATA[0], 1);
@@ -428,8 +429,18 @@ TEST_CASE(hvsp_bare_then_hvpp_uses_generic_fixture_without_package_change) {
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTL), 0);  // HVSP pins released to input
   CHECK_EQ((int)hosthal::portReg(HAL_PORTL), 0);
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTK), 0);
-  out = testutil::send(s, 0x13, {CMD_LEAVE_PROGMODE_PP, 0, 0});
-  expectSimpleResponse(out, 0x13, CMD_LEAVE_PROGMODE_PP, STATUS_CMD_OK);
+  // Virtual STK600 card IDs report the fixed fixture profile (RC 0x05 /
+  // SC 0xF1), not profile 0xFF or the previous HVSP preset.
+  out = testutil::send(s, 0x14, {CMD_GET_PARAMETER, PARAM_ROUTINGCARD_ID});
+  CHECK_BYTES_EQ(testutil::frameBody(out),
+                 (std::vector<uint8_t>{CMD_GET_PARAMETER, STATUS_CMD_OK,
+                                       0x05}));
+  out = testutil::send(s, 0x15, {CMD_GET_PARAMETER, PARAM_SOCKETCARD_ID});
+  CHECK_BYTES_EQ(testutil::frameBody(out),
+                 (std::vector<uint8_t>{CMD_GET_PARAMETER, STATUS_CMD_OK,
+                                       0xF1}));
+  out = testutil::send(s, 0x16, {CMD_LEAVE_PROGMODE_PP, 0, 0});
+  expectSimpleResponse(out, 0x16, CMD_LEAVE_PROGMODE_PP, STATUS_CMD_OK);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
   CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x02);
 }

@@ -155,6 +155,14 @@ uint8_t writeFlashPage(Session& s, uint32_t address, const uint8_t* data,
   }
   if (len > pageSize) return XPRG_ERR_FAILED;
   if ((address & (pageSize - 1u)) != 0) return XPRG_ERR_FAILED;
+  // ATmega128 datasheet doc2467 p.306-307: PROG_PAGELOAD/PROG_PAGEREAD
+  // virtual page registers only work when the AVR is the first device in
+  // the JTAG scan chain (closest to TDI); reject mode 1 otherwise before
+  // any pin activity.
+  if (s.xprogJtagPageMode != XPRG_JTAG_PAGE_MODE_FDBR &&
+      !jtagChainTargetIsFirst(s)) {
+    return XPRG_ERR_FAILED;
+  }
   // Classic AVR pages are erased by chip erase; load the whole page padded
   // with 0xFF to keep unwritten bytes unprogrammed (same as avrdude).
   uint8_t page[256];
@@ -175,8 +183,10 @@ uint8_t writeFlashPage(Session& s, uint32_t address, const uint8_t* data,
       jtagDrScan(s, page[i], 8, 0);
     }
   } else {
-    // ATmega128-style virtual page register: continuous byte stream.
-    jtagDrStream(s, page, (uint32_t)pageSize * 8u, 0, 0);
+    // ATmega128-style virtual page register: continuous byte stream. The
+    // AVR is first in the chain (closest to TDI), so page bits are emitted
+    // from stream index 0 and target TDO is captured at TDO offset pos.
+    jtagDrStreamFirst(s, page, (uint32_t)pageSize * 8u, 0, 0);
   }
 
   jtagIrScan(s, kIrProgCommands);
@@ -227,6 +237,10 @@ uint8_t readFlashRange(Session& s, uint32_t address, uint8_t* out,
   const uint32_t pageBase = address & ~(uint32_t)(pageSize - 1u);
   const uint16_t offset = (uint16_t)(address - pageBase);
   if ((uint32_t)offset + len > pageSize) return XPRG_ERR_FAILED;
+  if (s.xprogJtagPageMode != XPRG_JTAG_PAGE_MODE_FDBR &&
+      !jtagChainTargetIsFirst(s)) {
+    return XPRG_ERR_FAILED;
+  }
 
   jtagIrScan(s, kIrProgCommands);
   progCmd(s, (uint16_t)(0x2300u | kCmdFlashRead));
@@ -248,9 +262,10 @@ uint8_t readFlashRange(Session& s, uint32_t address, uint8_t* out,
     return XPRG_ERR_OK;
   }
   // Virtual page-read register has an 8-bit latency: the first 8 bits
-  // shifted out are ignored, then one byte per 8 clocks (LSB first).
+  // shifted out are ignored, then one byte per 8 clocks (LSB first). The
+  // AVR must again be first in the chain (closest to TDI).
   uint8_t page[256];
-  jtagDrStream(s, 0, (uint32_t)pageSize * 8u + 8u, page, 8);
+  jtagDrStreamFirst(s, 0, (uint32_t)pageSize * 8u + 8u, page, 8);
   for (uint16_t i = 0; i < len; i++) out[i] = page[offset + i];
   return XPRG_ERR_OK;
 }

@@ -62,7 +62,7 @@ TEST_CASE(jtag_xmega_enter_leave_idcode_and_framing) {
   // Bad IDCODE (LSB=0 / wrong manufacturer) fails ENTER without pin drive.
   Session s2 = fresh();
   FakeXmegaJtagTarget bad;
-  bad.setIdcode((0x4C97u << 12) | (0x01Fu << 1));
+  bad.setIdcode((0x974Cu << 12) | (0x01Fu << 1));
   setModeJtag(s2, 0x20);
   bad.attach();
   out = testutil::send(s2, 0x21, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});

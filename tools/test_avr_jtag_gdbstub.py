@@ -14,6 +14,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -98,6 +99,8 @@ class _PseudoFirmware:
                 length = int.from_bytes(body[8:10], "big")
                 self.dev.write_mem(mem_type, wm, addr,
                                    body[10:10 + length])
+            elif sub == g.XPRG_CMD_GET_DEVICE and self.active:
+                data = bytes((4, 0, 7)) + b"ATmega128".ljust(20, b"\x00")
             elif sub == g.XPRG_CMD_JTAG_OCD_GET_STATUS and self.active:
                 data = _rec(self.dev.get_status())
             elif sub == g.XPRG_CMD_JTAG_OCD_HALT and self.active:
@@ -158,7 +161,15 @@ class XprogJtagSessionTests(unittest.TestCase):
         fw = _PseudoFirmware()
         transport = s.MemoryTransport(on_send=fw.handle)
         sess = g.XprogJtagOcdSession(transport, timeout_ms=20)
-        sess.configure(flash_page=128, ocdr=0x22, rampz=0x3B)
+        # Default configure()/enter() sends only the required classic variant
+        # and NO per-device register/page overrides.
+        sess.configure()
+        self.assertEqual(fw.params,
+                         {g.XPRG_PARAM_JTAG_VARIANT:
+                          bytes((g.XPRG_JTAG_VARIANT_CLASSIC,))})
+        sess.enter()
+        sess.configure(flash_page=128, ocdr=0x22, rampz=0x3B,
+                       eeprom_regs=b"\x1F\x1E\x1C\x1D")
         self.assertEqual(fw.params[g.XPRG_PARAM_JTAG_VARIANT],
                          bytes((g.XPRG_JTAG_VARIANT_CLASSIC,)))
         self.assertEqual(fw.params[g.XPRG_PARAM_JTAG_PAGESIZE], _u16be(128))
@@ -166,6 +177,8 @@ class XprogJtagSessionTests(unittest.TestCase):
         self.assertEqual(fw.params[g.XPRG_PARAM_JTAG_RAMPZ_ADDR], b"\x3b")
         self.assertEqual(fw.params[g.XPRG_PARAM_JTAG_EEPROM_REGS],
                          b"\x1f\x1e\x1c\x1d")
+        self.assertNotIn(g.XPRG_PARAM_JTAG_SPMCSR_ADDR, fw.params)
+        self.assertNotIn(g.XPRG_PARAM_JTAG_SPM_PC, fw.params)
         sess.enter()
         self.assertTrue(fw.active)
         setmode = [b for c, b in fw.commands if c == s.CMD_XPROG_SETMODE][0]
@@ -214,6 +227,7 @@ class XprogJtagSessionTests(unittest.TestCase):
         sess.write_mem(g.XPRG_MEM_TYPE_JTAG_REGS, 0, 4, b"\x44\x55")
         self.assertEqual(sess.read_mem(g.XPRG_MEM_TYPE_JTAG_REGS, 4, 2),
                          b"\x44\x55")
+        self.assertEqual(sess.get_device(), (4, 7, "ATmega128"))
         # Reset, wait_stop, leave.
         self.assertEqual(sess.reset()[1], g.XPRG_JTAG_CAUSE_RESET)
         self.assertEqual(sess.read_pc(), 0)
@@ -335,6 +349,53 @@ class JtagGdbStubTests(unittest.TestCase):
         self.assertEqual(dev.flash[2:4], bytearray(b"\x98\x95"))
         self.assertNotEqual(dev.pc, 1)
 
+    def test_eeprom_memory_space_and_rejections(self) -> None:
+        dev, stub = self.make_stub()
+        self.assertEqual(stub.handle_command("M810020,4:a1b2c3d4"), "OK")
+        self.assertEqual(dev.eeprom[0x20:0x24],
+                         bytearray(b"\xa1\xb2\xc3\xd4"))
+        self.assertEqual(stub.handle_command("m810020,4"), "a1b2c3d4")
+        # 0x80xxxx remains SRAM/data.
+        self.assertEqual(stub.handle_command("M800100,2:cafe"), "OK")
+        self.assertEqual(dev.data[0x100:0x102], bytearray(b"\xca\xfe"))
+        self.assertEqual(stub.handle_command("m800100,2"), "cafe")
+        # 0x82xxxx reserved, window overflow, negative/huge addresses.
+        self.assertEqual(stub.handle_command("M820000,1:aa"), "E01")
+        self.assertEqual(stub.handle_command("m820000,1"), "E01")
+        self.assertEqual(stub.handle_command("m810000,10001"), "E01")
+        self.assertEqual(stub.handle_command("M80ffff,2:aabb"), "E01")
+        self.assertEqual(stub.handle_command("m-1,1"), "E01")
+        self.assertEqual(stub.handle_command("M-1,1:aa"), "E01")
+        self.assertEqual(stub.handle_command("m100000000,1"), "E01")
+
+    def test_malformed_rsp_inputs_return_errors(self) -> None:
+        dev, stub = self.make_stub()
+        for cmd in ("Gzz", "G00", "M800100,2:0", "M800100,2:zz",
+                    "M800100", "m800100", "mzz,1", "m800100,zz",
+                    "Z1,-2", "z0,-2", "Z0,-1", "Z1,zz", "Z0", "Z2,-2,1",
+                    "z2,-2,1"):
+            self.assertEqual(stub.handle_command(cmd), "E01", cmd)
+        self.assertEqual(stub.handle_command("?"), "S05")
+
+    def test_checksum_framing_and_nack(self) -> None:
+        framer = g.RspFramer()
+        good = b"qSupported"
+        chk = sum(good) & 0xFF
+        events = framer.feed(b"$" + good + f"#{chk:02x}".encode() +
+                             b"$bad#00")
+        self.assertEqual(events[0], ("packet", good))
+        self.assertEqual(events[1], ("nack", b""))
+        self.assertEqual(framer.feed(b"$qSupported#zz"), [("nack", b"")])
+        big = b"$" + b"A" * (g.RSP_MAX_PACKET + 10) + b"#00"
+        self.assertEqual(framer.feed(big), [("nack", b"")])
+        self.assertEqual(framer.feed(b"$!#21"), [("packet", b"!")])
+        framer2 = g.RspFramer()
+        self.assertEqual(framer2.feed(b"$qSup"), [])
+        port = sum(b"qSupported") & 0xFF
+        self.assertEqual(framer2.feed(b"ported#" + f"{port:02x}".encode()),
+                         [("packet", b"qSupported")])
+        self.assertEqual(framer2.feed(b"\x03"), [("interrupt", b"")])
+
     def test_watchpoints_and_reset_detach_framing(self) -> None:
         dev, stub = self.make_stub()
         # ldi r16,0x5A ; ldi r27,0x01 ; ldi r26,0x00 ; st X,r16 ; nop ; rjmp .
@@ -407,6 +468,48 @@ class CliTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertIn("JTAG GDB", proc.stdout)
+
+    def _run_main_with_fake_fw(self, extra_args):
+        fw = _PseudoFirmware()
+        transport = s.MemoryTransport(on_send=fw.handle)
+        with mock.patch.object(g.s, "SerialTransport",
+                               return_value=transport), \
+                mock.patch.object(g, "serve_gdb_tcp", lambda *a, **k: None):
+            rc = g.main(["--port", "COM_TEST", "--allow-debug"] + extra_args)
+        self.assertEqual(rc, 0)
+        return fw
+
+    def test_main_default_sends_no_register_page_overrides(self) -> None:
+        fw = self._run_main_with_fake_fw([])
+        self.assertEqual(
+            fw.params,
+            {g.XPRG_PARAM_JTAG_VARIANT:
+             bytes((g.XPRG_JTAG_VARIANT_CLASSIC,))})
+        enter_idx = next(i for i, (c, b) in enumerate(fw.commands)
+                         if c == s.CMD_XPROG and len(b) > 1 and
+                         b[1] == g.XPRG_CMD_JTAG_OCD_ENTER)
+        for c, b in fw.commands[:enter_idx]:
+            if c == s.CMD_XPROG and len(b) > 1 and \
+                    b[1] == g.XPRG_CMD_SET_PARAM:
+                self.assertEqual(b[2], g.XPRG_PARAM_JTAG_VARIANT)
+
+    def test_main_explicit_overrides_sent_before_enter(self) -> None:
+        fw = self._run_main_with_fake_fw(
+            ["--flash-page", "256", "--ocdr", "0x22",
+             "--eeprom-regs", "0x1F,0x1E,0x1C,0x1D"])
+        self.assertEqual(fw.params[g.XPRG_PARAM_JTAG_PAGESIZE], _u16be(256))
+        self.assertEqual(fw.params[g.XPRG_PARAM_JTAG_OCDR_ADDR], b"\x22")
+        self.assertEqual(fw.params[g.XPRG_PARAM_JTAG_EEPROM_REGS],
+                         b"\x1f\x1e\x1c\x1d")
+        self.assertNotIn(g.XPRG_PARAM_JTAG_SPMCSR_ADDR, fw.params)
+        enter_idx = next(i for i, (c, b) in enumerate(fw.commands)
+                         if c == s.CMD_XPROG and len(b) > 1 and
+                         b[1] == g.XPRG_CMD_JTAG_OCD_ENTER)
+        page_idx = next(i for i, (c, b) in enumerate(fw.commands)
+                        if c == s.CMD_XPROG and len(b) > 3 and
+                        b[1] == g.XPRG_CMD_SET_PARAM and
+                        b[2] == g.XPRG_PARAM_JTAG_PAGESIZE)
+        self.assertLess(page_idx, enter_idx)
 
 
 if __name__ == "__main__":

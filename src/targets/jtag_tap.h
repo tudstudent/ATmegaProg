@@ -51,14 +51,29 @@ uint32_t jtagIrScanBits(Session& s, uint32_t ir, uint8_t irBits);
 // In a chain of N devices, clocks bits + (N-1) bits (other devices BYPASS).
 void jtagDrScan(Session& s, uint32_t in, uint8_t bits, uint32_t* out);
 
-// Stream arbitrary-length target DR scan (used by classic PROG_PAGELOAD/
-// PROG_PAGEREAD). inBits supplies target TDI LSB-first; out receives target
-// TDO bits after skipping the first outSkipBits target bits (for the classic
-// virtual page-read latency). In a chain, total clocks are
-// totalBits + (N-1) with target data at offset chainPos and other devices in
-// BYPASS.
+// Stream arbitrary-length target DR scan (used by boundary-scan BSR scans
+// and classic FDBR-style normal data registers). inBits supplies target TDI
+// LSB-first; out receives target TDO bits after skipping the first
+// outSkipBits target bits. In a chain, total clocks are totalBits + (N-1)
+// with target data at TDO offset chainPos and other devices in BYPASS.
 void jtagDrStream(Session& s, const uint8_t* in, uint32_t totalBits,
                   uint8_t* out, uint32_t outSkipBits);
+
+// True when the configured chain target is the first device in the scan
+// chain in the IEEE 1149.1 / AVR datasheet sense: closest to TDI (pos ==
+// chainLen - 1, counted from TDO). Classic ATmega128-style virtual page
+// registers (PROG_PAGELOAD/PROG_PAGEREAD, page mode 1) start their internal
+// shift state at the first Shift-DR clock and therefore require this.
+bool jtagChainTargetIsFirst(const Session& s);
+
+// Stream for the first-in-chain virtual page registers: target TDI is
+// sampled from stream index 0 (the device at chainPos == chainLen-1 receives
+// host TDI directly from the first Shift-DR clock), the scan clocks
+// totalBits + (N-1) bits and target TDO is extracted at TDO offset chainPos
+// (the N-1 devices closer to TDO are in BYPASS and delay it by chainPos
+// clocks). outSkipBits skips the leading virtual page-read latency bits.
+void jtagDrStreamFirst(Session& s, const uint8_t* in, uint32_t totalBits,
+                       uint8_t* out, uint32_t outSkipBits);
 
 // Read the target's default 32-bit IDCODE after TAP reset (no IR load).
 // Both classic AVR and XMEGA select IDCODE as the default instruction after

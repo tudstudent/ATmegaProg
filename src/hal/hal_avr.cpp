@@ -289,7 +289,7 @@ ISR(TIMER2_COMPA_vect) {
 #endif
 
 void halClockOutStart(uint8_t port, uint8_t bitMask, uint8_t pscale,
-                      uint8_t cmatch) {
+                      uint16_t cmatch) {
   const uint8_t ps = (uint8_t)(pscale & 0x07);
   if (ps == 0) {
     halClockOutStop();
@@ -336,7 +336,7 @@ void halClockOutStart(uint8_t port, uint8_t bitMask, uint8_t pscale,
     }
     halXtalPinPort = halAvrPinReg(port);
     halXtalPinMask = bitMask;
-    uint8_t ocr2 = cmatch;
+    uint16_t ocr2 = cmatch > 255u ? 255u : cmatch;
     const uint8_t minOcr = halClockOutTimer2MinOcr(ps);
     if (ocr2 < minOcr) ocr2 = minOcr;
     TCCR2A = 0;

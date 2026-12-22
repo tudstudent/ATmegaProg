@@ -154,8 +154,9 @@ TEST_CASE(legacy_progtype_parmode_gate_serial_and_parallel) {
 }
 
 TEST_CASE(legacy_enter_poll_fallback_and_polling_gate) {
-  // ENTER with pollValue=0/pollIndex=0 falls back to legacy flashPollVal1
-  // and enables pollIndex=3 when devicePolling != 0.
+  // ENTER with pollValue=0/pollIndex=0 falls back to the AVR ISP ENTER sync
+  // value 0x53 (NOT legacy flashPollVal1/2, which are memory readback poll
+  // values per AVR061 Table 5) and enables pollIndex=3 when devicePolling != 0.
   {
     Session s = fresh();
     LegacyCfg c;
@@ -163,16 +164,17 @@ TEST_CASE(legacy_enter_poll_fallback_and_polling_gate) {
     c.flashPollVal2 = 0x33;
     loadLegacy(s, c, 0x30);
     s.PARAM_SCK_DURATION_VAL = 0;
-    hosthal::setSpiFixedResponse(0x5A);
+    hosthal::setSpiFixedResponse(0x53);
     hosthal::clearEvents();
     std::vector<uint8_t> out =
         testutil::send(s, 0x31, enterIspBody(0x00, 0));
     expectSimpleResponse(out, 0x31, CMD_ENTER_PROGMODE_ISP, STATUS_CMD_OK);
-    CHECK_EQ((int)s.STKP_pollValue, 0x5A);
+    CHECK_EQ((int)s.STKP_pollValue, 0x53);
     CHECK_EQ((int)s.STKP_pollIndex, 3);
     CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_ISP);
   }
-  // flashPollVal1=0 falls back to flashPollVal2.
+  // Even when the memory readback poll values are 0x77, ENTER still uses
+  // the AVR sync value 0x53; a target answering 0x77 cannot enter.
   {
     Session s = fresh();
     LegacyCfg c;
@@ -180,15 +182,16 @@ TEST_CASE(legacy_enter_poll_fallback_and_polling_gate) {
     c.flashPollVal2 = 0x77;
     loadLegacy(s, c, 0x32);
     s.PARAM_SCK_DURATION_VAL = 0;
-    hosthal::setSpiFixedResponse(0x77);
+    hosthal::setSpiFixedResponse(0x53);
     hosthal::clearEvents();
     std::vector<uint8_t> out =
         testutil::send(s, 0x33, enterIspBody(0x00, 0));
     expectSimpleResponse(out, 0x33, CMD_ENTER_PROGMODE_ISP, STATUS_CMD_OK);
-    CHECK_EQ((int)s.STKP_pollValue, 0x77);
+    CHECK_EQ((int)s.STKP_pollValue, 0x53);
     CHECK_EQ((int)s.STKP_pollIndex, 3);
   }
-  // devicePolling=0 leaves pollIndex at 0 (no automatic polling).
+  // devicePolling=0 leaves pollIndex at 0 (no automatic polling); the sync
+  // fallback still stores 0x53, never flashPollVal1/2.
   {
     Session s = fresh();
     LegacyCfg c;
@@ -201,7 +204,7 @@ TEST_CASE(legacy_enter_poll_fallback_and_polling_gate) {
     std::vector<uint8_t> out =
         testutil::send(s, 0x35, enterIspBody(0x00, 0));
     expectSimpleResponse(out, 0x35, CMD_ENTER_PROGMODE_ISP, STATUS_CMD_OK);
-    CHECK_EQ((int)s.STKP_pollValue, 0x5A);
+    CHECK_EQ((int)s.STKP_pollValue, 0x53);
     CHECK_EQ((int)s.STKP_pollIndex, 0);
   }
 }
@@ -411,9 +414,9 @@ TEST_CASE(legacy_size_page_fuse_lock_bounds) {
 
   // fuseBytes=0 / lockBytes=0 reject fuse and lock operations, no pins.
   expectIspFailedNoActivity(
-      s, 0x67, {CMD_PROGRAM_FUSE_ISP, 0xAC, 0x80, 0, 0}, CMD_PROGRAM_FUSE_ISP);
+      s, 0x67, {CMD_PROGRAM_FUSE_ISP, 0xAC, 0xA0, 0, 0}, CMD_PROGRAM_FUSE_ISP);
   expectIspFailedNoActivity(
-      s, 0x68, {CMD_READ_FUSE_ISP, 3, 0x30, 0, 0, 0}, CMD_READ_FUSE_ISP);
+      s, 0x68, {CMD_READ_FUSE_ISP, 3, 0x50, 0x00, 0, 0}, CMD_READ_FUSE_ISP);
   expectIspFailedNoActivity(
       s, 0x69, {CMD_PROGRAM_LOCK_ISP, 0xAC, 0xE0, 0, 0},
       CMD_PROGRAM_LOCK_ISP);
@@ -428,7 +431,7 @@ TEST_CASE(legacy_size_page_fuse_lock_bounds) {
   loadLegacy(s, c, 0x6B);
   hosthal::setSpiFixedResponse(0x00);
   hosthal::clearEvents();
-  out = testutil::send(s, 0x6C, {CMD_PROGRAM_FUSE_ISP, 0xAC, 0x80, 0, 0});
+  out = testutil::send(s, 0x6C, {CMD_PROGRAM_FUSE_ISP, 0xAC, 0xA0, 0, 0});
   expectBody(out, 0x6C, {CMD_PROGRAM_FUSE_ISP, STATUS_CMD_OK, STATUS_CMD_OK});
   CHECK_EQ(countSpiTransfers(), 4);
   out = testutil::send(s, 0x6D, {CMD_PROGRAM_LOCK_ISP, 0xAC, 0xE0, 0, 0});
@@ -438,6 +441,63 @@ TEST_CASE(legacy_size_page_fuse_lock_bounds) {
                        {CMD_PROGRAM_FLASH_ISP, 0x00, 0x0A, 0x81, 0, 0x40,
                         0x4C, 0x20, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10});
   expectSimpleResponse(out, 0x6E, CMD_PROGRAM_FLASH_ISP, STATUS_CMD_OK);
+
+  // ISP fuse index bounds decoded from the AVR ISP command bytes:
+  // write low/high/extended = 0xAC 0xA0/0xA8/0xA4 (doc2467 Table 129;
+  // 0xAC 0x80 is chip erase, not a fuse write); read low/high/extended =
+  // 0x50 0x00 / 0x58 0x08 / 0x50 0x08. fuseBytes=1 allows only low.
+  {
+    Session isp = preparedIsp();
+    LegacyCfg fc;
+    fc.fuseBytes = 1;
+    loadLegacy(isp, fc, 0x80);
+    hosthal::setSpiFixedResponse(0x00);
+    // Low fuse write/read succeed.
+    hosthal::clearEvents();
+    out = testutil::send(isp, 0x81,
+                         {CMD_PROGRAM_FUSE_ISP, 0xAC, 0xA0, 0x00, 0xAA});
+    expectBody(out, 0x81,
+               {CMD_PROGRAM_FUSE_ISP, STATUS_CMD_OK, STATUS_CMD_OK});
+    CHECK_EQ(countSpiTransfers(), 4);
+    hosthal::clearEvents();
+    out = testutil::send(isp, 0x82, {CMD_READ_FUSE_ISP, 3, 0x50, 0x00, 0, 0});
+    CHECK_BYTES_EQ(testutil::frameBody(out),
+                   (std::vector<uint8_t>{CMD_READ_FUSE_ISP, STATUS_CMD_OK,
+                                         0x00, STATUS_CMD_OK}));
+    // High and extended fuse writes reject before any pin/SPI activity.
+    expectIspFailedNoActivity(
+        isp, 0x83, {CMD_PROGRAM_FUSE_ISP, 0xAC, 0xA8, 0, 0xBB},
+        CMD_PROGRAM_FUSE_ISP);
+    expectIspFailedNoActivity(
+        isp, 0x84, {CMD_PROGRAM_FUSE_ISP, 0xAC, 0xA4, 0, 0xCC},
+        CMD_PROGRAM_FUSE_ISP);
+    // Chip-erase-opcode (0xAC 0x80) is not a fuse write: rejected too.
+    expectIspFailedNoActivity(
+        isp, 0x85, {CMD_PROGRAM_FUSE_ISP, 0xAC, 0x80, 0, 0},
+        CMD_PROGRAM_FUSE_ISP);
+    // High and extended fuse reads reject before any pin/SPI activity.
+    expectIspFailedNoActivity(
+        isp, 0x86, {CMD_READ_FUSE_ISP, 3, 0x58, 0x08, 0, 0},
+        CMD_READ_FUSE_ISP);
+    expectIspFailedNoActivity(
+        isp, 0x87, {CMD_READ_FUSE_ISP, 3, 0x50, 0x08, 0, 0},
+        CMD_READ_FUSE_ISP);
+    // fuseBytes=2 allows low + high, still rejects extended write/read.
+    fc.fuseBytes = 2;
+    loadLegacy(isp, fc, 0x88);
+    hosthal::setSpiFixedResponse(0x00);
+    hosthal::clearEvents();
+    out = testutil::send(isp, 0x89,
+                         {CMD_PROGRAM_FUSE_ISP, 0xAC, 0xA8, 0, 0xBB});
+    expectBody(out, 0x89,
+               {CMD_PROGRAM_FUSE_ISP, STATUS_CMD_OK, STATUS_CMD_OK});
+    expectIspFailedNoActivity(
+        isp, 0x8A, {CMD_PROGRAM_FUSE_ISP, 0xAC, 0xA4, 0, 0xCC},
+        CMD_PROGRAM_FUSE_ISP);
+    expectIspFailedNoActivity(
+        isp, 0x8B, {CMD_READ_FUSE_ISP, 3, 0x50, 0x08, 0, 0},
+        CMD_READ_FUSE_ISP);
+  }
 
   // HVPP/HVSP fuse index bounds: fuseBytes=1 allows only index 0.
   {

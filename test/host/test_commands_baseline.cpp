@@ -150,13 +150,14 @@ TEST_CASE(commands_baseline_hvpp_enter_package_behavior) {
   CHECK(!hasHardwareActivity());
 #else
   // Bare: ENTER uses the target-independent fixed-signal HVPP fixture and
-  // does not assume or overwrite a target package.
+  // selects its profile 10 as the active session package so virtual card
+  // queries are deterministic (0x05/0xF1) with no stale carryover.
   frontendInit();
   hosthal::driveExternal(HAL_PORTC, 0x80, 0x80);  // RDY/BSY PC7 high
   std::vector<uint8_t> out =
       testutil::send(s, 0x1C, {CMD_ENTER_PROGMODE_PP, 10, 0, 6, 0, 0, 0, 0});
   expectSimpleResponse(out, 0x1C, CMD_ENTER_PROGMODE_PP, STATUS_CMD_OK);
-  CHECK_EQ((int)s.currentMCUpackage, 0);  // no package assumed on bare
+  CHECK_EQ((int)s.currentMCUpackage, (int)ATMEGAPROG_BARE_HVPP_PROFILE);
   CHECK_EQ((int)s.currentMCU.size, 40);    // generic fixture profile loaded
   CHECK_EQ((int)s.HVPP.PAGEL, 9);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_HVPP);

@@ -141,8 +141,10 @@ TEST_CASE(general_set_get_all_one_byte_parameters) {
   CHECK_EQ(hosthal::clockOutActive(), true);
   CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTB);
   CHECK_EQ((int)hosthal::clockOutMask(), 0x80);
-  CHECK_EQ((int)hosthal::clockOutPscale(), 2);
-  CHECK_EQ((int)hosthal::clockOutCmatch(), 70);
+  // Raw OSC bytes 2/70 are converted to the 16 MHz Timer1 divider that
+  // approximates AVR068 STK500 fsys=7.3728 MHz: ps=1, n=1233 (cmatch 1232).
+  CHECK_EQ((int)hosthal::clockOutPscale(), 1);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 1232);
   CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 9);
   CHECK_EQ((int)s.PARAM_RESET_POLARITY_VAL, 0);
   CHECK_EQ((int)s.PARAM_CONTROLLER_INIT_VAL, 5);
@@ -170,26 +172,44 @@ TEST_CASE(general_sck_duration_one_and_two_byte_parameters) {
   expectGetByte(s, 0x63, PARAM_SCK_DURATION, 7);
   expectGetTwoByte(s, 0x64, PARAM2_SCK_DURATION, 0x0007);
 
-  // 2-byte SET (PARAM2_SCK_DURATION): big-endian hi, lo.
+  // 2-byte SET (PARAM2_SCK_DURATION): big-endian hi, lo, valid 0..4095.
   expectSimpleResponse(
-      testutil::send(s, 0x65, {CMD_SET_PARAMETER, PARAM2_SCK_DURATION, 0x12, 0x34}),
+      testutil::send(s, 0x65, {CMD_SET_PARAMETER, PARAM2_SCK_DURATION, 0x0F, 0xFF}),
       0x65, CMD_SET_PARAMETER, STATUS_CMD_OK);
-  CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 0x1234);
-  expectGetByte(s, 0x66, PARAM_SCK_DURATION, 0x34);       // low byte
-  expectGetTwoByte(s, 0x67, PARAM2_SCK_DURATION, 0x1234); // full 16-bit
+  CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 0x0FFF);
+  expectGetByte(s, 0x66, PARAM_SCK_DURATION, 0xFF);       // low byte
+  expectGetTwoByte(s, 0x67, PARAM2_SCK_DURATION, 0x0FFF); // full 16-bit
 
   expectSimpleResponse(
-      testutil::send(s, 0x68, {CMD_SET_PARAMETER, PARAM2_SCK_DURATION, 0xAB, 0xCD}),
+      testutil::send(s, 0x68, {CMD_SET_PARAMETER, PARAM2_SCK_DURATION, 0x0A, 0xBC}),
       0x68, CMD_SET_PARAMETER, STATUS_CMD_OK);
-  CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 0xABCD);
-  expectGetTwoByte(s, 0x69, PARAM2_SCK_DURATION, 0xABCD);
-  expectGetByte(s, 0x6A, PARAM_SCK_DURATION, 0xCD);
+  CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 0x0ABC);
+  expectGetTwoByte(s, 0x69, PARAM2_SCK_DURATION, 0x0ABC);
+  expectGetByte(s, 0x6A, PARAM_SCK_DURATION, 0xBC);
 
   // A following 1-byte SET replaces the 16-bit value (zero-extended).
   expectSimpleResponse(testutil::send(s, 0x6B, {CMD_SET_PARAMETER, PARAM_SCK_DURATION, 3}),
                        0x6B, CMD_SET_PARAMETER, STATUS_CMD_OK);
   CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 3);
   expectGetTwoByte(s, 0x6C, PARAM2_SCK_DURATION, 0x0003);
+
+  // AVR068 1-byte max is 254 (255 rejected); AVR079 2-byte max is 4095
+  // (4096 and 0xFFFF rejected); rejected SETs leave the value unchanged.
+  expectFailed(s, 0x6D, {CMD_SET_PARAMETER, PARAM_SCK_DURATION, 255},
+               CMD_SET_PARAMETER);
+  CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 3);
+  expectSimpleResponse(testutil::send(s, 0x6E, {CMD_SET_PARAMETER, PARAM_SCK_DURATION, 254}),
+                       0x6E, CMD_SET_PARAMETER, STATUS_CMD_OK);
+  CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 254);
+  expectFailed(s, 0x6F, {CMD_SET_PARAMETER, PARAM2_SCK_DURATION, 0x10, 0x00},
+               CMD_SET_PARAMETER);
+  expectFailed(s, 0x70, {CMD_SET_PARAMETER, PARAM2_SCK_DURATION, 0xFF, 0xFF},
+               CMD_SET_PARAMETER);
+  CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 254);
+  expectSimpleResponse(
+      testutil::send(s, 0x71, {CMD_SET_PARAMETER, PARAM2_SCK_DURATION, 0x0F, 0xFF}),
+      0x71, CMD_SET_PARAMETER, STATUS_CMD_OK);
+  CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 0x0FFF);
 }
 
 TEST_CASE(general_set_parameter_unknown_and_malformed) {
@@ -199,7 +219,7 @@ TEST_CASE(general_set_parameter_unknown_and_malformed) {
   CHECK_EQ(hosthal::clockOutStopCount(), 0);
   // Prime values so stale-buffer reads would be detectable.
   CHECK(testutil::send(s, 0x70, {CMD_SET_PARAMETER, PARAM_VTARGET, 45}).size() > 0);
-  CHECK(testutil::send(s, 0x71, {CMD_SET_PARAMETER, PARAM2_SCK_DURATION, 0x12, 0x34}).size() > 0);
+  CHECK(testutil::send(s, 0x71, {CMD_SET_PARAMETER, PARAM2_SCK_DURATION, 0x0A, 0xBC}).size() > 0);
 
   // Unknown 1-byte and 2-byte parameter IDs -> STATUS_CMD_FAILED (0xC0).
   expectFailed(s, 0x72, {CMD_SET_PARAMETER, 0x77, 0x12}, CMD_SET_PARAMETER);
@@ -213,7 +233,7 @@ TEST_CASE(general_set_parameter_unknown_and_malformed) {
   expectFailed(s, 0x79, {CMD_SET_PARAMETER, PARAM_OSC_PSCALE}, CMD_SET_PARAMETER);
   expectFailed(s, 0x7A, {CMD_SET_PARAMETER, PARAM_OSC_CMATCH}, CMD_SET_PARAMETER);
   CHECK_EQ((int)s.PARAM_VTARGET_VAL, 45);            // untouched by malformed/unknown SET
-  CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 0x1234);   // no partial 2-byte write
+  CHECK_EQ((int)s.PARAM_SCK_DURATION_VAL, 0x0ABC);   // no partial 2-byte write
   // Malformed oscillator SETs never start or stop the clock.
   CHECK_EQ(hosthal::clockOutActive(), false);
   CHECK_EQ(hosthal::clockOutStartCount(), 0);
@@ -243,8 +263,10 @@ TEST_CASE(general_oscillator_parameters_control_clock_output) {
   CHECK_EQ(hosthal::clockOutActive(), true);
   CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTB);
   CHECK_EQ((int)hosthal::clockOutMask(), 0x80);
-  CHECK_EQ((int)hosthal::clockOutPscale(), 3);
-  CHECK_EQ((int)hosthal::clockOutCmatch(), 80);
+  // AVR068 STK500 parser: ps=3 (/32), cmatch=80 -> target divider
+  // 32*81*625/288 = 5625; Timer1 /1 OCR 5624.
+  CHECK_EQ((int)hosthal::clockOutPscale(), 1);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 5624);
   CHECK_EQ(hosthal::clockOutStartCount(), 1);
   CHECK_EQ(hosthal::clockOutStopCount(), 0);
 
@@ -254,8 +276,8 @@ TEST_CASE(general_oscillator_parameters_control_clock_output) {
       0xD1, CMD_SET_PARAMETER, STATUS_CMD_OK);
   CHECK_EQ((int)s.PARAM_OSC_CMATCH_VAL, 200);
   CHECK_EQ(hosthal::clockOutActive(), true);
-  CHECK_EQ((int)hosthal::clockOutPscale(), 3);
-  CHECK_EQ((int)hosthal::clockOutCmatch(), 200);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 1);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 13957);
   CHECK_EQ(hosthal::clockOutStartCount(), 2);
   expectGetByte(s, 0xD2, PARAM_OSC_PSCALE, 3);
   expectGetByte(s, 0xD3, PARAM_OSC_CMATCH, 200);
@@ -267,8 +289,8 @@ TEST_CASE(general_oscillator_parameters_control_clock_output) {
   CHECK_EQ((int)s.PARAM_OSC_PSCALE_VAL, 0x0B);
   expectGetByte(s, 0xD5, PARAM_OSC_PSCALE, 0x0B);
   CHECK_EQ(hosthal::clockOutActive(), true);
-  CHECK_EQ((int)hosthal::clockOutPscale(), 3);
-  CHECK_EQ((int)hosthal::clockOutCmatch(), 200);
+  CHECK_EQ((int)hosthal::clockOutPscale(), 1);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 13957);
 
   // SET PSCALE=0 stops and releases the clock-out pin.
   expectSimpleResponse(
@@ -301,7 +323,7 @@ TEST_CASE(general_oscillator_parameters_control_clock_output) {
       0xDB, CMD_SET_PARAMETER, STATUS_CMD_OK);
   CHECK_EQ(hosthal::clockOutActive(), true);
   CHECK_EQ((int)hosthal::clockOutPscale(), 1);
-  CHECK_EQ((int)hosthal::clockOutCmatch(), 0);
+  CHECK_EQ((int)hosthal::clockOutCmatch(), 1);
   CHECK_EQ((int)hosthal::clockOutPort(), (int)HAL_PORTB);
   CHECK_EQ((int)hosthal::clockOutMask(), 0x80);
   expectGetByte(s, 0xDC, PARAM_OSC_PSCALE, 1);
@@ -315,6 +337,54 @@ TEST_CASE(general_oscillator_parameters_control_clock_output) {
   CHECK_EQ(hosthal::clockOutActive(), false);
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x80, 0);
   expectGetByte(s, 0xDF, PARAM_OSC_PSCALE, 8);
+}
+
+TEST_CASE(general_avr068_clock_matches_stk500_7m3728_frequency) {
+  // AVR068 / avrdude stk500v2 STK500_2 oscillator (my.xtal = 7,372,800 Hz):
+  // f_avr068 = 7372800 / (ps * (cmatch + 1) * 2). The firmware converts the
+  // raw host bytes to the closest ATmega2560 Timer1 divider at F_CPU=16 MHz;
+  // verify the timer-derived hardware frequency tracks the published value.
+  frontendClockOutSet(0, 0);
+  Session s = fresh();
+  const uint16_t prescalers[7] = {1, 8, 32, 64, 128, 256, 1024};
+  const uint16_t hwMap[8] = {0, 1, 8, 32, 64, 128, 256, 1024};
+  struct Case {
+    uint8_t ps;
+    uint8_t cmatch;
+  };
+  const Case cases[] = {{1, 80}, {2, 70}, {3, 80}, {3, 200},
+                        {4, 120}, {5, 50}, {6, 200}, {7, 255}};
+  uint8_t seq = 0x10;
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    const Case& c = cases[i];
+    const uint8_t psSeq = seq++;
+    expectSimpleResponse(
+        testutil::send(s, psSeq, {CMD_SET_PARAMETER, PARAM_OSC_PSCALE, c.ps}),
+        psSeq, CMD_SET_PARAMETER, STATUS_CMD_OK);
+    const uint8_t cmSeq = seq++;
+    expectSimpleResponse(
+        testutil::send(s, cmSeq, {CMD_SET_PARAMETER, PARAM_OSC_CMATCH,
+                                  c.cmatch}),
+        cmSeq, CMD_SET_PARAMETER, STATUS_CMD_OK);
+    CHECK_EQ((int)s.PARAM_OSC_PSCALE_VAL, (int)c.ps);
+    CHECK_EQ((int)s.PARAM_OSC_CMATCH_VAL, (int)c.cmatch);
+    CHECK(hosthal::clockOutActive());
+    const uint16_t hwPs = hwMap[hosthal::clockOutPscale() & 7];
+    const uint32_t hwN = (uint32_t)hosthal::clockOutCmatch() + 1UL;
+    CHECK(hwPs != 0);
+    const double fHw = 16000000.0 / (2.0 * hwPs * hwN);
+    // avrdude stk500v2_fosc_value() formula for STK500_2.
+    const double fAvr = 7372800.0 /
+                        (2.0 * prescalers[c.ps - 1] * (c.cmatch + 1.0));
+    const double err = (fHw - fAvr) / fAvr;
+    CHECK(err > -0.01 && err < 0.01);
+    // Default 1/80 (avrdude reports ~45.5 kHz, not 98.77 kHz).
+    if (c.ps == 1 && c.cmatch == 80) {
+      CHECK(fHw > 45400.0 && fHw < 45650.0);
+      CHECK(fAvr > 45400.0 && fAvr < 45650.0);
+    }
+  }
+  frontendClockOutSet(0, 80);
 }
 
 TEST_CASE(general_get_parameter_unknown_and_malformed) {

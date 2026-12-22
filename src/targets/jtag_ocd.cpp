@@ -29,9 +29,18 @@
       comparator (ATmega128 datasheet pages 249-250, AVR060 pages 14-15).
     * OCDEN fuse must be programmed and lock bits clear for OCD to operate
       (ATmega128 datasheet page 250); otherwise Force Break/OCD are disabled.
-    * JTAGICE mkI supported parts have <=16-bit word PC (PyAvrOCD
-      MKI_PARTS list); JMP-based PC writes cover the full 0x0000..0xFFFF
-      word address range.
+    * 16-bit word PC proof: AVR060 "JTAG ICE Communication Protocol"
+      pp. 4-5 documents the JTAG ICE PC as 16 bits (high byte ignored on
+      write, read as zero); FreeICE measured raw OCD IR 0x0A reads PC as
+      0xFFFF0000 SDR and documents BCR bit14 as the +4/+2 break PC-read
+      offset selector, NOT a 24-bit PC select; ATmega2560 datasheet §27.6
+      documents PRIVATE0..3 only as private instructions with no OCD
+      register/PC map or EIND extension (EIND applies only to EIJMP/EICALL),
+      and PyAvrOCD's MKI_PARTS excludes ATmega2560. No primary source
+      documents a raw 24-bit PC/EIND OCD mechanism, so the firmware keeps
+      the 16-bit word PC model; 2-word JMP writes reach the full
+      0x0000..0xFFFF word address range, and >128 KiB parts carry
+      SPM_PC=0 so top-page OCD flash writes fail cleanly.
 */
 
 #include "../config.h"
@@ -65,7 +74,10 @@ const uint8_t kOcdRegCtrl = 0xD;
 
 // Break Control Register bits (ATmega16 AVR Studio traces + Cornell/AVR060).
 const uint16_t kBcrRuntimer = 0x8000;  // timers run while stopped
-const uint16_t kBcrPc24 = 0x4000;      // PC24 select (see documentation)
+// BCR bit14: FreeICE-measured break PC-read offset selector (+4 vs +2 for
+// two-word instructions), NOT a 24-bit PC select; no primary source
+// documents a 24-bit raw OCD PC/EIND mechanism (see top comment).
+const uint16_t kBcrBreakPcOffset = 0x4000;
 const uint16_t kBcrEnStep = 0x2000;    // single step
 const uint16_t kBcrEnFlow = 0x1000;    // break on change of program flow
 const uint16_t kBcrEnPsb0 = 0x0800;    // comparator PSB0 enable
@@ -190,7 +202,8 @@ uint8_t writeSpmcsr(Session& s, uint8_t value) {
 uint8_t readPcHardware(Session& s, uint16_t& pc) {
   jtagIrScan(s, kIrExecInstr);
   // Freeice/Cornell: IR 0x0A, 32-bit DR scan with TDI 0xFFFF0000; TDO
-  // bits 15:0 carry the word program counter.
+  // bits 15:0 carry the 16-bit word program counter and bits 31:16 read
+  // 0xFFFF (high byte ignored on write / zero on read per AVR060 pp. 4-5).
   uint32_t r = 0;
   jtagDrScan(s, 0xFFFF0000u, 32, &r);
   pc = (uint16_t)(r & 0xFFFFu);
@@ -198,8 +211,9 @@ uint8_t readPcHardware(Session& s, uint16_t& pc) {
 }
 
 uint8_t writePcHardware(Session& s, uint16_t wordPc) {
-  // 2-word JMP (0x940C + word address) reaches every 16-bit word PC and
-  // changes no CPU register or flag.
+  // 2-word JMP (0x940C + word address) reaches every 16-bit word PC
+  // (the full raw JTAG OCD PC range; no verified 24-bit/EIND mechanism)
+  // and changes no CPU register or flag.
   return exec32(s, kOpJmp, wordPc);
 }
 
@@ -914,9 +928,10 @@ uint8_t ocdDebugDispatch(Session& s, uint8_t subcmd, const uint8_t* req,
         return XPRG_ERR_ILLEGAL_PARAM;
       }
       if (s.jtagOcdState == XPRG_JTAG_STATE_RUNNING) return XPRG_ERR_FAILED;
-      // AVR Studio uses BCR=EN_STEP (plus PC24 there) with breakpoints
-      // disabled during a single step; restore the configured breakpoints
-      // afterward (traces session-1.4).
+      // AVR Studio uses BCR=EN_STEP with breakpoints disabled during a
+      // single step; restore the configured breakpoints afterward (traces
+      // session-1.4). Bit14 is the FreeICE +4/+2 break PC-read offset, not
+      // a 24-bit PC select, and is not set here.
       uint16_t bcr = kBcrEnStep;
       if (flags & XPRG_JTAG_FLAG_TIMERS) bcr |= kBcrRuntimer;
       if (ocdWriteReg(s, kOcdRegBcr, bcr) != XPRG_ERR_OK) {

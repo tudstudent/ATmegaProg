@@ -51,7 +51,7 @@ TEST_CASE(hvpp_enter_validation_and_package_check) {
 #else
   expectSimpleResponse(out, 0x30, CMD_ENTER_PROGMODE_PP, STATUS_RDY_BSY_TOUT);
   CHECK_EQ((int)s0.STKError, CMD_ENTER_PROGMODE_PP);
-  CHECK_EQ((int)s0.currentMCUpackage, 0);  // no package assumed on bare
+  CHECK_EQ((int)s0.currentMCUpackage, (int)ATMEGAPROG_BARE_HVPP_PROFILE);
   CHECK_EQ((int)s0.currentMCU.size, 40);    // generic fixture profile loaded
   CHECK_EQ((int)s0.HVPP.PAGEL, 9);
   CHECK_EQ((int)s0.progMode, (int)STK_PROGMODE_HVPP);

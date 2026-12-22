@@ -6,7 +6,8 @@
   - PC read/write (16-bit word PC), CPU r0..r31, SREG/SP/SRAM data access
     preserving the rest of the CPU context
   - flash page programming/read (LPM/ELPM, SPM, partial page RMW) and
-    EEPROM read/write with host-supplied register addresses
+    EEPROM read/write with host-supplied register addresses, EEPM modes
+    0/1/2, EEPE busy ready polling and poll timeout
   - all four hardware comparators (PSB0/PSB1/PDMSB/PDSB), data read/write/
     access modes, range mask, change-of-flow, software BREAK, single step,
     RUN_TO, GET/SET breakpoint validation and state gating
@@ -781,6 +782,100 @@ TEST_CASE(jtag_ocd_flash_eeprom_reset_leave_combined_boundary) {
   expectFrame(out, (uint8_t)(seq3 - 1), XPRG_CMD_JTAG_OCD_LEAVE, XPRG_ERR_OK);
   CHECK(t3.running());
   expectPinsReleased();
+}
+
+TEST_CASE(jtag_ocd_eeprom_modes_ready_polling_and_timeout) {
+  Session s = fresh();
+  FakeJtagOcdTarget t;
+  uint8_t seq = 0x20;
+  enterOcd(s, seq, t);
+
+  // Enable EEPE ready polling: 1 ms poll interval, 20 ms timeout, EEPM=0.
+  sendParam(s, seq, XPRG_PARAM_JTAG_EEPROM_DELAY_MS, {0x01});
+  sendParam(s, seq, XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS, {0x00, 0x14});
+  sendParam(s, seq, XPRG_PARAM_JTAG_EEPROM_MODE, {0x00});
+
+  // Target stays busy for three EECR reads then becomes ready: the write
+  // polls EECR, waits between polls, and completes without error. One 1 ms
+  // post-trigger settle delay plus three 1 ms poll delays are issued.
+  t.setEepromBusyPolls(3);
+  hosthal::clearEvents();
+  dbgWriteMem(s, seq, XPRG_MEM_TYPE_EEPROM, 0x020, {0x5A});
+  CHECK_EQ((int)t.eeprom(0x020), 0x5A);
+  CHECK_EQ((int)t.lastEepromMode(), 0x00);
+  CHECK_EQ((int)t.eepromProgramCount(), 1);
+  CHECK_EQ((int)t.eepromBusyPollsSeen(), 3);
+  CHECK(!t.eepromBusy());
+  CHECK_EQ(xprogtest::countMs(1), 4);
+
+  // EEPM=1 (erase only): the byte becomes erased (0xFF).
+  sendParam(s, seq, XPRG_PARAM_JTAG_EEPROM_MODE, {0x01});
+  t.setEepromBusyPolls(0);
+  t.setEeprom(0x021, 0x33);
+  dbgWriteMem(s, seq, XPRG_MEM_TYPE_EEPROM, 0x021, {0x00});
+  CHECK_EQ((int)t.eeprom(0x021), 0xFF);
+  CHECK_EQ((int)t.lastEepromMode(), 0x01);
+
+  // EEPM=2 (write only): NOR-style AND with existing contents (no erase).
+  sendParam(s, seq, XPRG_PARAM_JTAG_EEPROM_MODE, {0x02});
+  t.setEeprom(0x022, 0x0F);
+  dbgWriteMem(s, seq, XPRG_MEM_TYPE_EEPROM, 0x022, {0xF0});
+  CHECK_EQ((int)t.eeprom(0x022), 0x00);
+  CHECK_EQ((int)t.lastEepromMode(), 0x02);
+
+  // EEPM=0 (erase+write) restores the byte normally.
+  sendParam(s, seq, XPRG_PARAM_JTAG_EEPROM_MODE, {0x00});
+  dbgWriteMem(s, seq, XPRG_MEM_TYPE_EEPROM, 0x022, {0xAA});
+  CHECK_EQ((int)t.eeprom(0x022), 0xAA);
+
+  // Stuck EEPE busy: poll timeout returns XPRG_ERR_TIMEOUT for both write
+  // and read, spending the configured 5 ms poll window.
+  sendParam(s, seq, XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS, {0x00, 0x05});
+  t.setEepromStuckBusy(true);
+  hosthal::clearEvents();
+  const int busyReadsBeforeTimeout = t.eepromBusyPollsSeen();
+  std::vector<uint8_t> out = testutil::send(
+      s, seq++, writeMemBody(XPRG_MEM_TYPE_EEPROM, 0, 0x023, {0x77}));
+  expectFrame(out, (uint8_t)(seq - 1), XPRG_CMD_WRITE_MEM,
+              XPRG_ERR_TIMEOUT);
+  CHECK(t.eepromBusy());
+  CHECK(t.eepromBusyPollsSeen() > busyReadsBeforeTimeout);
+  CHECK(xprogtest::countMs(1) >= 2);
+
+  hosthal::clearEvents();
+  const int busyReadsBeforeRead = t.eepromBusyPollsSeen();
+  out = testutil::send(s, seq++, readMemBody(XPRG_MEM_TYPE_EEPROM, 0x020, 1));
+  expectFrame(out, (uint8_t)(seq - 1), XPRG_CMD_READ_MEM, XPRG_ERR_TIMEOUT);
+  CHECK(t.eepromBusy());
+  CHECK(t.eepromBusyPollsSeen() > busyReadsBeforeRead);
+  CHECK(xprogtest::countMs(1) >= 2);
+
+  // Release the stuck-busy latch with polling enabled: the first read sees
+  // busy and clears it, the next sees ready (one 1 ms poll delay).
+  t.setEepromStuckBusy(false);
+  sendParam(s, seq, XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS, {0x00, 0x14});
+  hosthal::clearEvents();
+  const int busyReadsBefore = t.eepromBusyPollsSeen();
+  std::vector<uint8_t> rd =
+      dbgReadMem(s, seq, XPRG_MEM_TYPE_EEPROM, 0x020, 1);
+  CHECK_EQ((int)rd[0], 0x5A);
+  CHECK(!t.eepromBusy());
+  CHECK(t.eepromBusyPollsSeen() > busyReadsBefore);
+  CHECK_EQ(xprogtest::countMs(1), 1);
+
+  // Timeout = 0 disables ready polling: with the settle delay set to 0 the
+  // host spends no delays and never reads EECR for EEPE (delay-only policy).
+  sendParam(s, seq, XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS, {0x00, 0x00});
+  sendParam(s, seq, XPRG_PARAM_JTAG_EEPROM_DELAY_MS, {0x00});
+  t.setEepromBusyPolls(0);
+  hosthal::clearEvents();
+  const int busyReadsBeforeDelayOnly = t.eepromBusyPollsSeen();
+  const int progsBefore = t.eepromProgramCount();
+  dbgWriteMem(s, seq, XPRG_MEM_TYPE_EEPROM, 0x024, {0x99});
+  CHECK_EQ((int)t.eeprom(0x024), 0x99);
+  CHECK_EQ((int)t.eepromProgramCount(), progsBefore + 1);
+  CHECK_EQ((int)t.eepromBusyPollsSeen(), busyReadsBeforeDelayOnly);
+  CHECK_EQ(xprogtest::countMs(1), 0);
 }
 
 TEST_CASE(jtag_ocd_enter_validation_and_activity_gating) {

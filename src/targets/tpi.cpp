@@ -78,16 +78,24 @@ uint8_t tpiSioAddr(uint8_t reg) {
 // sink, and only then drives the new RESET level. With delay == 0 the sink is
 // not used and no delay is inserted (fallback semantics).
 void tpiWriteReset(Session& s, bool level) {
+  // TPI always toggles the XPROG logical RESET pin (shield ZIF pin 4 / PF4;
+  // bare D43), never the selected package's RESET or the IDC06 ISP reset.
   const uint8_t dischargeMs = s.PARAM_DISCHARGEDELAY_VAL;
   if (dischargeMs) {
-    // Release the reset driver first so it cannot fight the 510 ohm sink.
+    // Release the reset driver first (input/high-Z and latch low) so it
+    // cannot fight the 510 ohm discharge sink.
     zifMode(XPROG_PIN_RESET, HAL_INPUT);
     frontendDischarge(true);
     halDelayMs(dischargeMs);
     frontendDischarge(false);
   }
-  zifMode(XPROG_PIN_RESET, HAL_OUTPUT);
+  // Set the PORT output latch to the intended level BEFORE enabling the DDR
+  // driver: enabling a DDR whose latch is still low would drive a spurious
+  // low glitch on the target reset line (especially after the discharge
+  // phase released the line). zifWrite only changes PORT; zifMode(HAL_OUTPUT)
+  // then enables the pin without altering the latch.
   zifWrite(XPROG_PIN_RESET, level);
+  zifMode(XPROG_PIN_RESET, HAL_OUTPUT);
 }
 
 // Send one bit: set DATA while CLK low, setup delay, CLK high, CLK low.

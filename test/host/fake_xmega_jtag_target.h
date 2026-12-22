@@ -487,7 +487,9 @@ class FakeXmegaJtagTarget : public FakeJtagTap {
     }
   }
 
-  uint32_t idcode_ = (0x4C97u << 12) | (0x01Fu << 1) | 1u;
+  // ATXMEGA128A1 BSDL IDCODE_REGISTER: part 0x974C, manufacturer 0x01F,
+  // LSB 1 (bsdl.info ATXMEGA128A1 = 0xX974C03F).
+  uint32_t idcode_ = (0x974Cu << 12) | (0x01Fu << 1) | 1u;
   uint32_t nvmBase_ = kNvmBaseDefault;
   uint16_t flashPageSize_ = kFlashPageSize;
   uint16_t eepPageSize_ = 32;

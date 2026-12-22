@@ -153,9 +153,11 @@ class FakeJtagTap {
 
   void onTckFall() { driveTdo(coreFall()); }
 
-  // Device core: one TAP clock edge with explicit TDI/TMS. In a chain,
-  // chainBypassCount_ = chainLen-1 tells stream/bit callbacks to skip the
-  // leading transport bits so each device sees only its own data window.
+  // Device core: one TAP clock edge with explicit TDI/TMS. Every device sees
+  // its real local TDI/TDO stream for every Shift-DR clock; chain position
+  // delay is produced by the physical TDO->TDI wiring in FakeJtagChain, never
+  // by skipping clocks here (a REAL device's internal shift state machine,
+  // e.g. PROG_PAGELOAD, starts on the first Shift-DR clock it receives).
   void coreRise(bool tms, bool tdi) {
     const State cur = state_;
     if (cur == CAP_IR) {
@@ -176,9 +178,7 @@ class FakeJtagTap {
       bitCount_++;
     }
     if (cur == SHIFT_DR) {
-      if (bitCount_ >= chainBypassCount_) {
-        drShiftBit(tdi, bitCount_ - chainBypassCount_);
-      }
+      drShiftBit(tdi, bitCount_);
       if (drWidth_ > 0 && drWidth_ <= 32) {
         shift_ >>= 1;
         if (tdi) shift_ |= ((uint32_t)1u << (drWidth_ - 1));
@@ -230,7 +230,10 @@ class FakeJtagTap {
   uint32_t input_ = 0;
   uint32_t drWidth_ = 0;
   uint32_t bitCount_ = 0;
-  uint8_t chainBypassCount_ = 0;
+  // Number of extra bypass devices in the chain (chainLen-1). Physical chain
+  // delay comes from oldOut propagation; this is only used to validate the
+  // total local shift clocks seen by an 8-bit FDBR scan.
+  uint8_t chainExtraBits_ = 0;
   uint8_t irBits_ = 4;
   bool prevTck_ = false;
   bool vccEverOutput_ = false;
@@ -255,11 +258,11 @@ class FakeJtagChain {
   }
 
   void attach() {
-    const uint8_t bypass = devices_.empty()
-                               ? 0
-                               : (uint8_t)(devices_.size() - 1);
+    const uint8_t extra = devices_.empty()
+                              ? 0
+                              : (uint8_t)(devices_.size() - 1);
     for (size_t i = 0; i < devices_.size(); i++) {
-      devices_[i]->chainBypassCount_ = bypass;
+      devices_[i]->chainExtraBits_ = extra;
       devices_[i]->prevTck_ = false;
     }
     hosthal::setPinObserver(&FakeJtagChain::observerThunk, this);
@@ -501,22 +504,28 @@ class FakeClassicJtagTarget : public FakeJtagTap {
   void drShiftBit(bool tdiBit, uint32_t index) override {
     (void)index;
     if (ir_ == kIrProgPageLoad) {
-      pageLoadBits_++;
       if (fdbr_) {
         fdbrScanBitCount_++;
+        pageLoadBits_++;
         return;
       }
-      if (tdiBit) pageLoadByte_ |= (uint8_t)(1u << pageLoadBit_);
-      pageLoadBit_++;
-      if (pageLoadBit_ == 8) {
-        if (pageLoadPos_ < (uint16_t)sizeof(pageBuf_)) {
-          pageBuf_[pageLoadPos_] = pageLoadByte_;
+      // Virtual page-load register has a fixed pageSize*8-bit length;
+      // trailing clocks for other chain devices are ignored after it.
+      const uint32_t pageBits = (uint32_t)pageSize_ * 8u;
+      if ((uint32_t)pageLoadBits_ < pageBits) {
+        if (tdiBit) pageLoadByte_ |= (uint8_t)(1u << pageLoadBit_);
+        pageLoadBit_++;
+        if (pageLoadBit_ == 8) {
+          if (pageLoadPos_ < (uint16_t)sizeof(pageBuf_)) {
+            pageBuf_[pageLoadPos_] = pageLoadByte_;
+          }
+          pageLoadPos_++;
+          pageLoadBytes_++;
+          pageLoadByte_ = 0;
+          pageLoadBit_ = 0;
         }
-        pageLoadPos_++;
-        pageLoadBytes_++;
-        pageLoadByte_ = 0;
-        pageLoadBit_ = 0;
       }
+      pageLoadBits_++;
     } else if (ir_ == kIrProgPageRead) {
       pageReadBits_++;
       if (fdbr_) fdbrScanBitCount_++;
@@ -570,7 +579,8 @@ class FakeClassicJtagTarget : public FakeJtagTap {
       case kIrProgPageLoad:
         if (fdbr_) {
           fdbrLoadUpdates_++;
-          if (width != 8 || fdbrScanBitCount_ != 8) fdbrBadWidthCount_++;
+          if (width != 8 || fdbrScanBitCount_ != 8 + chainExtraBits_)
+            fdbrBadWidthCount_++;
           fdbrScanBitCount_ = 0;
           if (fdbrLastUpdateEdge_ >= 0) {
             const int gap = tckEdges_ - fdbrLastUpdateEdge_;
@@ -600,7 +610,8 @@ class FakeClassicJtagTarget : public FakeJtagTap {
       case kIrProgPageRead:
         if (fdbr_) {
           fdbrReadUpdates_++;
-          if (width != 8 || fdbrScanBitCount_ != 8) fdbrBadWidthCount_++;
+          if (width != 8 || fdbrScanBitCount_ != 8 + chainExtraBits_)
+            fdbrBadWidthCount_++;
           fdbrScanBitCount_ = 0;
         }
         break;

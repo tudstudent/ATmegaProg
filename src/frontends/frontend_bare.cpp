@@ -166,7 +166,7 @@ void frontendDisconnect() {
   releaseExtendedPins();
 }
 
-void frontendClockOutSet(uint8_t pscale, uint8_t cmatch) {
+void frontendClockOutSet(uint8_t pscale, uint16_t cmatch) {
   const uint8_t eff = (uint8_t)(pscale & 0x07);
   if (eff == 0) {
     halClockOutStop();

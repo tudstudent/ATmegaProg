@@ -560,10 +560,12 @@ TEST_CASE(hvpp_uploaded_stack_overrides_default_and_zero_stack) {
 TEST_CASE(hvpp_bare_generic_fixture_any_hvpp_part_and_uploaded_stack) {
   // Bare HVPP is target-independent: a host-selected package (here profile 2,
   // ATtiny2313/AT90S1200 DIP20) must not switch the pin routing away from the
-  // fixed D22-D40 signal fixture, and the host must be able to supply the
-  // target-specific control stack (avrdude pp_controlstack) via
-  // CMD_SET_CONTROL_STACK. This mirrors programming an ATtiny2313/ATmega328P
-  // through the passive adapter without any ATmega64A assumption.
+  // fixed D22-D40 signal fixture (profile 10 becomes the active session
+  // package, deterministically for virtual card reporting), and the host must
+  // be able to supply the target-specific control stack (avrdude
+  // pp_controlstack) via CMD_SET_CONTROL_STACK. This mirrors programming an
+  // ATtiny2313/ATmega328P through the passive adapter without any ATmega64A
+  // assumption.
   const uint8_t packages[3] = {0, 1, 2};  // none, ATmega328P DIP28, ATtiny2313 DIP20
   for (int pi = 0; pi < 3; pi++) {
     Session s = cmdtest::fresh();
@@ -581,7 +583,7 @@ TEST_CASE(hvpp_bare_generic_fixture_any_hvpp_part_and_uploaded_stack) {
     std::vector<uint8_t> out =
         testutil::send(s, 0x78, {CMD_ENTER_PROGMODE_PP, 10, 0, 6, 0, 0, 0, 0});
     expectSimpleResponse(out, 0x78, CMD_ENTER_PROGMODE_PP, STATUS_CMD_OK);
-    CHECK_EQ((int)s.currentMCUpackage, (int)packages[pi]);  // never rewritten
+    CHECK_EQ((int)s.currentMCUpackage, (int)ATMEGAPROG_BARE_HVPP_PROFILE);
     CHECK_EQ((int)s.currentMCU.size, 40);   // generic fixture loaded
     CHECK_EQ((int)s.HVPP.PAGEL, 9);         // fixed fixture mapping, not pkg 1/2
     CHECK_EQ((int)s.HVPP.XA1, 10);

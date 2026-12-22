@@ -60,6 +60,47 @@ FAMILY_MAP = {
     'TINYAVR': 0, 'MEGAAVR': 1, 'AVR': 2,
 }
 
+# XMEGA JTAG IDCODE part numbers (bits 27:12 = DEVID1:DEVID2, i.e.
+# (sig1<<8)|sig2, never byte-swapped).  Verified from public Atmel/Microchip
+# BSDL models (bsdl.info parsed IDCODE_REGISTER: ATXMEGA128A1 =
+# 0xX974C03F -> part 0x974C, ATXMEGA64A1 = 0xX964E03F -> 0x964E,
+# ATXMEGA128A3 -> 0x9742, ATXMEGA64A3 -> 0x9642, ATXMEGA192A3 -> 0x9744,
+# ATXMEGA256A3 -> 0x9842, ATXMEGA256A3B -> 0x9843), and for the remaining
+# rows from the XMEGA A manual DEVID1/DEVID2 structure plus the
+# avrdude.conf signature.  ATxmega128A1revD is the engineering-sample row
+# from avrdude.conf commit 5d0bfcaf (signature 1E 97 41) with no published
+# BSDL; its part number follows DEVID1:DEVID2 -> 0x9741.
+XMEGA_BSDL_IDCODE = {
+    'ATxmega64A1': 0x964E,
+    'ATxmega128A1': 0x974C,
+    'ATxmega128A1revD': 0x9741,
+    'ATxmega128A3': 0x9742,
+    'ATxmega128A4': 0x9746,
+    'ATxmega128B1': 0x974D,
+    'ATxmega128B3': 0x974B,
+    'ATxmega192A1': 0x974E,
+    'ATxmega192A3': 0x9744,
+    'ATxmega256A3': 0x9842,
+    'ATxmega256A3B': 0x9843,
+    'ATxmega256C3': 0x9846,
+    'ATxmega64A3': 0x9642,
+    'ATxmega64A4U': 0x9646,
+    'ATxmega64B1': 0x9652,
+    'ATxmega64B3': 0x9651,
+}
+
+# Classic AVR JTAG IDCODE part numbers independently confirmed by BSDL
+# IDCODE_REGISTER constants (also present in tools/classic_jtag_bsdl.json).
+CLASSIC_BSDL_IDCODE = {
+    'ATmega128': 0x9702,
+    'ATmega64': 0x9602,
+    'ATmega16': 0x9403,
+    'ATmega32': 0x9502,
+    'ATmega16U4': 0x9488,
+    'ATmega32U4': 0x9587,
+    'ATmega2560': 0x9801,
+}
+
 def parse_cpp_tables(path=CPP_PATH):
     text = Path(path).read_text(encoding='utf-8')
 
@@ -203,8 +244,14 @@ def check_tables(avrdude_src):
             err('%s bootBase != appBase + appSize' % n)
         if e['flashSize'] != e['appSize'] + e['bootSize']:
             err('%s flashSize != appSize + bootSize' % n)
-        if e['jtagPart'] != ((e['sig2'] << 8) | e['sig1']):
+        if e['jtagPart'] != ((e['sig1'] << 8) | e['sig2']):
             err('%s jtagPart mismatch' % n)
+        if e['flags'] & 2:
+            if n not in XMEGA_BSDL_IDCODE:
+                err('%s not covered by BSDL/signature IDCODE cross-check' % n)
+            elif e['jtagPart'] != XMEGA_BSDL_IDCODE[n]:
+                err('%s jtagPart 0x%04X disagrees with BSDL IDCODE part 0x%04X' %
+                    (n, e['jtagPart'], XMEGA_BSDL_IDCODE[n]))
         if (e['sigBase'], e['sigSize']) != (0x01000090, 3):
             err('%s signature geometry mismatch' % n)
         if e['prodsigBase'] != 0x008E0200 or e['calibBase'] != 0x008E0200:
@@ -277,6 +324,9 @@ def check_tables(avrdude_src):
             err('%s bad signature byte 0' % n)
         if e['jtagPart'] != ((e['sig1'] << 8) | e['sig2']):
             err('%s jtagPart mismatch' % n)
+        if n in CLASSIC_BSDL_IDCODE and e['jtagPart'] != CLASSIC_BSDL_IDCODE[n]:
+            err('%s jtagPart 0x%04X disagrees with BSDL IDCODE part 0x%04X' %
+                (n, e['jtagPart'], CLASSIC_BSDL_IDCODE[n]))
         if (e['flags'] & ~0x07) != 0 or (e['flags'] & 0x02) == 0:
             err('%s bad flags' % n)
         if e['pageMode'] not in (1, 2):

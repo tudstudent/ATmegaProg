@@ -172,6 +172,57 @@ void applyStk600ClockConf(Session& s) {
   frontendClockOutSet(bestPs, bestCmatch);
 }
 
+// AVR068/STK500 PARAM_OSC_PSCALE/PARAM_OSC_CMATCH clock generator. The
+// STK500_2 identity published by SIGN_ON defines f_out referenced to the
+// STK500 system clock fsys = 7.3728 MHz (AVR068 5.7.10; avrdude stk500v2
+// "STK500_2" / my.xtal = 7372800):
+//   f_target = 7,372,800 / (2 * ps_avr * (cmatch_avr + 1))
+// The ATmega2560 Timer1 hardware runs from F_CPU = 16 MHz, so its divider
+// ps_hw * n_hw must equal ps_avr * (cmatch_avr + 1) * 16,000,000/7,372,800
+// = ps_avr * (cmatch_avr + 1) * 625/288. Pick the hardware prescaler from
+// {/1,/8,/64,/256,/1024} and 16-bit OCR1A value n_hw-1 minimizing the
+// frequency error (the /32 and /128 pscale encodings are only scaled-byte
+// aliases, so direct hardware prescalers with the full 16-bit compare range
+// give finer resolution). Raw host bytes are still stored/read back verbatim.
+void applyAvr068ClockOut(Session& s) {
+  const uint8_t eff = (uint8_t)(s.PARAM_OSC_PSCALE_VAL & 0x07);
+  if (eff == 0) {
+    frontendClockOutSet(0, 0);
+    return;
+  }
+  static const uint16_t kAvrPs[7] = {1, 8, 32, 64, 128, 256, 1024};
+  static const uint16_t kHwPs[5] = {1, 8, 64, 256, 1024};
+  static const uint8_t kHwIdx[5] = {1, 2, 4, 6, 7};
+  const uint32_t num = (uint32_t)kAvrPs[eff - 1] *
+                       ((uint32_t)s.PARAM_OSC_CMATCH_VAL + 1UL) * 625UL;
+  const int32_t whole = (int32_t)(num / 288UL);
+  const int32_t rem = (int32_t)(num % 288UL);
+  bool have = false;
+  int32_t bestErr = 0;
+  uint8_t bestPs = 1;
+  uint16_t bestCmatch = 0;
+  for (uint8_t i = 0; i < 5; i++) {
+    const uint32_t ps = kHwPs[i];
+    uint32_t n = (num + 144UL * ps) / (288UL * ps);  // round(num/(288*ps))
+    if (n < 1) n = 1;
+    if (n > 65536UL) continue;
+    const int32_t prod = (int32_t)(ps * n);
+    int32_t e = (prod - whole) * 288 - rem;
+    if (e < 0) e = -e;
+    if (!have || e < bestErr) {
+      have = true;
+      bestErr = e;
+      bestPs = kHwIdx[i];
+      bestCmatch = (uint16_t)(n - 1UL);
+    }
+  }
+  if (!have) {
+    frontendClockOutSet(0, 0);
+    return;
+  }
+  frontendClockOutSet(bestPs, bestCmatch);
+}
+
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 // Release an active ISP session before OSCCAL configures the target for the
 // AVR053 calibration firmware (which must run with RESET released).
@@ -305,20 +356,31 @@ void handleSetParameter(Session& s) {
     case PARAM_OSC_PSCALE:
       // Store raw value for GET; hardware masks &7, so 0/8.. stops.
       s.PARAM_OSC_PSCALE_VAL = (uint8_t)value;
-      frontendClockOutSet(s.PARAM_OSC_PSCALE_VAL, s.PARAM_OSC_CMATCH_VAL);
+      applyAvr068ClockOut(s);
       break;
     case PARAM_OSC_CMATCH:
       s.PARAM_OSC_CMATCH_VAL = (uint8_t)value;
-      frontendClockOutSet(s.PARAM_OSC_PSCALE_VAL, s.PARAM_OSC_CMATCH_VAL);
+      applyAvr068ClockOut(s);
       break;
     case PARAM_SCK_DURATION:
-      // 1-byte AVR068 form: replace the value (zero-extended into uint16).
+      // 1-byte AVR068 5.7.10 form: valid range 0..254 (CalcSckDur caps at
+      // 254; 255 is out of range). Replace the value zero-extended.
+      if (value > 254) {
+        respondFailed(s);
+        return;
+      }
       s.PARAM_SCK_DURATION_VAL = value;
       s.sckDurationStk600 = false;
       ispApplySckLive(s);
       break;
     case PARAM2_SCK_DURATION:
-      // STK600 2-byte form: full 16-bit SCK duration (AVR079 11.6).
+      // STK600 2-byte form (AVR079 11.6): valid 0..4095
+      // (8 MHz/(d+1) down to the documented 1,953 Hz minimum; >=4096 is
+      // illegal).
+      if (value > 4095) {
+        respondFailed(s);
+        return;
+      }
       s.PARAM_SCK_DURATION_VAL = value;
       s.sckDurationStk600 = true;
       ispApplySckLive(s);

@@ -330,3 +330,48 @@ TEST_CASE(debugwire_debug_run_wait_halt_reset_and_leave) {
   CHECK(!target.hostDroveHighOnDw());
   CHECK(!target.vccEverDriven());
 }
+
+TEST_CASE(debugwire_debug_sreg_preserved_across_flash_writes) {
+  Session s = fresh();
+  FakeDebugWireTarget target;
+  enterConfigured(s, target, 16, 0x10);
+  uint8_t seq = 0x30;
+
+  // Fake ADIW r30,2 really updates SREG flags: with Z=0xFFFE + 2 -> 0,
+  // Z and C are set (SREG bits 1 and 0). This proves the preservation below
+  // is not vacuous.
+  target.setSreg(0x00);
+  std::vector<uint8_t> out = testutil::send(
+      s, seq++, writeBody(XPRG_MEM_TYPE_DEBUGWIRE_REGS, 0, 30, {0xFE, 0xFF}));
+  expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_WRITE_MEM, XPRG_ERR_OK);
+  out = testutil::send(s, seq++,
+                       dwCmd(XPRG_CMD_DW_WRITE_PC, {0x00, 0x00}));
+  expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_DW_WRITE_PC, XPRG_ERR_OK);
+  out = testutil::send(s, seq++,
+                       dwCmd(XPRG_CMD_DW_EXEC_INSTR, {0x96, 0x32}));
+  expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_DW_EXEC_INSTR, XPRG_ERR_OK,
+              statusRec(XPRG_DW_STATE_STOPPED, XPRG_DW_CAUSE_STOP, 0));
+  CHECK_EQ((int)target.sreg(), 0x03);
+
+  // Full-page flash write (page load uses ADIW r30,2) preserves SREG.
+  target.setSreg(0xAB);
+  std::vector<uint8_t> page(16, 0x5A);
+  out = testutil::send(
+      s, seq++, writeBody(XPRG_MEM_TYPE_APPL, 0, 0x0040, page));
+  expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_WRITE_MEM, XPRG_ERR_OK);
+  CHECK_EQ((int)target.sreg(), 0xAB);
+  CHECK_EQ(target.flashPageWriteCount(), 1);
+
+  // Partial/unaligned RMW flash write (breakpoint insert/remove path) also
+  // preserves SREG (including when ADIW overflows Z).
+  target.setSreg(0x80);
+  out = testutil::send(
+      s, seq++, writeBody(XPRG_MEM_TYPE_APPL, 0, 0x0041, {0x01, 0x02, 0x03}));
+  expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_WRITE_MEM, XPRG_ERR_OK);
+  CHECK_EQ((int)target.sreg(), 0x80);
+  // Remove/restore the original word at offset 1 via another RMW write.
+  out = testutil::send(
+      s, seq++, writeBody(XPRG_MEM_TYPE_APPL, 0, 0x0041, {0x5A, 0x5A, 0x5A}));
+  expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_WRITE_MEM, XPRG_ERR_OK);
+  CHECK_EQ((int)target.sreg(), 0x80);
+}

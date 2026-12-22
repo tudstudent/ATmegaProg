@@ -19,8 +19,15 @@ use requires an explicit --allow-debug flag because debugging can write flash
 
 Examples:
   python tools/avr_dw_gdbstub.py --self-test
+  # Firmware ENTER auto-detects the debugWIRE signature and fills the
+  # per-device table (page size, DWDR/SPMCSR/EEPROM/SPM_PC/RAMPZ); do not
+  # send SET_PARAM overrides unless the part is custom/unknown:
+  python tools/avr_dw_gdbstub.py --port COM5 --tcp 3333 --allow-debug
+  # Explicit host-side memory-map / override options remain available, e.g.
+  # for a spreadsheet/custom part:
   python tools/avr_dw_gdbstub.py --port COM5 --tcp 3333 --allow-debug \
-      --flash-size 32768 --flash-page 128
+      --flash-size 131072 --flash-page 256 --dwdr 0x31 --spmcsr 0x37 \
+      --eeprom-regs 0x22,0x21,0x1F,0x20 --spm-pc 0xFF80 --rampz 0x3B
 """
 
 from __future__ import annotations
@@ -48,6 +55,7 @@ XPRG_CMD_LEAVE_PROGMODE = 0x02
 XPRG_CMD_WRITE_MEM = 0x04
 XPRG_CMD_READ_MEM = 0x05
 XPRG_CMD_SET_PARAM = 0x07
+XPRG_CMD_GET_DEVICE = 0x11
 XPRG_CMD_DW_GET_STATUS = 0x20
 XPRG_CMD_DW_HALT = 0x21
 XPRG_CMD_DW_CONTINUE = 0x22
@@ -90,7 +98,12 @@ XPRG_PARAM_DW_EEPROM_READY_TIMEOUT_MS = 0xE7
 
 XPRG_ERR_OK = 0
 BREAK_OPCODE = 0x9598
+# Standard AVR GDB memory map: SRAM/data at 0x800000-0x80FFFF, EEPROM at
+# 0x810000-0x81FFFF (each 64 KiB window). Flash is addressed directly below
+# 0x800000.
 DATA_SPACE_BASE = 0x800000
+EEPROM_SPACE_BASE = 0x810000
+RSP_MAX_PACKET = 4096
 
 # GDB AVR register-packet layout (dwire-debug target.c): r0..r31, SREG, SPL,
 # SPH, PCL, PCH, 0, 0 = 39 bytes; PC is a byte address (word PC * 2).
@@ -159,30 +172,56 @@ class XprogDwSession:
     def set_param(self, param: int, value: bytes) -> None:
         self.xprog_ok(XPRG_CMD_SET_PARAM, bytes((param,)) + value)
 
-    def configure(self, *, flash_page: int = 128, dwdr: int = 0x31,
-                  spmcsr: int = 0x37, eep_regs: bytes = b"\x22\x21\x1f\x20",
-                  spm_pc: int = 0x3F00, rampz: int | None = None,
-                  spm_delay_ms: int = 5, eep_delay_ms: int = 5,
-                  eep_page_size: int = 1, eep_mode: int = 0,
-                  eep_timeout_ms: int = 20) -> None:
-        self.set_param(XPRG_PARAM_FLPAGESIZE, _u16be(flash_page))
-        self.set_param(XPRG_PARAM_DW_DWDR_ADDR, bytes((dwdr,)))
-        self.set_param(XPRG_PARAM_DW_SPMCSR_ADDR, bytes((spmcsr,)))
-        self.set_param(XPRG_PARAM_DW_EEPROM_REGS, eep_regs)
-        self.set_param(XPRG_PARAM_DW_SPM_PC, _u16be(spm_pc))
+    def configure(self, *, flash_page: int | None = None,
+                  dwdr: int | None = None, spmcsr: int | None = None,
+                  eep_regs: bytes | None = None,
+                  spm_pc: int | None = None, rampz: int | None = None,
+                  spm_delay_ms: int | None = None,
+                  eep_delay_ms: int | None = None,
+                  eep_page_size: int | None = None,
+                  eep_mode: int | None = None,
+                  eep_timeout_ms: int | None = None) -> None:
+        """Send only explicitly supplied overrides; None leaves the firmware
+        auto-detection table value untouched. Call before enter() for the
+        overrides to participate in the table-selection precedence."""
+        if flash_page is not None:
+            self.set_param(XPRG_PARAM_FLPAGESIZE, _u16be(flash_page))
+        if dwdr is not None:
+            self.set_param(XPRG_PARAM_DW_DWDR_ADDR, bytes((dwdr,)))
+        if spmcsr is not None:
+            self.set_param(XPRG_PARAM_DW_SPMCSR_ADDR, bytes((spmcsr,)))
+        if eep_regs is not None:
+            self.set_param(XPRG_PARAM_DW_EEPROM_REGS, eep_regs)
+        if spm_pc is not None:
+            self.set_param(XPRG_PARAM_DW_SPM_PC, _u16be(spm_pc))
         if rampz is not None:
             self.set_param(XPRG_PARAM_DW_RAMPZ_ADDR, bytes((rampz,)))
-        self.set_param(XPRG_PARAM_DW_SPM_DELAY_MS, bytes((spm_delay_ms,)))
-        self.set_param(XPRG_PARAM_DW_EEPROM_DELAY_MS, bytes((eep_delay_ms,)))
-        self.set_param(XPRG_PARAM_DW_EEPROM_PAGE_SIZE,
-                       _u16be(eep_page_size))
-        self.set_param(XPRG_PARAM_DW_EEPROM_MODE, bytes((eep_mode,)))
-        self.set_param(XPRG_PARAM_DW_EEPROM_READY_TIMEOUT_MS,
-                       _u16be(eep_timeout_ms))
+        if spm_delay_ms is not None:
+            self.set_param(XPRG_PARAM_DW_SPM_DELAY_MS, bytes((spm_delay_ms,)))
+        if eep_delay_ms is not None:
+            self.set_param(XPRG_PARAM_DW_EEPROM_DELAY_MS,
+                           bytes((eep_delay_ms,)))
+        if eep_page_size is not None:
+            self.set_param(XPRG_PARAM_DW_EEPROM_PAGE_SIZE,
+                           _u16be(eep_page_size))
+        if eep_mode is not None:
+            self.set_param(XPRG_PARAM_DW_EEPROM_MODE, bytes((eep_mode,)))
+        if eep_timeout_ms is not None:
+            self.set_param(XPRG_PARAM_DW_EEPROM_READY_TIMEOUT_MS,
+                           _u16be(eep_timeout_ms))
 
     def enter(self) -> None:
         self.setmode()
         self.xprog_ok(XPRG_CMD_ENTER_PROGMODE)
+
+    def get_device(self) -> tuple[int, int, str]:
+        data = self.xprog_ok(XPRG_CMD_GET_DEVICE)
+        if len(data) < 23:
+            raise DwSessionError("short GET_DEVICE response")
+        kind = data[0]
+        idx = (data[1] << 8) | data[2]
+        name = data[3:23].split(b"\x00", 1)[0].decode("ascii", "replace")
+        return kind, idx, name
 
     def leave(self) -> None:
         self.xprog_ok(XPRG_CMD_LEAVE_PROGMODE)
@@ -287,60 +326,109 @@ class DwGdbStub:
         self.leaving = False
 
     # ---- low-level cached CPU context -----------------------------------
-    def _save_cpu(self) -> tuple[bytes, int]:
+    def _save_cpu(self) -> tuple[bytes, int, int]:
         regs = self.session.read_mem(XPRG_MEM_TYPE_DEBUGWIRE_REGS, 0, 32)
         pc = self.session.read_pc()
-        return regs, pc
+        # Save SREG too: debugWIRE flash writes use ADIW r30,2 (which changes
+        # SREG); the firmware now saves/restores SREG around page loads, and
+        # the stub keeps an independent SREG snapshot as defence in depth.
+        sreg = self.session.read_mem(
+            XPRG_MEM_TYPE_DATA, self.sreg_addr, 1)[0]
+        return regs, pc, sreg
 
-    def _restore_cpu(self, regs: bytes, word_pc: int) -> None:
+    def _restore_cpu(self, regs: bytes, word_pc: int, sreg: int) -> None:
+        # Restore SREG first: the DATA write may clobber the Z transfer
+        # register, which the subsequent register write repairs.
+        self.session.write_mem(
+            XPRG_MEM_TYPE_DATA, 0, self.sreg_addr, bytes((sreg,)))
         self.session.write_mem(XPRG_MEM_TYPE_DEBUGWIRE_REGS, 0, 0, regs)
         self.session.write_pc(word_pc)
 
     def _data_read(self, addr: int, length: int) -> bytes:
-        regs, pc = self._save_cpu()
+        regs, pc, sreg = self._save_cpu()
         out = bytearray()
         done = 0
-        while done < length:
-            n = min(128, length - done)
-            out += self.session.read_mem(XPRG_MEM_TYPE_DATA, addr + done, n)
-            done += n
-        self._restore_cpu(regs, pc)
+        try:
+            while done < length:
+                n = min(128, length - done)
+                out += self.session.read_mem(
+                    XPRG_MEM_TYPE_DATA, addr + done, n)
+                done += n
+        finally:
+            self._restore_cpu(regs, pc, sreg)
         return bytes(out)
 
     def _data_write(self, addr: int, data: bytes) -> None:
-        regs, pc = self._save_cpu()
-        done = 0
-        while done < len(data):
-            n = min(128, len(data) - done)
-            self.session.write_mem(XPRG_MEM_TYPE_DATA, 0, addr + done,
-                                   data[done:done + n])
-            done += n
-        self._restore_cpu(regs, pc)
+        regs, pc, sreg = self._save_cpu()
+        # A write that targets SREG itself must persist; everything else
+        # restores the saved SREG after the transfer-register clobber.
+        restore_sreg = sreg
+        if addr <= self.sreg_addr < addr + len(data):
+            restore_sreg = data[self.sreg_addr - addr]
+        try:
+            done = 0
+            while done < len(data):
+                n = min(128, len(data) - done)
+                self.session.write_mem(XPRG_MEM_TYPE_DATA, 0, addr + done,
+                                       data[done:done + n])
+                done += n
+        finally:
+            self._restore_cpu(regs, pc, restore_sreg)
 
     def _flash_read(self, byte_addr: int, length: int) -> bytes:
-        regs, pc = self._save_cpu()
+        regs, pc, sreg = self._save_cpu()
         out = bytearray()
-        done = 0
-        while done < length:
-            n = min(64, length - done)
-            out += self.session.read_mem(XPRG_MEM_TYPE_APPL,
-                                         byte_addr + done, n)
-            done += n
-        self._restore_cpu(regs, pc)
+        try:
+            done = 0
+            while done < length:
+                n = min(64, length - done)
+                out += self.session.read_mem(XPRG_MEM_TYPE_APPL,
+                                             byte_addr + done, n)
+                done += n
+        finally:
+            self._restore_cpu(regs, pc, sreg)
         return bytes(out)
 
     def _flash_write(self, byte_addr: int, data: bytes) -> None:
-        regs, pc = self._save_cpu()
-        done = 0
-        while done < len(data):
-            addr = byte_addr + done
-            off = addr % self.flash_page
-            n = min(self.flash_page - off, len(data) - done)
-            # Firmware accepts partial/unaligned in-page writes (RMW).
-            self.session.write_mem(XPRG_MEM_TYPE_APPL, 0, addr,
-                                   data[done:done + n])
-            done += n
-        self._restore_cpu(regs, pc)
+        regs, pc, sreg = self._save_cpu()
+        try:
+            done = 0
+            while done < len(data):
+                addr = byte_addr + done
+                off = addr % self.flash_page
+                n = min(self.flash_page - off, len(data) - done)
+                # Firmware accepts partial/unaligned in-page writes (RMW).
+                self.session.write_mem(XPRG_MEM_TYPE_APPL, 0, addr,
+                                       data[done:done + n])
+                done += n
+        finally:
+            self._restore_cpu(regs, pc, sreg)
+
+    def _eeprom_read(self, addr: int, length: int) -> bytes:
+        regs, pc, sreg = self._save_cpu()
+        out = bytearray()
+        try:
+            done = 0
+            while done < length:
+                n = min(64, length - done)
+                out += self.session.read_mem(
+                    XPRG_MEM_TYPE_EEPROM, addr + done, n)
+                done += n
+        finally:
+            self._restore_cpu(regs, pc, sreg)
+        return bytes(out)
+
+    def _eeprom_write(self, addr: int, data: bytes) -> None:
+        regs, pc, sreg = self._save_cpu()
+        try:
+            done = 0
+            while done < len(data):
+                n = min(64, len(data) - done)
+                self.session.write_mem(XPRG_MEM_TYPE_EEPROM, 0, addr + done,
+                                       data[done:done + n])
+                done += n
+        finally:
+            self._restore_cpu(regs, pc, sreg)
 
     def refresh_state(self) -> None:
         regs = self.session.read_mem(XPRG_MEM_TYPE_DEBUGWIRE_REGS, 0, 32)
@@ -379,7 +467,7 @@ class DwGdbStub:
         return True
 
     def remove_sw_breakpoint(self, byte_addr: int) -> bool:
-        if byte_addr & 1:
+        if byte_addr & 1 or byte_addr < 0 or byte_addr >= self.flash_size:
             return False
         word = byte_addr // 2
         original = self.sw_breakpoints.pop(word, None)
@@ -434,6 +522,13 @@ class DwGdbStub:
         return bytes(out)
 
     def handle_command(self, cmd: str) -> str:
+        try:
+            return self._handle_command(cmd)
+        except (ValueError, IndexError, OverflowError, TypeError,
+                UnicodeError):
+            return "E01"
+
+    def _handle_command(self, cmd: str) -> str:
         if cmd == "":
             return ""
         c = cmd[0]
@@ -462,7 +557,10 @@ class DwGdbStub:
                               0, 0))
             return self._hex(bytes(payload))
         if c == "G":
-            raw = bytes.fromhex(cmd[1:])
+            try:
+                raw = bytes.fromhex(cmd[1:])
+            except ValueError:
+                return "E01"
             if len(raw) < 32:
                 return "E01"
             self.session.write_mem(XPRG_MEM_TYPE_DEBUGWIRE_REGS, 0, 0,
@@ -488,14 +586,23 @@ class DwGdbStub:
                 return "E01"
             if length <= 0:
                 return ""
+            if addr < 0:
+                return "E01"
             if addr < DATA_SPACE_BASE:
                 if addr + length > self.flash_size:
                     return "E01"
                 return self._hex(self._flash_read(addr, length))
-            data_addr = addr % 0x10000
-            if data_addr + length > 0x10000:
-                return "E01"
-            return self._hex(self._data_read(data_addr, length))
+            if DATA_SPACE_BASE <= addr < EEPROM_SPACE_BASE:
+                data_addr = addr - DATA_SPACE_BASE
+                if data_addr + length > 0x10000:
+                    return "E01"
+                return self._hex(self._data_read(data_addr, length))
+            if EEPROM_SPACE_BASE <= addr < EEPROM_SPACE_BASE + 0x10000:
+                eep_addr = addr - EEPROM_SPACE_BASE
+                if eep_addr + length > 0x10000:
+                    return "E01"
+                return self._hex(self._eeprom_read(eep_addr, length))
+            return "E01"  # 0x82xxxx reserved/unknown space
         if c == "M":
             try:
                 head, hexdata = cmd[1:].split(":", 1)
@@ -504,17 +611,24 @@ class DwGdbStub:
                 data = self._unescape_mem(hexdata)
             except ValueError:
                 return "E01"
-            if len(data) != length:
+            if addr < 0 or length < 0 or len(data) != length:
                 return "E01"
             if addr < DATA_SPACE_BASE:
                 if addr + length > self.flash_size:
                     return "E01"
                 self._flash_write(addr, data)
-            else:
-                data_addr = addr % 0x10000
+            elif DATA_SPACE_BASE <= addr < EEPROM_SPACE_BASE:
+                data_addr = addr - DATA_SPACE_BASE
                 if data_addr + length > 0x10000:
                     return "E01"
                 self._data_write(data_addr, data)
+            elif EEPROM_SPACE_BASE <= addr < EEPROM_SPACE_BASE + 0x10000:
+                eep_addr = addr - EEPROM_SPACE_BASE
+                if eep_addr + length > 0x10000:
+                    return "E01"
+                self._eeprom_write(eep_addr, data)
+            else:
+                return "E01"
             return "OK"
         if c == "Z" or c == "z":
             try:
@@ -523,12 +637,14 @@ class DwGdbStub:
                 addr = int(parts[1], 16)
             except (ValueError, IndexError):
                 return "E01"
+            if addr < 0:
+                return "E01"
             if bp_type == 0:  # software breakpoint
                 if c == "Z":
                     return "OK" if self.insert_sw_breakpoint(addr) else "E01"
                 return "OK" if self.remove_sw_breakpoint(addr) else "E01"
             if bp_type == 1:  # hardware comparator (one available)
-                if addr & 1 or addr >= self.flash_size:
+                if addr & 1 or addr < 0 or addr >= self.flash_size:
                     return "E01"
                 word = addr // 2
                 if c == "Z":
@@ -627,6 +743,7 @@ class _SelfTestDwSession:
     def __init__(self, flash_size: int = 32768, flash_page: int = 128) -> None:
         self.flash = bytearray(b"\xff" * flash_size)
         self.sram = bytearray(0x200)
+        self.eeprom = bytearray(b"\xff" * 0x10000)
         self.regs = bytearray(32)
         self.pc = 0
         self.flash_page = flash_page
@@ -655,6 +772,8 @@ class _SelfTestDwSession:
             self.regs[30] = 0xEE
             self.regs[31] = 0xEE
             return bytes(self.flash[address:address + length])
+        if mem_type == XPRG_MEM_TYPE_EEPROM:
+            return bytes(self.eeprom[address:address + length])
         raise DwSessionError("bad mem type")
 
     def write_mem(self, mem_type: int, write_mode: int, address: int,
@@ -677,7 +796,13 @@ class _SelfTestDwSession:
             self.regs[0] = 0xEE
             self.regs[30] = 0xEE
             self.regs[31] = 0xEE
+            # ADIW r30,2 during the page load changes SREG flags; model it so
+            # a stub that fails to preserve SREG is caught by tests.
+            self.sram[0x5F] = (self.sram[0x5F] ^ 0x1F) & 0xFF
             self.flash[address:end] = data
+            return
+        if mem_type == XPRG_MEM_TYPE_EEPROM:
+            self.eeprom[address:address + len(data)] = data
             return
         raise DwSessionError("bad mem type")
 
@@ -801,9 +926,71 @@ def run_self_test(log=print) -> None:
     log("debugWIRE GDB stub self-test OK")
 
 
+class RspFramer:
+    """Incremental GDB RSP packet framer with checksum validation.
+
+    feed() returns a list of (kind, payload) events: ("packet", body_bytes)
+    for a valid `$body#xx` packet, ("nack", b"") for a bad/oversized packet
+    (the server sends "-" so GDB retransmits) and ("interrupt", b"") for the
+    out-of-band 0x03 ctrl-C byte. Incoming checksums are validated against
+    sum(body)&0xFF; oversized bodies are dropped before buffering them.
+    """
+
+    def __init__(self, max_packet: int = RSP_MAX_PACKET) -> None:
+        self.max_packet = max_packet
+        self._buf = bytearray()
+        self._in_packet = False
+        self._collect_chk = False
+        self._chk = bytearray()
+
+    def _reset(self) -> None:
+        self._buf.clear()
+        self._in_packet = False
+        self._collect_chk = False
+        self._chk.clear()
+
+    def feed(self, data: bytes) -> list[tuple[str, bytes]]:
+        events: list[tuple[str, bytes]] = []
+        for b in data:
+            if b == 0x03:
+                self._reset()
+                events.append(("interrupt", b""))
+                continue
+            if not self._in_packet:
+                if b == ord("$"):
+                    self._reset()
+                    self._in_packet = True
+                continue
+            if self._collect_chk:
+                self._chk.append(b)
+                if len(self._chk) < 2:
+                    continue
+                body = bytes(self._buf)
+                try:
+                    got = int(self._chk.decode("ascii"), 16)
+                except (ValueError, UnicodeDecodeError):
+                    got = -1
+                self._reset()
+                if got == (sum(body) & 0xFF):
+                    events.append(("packet", body))
+                else:
+                    events.append(("nack", b""))
+                continue
+            if b == ord("#"):
+                self._collect_chk = True
+                self._chk.clear()
+                continue
+            if len(self._buf) >= self.max_packet:
+                self._reset()
+                events.append(("nack", b""))
+                continue
+            self._buf.append(b)
+        return events
+
+
 def serve_gdb_tcp(stub: DwGdbStub, listen_port: int, host: str = "127.0.0.1",
                   log=print) -> None:
-    """Serve one GDB connection on a TCP port (RSP packet framing + ctrl-C)."""
+    """Serve one GDB connection on a TCP port (RSP framing + ctrl-C)."""
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind((host, listen_port))
@@ -815,8 +1002,7 @@ def serve_gdb_tcp(stub: DwGdbStub, listen_port: int, host: str = "127.0.0.1",
         q: queue.Queue[bytes] = queue.Queue()
 
         def reader() -> None:
-            buf = bytearray()
-            in_packet = False
+            framer = RspFramer()
             while True:
                 try:
                     data = conn.recv(4096)
@@ -824,23 +1010,16 @@ def serve_gdb_tcp(stub: DwGdbStub, listen_port: int, host: str = "127.0.0.1",
                     return
                 if not data:
                     return
-                for b in data:
-                    if b == 0x03:
+                for kind, payload in framer.feed(data):
+                    if kind == "interrupt":
                         stub.interrupt_requested = True
-                        continue
-                    if not in_packet:
-                        if b == ord("$"):
-                            in_packet = True
-                            buf.clear()
-                        continue
-                    if b == ord("#"):
-                        in_packet = False
-                        # next two bytes are checksum; the stream reader below
-                        # consumes them through the small state machine
-                        q.put(bytes(buf))
-                        buf.clear()
+                    elif kind == "nack":
+                        try:
+                            conn.sendall(b"-")
+                        except OSError:
+                            return
                     else:
-                        buf.append(b)
+                        q.put(payload)
 
         t = threading.Thread(target=reader, daemon=True)
         t.start()
@@ -864,6 +1043,14 @@ def serve_gdb_tcp(stub: DwGdbStub, listen_port: int, host: str = "127.0.0.1",
         srv.close()
 
 
+def _parse_ioreg_list(text: str) -> bytes:
+    parts = [int(x, 0) for x in text.split(",")]
+    if len(parts) != 4 or any(p < 0 or p > 0x3F for p in parts):
+        raise argparse.ArgumentTypeError(
+            "must be four comma-separated I/O addresses 0..0x3F")
+    return bytes(parts)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="ATmegaProg debugWIRE GDB RSP stub (XPROG mode 4)")
@@ -876,11 +1063,41 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-debug", action="store_true",
                         help="required for hardware: enables target control "
                              "and flash breakpoint writes")
-    parser.add_argument("--flash-size", type=int, default=32768)
-    parser.add_argument("--flash-page", type=int, default=128)
-    parser.add_argument("--sreg", type=lambda x: int(x, 0), default=0x5F)
-    parser.add_argument("--spl", type=lambda x: int(x, 0), default=0x5D)
-    parser.add_argument("--sph", type=lambda x: int(x, 0), default=0x5E)
+    parser.add_argument("--flash-size", type=int, default=32768,
+                        help="host GDB flash memory-map size (default 32768)")
+    # Device-register/page overrides default to None: DEFAULT main() sends NO
+    # SET_PARAM before ENTER, so firmware signature auto-detection and its
+    # built-in per-device table are authoritative. Passing an option sends
+    # only that override explicitly before ENTER.
+    parser.add_argument("--flash-page", type=int, default=None,
+                        help="override FLPAGESIZE (default: firmware table; "
+                             "host default 128 if omitted)")
+    parser.add_argument("--sreg", type=lambda x: int(x, 0), default=None,
+                        help="SREG data-space address (default 0x5F)")
+    parser.add_argument("--spl", type=lambda x: int(x, 0), default=None,
+                        help="SPL data-space address (default 0x5D)")
+    parser.add_argument("--sph", type=lambda x: int(x, 0), default=None,
+                        help="SPH data-space address (default 0x5E)")
+    parser.add_argument("--dwdr", type=lambda x: int(x, 0), default=None,
+                        help="override DW_DWDR_ADDR I/O address")
+    parser.add_argument("--spmcsr", type=lambda x: int(x, 0), default=None,
+                        help="override DW_SPMCSR_ADDR I/O address")
+    parser.add_argument("--eeprom-regs", type=_parse_ioreg_list, default=None,
+                        help="override EEARH,EEARL,EECR,EEDR I/O addresses")
+    parser.add_argument("--spm-pc", type=lambda x: int(x, 0), default=None,
+                        help="override DW_SPM_PC word address")
+    parser.add_argument("--rampz", type=lambda x: int(x, 0), default=None,
+                        help="override DW_RAMPZ_ADDR I/O address")
+    parser.add_argument("--spm-delay-ms", type=int, default=None,
+                        help="override DW_SPM_DELAY_MS")
+    parser.add_argument("--eep-delay-ms", type=int, default=None,
+                        help="override DW_EEPROM_DELAY_MS")
+    parser.add_argument("--eep-page-size", type=int, default=None,
+                        help="override DW_EEPROM_PAGE_SIZE")
+    parser.add_argument("--eep-mode", type=int, default=None,
+                        help="override DW_EEPROM_MODE")
+    parser.add_argument("--eep-timeout-ms", type=int, default=None,
+                        help="override DW_EEPROM_READY_TIMEOUT_MS")
     args = parser.parse_args(argv)
 
     if args.self_test:
@@ -900,12 +1117,47 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         sess = XprogDwSession(transport, timeout_ms=2000)
-        sess.configure(flash_page=args.flash_page,
-                       eep_page_size=1)
+        # Only send explicit user overrides; default path enters without any
+        # SET_PARAM so firmware auto-detection from the 0xF3 signature applies
+        # its built-in table (DWDR/SPMCSR/EEPROM/SPM_PC/rampz/page size).
+        overrides: dict[str, object] = {}
+        if args.flash_page is not None:
+            overrides["flash_page"] = args.flash_page
+        if args.dwdr is not None:
+            overrides["dwdr"] = args.dwdr
+        if args.spmcsr is not None:
+            overrides["spmcsr"] = args.spmcsr
+        if args.eeprom_regs is not None:
+            overrides["eep_regs"] = args.eeprom_regs
+        if args.spm_pc is not None:
+            overrides["spm_pc"] = args.spm_pc
+        if args.rampz is not None:
+            overrides["rampz"] = args.rampz
+        if args.spm_delay_ms is not None:
+            overrides["spm_delay_ms"] = args.spm_delay_ms
+        if args.eep_delay_ms is not None:
+            overrides["eep_delay_ms"] = args.eep_delay_ms
+        if args.eep_page_size is not None:
+            overrides["eep_page_size"] = args.eep_page_size
+        if args.eep_mode is not None:
+            overrides["eep_mode"] = args.eep_mode
+        if args.eep_timeout_ms is not None:
+            overrides["eep_timeout_ms"] = args.eep_timeout_ms
+        if overrides:
+            sess.configure(**overrides)
         sess.enter()
+        try:
+            _kind, _idx, dev_name = sess.get_device()
+            if dev_name:
+                print(f"debugWIRE table device: {dev_name}")
+        except DwSessionError:
+            pass
         stub = DwGdbStub(sess, flash_size=args.flash_size,
-                         flash_page=args.flash_page, sreg_addr=args.sreg,
-                         spl_addr=args.spl, sph_addr=args.sph)
+                         flash_page=(args.flash_page
+                                     if args.flash_page is not None else 128),
+                         sreg_addr=(args.sreg if args.sreg is not None else 0x5F),
+                         spl_addr=(args.spl if args.spl is not None else 0x5D),
+                         sph_addr=(args.sph if args.sph is not None else 0x5E))
         stub.refresh_state()
         serve_gdb_tcp(stub, args.tcp)
     except Exception as exc:  # noqa: BLE001

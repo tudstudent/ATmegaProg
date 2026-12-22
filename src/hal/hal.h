@@ -78,7 +78,7 @@ uint8_t halSpiTransfer(uint8_t b);
    cmatch is the AVR068 compare match byte. f_out = F_CPU/(ps*(cmatch+1)*2).
    pscale effective 0 stops and releases the pin. */
 void    halClockOutStart(uint8_t port, uint8_t bitMask, uint8_t pscale,
-                         uint8_t cmatch);
+                         uint16_t cmatch);
 void    halClockOutStop(void);
 
 /* ---- STK500v2 CMD_OSCCAL calibration clock output (AVR053 C-clock) ----

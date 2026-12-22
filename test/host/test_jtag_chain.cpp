@@ -185,8 +185,12 @@ TEST_CASE(jtag_chain_enter_selects_target_idcode_not_filler) {
   expectNoPinsDriven();
 }
 
-TEST_CASE(jtag_chain_classic_mode1_flash_fuse_streaming) {
-  const int configs[][2] = {{2, 0}, {2, 1}, {3, 1}};
+TEST_CASE(jtag_chain_classic_mode1_flash_fuse_streaming_first_device) {
+  // ATmega128 doc2467 p.306-307: PROG_PAGELOAD/PROG_PAGEREAD virtual page
+  // registers require the AVR to be the FIRST device in the scan chain
+  // (closest to TDI, pos == N-1 counted from TDO). pos=0/N-1 and N>1 are
+  // exercised with the local-clock-faithful fake chain.
+  const int configs[][2] = {{1, 0}, {2, 1}, {3, 2}};
   for (int c = 0; c < 3; c++) {
     const int n = configs[c][0];
     const int pos = configs[c][1];
@@ -227,6 +231,10 @@ TEST_CASE(jtag_chain_classic_mode1_flash_fuse_streaming) {
                            XPRG_ERR_OK);
     CHECK_EQ(target.flashPageWriteCount(), 1);
     CHECK_EQ(target.pageLoadBytes(), 256);
+    // The local-clock-faithful target received pageBits + (N-1) Shift-DR
+    // clocks (trailing bypass clocks for devices closer to TDO) but loaded
+    // exactly the fixed virtual page register length from stream index 0.
+    CHECK_EQ(target.pageLoadBits(), 256 * 8 + (n - 1));
     CHECK_EQ(target.fdbrLoadUpdates(), 0);  // mode 1 uses virtual stream
     for (int i = 0; i < 256; i++) {
       CHECK_EQ((int)target.flash((uint32_t)i), (int)page[i]);
@@ -283,9 +291,62 @@ TEST_CASE(jtag_chain_classic_mode1_flash_fuse_streaming) {
   }
 }
 
+TEST_CASE(jtag_chain_classic_mode1_rejected_when_target_not_first) {
+  // Any chain N>1 with the target not closest to TDI (chainPos != N-1)
+  // must reject mode-1 streaming before touching the target's page state.
+  const int configs[][2] = {{2, 0}, {3, 0}, {3, 1}};
+  for (int c = 0; c < 3; c++) {
+    const int n = configs[c][0];
+    const int pos = configs[c][1];
+    Session s = fresh();
+    std::vector<FakeClassicJtagTarget> dev((size_t)n);
+    for (int i = 0; i < n; i++) {
+      if (i != pos) dev[(size_t)i].setIdcode(nonAtmelId(i));
+    }
+    FakeClassicJtagTarget& target = dev[(size_t)pos];
+    FakeJtagChain chain;
+    for (int i = 0; i < n; i++) chain.addDevice(&dev[(size_t)i]);
+    setModeJtag(s, 0x70);
+    setVariant(s, 0x71, XPRG_JTAG_VARIANT_CLASSIC);
+    uint8_t seq = 0x72;
+    setChainParams(s, seq, (uint8_t)n, (uint8_t)pos);
+    chain.attach();
+
+    std::vector<uint8_t> out =
+        testutil::send(s, seq++, {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
+    xprogtest::expectXprog(out, (uint8_t)(seq - 1),
+                           XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
+    out = testutil::send(s, seq++, eraseBody(XPRG_ERASE_CHIP, 0));
+    xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_ERASE,
+                           XPRG_ERR_OK);
+    CHECK_EQ(target.chipEraseCount(), 1);
+    CHECK_EQ(target.pageLoadBytes(), 0);
+    CHECK_EQ(target.pageReadBits(), 0);
+    std::vector<uint8_t> page(256, 0x5A);
+    out = testutil::send(s, seq++,
+                         writeBody(XPRG_MEM_TYPE_APPL, XPRG_WRITE_MODE_WRITE,
+                                   0x0000, page));
+    xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_WRITE_MEM,
+                           XPRG_ERR_FAILED);
+    CHECK_EQ(target.pageLoadBytes(), 0);
+    CHECK_EQ(target.flashPageWriteCount(), 0);
+    out = testutil::send(
+        s, seq++,
+        readBody(XPRG_MEM_TYPE_APPL, 0x0000, 16));
+    xprogtest::expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_READ_MEM,
+                           XPRG_ERR_FAILED);
+    CHECK_EQ(target.pageReadBits(), 0);
+    out = testutil::send(s, seq++, {CMD_XPROG, XPRG_CMD_LEAVE_PROGMODE});
+    xprogtest::expectXprog(out, (uint8_t)(seq - 1),
+                           XPRG_CMD_LEAVE_PROGMODE, XPRG_ERR_OK);
+    CHECK(!chain.vccEverOutput());
+    expectNoPinsDriven();
+  }
+}
+
 TEST_CASE(jtag_chain_classic_mode2_fdbr_flash) {
-  const int configs[][2] = {{2, 1}, {3, 2}};
-  for (int c = 0; c < 2; c++) {
+  const int configs[][2] = {{2, 0}, {2, 1}, {3, 1}, {3, 2}};
+  for (int c = 0; c < 4; c++) {
     const int n = configs[c][0];
     const int pos = configs[c][1];
     Session s = fresh();

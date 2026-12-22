@@ -68,7 +68,7 @@ struct State {
   uint8_t clockPort = 0;
   uint8_t clockMask = 0;
   uint8_t clockPscale = 0;
-  uint8_t clockCmatch = 0;
+  uint16_t clockCmatch = 0;
   int clockStartCnt = 0;
   int clockStopCnt = 0;
 
@@ -281,7 +281,7 @@ bool clockOutActive() { return detail::st().clockActive; }
 uint8_t clockOutPort() { return detail::st().clockPort; }
 uint8_t clockOutMask() { return detail::st().clockMask; }
 uint8_t clockOutPscale() { return detail::st().clockPscale; }
-uint8_t clockOutCmatch() { return detail::st().clockCmatch; }
+uint16_t clockOutCmatch() { return detail::st().clockCmatch; }
 int clockOutStartCount() { return detail::st().clockStartCnt; }
 int clockOutStopCount() { return detail::st().clockStopCnt; }
 
@@ -462,7 +462,7 @@ uint8_t halPdiUsartRecvByte(uint8_t& out) {
 }
 
 void halClockOutStart(uint8_t port, uint8_t bitMask, uint8_t pscale,
-                      uint8_t cmatch) {
+                      uint16_t cmatch) {
   hosthal::detail::State& s = hosthal::detail::st();
   s.clockActive = true;
   s.clockPort = port;
@@ -470,8 +470,10 @@ void halClockOutStart(uint8_t port, uint8_t bitMask, uint8_t pscale,
   s.clockPscale = pscale;
   s.clockCmatch = cmatch;
   s.clockStartCnt++;
+  // Keep the historical event packing (pscale<<8 | low cmatch byte) for
+  // existing event-trace assertions; full 16-bit cmatch is via getter.
   hosthal::detail::logEvent(hosthal::EventType::ClockOutStart, port, bitMask,
-                            ((uint32_t)pscale << 8) | cmatch);
+                            ((uint32_t)pscale << 8) | (cmatch & 0xFF));
 }
 void halClockOutStop(void) {
   hosthal::detail::State& s = hosthal::detail::st();

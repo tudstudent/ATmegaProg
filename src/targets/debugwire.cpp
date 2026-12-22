@@ -95,6 +95,7 @@ const uint32_t kStopLowLimitUs = 100000; // stuck-low bound while decoding STOP
 // Classic AVR instruction words used by the engine.
 const uint16_t kInstrSpm = 0x95E8;
 const uint16_t kInstrAdiwR30Inc2 = 0x9632;  // adiw r30, 2
+const uint8_t kIoAddrSreg = 0x3F;           // SREG I/O address
 const uint16_t kInstrLpmR0ZPlus = 0x9005;   // lpm r0, Z+
 const uint16_t kInstrElpmR0ZPlus = 0x9007;  // elpm r0, Z+ (RAMPZ:Z)
 
@@ -654,18 +655,32 @@ uint8_t writeFlashPage(Session& s, uint32_t address, const uint8_t* data,
     err = writeRegs(s, 0x1B, &v, 1);  // r27 = SPMEN
     if (err != XPRG_ERR_OK) return err;
   }
+  // ADIW r30,2 changes SREG (Z/N/V/S/C) on the target CPU. Save SREG to r16
+  // via IN r16,SREG before the page-buffer loop and restore it with OUT
+  // SREG,r16 afterwards; no other instruction in the loop touches r16, so
+  // neither host-visible SREG nor the target program's flags are corrupted
+  // by a debugWIRE flash write / breakpoint RMW. IN/OUT/LPM/SPM themselves
+  // do not modify SREG.
+  err = execInstr(s, instrIn(16, kIoAddrSreg));
+  if (err != XPRG_ERR_OK) return err;
   for (uint16_t i = 0; i < pageSize; i += 2) {
     err = inDwdr(s, 0, pageData[i]);
-    if (err != XPRG_ERR_OK) return err;
+    if (err != XPRG_ERR_OK) break;
     err = inDwdr(s, 1, pageData[i + 1]);
-    if (err != XPRG_ERR_OK) return err;
+    if (err != XPRG_ERR_OK) break;
     err = execInstr(s, instrOut(s.dwSpmcsrAddr, 27));
-    if (err != XPRG_ERR_OK) return err;
+    if (err != XPRG_ERR_OK) break;
     err = execInstr(s, kInstrSpm);
-    if (err != XPRG_ERR_OK) return err;
+    if (err != XPRG_ERR_OK) break;
     err = execInstr(s, kInstrAdiwR30Inc2);
-    if (err != XPRG_ERR_OK) return err;
+    if (err != XPRG_ERR_OK) break;
   }
+  // Always restore SREG, including error paths after the ADIW sequence.
+  {
+    const uint8_t restoreErr = execInstr(s, instrOut(kIoAddrSreg, 16));
+    if (err == XPRG_ERR_OK) err = restoreErr;
+  }
+  if (err != XPRG_ERR_OK) return err;
 
   // 3. Page write: r28 = SPMEN|PGWRT (0x05), out SPMCSR,r28, SPM sync.
   err = writeRegs(s, 0x1E, z, 2);

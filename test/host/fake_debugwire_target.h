@@ -115,6 +115,8 @@ class FakeDebugWireTarget {
     return it == sram_.end() ? 0 : it->second;
   }
   uint8_t reg(uint8_t i) const { return i < 32 ? regs_[i] : 0; }
+  void setSreg(uint8_t v) { sreg_ = v; }
+  uint8_t sreg() const { return sreg_; }
   uint16_t pc() const { return pc_; }
   uint16_t hwbp() const { return bp_; }
   bool running() const { return running_; }
@@ -480,19 +482,28 @@ class FakeDebugWireTarget {
     }
   }
   void executeInstruction(uint16_t w, uint64_t now) {
-    if ((w & 0xFF00) == 0x9600 && ((w >> 4) & 0x03) != 0x03) {
-      // ADIW r24/r26/r28/r30, K (only r30 pair is used by the engine).
+    if ((w & 0xFF00) == 0x9600) {
+      // ADIW r24/r26/r28/r30, K. Models the real AVR SREG flag update
+      // (S,Z,N,V,C) so firmware/stub SREG preservation is testable; the
+      // engine uses ADIW r30,2 to advance Z while filling the flash page.
       const uint8_t d = (uint8_t)((w >> 4) & 0x03);
       const uint16_t k = (uint16_t)(((w >> 2) & 0x30) | (w & 0x0F));
       const uint8_t lo = (uint8_t)(24 + d * 2);
-      const uint16_t val = (uint16_t)(regs_[lo] | ((uint16_t)regs_[lo + 1] << 8));
-      const uint16_t nv = (uint16_t)(val + k);
+      const uint16_t oldv =
+          (uint16_t)(regs_[lo] | ((uint16_t)regs_[lo + 1] << 8));
+      const uint32_t sum = (uint32_t)oldv + k;
+      const uint16_t nv = (uint16_t)sum;
       regs_[lo] = (uint8_t)nv;
       regs_[lo + 1] = (uint8_t)(nv >> 8);
-      return;
-    }
-    if (w == 0x9632) {  // explicit ADIW r30,2
-      setZ((uint16_t)(zPtr() + 2));
+      const bool c = (sum > 0xFFFFu);
+      const bool z = (nv == 0);
+      const bool n = (nv & 0x8000u) != 0;
+      const bool v = ((oldv & 0x8000u) == 0) && n;
+      const bool sbit = n ^ v;
+      uint8_t f = sreg_;
+      f = (uint8_t)((f & ~0x1Fu) | (c ? 1u : 0u) | (z ? 2u : 0u) |
+                    (n ? 4u : 0u) | (v ? 8u : 0u) | (sbit ? 16u : 0u));
+      sreg_ = f;
       return;
     }
     if (w == 0x95E8) {  // SPM
@@ -525,6 +536,8 @@ class FakeDebugWireTarget {
         regs_[d] = readEepromByte(eeAddr_);
       } else if (a == eecr_) {
         regs_[d] = eecrRead(now);
+      } else if (a == 0x3F) {  // SREG I/O address
+        regs_[d] = sreg_;
       } else if (rampzAddr_ != 0 && a == rampzAddr_) {
         regs_[d] = rampz_;
       } else {
@@ -561,6 +574,8 @@ class FakeDebugWireTarget {
         eedr_ = regs_[r];
       } else if (a == eecr_) {
         handleEecr(regs_[r], now);
+      } else if (a == 0x3F) {  // SREG I/O address
+        sreg_ = regs_[r];
       } else if (rampzAddr_ != 0 && a == rampzAddr_) {
         rampz_ = regs_[r];
         rampzWriteCount_++;
@@ -802,6 +817,7 @@ class FakeDebugWireTarget {
   uint8_t rampz_ = 0;
 
   uint8_t regs_[32];
+  uint8_t sreg_ = 0;
   uint16_t pc_ = 0;
   uint16_t bp_ = 0;
   uint16_t instr_ = 0;

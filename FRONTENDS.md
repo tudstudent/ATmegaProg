@@ -79,8 +79,9 @@ implemented as XPROG mode 4 (host-tested only) with the complete debugWIRE
 programming/OCD surface: signature/ID, CPU registers/SREG/SP/PC, SRAM, flash
 page erase/program/read (RMW partial pages, >64 KiB RAMPZ/ELPM), EEPROM EEPM
 modes/ready polling/page grouping, and debugger control (halt/continue/step/
-reset, PC read/write, offline instruction, one hardware comparator, software
-BREAK breakpoints via flash, WAIT_STOP) through the `DW_*` vendor extension
+reset, PC read/write, offline instruction, one hardware comparator shared with
+run-to-cursor/single-step and no multi-comparator hardware breakpoint set,
+software BREAK breakpoints via flash, WAIT_STOP) through the `DW_*` vendor extension
 (v1), plus the host GDB RSP stub `tools/avr_dw_gdbstub.py`. It requires the
 DWEN fuse programmed and lock bits clear, an external 10-20 kOhm pull-up on
 the target RESET/dW pin to target VDD with no capacitor or external reset
@@ -88,11 +89,15 @@ source, and external target VCC (the firmware never drives VCC and never
 drives the dW pin high). Its protocol has no direct fuse/lock/user-signature/
 chip-erase commands, so `LEAVE` sends `0x06` to restore RESET/ISP (the DWEN
 fuse remains programmed until cleared over ISP and the target power-cycled).
-Genuine classic-AVR limits: one comparator only for run-to/single-step (user
+Genuine classic-AVR limits: one hardware comparator shared with run-to-cursor
+and single-step, with no multi-comparator hardware breakpoint set (user
 breakpoints are flash BREAK opcodes), and no CPU-accessible EEPROM page
 buffer (EEPROM page programming is a parallel/SPI/JTAG programming-interface
 feature). Classic AVR JTAG is implemented in full on both frontends: classic
-programming (`PROG_COMMANDS`, both page modes, chains), IEEE 1149.1 boundary
+programming (`PROG_COMMANDS`, both page modes, chains; page-mode-1 virtual
+page-register streaming only when the AVR is first in the chain closest to
+TDI, `chainPos == chainLen-1`, otherwise rejected before activity per
+ATmega128 doc2467 pp. 306–307), IEEE 1149.1 boundary
 scan (`BS_*` 0x30–0x34: IDCODE/BYPASS/EXTEST/SAMPLE-PRELOAD/AVR_RESET plus
 host USERCODE/BSDL overrides for custom parts, built-in table BSR/IR/opcodes
 for all 55 signatures/81 parts with raw IR/DR scans and chains) and the classic
@@ -105,8 +110,11 @@ selects the classic table row and fills page size/mode, EEPROM page size,
 OCDR/SREG/SP/SPMCSR (incl. extended-data `STS` on ATmega64/128)/RAMPZ/EEPROM
 I/O addresses, SPM PC and BSR/IR/opcodes with zero per-device `SET_PARAM`;
 host overrides win and unknown/custom parts keep the host-supplied path.
-Genuine classic-JTAG limits (16-bit word PC scope with >64K-word parts like
-ATmega2560 failing OCD flash writes cleanly, OCDEN fuse + lock bits clear, four
+Genuine classic-JTAG limits (raw JTAG OCD 16-bit word PC model per AVR060
+pp. 4–5 / FreeICE measured IR 0x0A PC read; no primary source documents a
+24-bit PC/EIND OCD extension and BCR bit14 is the measured +4/+2 break-PC
+read offset, not PC24; >64K-word parts like ATmega2560 set SPM_PC=0 and fail
+OCD flash writes cleanly, OCDEN fuse + lock bits clear, four
 comparators with range/PDMSB exclusion, byte-wise EEPROM, USERCODE/cell-to-pin
 mapping and ATmega406 BSR host-supplied) are documented in `README.md` and
 `docs/hardware/jtag_adapter.md`.
@@ -181,10 +189,12 @@ for the host harness and test layers.
 
 - ZIF40 socket with 4053 HV routing, IDC06 ISP connector, VCC switching,
   `VPP_CSENSE` fault sense, programmable AVR068/STK500 clock-out on dedicated
-  D13/PB7 (logical 47; Timer1 OC1C hardware toggle, default 1/80 ≈ 98.77 kHz
-  at 16 MHz, live-controlled by `PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`;
-  effective pscale 0 stops/releases; manual `xtalSetup(p)` on other ZIF pins
-  uses the Timer2 CTC ISR fallback with OCR2A clamped for ≥32-cycle period),
+  D13/PB7 (logical 47; Timer1 OC1C hardware toggle; AVR068/STK500_2
+  fsys=7.3728 MHz formula converted to the closest 16 MHz Timer1 divider,
+  default 1/80 = 45,511 Hz target / 45,455 Hz actual, live-controlled by
+  `PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`; effective pscale 0 stops/releases;
+  manual `xtalSetup(p)` on other ZIF pins uses the Timer2 CTC ISR fallback
+  with OCR2A clamped to 8 bits and for ≥32-cycle period),
   OLED/keys/status LEDs.
 - XPROG/TPI, PDI/XMEGA and UPDI via the logical ZIF40 XPROG adapter described
   in [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md)
@@ -299,9 +309,10 @@ Shield keeps its own 1/2/3/4/40 macros unchanged. The debugWIRE pin macro
 (`IDC06_PIN_RESET`) on shield; `frontendInit()`/`frontendDisconnect()`/
 `releaseExtendedPins()` keep D2/PE4 released input low. The bare clock output
 is logical 47 (D13/PB7, `BARE_LP_CLOCKOUT`, `hasClockOut=true`): the
-AVR068/STK500 oscillator (`PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`) drives D13/PB7
-with the Timer1 OC1C hardware toggle (same pin as the shield; no Timer2
-fallback or Timer2 symbols on bare). Wire D13 to the target XTAL1/CLKI with a
+AVR068/STK500 oscillator (`PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`, STK500_2
+fsys=7.3728 MHz reference converted to the closest 16 MHz Timer1 divider)
+drives D13/PB7 with the Timer1 OC1C hardware toggle (same pin as the shield;
+no Timer2 fallback or Timer2 symbols on bare). Wire D13 to the target XTAL1/CLKI with a
 3.3 V level-safe adapter for 3.3 V parts; it is distinct from the HVPP fixture
 XTAL1 on D38/PD7 (T0 external clock input). `frontendInit()`/
 `frontendDisconnect()` preserve an active clock output on PB7 and leave
@@ -350,8 +361,9 @@ on bare before setup and programs `latchCycles` from the ENTER body; a value
 `>= 16` selects the ATtiny15L 16-pulse SCI clock mode (SCI is PB3 = physical
 pin 2 on DIP8, 16 SCI pulses per internal clock bit). HVPP ENTER uses the
 target-independent fixed-signal fixture profile (`ATMEGAPROG_BARE_HVPP_PROFILE`
-= 10) via a local selector and does **not** overwrite `currentMCUpackage`, so
-switching HVSP→HVPP in one session works without assuming a target. Target
+= 10) and sets `currentMCUpackage = 10`, so virtual routing/socket card IDs
+report the fixed fixture (`RC 0x05` / `SC 0xF1`) and switching HVSP→HVPP in one
+session never leaves a stale HVSP profile 12/13. Target
 VCC is from an external target VDD supply (the `drivesVcc=false` path skips
 VCC toggling); target RESET must be jumpered to the existing `HVPP_Reset`
 reset-driver output. Only one reset-driver target at a time.
@@ -442,9 +454,9 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   and the wiring notes in
   [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
   / [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
-- **Test counts:** 352 C++ tests bare / 346 shield / 3 bare VCC switch, 31
-  Python tests, 38 tools tests; firmware sizes shield 108,538 B flash / 2,429 B
-  RAM, bare 88,940 B flash / 1,166 B RAM.
+- **Test counts:** 357 C++ tests bare / 351 shield / 3 bare VCC switch, 31
+  Python tests, 50 tools tests; firmware sizes shield 109,210 B flash / 2,445 B
+  RAM, bare 89,624 B flash / 1,180 B RAM.
 - **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/JTAG/debugWIRE over the
   serial STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to
   `PGMTYPE_STK500`; `stk500v2_use_xprog()` only enables XPROG for

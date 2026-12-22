@@ -183,7 +183,7 @@ bool clockOutActive();
 uint8_t clockOutPort();
 uint8_t clockOutMask();
 uint8_t clockOutPscale();
-uint8_t clockOutCmatch();
+uint16_t clockOutCmatch();
 int clockOutStartCount();
 int clockOutStopCount();
 

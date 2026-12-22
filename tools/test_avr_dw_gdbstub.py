@@ -13,6 +13,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -94,6 +95,9 @@ class _PseudoFirmware:
             length = int.from_bytes(body[8:10], "big")
             self.dev.write_mem(mem_type, wm, addr, body[10:10 + length])
             status, data = 0, b""
+        elif sub == g.XPRG_CMD_GET_DEVICE and self.active:
+            name = b"ATmega328P".ljust(20, b"\x00")
+            status, data = 0, bytes((3, 0, 7)) + name
         elif sub == g.XPRG_CMD_DW_GET_STATUS and self.active:
             status, data = 0, _rec((0, 0, self.dev.pc))
         elif sub == g.XPRG_CMD_DW_HALT and self.active:
@@ -136,12 +140,31 @@ class XprogDwSessionTests(unittest.TestCase):
         fw = _PseudoFirmware()
         transport = s.MemoryTransport(on_send=fw.handle)
         sess = g.XprogDwSession(transport, timeout_ms=20)
+        # Default configure()/enter() sends no per-device overrides.
+        sess.configure()
+        self.assertEqual(fw.params, {})
+        sess.enter()
+        self.assertEqual([b for c, b in fw.commands
+                          if c == s.CMD_XPROG and len(b) > 1 and
+                          b[1] == g.XPRG_CMD_SET_PARAM], [])
+        # Explicit overrides are sent selectively (only provided fields).
         sess.configure(flash_page=128, rampz=0x3B)
         self.assertEqual(fw.params[g.XPRG_PARAM_FLPAGESIZE], _u16be(128))
-        self.assertEqual(fw.params[g.XPRG_PARAM_DW_DWDR_ADDR], b"\x31")
         self.assertEqual(fw.params[g.XPRG_PARAM_DW_RAMPZ_ADDR], b"\x3b")
+        self.assertNotIn(g.XPRG_PARAM_DW_DWDR_ADDR, fw.params)
+        self.assertNotIn(g.XPRG_PARAM_DW_EEPROM_PAGE_SIZE, fw.params)
+        self.assertEqual(sess.get_status()[0], g.XPRG_DW_STATE_STOPPED)
+        # Explicit full override set still works.
+        fw.params.clear()
+        sess.configure(flash_page=128, dwdr=0x31, spmcsr=0x37,
+                       eep_regs=b"\x22\x21\x1f\x20", spm_pc=0x3F00,
+                       rampz=0x3B, spm_delay_ms=5, eep_delay_ms=5,
+                       eep_page_size=1, eep_mode=0, eep_timeout_ms=20)
+        self.assertEqual(fw.params[g.XPRG_PARAM_DW_DWDR_ADDR], b"\x31")
         self.assertEqual(fw.params[g.XPRG_PARAM_DW_EEPROM_PAGE_SIZE],
                          _u16be(1))
+        self.assertEqual(fw.params[g.XPRG_PARAM_DW_EEPROM_REGS],
+                         b"\x22\x21\x1f\x20")
         sess.enter()
         self.assertTrue(fw.active)
         self.assertEqual(sess.get_status(),
@@ -156,6 +179,7 @@ class XprogDwSessionTests(unittest.TestCase):
         state, cause, pc = sess.continue_(0, 100)
         self.assertEqual(state, g.XPRG_DW_STATE_STOPPED)
         self.assertEqual(pc, 2)
+        self.assertEqual(sess.get_device(), (3, 7, "ATmega328P"))
         # Register/SRAM/flash access and write.
         sess.write_mem(g.XPRG_MEM_TYPE_DEBUGWIRE_REGS, 0, 4, b"\x11\x22")
         self.assertEqual(
@@ -280,6 +304,84 @@ class DwGdbStubTests(unittest.TestCase):
         self.assertEqual(dev.flash[2:4], bytearray(b"\x98\x95"))
         self.assertNotEqual(dev.pc, 1)
 
+    def test_eeprom_memory_space_and_rejections(self) -> None:
+        dev, stub = self.make_stub()
+        self.assertEqual(stub.handle_command("M810010,4:11223344"), "OK")
+        self.assertEqual(dev.eeprom[0x10:0x14],
+                         bytearray(b"\x11\x22\x33\x44"))
+        self.assertEqual(stub.handle_command("m810010,4"), "11223344")
+        # 0x80xxxx remains SRAM/data, not EEPROM.
+        self.assertEqual(stub.handle_command("M800100,2:cafe"), "OK")
+        self.assertEqual(dev.sram[0x100:0x102], bytearray(b"\xca\xfe"))
+        self.assertEqual(stub.handle_command("m800100,2"), "cafe")
+        # 0x82xxxx reserved space, window overflow, negative/huge addresses.
+        self.assertEqual(stub.handle_command("M820000,1:aa"), "E01")
+        self.assertEqual(stub.handle_command("m820000,1"), "E01")
+        self.assertEqual(stub.handle_command("m810000,10001"), "E01")
+        self.assertEqual(stub.handle_command("M80ffff,2:aabb"), "E01")
+        self.assertEqual(stub.handle_command("m-1,1"), "E01")
+        self.assertEqual(stub.handle_command("M-1,1:aa"), "E01")
+        self.assertEqual(stub.handle_command("m100000000,1"), "E01")
+
+    def test_malformed_rsp_inputs_return_errors(self) -> None:
+        dev, stub = self.make_stub()
+        for cmd in ("Gzz", "G00", "M800100,2:0", "M800100,2:zz",
+                    "M800100", "m800100", "mzz,1", "m800100,zz",
+                    "Z1,-2", "z0,-2", "Z0,-1", "Z1,zz", "Z0"):
+            self.assertEqual(stub.handle_command(cmd), "E01", cmd)
+        # Valid operations still work after malformed packets.
+        self.assertEqual(stub.handle_command("?"), "S05")
+
+    def test_checksum_framing_and_nack(self) -> None:
+        framer = g.RspFramer()
+        good = b"qSupported"
+        chk = sum(good) & 0xFF
+        wire = b"$" + good + f"#{chk:02x}".encode() + b"$bad#00"
+        events = framer.feed(wire)
+        self.assertEqual(events[0], ("packet", good))
+        self.assertEqual(events[1], ("nack", b""))
+        # Bad malformed checksum digits.
+        events = framer.feed(b"$qSupported#zz")
+        self.assertEqual(events, [("nack", b"")])
+        # Oversized body is dropped and NAKed, then parser resyncs.
+        big = b"$" + b"A" * (g.RSP_MAX_PACKET + 10) + b"#00"
+        events = framer.feed(big)
+        self.assertEqual(events, [("nack", b"")])
+        events = framer.feed(b"$!#21")
+        self.assertEqual(events, [("packet", b"!")])
+        # Ctrl-C interrupt and split packet across feeds.
+        framer2 = g.RspFramer()
+        events = framer2.feed(b"$qSup")
+        self.assertEqual(events, [])
+        port = sum(b"qSupported") & 0xFF
+        events = framer2.feed(b"ported#" + f"{port:02x}".encode())
+        self.assertEqual(events, [("packet", b"qSupported")])
+        self.assertEqual(framer2.feed(b"\x03"), [("interrupt", b"")])
+
+    def test_sreg_preserved_across_breakpoint_flash_writes(self) -> None:
+        dev, stub = self.make_stub()
+        for w in range(4):
+            dev.set_word(w, 0x0000)
+        # Model proof: raw flash write via firmware ADIW changes SREG.
+        dev.sram[0x5F] = 0xAB
+        dev.write_mem(g.XPRG_MEM_TYPE_APPL, 0, 0x20, b"\x00\x00")
+        self.assertNotEqual(dev.sram[0x5F], 0xAB)
+        # Stub saves/restores SREG around breakpoint insert/remove flash RMW.
+        dev.sram[0x5F] = 0xAB
+        dev.regs[30] = 0x34
+        dev.regs[31] = 0x12
+        dev.pc = 7
+        self.assertEqual(stub.handle_command("Z0,4,2"), "OK")
+        self.assertEqual(dev.sram[0x5F], 0xAB)
+        self.assertEqual(dev.regs[30], 0x34)
+        self.assertEqual(dev.regs[31], 0x12)
+        self.assertEqual(dev.pc, 7)
+        self.assertEqual(stub.handle_command("z0,4,2"), "OK")
+        self.assertEqual(dev.sram[0x5F], 0xAB)
+        self.assertEqual(dev.regs[30], 0x34)
+        self.assertEqual(dev.regs[31], 0x12)
+        self.assertEqual(dev.pc, 7)
+
     def test_reset_detach_and_packet_framing(self) -> None:
         dev, stub = self.make_stub()
         dev.pc = 0x1234
@@ -324,6 +426,40 @@ class CliTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertIn("debugWIRE GDB", proc.stdout)
+
+    def _run_main_with_fake_fw(self, extra_args):
+        fw = _PseudoFirmware()
+        transport = s.MemoryTransport(on_send=fw.handle)
+        with mock.patch.object(g.s, "SerialTransport",
+                               return_value=transport), \
+                mock.patch.object(g, "serve_gdb_tcp", lambda *a, **k: None):
+            rc = g.main(["--port", "COM_TEST", "--allow-debug"] + extra_args)
+        self.assertEqual(rc, 0)
+        return fw
+
+    def test_main_default_sends_no_overrides_before_enter(self) -> None:
+        fw = self._run_main_with_fake_fw([])
+        self.assertEqual(fw.params, {})
+        enter_idx = next(i for i, (c, b) in enumerate(fw.commands)
+                         if c == s.CMD_XPROG and len(b) > 1 and
+                         b[1] == g.XPRG_CMD_ENTER_PROGMODE)
+        for i, (c, b) in enumerate(fw.commands[:enter_idx]):
+            if c == s.CMD_XPROG and len(b) > 1:
+                self.assertNotEqual(b[1], g.XPRG_CMD_SET_PARAM)
+
+    def test_main_explicit_overrides_sent_before_enter(self) -> None:
+        fw = self._run_main_with_fake_fw(
+            ["--flash-page", "64", "--dwdr", "0x31", "--spm-pc", "0x3F00"])
+        self.assertEqual(fw.params[g.XPRG_PARAM_FLPAGESIZE], _u16be(64))
+        self.assertEqual(fw.params[g.XPRG_PARAM_DW_DWDR_ADDR], b"\x31")
+        self.assertEqual(fw.params[g.XPRG_PARAM_DW_SPM_PC], _u16be(0x3F00))
+        enter_idx = next(i for i, (c, b) in enumerate(fw.commands)
+                         if c == s.CMD_XPROG and len(b) > 1 and
+                         b[1] == g.XPRG_CMD_ENTER_PROGMODE)
+        set_idx = next(i for i, (c, b) in enumerate(fw.commands)
+                       if c == s.CMD_XPROG and len(b) > 1 and
+                       b[1] == g.XPRG_CMD_SET_PARAM)
+        self.assertLess(set_idx, enter_idx)
 
 
 if __name__ == "__main__":

@@ -101,7 +101,7 @@ uint8_t frontendReadVTarget(uint8_t configuredX10);
   frontends; arbitrary shield ZIF pins requested through xtalSetup() use the
   Timer2 CTC ISR fallback.
 */
-void frontendClockOutSet(uint8_t pscale, uint8_t cmatch);
+void frontendClockOutSet(uint8_t pscale, uint16_t cmatch);
 
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
 #include "frontend_shield.h"

@@ -16,7 +16,7 @@
 volatile uint8_t xtalPin = 0;
 // Last configured AVR068 oscillator pscale/cmatch (effective pscale & 7).
 static uint8_t xtalPscale = 1;
-static uint8_t xtalCmatch = 80;
+static uint16_t xtalCmatch = 80;
 
 const FrontendCaps g_frontendCaps = {
   true,   // hasIsp
@@ -99,7 +99,7 @@ void xtalSetup(uint8_t p) {
   halClockOutStart(shieldPort(p), (uint8_t)(1 << (p & 7)), eff, xtalCmatch);
 }
 
-void frontendClockOutSet(uint8_t pscale, uint8_t cmatch) {
+void frontendClockOutSet(uint8_t pscale, uint16_t cmatch) {
   const uint8_t eff = (uint8_t)(pscale & 0x07);
   xtalPscale = eff;
   xtalCmatch = cmatch;

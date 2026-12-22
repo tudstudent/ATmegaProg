@@ -180,6 +180,43 @@ void jtagDrScan(Session& s, uint32_t in, uint8_t bits, uint32_t* out) {
   if (out) *out = result;
 }
 
+bool jtagChainTargetIsFirst(const Session& s) {
+  const TapCfg cfg = tapCfg(s);
+  return cfg.chainPos == (uint8_t)(cfg.chainLen - 1);
+}
+
+void jtagDrStreamFirst(Session& s, const uint8_t* in, uint32_t totalBits,
+                       uint8_t* out, uint32_t outSkipBits) {
+  if (totalBits == 0) return;
+  if (out && totalBits > outSkipBits) {
+    const uint32_t outBytes = (totalBits - outSkipBits + 7u) >> 3;
+    for (uint32_t b = 0; b < outBytes; b++) out[b] = 0;
+  }
+  const TapCfg cfg = tapCfg(s);
+  const uint32_t scanBits = totalBits + (uint32_t)(cfg.chainLen - 1);
+  const uint32_t outOffset = (uint32_t)cfg.chainPos;
+  jtagDrBegin(cfg.halfUs);
+  for (uint32_t i = 0; i < scanBits; i++) {
+    // First device in chain (closest to TDI): host TDI reaches it directly
+    // from the first Shift-DR clock, so target input stream starts at 0.
+    bool tdi = false;
+    if (in && i < totalBits) {
+      tdi = ((in[i >> 3] >> (i & 7u)) & 1u) != 0;
+    }
+    bool tdo = false;
+    const bool last = (i == (scanBits - 1));
+    jtagClock(cfg.halfUs, last, tdi, tdo);
+    if (out && i >= outOffset) {
+      const uint32_t targetBit = i - outOffset;
+      if (targetBit < totalBits && targetBit >= outSkipBits) {
+        const uint32_t ob = targetBit - outSkipBits;
+        if (tdo) out[ob >> 3] |= (uint8_t)(1u << (ob & 7u));
+      }
+    }
+  }
+  jtagDrEnd(cfg.halfUs);
+}
+
 void jtagDrStream(Session& s, const uint8_t* in, uint32_t totalBits,
                   uint8_t* out, uint32_t outSkipBits) {
   if (totalBits == 0) return;

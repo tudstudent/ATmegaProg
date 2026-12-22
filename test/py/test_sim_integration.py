@@ -130,11 +130,21 @@ class GeneralCommandSimTests(unittest.TestCase):
             self.assertEqual(client.get_parameter(s.PARAM_SCK_DURATION), 7)
             frame = client.transact(s.CMD_GET_PARAMETER, bytes([s.PARAM2_SCK_DURATION]))
             self.assertEqual(frame.payload, b"\x00\x07")
-            self.assertTrue(client.set_parameter(s.PARAM2_SCK_DURATION, 0x1234).is_ok())
-            self.assertEqual(client.get_parameter(s.PARAM_SCK_DURATION), 0x34)
+            self.assertTrue(client.set_parameter(s.PARAM2_SCK_DURATION, 0x0ABC).is_ok())
+            self.assertEqual(client.get_parameter(s.PARAM_SCK_DURATION), 0xBC)
             frame = client.transact(s.CMD_GET_PARAMETER, bytes([s.PARAM2_SCK_DURATION]))
-            self.assertEqual(frame.payload, b"\x12\x34")
+            self.assertEqual(frame.payload, b"\x0a\xbc")
             self.assertEqual(len(frame.body), 4)
+            # AVR079 STK600 max duration is 4095 (>=4096 rejected).
+            client.transact(s.CMD_SET_PARAMETER,
+                            bytes([s.PARAM2_SCK_DURATION, 0x10, 0x00]),
+                            expect_status=s.STATUS_CMD_FAILED)
+            self.assertEqual(client.get_parameter(s.PARAM_SCK_DURATION), 0xBC)
+            # AVR068 1-byte max is 254 (255 rejected).
+            client.transact(s.CMD_SET_PARAMETER,
+                            bytes([s.PARAM_SCK_DURATION, 0xFF]),
+                            expect_status=s.STATUS_CMD_FAILED)
+            self.assertEqual(client.get_parameter(s.PARAM_SCK_DURATION), 0xBC)
             self.assertTrue(client.set_parameter(s.PARAM_SCK_DURATION, 3).is_ok())
             frame = client.transact(s.CMD_GET_PARAMETER, bytes([s.PARAM2_SCK_DURATION]))
             self.assertEqual(frame.payload, b"\x00\x03")
