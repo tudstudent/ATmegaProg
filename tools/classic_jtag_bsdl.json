@@ -1,0 +1,159 @@
+{
+  "description": "Classic AVR JTAG boundary-scan (BSR/IR/opcode) and programming-page-mode metadata from primary sources. Opcodes are the standard 4-bit AVR public instruction set: EXTEST=0x0, IDCODE=0x1, SAMPLE/PRELOAD=0x2, BYPASS=0xF, AVR_RESET=0xC; USERCODE is not defined by these AVR BSDL/datasheet sources and is left host-supplied. PRIVATE0..3 = 0x8..0xB are the classic JTAG OCD instructions.",
+  "opcodes": [0, 1, 2, 15, 0, 12],
+  "opcode_valid": 47,
+  "groups": [
+    {
+      "part_numbers": ["9581", "9681", "9781"],
+      "names": ["AT90CAN32", "AT90CAN64", "AT90CAN128"],
+      "bsr_bits": 201,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "AT90CAN32/64/128.BSD (Atmel AVR BSDL collection, 2009-10-12; BOUNDARY_LENGTH=201, 4-bit IR, IDCODE 0x9581/0x9681/0x9781); AT90CAN32/64/128 datasheet doc7682 section 25.9.5/25.9.11 (8-bit Flash Data Byte Register)."
+    },
+    {
+      "part_numbers": ["9403", "9502"],
+      "names": ["ATmega16", "ATmega16A", "ATmega32", "ATmega32A"],
+      "bsr_bits": 141,
+      "ir_bits": 4,
+      "page_mode": 1,
+      "source": "ATMEGA16.BSD (BOUNDARY_LENGTH=141, IDCODE 0x9403) and atmega32.bsd (BOUNDARY_LENGTH=141, IDCODE 0x9502); ATmega16/ATmega32 datasheets JTAG section (virtual Flash Page Load Register); avrdude src/avrftdi.c lines 1331-1341 excludes m16/m16a/m32/m32a from the 8-bit FDBR path."
+    },
+    {
+      "part_numbers": ["9602", "9702"],
+      "names": ["ATmega64", "ATmega64A", "ATmega128", "ATmega128A", "ATmegaS128"],
+      "bsr_bits": 205,
+      "ir_bits": 4,
+      "page_mode": 1,
+      "source": "atmega64.bsd and ATMEGA128.BSD (BOUNDARY_LENGTH=205, IDCODE 0x9602/0x9702); ATmega128 datasheet doc2467 Table 106 bits 0..204 and section PROG_PAGELOAD Table 130 (2048-bit Virtual Flash Page Load Register); avrdude src/avrftdi.c lines 1331-1341 excludes m64/m64a/m128/m128a."
+    },
+    {
+      "part_numbers": ["9404"],
+      "names": ["ATmega162"],
+      "bsr_bits": 106,
+      "ir_bits": 4,
+      "page_mode": 1,
+      "source": "ATMEGA162.BSD (BOUNDARY_LENGTH=106, IDCODE 0x9404); ATmega162 datasheet Atmel-2513 PROG_PAGELOAD section (1024-bit Virtual Flash Page Load Register); avrdude src/avrftdi.c lines 1331-1341 excludes m162."
+    },
+    {
+      "part_numbers": ["940a", "940f", "9508", "9511", "9515", "9609", "960a", "9705", "9706"],
+      "names": ["ATmega164P", "ATmega164PA", "ATmega164A", "ATmega324P", "ATmega324PA", "ATmega324A", "ATmega644", "ATmega644A", "ATmega644P", "ATmega644PA", "ATmega1284", "ATmega1284P"],
+      "bsr_bits": 57,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "ATMEGA164P.BSD/ATMEGA324P.BSD/ATMEGA644P.BSD (BOUNDARY_LENGTH=57, IDCODE 0x940A/0x9508/0x960A); ATmega164A/PA-324A/PA-644A/PA-1284/P datasheet DS40002070B section 25.6 Table 25-1 bits 0..56 and PROG_PAGELOAD (8-bit Flash Data Byte Register, p.316)."
+    },
+    {
+      "part_numbers": ["9517"],
+      "names": ["ATmega324PB"],
+      "bsr_bits": 59,
+      "ir_bits": 4,
+      "page_mode": 1,
+      "source": "ATmega324PB datasheet 40001908A section 29.14 Table 29-2 bits 0..58 and section 29.11.5 PROG_PAGELOAD p.371 (2048-bit Virtual Flash Page Load Register)."
+    },
+    {
+      "part_numbers": ["9407", "9410", "9505", "950d", "9605", "960d"],
+      "names": ["ATmega165", "ATmega165P", "ATmega165PA", "ATmega165A", "ATmega325", "ATmega325A", "ATmega325P", "ATmega325PA", "ATmega645", "ATmega645A", "ATmega645P"],
+      "bsr_bits": 198,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "ATMEGA165.BSD/ATMEGA165P.BSD/ATMEGA325.BSD/ATMEGA645.BSD (BOUNDARY_LENGTH=198, IDCODE 0x9407/0x9505/0x9605); ATmega165A/PA-325A/PA-645A/P datasheet Atmel-8285F section 25.6 Table 25-5 bits 0..197 and PROG_PAGELOAD section (8-bit Flash Data Byte Register, p.281)."
+    },
+    {
+      "part_numbers": ["9506", "950e", "9606", "960e"],
+      "names": ["ATmega3250", "ATmega3250A", "ATmega3250P", "ATmega3250PA", "ATmega6450", "ATmega6450A", "ATmega6450P"],
+      "bsr_bits": 243,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "ATMEGA3250.BSD/ATMEGA6450.BSD (BOUNDARY_LENGTH=243, IDCODE 0x9506/0x9606); ATmega165A/PA-325A/PA-3250A/PA-645A/P-6450A/P datasheet Atmel-8285F section 25.6 Table 25-6 bits 0..242 and PROG_PAGELOAD section (8-bit Flash Data Byte Register)."
+    },
+    {
+      "part_numbers": ["9405", "9411"],
+      "names": ["ATmega169", "ATmega169P", "ATmega169PA", "ATmega169A"],
+      "bsr_bits": 198,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "ATMEGA169.BSD (BOUNDARY_LENGTH=198, IDCODE 0x9405); ATmega169A/PA datasheet Atmel-8284F section 26.6 Table 26-6 bits 0..197 and PROG_PAGELOAD section (8-bit Flash Data Byte Register, p.312)."
+    },
+    {
+      "part_numbers": ["9503", "950b", "9603", "960b"],
+      "names": ["ATmega329", "ATmega329A", "ATmega329P", "ATmega329PA", "ATmega649", "ATmega649A", "ATmega649P"],
+      "bsr_bits": 198,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "ATMEGA329.BSD/ATMEGA649.BSD (BOUNDARY_LENGTH=198, IDCODE 0x9503/0x9603); ATmega169A/PA-329A/PA-649A/P datasheet Atmel-8284F section 26.6 Table 26-7 bits 0..197 and PROG_PAGELOAD section (8-bit Flash Data Byte Register)."
+    },
+    {
+      "part_numbers": ["9504", "950c", "9604", "960c"],
+      "names": ["ATmega3290", "ATmega3290A", "ATmega3290P", "ATmega3290PA", "ATmega6490", "ATmega6490A", "ATmega6490P"],
+      "bsr_bits": 243,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "ATMEGA3290.BSD/ATMEGA6490.BSD (BOUNDARY_LENGTH=243, IDCODE 0x9504/0x9604); ATmega169A/PA-329A/PA-3290A/PA-649A/P-6490A/P datasheet Atmel-8284F section 26.6 Table 26-8 bits 0..242 and PROG_PAGELOAD section (8-bit Flash Data Byte Register)."
+    },
+    {
+      "part_numbers": ["9488", "9587"],
+      "names": ["ATmega16U4", "ATmega32U4"],
+      "bsr_bits": 89,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "ATmega16U4/ATmega32U4 datasheet Atmel-7766J section 26.7 Table 26-1 bits 0..88 and section 28.9.5/28.9.11 (8-bit Flash Data Byte Register); IDCODE part 0x9488/0x9587 per section 26.3.2."
+    },
+    {
+      "part_numbers": ["9682", "9782"],
+      "names": ["AT90USB646", "AT90USB647", "AT90USB1286", "AT90USB1287"],
+      "bsr_bits": 89,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "AT90USB64/128 datasheet doc7593L section 28.7 Table 28-3 bits 0..88 and section 28.9.5/28.9.11 (8-bit Flash Data Byte Register); IDCODE part 0x9682/0x9782."
+    },
+    {
+      "part_numbers": ["9608", "9703", "9801"],
+      "names": ["ATmega640", "ATmega1280", "ATmega2560"],
+      "bsr_bits": 165,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "ATMEGA640.BSD/ATMEGA1280.BSD/ATMEGA2560.BSD (BOUNDARY_LENGTH=165, IDCODE 0x9608/0x9703/0x9801); ATmega640/1280/1281/2560/2561 datasheet DS40002211A section 30.9.5/30.9.11 (8-bit Flash Data Byte Register)."
+    },
+    {
+      "part_numbers": ["9704", "9802"],
+      "names": ["ATmega1281", "ATmega2561"],
+      "bsr_bits": 101,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "ATMEGA1281.BSD/ATMEGA2561.BSD (BOUNDARY_LENGTH=101, IDCODE 0x9704/0x9802); ATmega640/1280/1281/2560/2561 datasheet DS40002211A section 30.9.5/30.9.11 (8-bit Flash Data Byte Register)."
+    },
+    {
+      "part_numbers": ["9507"],
+      "names": ["ATmega406"],
+      "bsr_bits": 0,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "ATmega406 datasheet 2548F section 26 (JTAG/OCD; no boundary-scan order table and no BSDL section/feature) and section 28.7.5/28.7.11 (8-bit Flash Data Byte Register). No boundary register length is published, so BS_ENTER requires a host BSR length or fails cleanly."
+    },
+    {
+      "part_numbers": ["a701"],
+      "names": ["ATmega128RFA1"],
+      "bsr_bits": 72,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "ATmega128RFA1 datasheet 8266F section 29.8 Table 29-1 bits 0..71 and section 31.9.5/31.9.11 (8-bit Flash Data Byte Register)."
+    },
+    {
+      "part_numbers": ["a602", "a702", "a802"],
+      "names": ["ATmega64RFR2", "ATmega128RFR2", "ATmega256RFR2"],
+      "bsr_bits": 72,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "ATmega256/128/64RFR2 datasheet 8393C section 29.8 Table 29-1 bits 0..71 and section 31.9.5/31.9.11 (8-bit Flash Data Byte Register)."
+    },
+    {
+      "part_numbers": ["a603", "a703", "a803"],
+      "names": ["ATmega644RFR2", "ATmega1284RFR2", "ATmega2564RFR2"],
+      "bsr_bits": 72,
+      "ir_bits": 4,
+      "page_mode": 2,
+      "source": "ATmega2564/1284/644RFR2 datasheet 42073B section 29.8 Table 29-1 bits 0..71 and section 31.9.5/31.9.11 (8-bit Flash Data Byte Register)."
+    }
+  ]
+}

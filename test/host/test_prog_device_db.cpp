@@ -44,12 +44,25 @@ bool findDwSig(uint8_t a, uint8_t b, uint8_t c, ProgDebugWireDevice* out) {
   return progDbGetDebugWire(idx, out);
 }
 
+bool findJtagSig(uint8_t a, uint8_t b, uint8_t c, ProgJtagDevice* out) {
+  uint16_t idx = 0;
+  if (!progDbFindJtagBySignature(a, b, c, &idx)) return false;
+  return progDbGetJtag(idx, out);
+}
+
+bool findJtagPart(uint16_t part, ProgJtagDevice* out) {
+  uint16_t idx = 0;
+  if (!progDbFindJtagByPart(part, &idx)) return false;
+  return progDbGetJtag(idx, out);
+}
+
 }  // namespace
 
 TEST_CASE(prog_db_counts_and_names) {
   CHECK_EQ((int)progDbXmegaCount(), 38);
   CHECK_EQ((int)progDbUpdiCount(), 131);
   CHECK_EQ((int)progDbDebugWireCount(), 54);
+  CHECK_EQ((int)progDbJtagCount(), 55);
   for (uint16_t i = 0; i < progDbXmegaCount(); i++) {
     ProgXmegaDevice d;
     CHECK(progDbGetXmega(i, &d));
@@ -68,12 +81,20 @@ TEST_CASE(prog_db_counts_and_names) {
     CHECK(nameOk(d.name));
     CHECK_EQ((int)d.sig[0], 0x1E);
   }
+  for (uint16_t i = 0; i < progDbJtagCount(); i++) {
+    ProgJtagDevice d;
+    CHECK(progDbGetJtag(i, &d));
+    CHECK(nameOk(d.name));
+    CHECK_EQ((int)d.sig[0], 0x1E);
+  }
   ProgXmegaDevice xd;
   ProgUpdiDevice ud;
   ProgDebugWireDevice dd;
+  ProgJtagDevice jd;
   CHECK(!progDbGetXmega(progDbXmegaCount(), &xd));
   CHECK(!progDbGetUpdi(progDbUpdiCount(), &ud));
   CHECK(!progDbGetDebugWire(progDbDebugWireCount(), &dd));
+  CHECK(!progDbGetJtag(progDbJtagCount(), &jd));
 }
 
 TEST_CASE(prog_db_xmega_integrity_and_uniqueness) {
@@ -328,6 +349,125 @@ TEST_CASE(prog_db_known_debugwire_entries) {
   CHECK((d.flags & PROG_DW_FLAG_DWDR_PROBE) != 0);
 }
 
+TEST_CASE(prog_db_jtag_integrity_and_uniqueness) {
+  const uint16_t n = progDbJtagCount();
+  CHECK_EQ((int)n, 55);
+  for (uint16_t i = 0; i < n; i++) {
+    ProgJtagDevice d;
+    CHECK(progDbGetJtag(i, &d));
+    CHECK((d.flags & (uint8_t)~0x07u) == 0);
+    CHECK((d.flags & PROG_JTAG_FLAG_OCD) != 0);
+    CHECK_EQ((int)d.jtagPart, ((int)d.sig[1] << 8) | (int)d.sig[2]);
+    CHECK(d.pageMode == 1 || d.pageMode == 2);
+    CHECK(isPow2(d.flashPage) && d.flashPage <= 256);
+    CHECK(d.flashSize >= 512 && (d.flashSize % d.flashPage) == 0);
+    CHECK(isPow2(d.eepPage) && d.eepPage <= 256);
+    CHECK(d.eepSize > 0);
+    CHECK(d.ocdrAddr >= 1 && d.ocdrAddr <= 0x3F);
+    CHECK_EQ((int)d.sregAddr, 0x3F);
+    CHECK_EQ((int)d.splAddr, 0x3D);
+    CHECK_EQ((int)d.sphAddr, 0x3E);
+    CHECK((d.spmcsrAddr == 0) != (d.spmcsrData == 0));
+    CHECK(d.spmcsrAddr <= 0x3F);
+    CHECK(d.spmcsrData == 0 || (d.spmcsrData >= 0x60 && d.spmcsrData <= 0xFF));
+    CHECK(d.rampzAddr <= 0x3F);
+    if (d.flashSize > 0x10000) CHECK(d.rampzAddr != 0);
+    CHECK(d.eearhAddr >= 1 && d.eearhAddr <= 0x3F);
+    CHECK(d.eearlAddr >= 1 && d.eearlAddr <= 0x3F);
+    CHECK(d.eecrAddr >= 1 && d.eecrAddr <= 0x3F);
+    CHECK(d.eedrAddr >= 1 && d.eedrAddr <= 0x3F);
+    if (d.flags & PROG_JTAG_FLAG_FLASH_GT_64K_WORDS) {
+      CHECK(d.flashSize > 0x20000);
+      CHECK_EQ((int)d.spmPc, 0);
+    } else {
+      CHECK(d.flashSize <= 0x20000);
+      const uint16_t exp = (uint16_t)((d.flashSize / 2) - (d.flashPage / 2));
+      CHECK_EQ((int)d.spmPc, (int)exp);
+    }
+    CHECK(d.bsIrBits >= 1 && d.bsIrBits <= 32);
+    CHECK((d.bsOpcodeValid & (uint8_t)~0x3Fu) == 0);
+    for (uint8_t c = 0; c < 6; c++) {
+      if (d.bsOpcodeValid & (1u << c)) {
+        CHECK(d.bsOpcode[c] < (1u << d.bsIrBits));
+      }
+    }
+    CHECK(d.bsBsrBits <= 1024);
+    if (d.flags & PROG_JTAG_FLAG_BSDL) {
+      CHECK(d.bsBsrBits > 0);
+    } else {
+      CHECK_EQ((int)d.bsBsrBits, 0);
+    }
+    for (uint16_t j = i + 1; j < n; j++) {
+      ProgJtagDevice e;
+      CHECK(progDbGetJtag(j, &e));
+      CHECK(!(d.sig[1] == e.sig[1] && d.sig[2] == e.sig[2]));
+      CHECK(d.jtagPart != e.jtagPart);
+    }
+  }
+}
+
+TEST_CASE(prog_db_known_jtag_entries) {
+  ProgJtagDevice d;
+  // ATmega128: virtual page mode, 205-bit BSDL chain, extended SPMCSR.
+  CHECK(findJtagSig(0x1E, 0x97, 0x02, &d));
+  CHECK_EQ(std::string(d.name), std::string("ATmega128"));
+  CHECK_EQ((int)d.jtagPart, 0x9702);
+  CHECK_EQ((int)d.flashPage, 256);
+  CHECK_EQ((int)d.pageMode, 1);
+  CHECK_EQ((int)d.eepPage, 8);
+  CHECK_EQ((int)d.ocdrAddr, 0x22);
+  CHECK_EQ((int)d.spmcsrAddr, 0);
+  CHECK_EQ((int)d.spmcsrData, 0x68);
+  CHECK_EQ((int)d.rampzAddr, 0x3B);
+  CHECK_EQ((int)d.spmPc, 0xFF80);
+  CHECK_EQ((int)d.eearhAddr, 0x1F);
+  CHECK_EQ((int)d.eearlAddr, 0x1E);
+  CHECK_EQ((int)d.eecrAddr, 0x1C);
+  CHECK_EQ((int)d.eedrAddr, 0x1D);
+  CHECK_EQ((int)d.bsBsrBits, 205);
+  CHECK_EQ((int)d.bsIrBits, 4);
+  CHECK_EQ((int)d.bsOpcodeValid, 0x2F);
+  CHECK_EQ((int)d.bsOpcode[0], 0x0);
+  CHECK_EQ((int)d.bsOpcode[1], 0x1);
+  CHECK_EQ((int)d.bsOpcode[2], 0x2);
+  CHECK_EQ((int)d.bsOpcode[3], 0xF);
+  CHECK_EQ((int)d.bsOpcode[5], 0xC);
+
+  // ATmega16U4/32U4: FDBR page mode, 89-bit chain (datasheet, no BSDL file).
+  CHECK(findJtagPart(0x9488, &d));
+  CHECK_EQ(std::string(d.name), std::string("ATmega16U4"));
+  CHECK_EQ((int)d.flashPage, 128);
+  CHECK_EQ((int)d.pageMode, 2);
+  CHECK_EQ((int)d.bsBsrBits, 89);
+  CHECK_EQ((int)d.spmcsrAddr, 0x37);
+  CHECK_EQ((int)d.spmcsrData, 0);
+  CHECK_EQ((int)d.rampzAddr, 0);
+
+  // ATmega324PB: virtual page mode, 59-bit chain.
+  CHECK(findJtagPart(0x9517, &d));
+  CHECK_EQ(std::string(d.name), std::string("ATmega324PB"));
+  CHECK_EQ((int)d.pageMode, 1);
+  CHECK_EQ((int)d.bsBsrBits, 59);
+  CHECK_EQ((int)d.eepPage, 4);
+
+  // ATmega406: JTAG programming/OCD tabulated, but no published BSDL/BSR.
+  CHECK(findJtagPart(0x9507, &d));
+  CHECK_EQ(std::string(d.name), std::string("ATmega406"));
+  CHECK_EQ((int)d.bsBsrBits, 0);
+  CHECK((d.flags & PROG_JTAG_FLAG_BSDL) == 0);
+  CHECK_EQ((int)d.pageMode, 2);
+  CHECK_EQ((int)d.flashPage, 128);
+  CHECK_EQ((int)d.spmPc, 0x4FC0);
+
+  // ATmega2560/256RFR2: >64K words; 16-bit PC cannot reach top page.
+  CHECK(findJtagPart(0x9801, &d));
+  CHECK_EQ(std::string(d.name), std::string("ATmega2560"));
+  CHECK((d.flags & PROG_JTAG_FLAG_FLASH_GT_64K_WORDS) != 0);
+  CHECK_EQ((int)d.spmPc, 0);
+  CHECK_EQ((int)d.bsBsrBits, 165);
+  CHECK_EQ((int)d.rampzAddr, 0x3B);
+}
+
 TEST_CASE(prog_db_apply_precedence_direct) {
   Session s;
   sessionInitDefaults(s);
@@ -359,4 +499,33 @@ TEST_CASE(prog_db_apply_precedence_direct) {
   CHECK_EQ(u.xprogUpdiBootBase, (uint32_t)0xBF00);
   CHECK_EQ((int)u.xprogEepPageSize, 32);
   CHECK_EQ((int)u.xprogDevKind, (int)PROG_DEV_KIND_UPDI);
+
+  Session j;
+  sessionInitDefaults(j);
+  uint16_t jidx = 0;
+  CHECK(progDbFindJtagByPart(0x9702, &jidx));
+  j.xprogParamOverrides = XPRG_OVR_JTAG_OCDR_ADDR |
+                          XPRG_OVR_JTAG_BSDL_BSR_LEN |
+                          XPRG_OVR_JTAG_PAGESIZE |
+                          XPRG_OVR_JTAG_BSDL_OPCODE(4);
+  j.jtagOcdOcdrAddr = 0x31;
+  j.jtagBsBsrBits = 64;
+  j.xprogJtagPageSize = 64;
+  j.jtagBsOpcode[4] = 0x8;
+  j.jtagBsOpcodeValid = 0x3F;
+  CHECK(progDbApplyJtag(j, jidx));
+  CHECK_EQ((int)j.jtagOcdOcdrAddr, 0x31);     // host override kept
+  CHECK_EQ((int)j.jtagBsBsrBits, 64);         // host override kept
+  CHECK_EQ((int)j.xprogJtagPageSize, 64);     // host override kept
+  CHECK_EQ((int)j.jtagBsOpcode[4], 0x8);      // host USERCODE kept
+  CHECK_EQ((int)j.jtagOcdSregAddr, 0x3F);     // table fills others
+  CHECK_EQ((int)j.jtagOcdSpmcsrAddr, 0);      // ATmega128 extended SPMCSR
+  CHECK_EQ((int)j.jtagOcdSpmcsrData, 0x68);
+  CHECK_EQ((int)j.jtagOcdEepRegs[0], 0x1F);
+  CHECK_EQ((int)j.jtagOcdSpmPc, 0xFF80);
+  CHECK_EQ((int)j.jtagBsIrBits, 4);
+  CHECK_EQ((int)j.jtagBsOpcodeValid, 0x2F | 0x10);
+  CHECK_EQ((int)j.xprogJtagPageMode, 1);
+  CHECK_EQ((int)j.xprogDevKind, (int)PROG_DEV_KIND_JTAG);
+  CHECK_EQ((int)j.xprogDevIndex, (int)jidx);
 }

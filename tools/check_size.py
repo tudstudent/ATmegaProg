@@ -7,8 +7,8 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         60,856 B flash / 2,239 B RAM (see BASELINE_HISTORY)
-    bare_atmega64a 41,726 B flash /   978 B RAM (see BASELINE_HISTORY)
+    shield         108,538 B flash / 2,429 B RAM (see BASELINE_HISTORY)
+    bare_atmega64a 88,940 B flash / 1,166 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -285,18 +285,63 @@ TOLERANCE_DEFAULT = 0.05
 #     int(1043*1.05)=1095 B RAM (bare). Bare still has no Timer2 symbols; the
 #     device tables are PROGMEM/const data referenced only through pgm_read_*
 #     and are not the legacy signatureTable symbol.
+#   feature/jtag-boundary-ocd-full merged with integration/complete @ 313d5f1:
+#     adds full IEEE 1149.1 boundary scan (jtag_bsdl.*: BS_ENTER/BS_LOAD_IR/
+#     BS_SCAN_DR/BS_SCAN_IR/BS_LEAVE, built-in ATmega128 205-bit and ATmega16
+#     141-bit BSR tables, host BSDL IR/BSR length/opcode/part parameters,
+#     1024-bit scan cap, chain BYPASS) and full classic AVR JTAG OCD debugger
+#     (jtag_ocd.*: enter/leave, status/cause, halt/continue/step/reset/run-to/
+#     wait-stop, 16-bit PC read/write, CPU/SREG/SP/SRAM/flash/EEPROM access
+#     with EEPM modes/page grouping/EEPE ready polling, four hardware
+#     comparators with PDMSB/PDSB range mask, flow/step/BREAK events, raw OCD
+#     register access, EXEC_INSTR), XPROG vendor subcommands 0x30..0x34 and
+#     0x40..0x4F, SET_PARAM 0x20..0x2C/0x30..0x33, Session state and host GDB
+#     stub tools/avr_jtag_gdbstub.py. Combined with the integration/complete
+#     STK500/STK600 work above, plus EEPROM page-size chunk grouping in the
+#     JTAG OCD EEPROM writer (classic CPU EECR byte path, same host-configured
+#     grouping model as debugWIRE). Actual combined sizes: shield 81,354 B
+#     flash (80,940 text + 414 data) / 2,428 B RAM (414 data + 2,014 bss) and
+#     bare 61,800 B flash (61,674 text + 126 data) / 1,165 B RAM (126 data +
+#     1,039 bss). Over the integration/complete combined baseline
+#     (71,104/2,342 and 51,470/1,035) this is +10,250/+86 shield and
+#     +10,330/+130 bare. Old +5% limits (74,659 B flash / 2,459 B RAM shield;
+#     54,043 B flash / 1,086 B RAM bare) were exceeded, so this explicit
+#     baseline update is required: baselines set to 81,354/2,428 (shield) and
+#     61,800/1,165 (bare); new +5% limits int(81354*1.05)=85,421 B flash /
+#     int(2428*1.05)=2,549 B RAM (shield) and int(61800*1.05)=64,890 B flash /
+#     int(1165*1.05)=1,223 B RAM (bare). Bare still has no Timer2 symbols.
+#   feature/per-device-tables merged with integration/complete @ 4d0d0f7:
+#     combines both feature sets and extends the generated PROGMEM tables to
+#     classic AVR JTAG programming/OCD/boundary scan: 55 unique signatures /
+#     81 avrdude PM_JTAG parts (tools/classic_jtag_bsdl.json cited manifest
+#     plus avrdude.conf.in/avrintel.c). The classic JTAG row populates page
+#     size/mode, EEPROM page size, OCDR/SREG/SP/SPMCSR(or extended data
+#     address)/RAMPZ/EEPROM I/O addresses, SPM PC and BSR/IR/opcodes; ENTER
+#     auto-applies by IDCODE part number for programming/BS/OCD with host
+#     SET_PARAM overrides and unknown-part fallback. Exact combined sizes:
+#     shield 108,538 B flash / 2,429 B RAM (108,136 text / 402 data / 2,027 bss),
+#     bare 88,940 B flash / 1,166 B RAM (88,826 text / 114 data / 1,052 bss).
+#     Over the integration/complete baseline (81,354/2,428 and 61,800/1,165)
+#     this is +27,184/+1 shield and +27,140/+1 bare (the per-device branch's
+#     22,364/22,384 growth plus the classic JTAG table/code growth). Explicit
+#     combined baseline update: baselines set to 108,538/2,429 (shield) and
+#     88,940/1,166 (bare); new +5% limits int(108538*1.05)=113,964 B flash /
+#     int(2429*1.05)=2,550 B RAM (shield), int(88940*1.05)=93,387 B flash /
+#     int(1166*1.05)=1,224 B RAM (bare). Bare still has no Timer2 symbols; the
+#     device tables are PROGMEM/const data referenced only through pgm_read_*
+#     and are not the legacy signatureTable symbol.
 ENVS = {
     "shield": {
-        "baseline_flash": 93468,  # feature/per-device-tables (see BASELINE_HISTORY)
-        "baseline_ram": 2350,  # feature/per-device-tables (see BASELINE_HISTORY)
+        "baseline_flash": 108538,  # feature/per-device-tables merged integration/complete (see BASELINE_HISTORY)
+        "baseline_ram": 2429,  # feature/per-device-tables merged integration/complete (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_atmega64a": {
-        "baseline_flash": 73854,  # feature/per-device-tables (see BASELINE_HISTORY)
-        "baseline_ram": 1043,  # feature/per-device-tables (see BASELINE_HISTORY)
+        "baseline_flash": 88940,  # feature/per-device-tables merged integration/complete (see BASELINE_HISTORY)
+        "baseline_ram": 1166,  # feature/per-device-tables merged integration/complete (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [

@@ -13,6 +13,12 @@ Sources (default paths point at the local avrdude checkout; override with
                             the device's DWDR I/O address for parts that do
                             not expose cpu.dwdr in avrintel.c
   src/pickit5.c             references debugWIRE signature byte order
+  tools/classic_jtag_bsdl.json
+                            classic AVR JTAG BSDL/datasheet metadata (BSR/IR
+                            lengths, public opcodes, page-mode generation)
+                            with exact source citation per group; cross-checked
+                            against avrdude.conf IDCODE part numbers and the
+                            avrintel register maps.
 NVM controller (SIB NVM version) mapping for UPDI families is derived from
 Microchip device-pack ATDF NVMCTRL register layouts (Microchip.AVR-Dx_DFP
 2.8.343, AVR-Ex_DFP 2.13.241, AVR-Lx_DFP 1.4.50, AVR-Sx_DFP 1.2.26,
@@ -20,12 +26,14 @@ ATmega_DFP 3.6.299, ATtiny_DFP 3.4.278) and the avrdude serialupdi/updi_nvm
 implementation, cross-checked with Microchip pymcuprog serialupdi mapping.
 """
 import argparse
+import json
 import os
 import re
 import sys
 from pathlib import Path
 
 DEFAULT_AVRDUDE_SRC = r"C:\Users\jschl\dev\avrdude\src"
+CLASSIC_JTAG_BSDL_PATH = Path(__file__).resolve().parent / 'classic_jtag_bsdl.json'
 
 # ---------------------------------------------------------------------------
 # avrdude.conf parser (inheritance-resolving)
@@ -181,6 +189,219 @@ def parse_dw_lut(path):
                 desc_dwdr[name] = wp_dwdr.get(variant)
             cur_cases = []
     return desc_dwdr, arrays, txt
+
+# ---------------------------------------------------------------------------
+# Classic AVR JTAG (OCD + boundary-scan) table
+# ---------------------------------------------------------------------------
+
+def parse_classic_jtag_bsdl(path=CLASSIC_JTAG_BSDL_PATH):
+    """Load the cited primary-source BSDL/page-mode manifest."""
+    doc = json.loads(Path(path).read_text(encoding='utf-8'))
+    opcodes = doc['opcodes']
+    opcode_valid = int(doc['opcode_valid'])
+    if len(opcodes) != 6:
+        raise RuntimeError('classic JTAG manifest opcodes must have 6 classes')
+    by_part = {}
+    for grp in doc['groups']:
+        for pn in grp['part_numbers']:
+            key = int(pn, 16)
+            if key in by_part:
+                raise RuntimeError('duplicate classic JTAG part number 0x%04X' % key)
+            by_part[key] = {
+                'bsr_bits': int(grp['bsr_bits']),
+                'ir_bits': int(grp['ir_bits']),
+                'page_mode': int(grp['page_mode']),
+                'opcodes': opcodes,
+                'opcode_valid': opcode_valid,
+                'source': grp['source'],
+            }
+    return by_part
+
+# avrintel register tables absent/null for a base part; borrow the identical
+# picoPower sibling listed in avrdude.conf (same signature and die).
+JCLASSIC_REG_ALIASES = {
+    'ATmega165': 'ATmega165P',
+    'ATmega169': 'ATmega169P',
+}
+
+def classic_jtag_regs(desc, dev_rgf, rgf):
+    for cand in (desc, JCLASSIC_REG_ALIASES.get(desc)):
+        if cand and cand in dev_rgf and dev_rgf[cand] in rgf:
+            return rgf[dev_rgf[cand]]
+    return {}
+
+def extract_classic_jtag(parts, dev_rgf, rgf, manifest_by_part):
+    out = []
+    for pid, p in sorted(parts.items(), key=lambda kv: kv[1].get('_order', 0)):
+        if pid.startswith('.') or 'PM_JTAG' not in modes(p):
+            continue
+        sig = sigval(p)
+        if not sig:
+            continue
+        desc = p.get('desc', '')
+        if desc.startswith('ATxmega'):
+            continue
+        jtag_part = (sig[1] << 8) | sig[2]
+        grp = manifest_by_part.get(jtag_part)
+        if grp is None:
+            raise RuntimeError('classic JTAG part missing from BSDL manifest: %s 0x%04X'
+                               % (desc, jtag_part))
+        regs = classic_jtag_regs(desc, dev_rgf, rgf)
+
+        def r(*names):
+            for n in names:
+                if n in regs:
+                    return regs[n]
+            return None
+
+        idr = ival(p.get('idr'))
+        ocd_reg = r('jtag.ocdr')
+        if idr is None and ocd_reg:
+            idr = ocd_reg[0]
+        if idr is None:
+            raise RuntimeError('missing OCDR/idr for ' + desc)
+        if ocd_reg and ocd_reg[0] != idr:
+            raise RuntimeError('OCDR mismatch for %s: idr=0x%02X avrintel=0x%02X'
+                               % (desc, idr, ocd_reg[0]))
+
+        spm_data = ival(p.get('spmcr'))
+        spm_reg = r('boot_load.spmcsr', 'cpu.spmcsr', 'boot_load.spmcr',
+                    'spm.spmcsr')
+        if spm_reg and spm_data is not None and spm_reg[0] + 0x20 != spm_data:
+            raise RuntimeError('SPMCSR mismatch for %s: conf=0x%02X avrintel=0x%02X'
+                               % (desc, spm_data, spm_reg[0] + 0x20))
+        if spm_data is None:
+            if spm_reg is None:
+                raise RuntimeError('missing SPMCSR for ' + desc)
+            spm_data = spm_reg[0] + 0x20
+        spm_io = spm_data - 0x20
+        if 1 <= spm_io <= 0x3F:
+            spmcsr, spmcsr_data = spm_io, 0
+        elif 0x40 <= spm_io <= 0x5F:
+            # Extended I/O register (e.g. ATmega64/128 SPMCSR at data 0x68):
+            # not addressable by OUT/IN, table carries the data-space address.
+            spmcsr, spmcsr_data = 0, spm_data
+        else:
+            raise RuntimeError('invalid SPMCSR data address for %s: 0x%02X'
+                               % (desc, spm_data))
+
+        eecr_data = ival(p.get('eecr'))
+        eecr_reg = r('eeprom.eecr')
+        if eecr_reg and eecr_data is not None and eecr_reg[0] + 0x20 != eecr_data:
+            raise RuntimeError('EECR mismatch for %s: conf=0x%02X avrintel=0x%02X'
+                               % (desc, eecr_data, eecr_reg[0] + 0x20))
+        if eecr_data is None:
+            if eecr_reg is None:
+                raise RuntimeError('missing EECR for ' + desc)
+            eecr_data = eecr_reg[0] + 0x20
+        eecr = eecr_data - 0x20
+        if not (1 <= eecr <= 0x3F):
+            raise RuntimeError('invalid EECR I/O address for ' + desc)
+        eear = r('eeprom.eear')
+        eearl_reg = r('eeprom.eearl')
+        eearh_reg = r('eeprom.eearh')
+        if eear:
+            eearl = eear[0]
+            eearh = eear[0] + 1 if eear[1] >= 2 else 0
+        else:
+            if not (eearl_reg and eearh_reg):
+                raise RuntimeError('missing EEAR for ' + desc)
+            eearl, eearh = eearl_reg[0], eearh_reg[0]
+        eedr_reg = r('eeprom.eedr')
+        if not eedr_reg:
+            raise RuntimeError('missing EEDR for ' + desc)
+        eedr = eedr_reg[0]
+        for name, val in [('ocdr', idr), ('eearh', eearh), ('eearl', eearl),
+                          ('eecr', eecr), ('eedr', eedr)]:
+            if not (1 <= val <= 0x3F):
+                raise RuntimeError('bad %s for %s: 0x%02X' % (name, desc, val))
+
+        sreg_reg = r('cpu.sreg')
+        sreg = sreg_reg[0] if sreg_reg else 0x3F
+        sp = r('cpu.sp')
+        spl = sp[0] if sp else 0x3D
+        sph = (sp[0] + 1) if (sp and sp[1] >= 2) else 0
+        if not (1 <= sreg <= 0x3F and 1 <= spl <= 0x3F and sph <= 0x3F):
+            raise RuntimeError('bad SREG/SP for ' + desc)
+
+        fl_b, fl_s, fl_p = geom(p, 'flash')
+        ee_b, ee_s, ee_p = geom(p, 'eeprom')
+        if not fl_s or not fl_p:
+            raise RuntimeError('missing flash geometry for ' + desc)
+        if ee_s and not ee_p:
+            ee_p = 1
+        if not ee_p:
+            raise RuntimeError('missing EEPROM geometry for ' + desc)
+
+        rampz = 0
+        if fl_s > 0x10000:
+            rz_reg = r('cpu.rampz')
+            rz_conf = ival(p.get('rampz'))
+            if rz_reg:
+                rampz = rz_reg[0]
+            elif rz_conf is not None:
+                rampz = rz_conf
+            else:
+                raise RuntimeError('missing RAMPZ for >64KiB part ' + desc)
+            if rz_conf is not None and rz_conf != rampz:
+                raise RuntimeError('RAMPZ mismatch for ' + desc)
+            if not (1 <= rampz <= 0x3F):
+                raise RuntimeError('bad RAMPZ for ' + desc)
+
+        flags = 0x02  # OCD register/debug data present (all PM_JTAG parts)
+        if grp['bsr_bits'] > 0:
+            flags |= 0x01
+        if fl_s > 0x20000:
+            flags |= 0x04
+        spm_pc = 0
+        if fl_s <= 0x20000:
+            spm_pc = ((fl_s // 2) - (fl_p // 2)) & 0xFFFF
+        elif grp['bsr_bits'] > 0:
+            pass
+        opcodes = grp['opcodes']
+        op_valid = grp['opcode_valid']
+        ir_bits = grp['ir_bits']
+        if not (1 <= ir_bits <= 32):
+            raise RuntimeError('bad IR length for %s' % desc)
+        for cls, op in enumerate(opcodes):
+            if op_valid & (1 << cls):
+                if op < 0 or (ir_bits < 32 and op >= (1 << ir_bits)):
+                    raise RuntimeError('opcode %d out of IR range for %s'
+                                       % (cls, desc))
+        if grp['page_mode'] not in (1, 2):
+            raise RuntimeError('bad page mode for ' + desc)
+
+        entry = {
+            'name': desc,
+            'aliases': [desc],
+            'sig': sig,
+            'jtag_part': jtag_part,
+            'flags': flags,
+            'page_mode': grp['page_mode'],
+            'flash_page': fl_p,
+            'flash_size': fl_s,
+            'eep_page': ee_p,
+            'eep_size': ee_s,
+            'ocdr': idr,
+            'sreg': sreg,
+            'spl': spl,
+            'sph': sph,
+            'spmcsr': spmcsr,
+            'spmcsr_data': spmcsr_data,
+            'rampz': rampz,
+            'eearh': eearh,
+            'eearl': eearl,
+            'eecr': eecr,
+            'eedr': eedr,
+            'spm_pc': spm_pc,
+            'eep_mode': 0,
+            'bs_ir_bits': ir_bits,
+            'bs_bsr_bits': grp['bsr_bits'],
+            'bs_op_valid': op_valid,
+            'bs_opcode': list(opcodes),
+        }
+        out.append(entry)
+    return out
 
 # ---------------------------------------------------------------------------
 # UPDI family -> SIB NVM version mapping
@@ -560,11 +781,15 @@ def build(avrdude_src):
 
     xmega_unique, xmega_notes = merge_entries(extract_xmega(parts), 'XMEGA', None)
     upd_unique, upd_notes = merge_entries(extract_updi(parts), 'UPDI', None)
+    jtag_manifest = parse_classic_jtag_bsdl()
+    jtag_unique, jtag_notes = merge_entries(
+        extract_classic_jtag(parts, dev_rgf, rgf, jtag_manifest), 'JTAG', None)
     return {
         'xmega': xmega_unique,
         'updi': upd_unique,
         'debugwire': dw_unique,
-        'notes': xmega_notes + upd_notes + dw_notes,
+        'jtag': jtag_unique,
+        'notes': xmega_notes + upd_notes + dw_notes + jtag_notes,
     }
 
 def cstr(s):
@@ -587,6 +812,7 @@ def emit_cpp(data):
     L.append('')
     L.append('  AUTO-GENERATED by tools/gen_device_tables.py from avrdude sources:')
     L.append('    src/avrdude.conf.in, src/avrintel.c, src/pickit5_lut_dw.c')
+    L.append('    tools/classic_jtag_bsdl.json (primary BSDL/datasheet metadata)')
     L.append('  Do not edit by hand; regenerate with:')
     L.append('    python tools/gen_device_tables.py --write')
     L.append('  The table entries are in PROGMEM; see prog_device_db.h for the')
@@ -679,9 +905,38 @@ def emit_cpp(data):
     L.append('const uint16_t kDebugWireDeviceCount =')
     L.append('    (uint16_t)(sizeof(kDebugWireDevices) / sizeof(kDebugWireDevices[0]));')
     L.append('')
+    L.append('const ProgJtagDevice kClassicJtagDevices[] PROGMEM = {')
+    for e in data['jtag']:
+        if len(e['name']) > 19:
+            raise RuntimeError('name too long: ' + e['name'])
+        L.append('  {')
+        L.append('    %s, {%s, %s, %s}, %s, %s,' % (
+            cstr(e['name']), u8(e['sig'][0]), u8(e['sig'][1]), u8(e['sig'][2]),
+            u8(e['flags']), u16(e['jtag_part'])))
+        L.append('    %s, %s, %s, %s, %s,' % (
+            u8(e['page_mode']), u16(e['flash_page']), u32(e['flash_size']),
+            u16(e['eep_page']), u16(e['eep_size'])))
+        L.append('    %s, %s, %s, %s, %s, %s, %s,' % (
+            u8(e['ocdr']), u8(e['sreg']), u8(e['spl']), u8(e['sph']),
+            u8(e['spmcsr']), u8(e['spmcsr_data']), u8(e['rampz'])))
+        L.append('    %s, %s, %s, %s,' % (
+            u8(e['eearh']), u8(e['eearl']), u8(e['eecr']), u8(e['eedr'])))
+        L.append('    %s, %s,' % (u16(e['spm_pc']), u8(e.get('eep_mode', 0))))
+        L.append('    %s, %s, {%s, %s, %s, %s, %s, %s}, %s' % (
+            u8(e['bs_ir_bits']), u8(e['bs_op_valid']),
+            u8(e['bs_opcode'][0]), u8(e['bs_opcode'][1]),
+            u8(e['bs_opcode'][2]), u8(e['bs_opcode'][3]),
+            u8(e['bs_opcode'][4]), u8(e['bs_opcode'][5]),
+            u16(e['bs_bsr_bits'])))
+        L.append('  },  // %s' % ', '.join(e.get('aliases', [e['name']])))
+    L.append('};')
+    L.append('const uint16_t kClassicJtagDeviceCount =')
+    L.append('    (uint16_t)(sizeof(kClassicJtagDevices) / sizeof(kClassicJtagDevices[0]));')
+    L.append('')
     L.append('uint16_t progDbXmegaCount(void) { return kXmegaDeviceCount; }')
     L.append('uint16_t progDbUpdiCount(void) { return kUpdiDeviceCount; }')
     L.append('uint16_t progDbDebugWireCount(void) { return kDebugWireDeviceCount; }')
+    L.append('uint16_t progDbJtagCount(void) { return kClassicJtagDeviceCount; }')
     L.append('')
     L.append('bool progDbGetXmega(uint16_t idx, ProgXmegaDevice* out) {')
     L.append('  if (out == 0 || idx >= kXmegaDeviceCount) return false;')
@@ -696,6 +951,11 @@ def emit_cpp(data):
     L.append('bool progDbGetDebugWire(uint16_t idx, ProgDebugWireDevice* out) {')
     L.append('  if (out == 0 || idx >= kDebugWireDeviceCount) return false;')
     L.append('  memcpy_P(out, &kDebugWireDevices[idx], sizeof(*out));')
+    L.append('  return true;')
+    L.append('}')
+    L.append('bool progDbGetJtag(uint16_t idx, ProgJtagDevice* out) {')
+    L.append('  if (out == 0 || idx >= kClassicJtagDeviceCount) return false;')
+    L.append('  memcpy_P(out, &kClassicJtagDevices[idx], sizeof(*out));')
     L.append('  return true;')
     L.append('}')
     L.append('')
@@ -752,6 +1012,29 @@ def emit_cpp(data):
     L.append('  }')
     L.append('  return false;')
     L.append('}')
+    L.append('bool progDbFindJtagBySignature(uint8_t s0, uint8_t s1, uint8_t s2,')
+    L.append('                                uint16_t* idx) {')
+    L.append('  if (!idx) return false;')
+    L.append('  for (uint16_t i = 0; i < kClassicJtagDeviceCount; i++) {')
+    L.append('    if (pgm_read_byte(&kClassicJtagDevices[i].sig[0]) == s0 &&')
+    L.append('        pgm_read_byte(&kClassicJtagDevices[i].sig[1]) == s1 &&')
+    L.append('        pgm_read_byte(&kClassicJtagDevices[i].sig[2]) == s2) {')
+    L.append('      *idx = i;')
+    L.append('      return true;')
+    L.append('    }')
+    L.append('  }')
+    L.append('  return false;')
+    L.append('}')
+    L.append('bool progDbFindJtagByPart(uint16_t part, uint16_t* idx) {')
+    L.append('  if (!idx) return false;')
+    L.append('  for (uint16_t i = 0; i < kClassicJtagDeviceCount; i++) {')
+    L.append('    if (pgm_read_word(&kClassicJtagDevices[i].jtagPart) == part) {')
+    L.append('      *idx = i;')
+    L.append('      return true;')
+    L.append('    }')
+    L.append('  }')
+    L.append('  return false;')
+    L.append('}')
     L.append('')
     return '\n'.join(L)
 
@@ -766,6 +1049,7 @@ def main():
     print('XMEGA entries:', len(data['xmega']))
     print('UPDI entries:', len(data['updi']))
     print('debugWIRE entries:', len(data['debugwire']))
+    print('classic JTAG entries:', len(data['jtag']))
     print('ambiguity notes:', len(data['notes']))
     for n in data['notes'][:40]:
         print('  NOTE', n)

@@ -43,16 +43,19 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | STK600 status/board-management emulation | yes — shield VTG_PIN ADC target voltage/connection status, virtual card IDs/periphery/table revisions, validated AREF0/1, CLOCK_CONF mapped to D13/PB7, PARAM_RESET, CHECK_TARGET_CONNECTION, LOAD_RC/EC_ID_TABLE | yes — same protocol emulation with documented deterministic `PARAM_VTARGET` emulation for connection status (no VTG ADC circuit wired on bare) |
 | `PARAM_DISCHARGEDELAY` 510 Ω reset discharge sink (D17/PH0) | yes — external NPN/MOSFET + 510 Ω circuit on D17/PH0, switched for the programmed ms before each TPI RESET level | yes — same D17/PH0 control and external circuit |
 
-UPDI, JTAG and debugWIRE are implemented on both frontends. All three now have
+UPDI, JTAG and debugWIRE are implemented on both frontends. All have
 built-in PROGMEM per-device tables (shared XMEGA PDI/JTAG table: 38 unique
 signatures / 50 avrdude parts; UPDI: 131 / 140 parts; debugWIRE: 54 / 87
-parts). At `ENTER_PROGMODE` the firmware reads the part identity (PDI
-signature, JTAG IDCODE part number, UPDI SIB NVM version + signature,
-debugWIRE `0xF3` signature), selects the table row and populates the Session
-parameters with zero per-device `SET_PARAM` calls. Explicit host `SET_PARAM`
-values override table fields, and unknown/new parts or UPDI SIB-version
-mismatches keep the legacy host-supplied fallback. `XPRG_CMD_GET_DEVICE`
-(`0x11`) returns the selected row. UPDI is host-tested only (hardware bring-up
+parts; classic AVR JTAG programming/boundary-scan/OCD: 55 unique signatures /
+81 parts, using the cited `tools/classic_jtag_bsdl.json` manifest). At
+`ENTER_PROGMODE` (and for classic JTAG also at `BS_ENTER`/`OCD_ENTER`) the
+firmware reads the part identity (PDI signature, JTAG IDCODE part number,
+UPDI SIB NVM version + signature, debugWIRE `0xF3` signature), selects the
+table row and populates Session parameters with zero per-device `SET_PARAM`
+calls. Explicit host `SET_PARAM` values override table fields, and
+unknown/new parts or UPDI SIB-version mismatches keep the legacy host-supplied
+fallback. `XPRG_CMD_GET_DEVICE` (`0x11`) returns the selected row (kind `4` for
+classic JTAG, also while a boundary-scan session is active). UPDI is host-tested only (hardware bring-up
 pending); native UPDI NVMCTRL has no CRC/section-erase instruction, so CRC and
 APP/BOOT section erase are firmware-emulated over real UPDI reads/page erases
 using table-populated section geometry (0x18..0x1D; host-supplied for unknown
@@ -68,8 +71,9 @@ directly to the UPDI DATA pin. Locked parts also support software
 chip-erase-to-enter unlock. 3.3 V-class targets need a user-supplied level-safe
 adapter because Mega 2560 I/O is 5 V only (e.g. TXS0108E auto-direction
 translator or BSS138 shifter) — wiring, not a protocol limitation. JTAG is supported for XMEGA (default variant 2, PDICOM/9-bit
-frames carrying the PDI byte protocol) and classic AVR (variant 1,
-ATmega128-style virtual page registers); see
+frames carrying the PDI byte protocol) and classic AVR (variant 1 with the
+built-in 55-signature/81-part table auto-selecting virtual page registers or
+FDBR page mode, OCD register map and BSDL BSR/IR/opcodes); see
 [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md). debugWIRE is
 implemented as XPROG mode 4 (host-tested only) with the complete debugWIRE
 programming/OCD surface: signature/ID, CPU registers/SREG/SP/PC, SRAM, flash
@@ -87,8 +91,26 @@ fuse remains programmed until cleared over ISP and the target power-cycled).
 Genuine classic-AVR limits: one comparator only for run-to/single-step (user
 breakpoints are flash BREAK opcodes), and no CPU-accessible EEPROM page
 buffer (EEPROM page programming is a parallel/SPI/JTAG programming-interface
-feature). Classic AVR JTAG likewise implements only the programming subset
-(no boundary scan/OCD). Hardware/electrical requirements for the direct-wire
+feature). Classic AVR JTAG is implemented in full on both frontends: classic
+programming (`PROG_COMMANDS`, both page modes, chains), IEEE 1149.1 boundary
+scan (`BS_*` 0x30–0x34: IDCODE/BYPASS/EXTEST/SAMPLE-PRELOAD/AVR_RESET plus
+host USERCODE/BSDL overrides for custom parts, built-in table BSR/IR/opcodes
+for all 55 signatures/81 parts with raw IR/DR scans and chains) and the classic
+AVR JTAG OCD debugger (`OCD_*` 0x40–0x4F: halt/continue/step/reset/run-to/
+wait-stop, word PC, CPU/SREG/SP/SRAM/flash/EEPROM access, four hardware
+comparators with PDMSB/PDSB range-mask mutual exclusion, flow/step/BREAK
+causes, raw OCD registers, one-word EXEC_INSTR, clean leave) with host GDB RSP
+stub `tools/avr_jtag_gdbstub.py`. At programming/BS/OCD ENTER the IDCODE
+selects the classic table row and fills page size/mode, EEPROM page size,
+OCDR/SREG/SP/SPMCSR (incl. extended-data `STS` on ATmega64/128)/RAMPZ/EEPROM
+I/O addresses, SPM PC and BSR/IR/opcodes with zero per-device `SET_PARAM`;
+host overrides win and unknown/custom parts keep the host-supplied path.
+Genuine classic-JTAG limits (16-bit word PC scope with >64K-word parts like
+ATmega2560 failing OCD flash writes cleanly, OCDEN fuse + lock bits clear, four
+comparators with range/PDMSB exclusion, byte-wise EEPROM, USERCODE/cell-to-pin
+mapping and ATmega406 BSR host-supplied) are documented in `README.md` and
+`docs/hardware/jtag_adapter.md`.
+Hardware/electrical requirements for the direct-wire
 setups:
 
 - Classic AVR ISP/HVPP/HVSP targets require **external target VCC** on bare
@@ -395,9 +417,16 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   IDCODE part number selects the built-in XMEGA table row and auto-populates
   `NVMBASE`/`EEPPAGESIZE`/`FLPAGESIZE` (host `SET_PARAM` overrides win;
   unknown part numbers keep host-supplied values). Classic AVR sets
-  `XPRG_PARAM_JTAG_VARIANT=1` and optionally `XPRG_PARAM_JTAG_PAGESIZE`, then
-  uses the documented `APPL`/`EEPROM`/`FUSE`/`LOCKBITS`/`FACTORY_CALIBRATION`
-  mapping. Wiring and level safety are in
+  `XPRG_PARAM_JTAG_VARIANT=1`; its IDCODE selects the built-in classic table
+  row at programming/BS/OCD ENTER and auto-populates page size/mode, EEPROM
+  page size, OCDR/SREG/SP/SPMCSR/RAMPZ/EEPROM I/O addresses, SPM PC and
+  BSR/IR/opcodes with zero per-device `SET_PARAM` (host overrides win; unknown
+  parts keep host-supplied values). It then uses the documented
+  `APPL`/`EEPROM`/`FUSE`/`LOCKBITS`/`FACTORY_CALIBRATION` mapping and exposes
+  boundary scan (`0x30`–`0x34`, BSDL overrides `0x30`–`0x33`) and the full OCD
+  debugger (`0x40`–`0x4F`, OCD/SPM/EEPROM/RAMPZ I/O params `0x20`–`0x2C`,
+  debug `READ_MEM`/`WRITE_MEM`); the GDB stub is
+  `tools/avr_jtag_gdbstub.py`. Wiring, level safety and limits are in
   [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md).
 - **debugWIRE** uses XPROG mode `4` (`XPRG_MODE_DEBUGWIRE`). The `0xF3`
   signature at ENTER selects the built-in debugWIRE table row and
@@ -413,9 +442,9 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   and the wiring notes in
   [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
   / [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
-- **Test counts:** 338 C++ tests bare / 332 shield / 3 bare VCC switch, 31
-  Python tests, 29 tools tests; firmware sizes shield 93,468 B flash / 2,350 B
-  RAM, bare 73,854 B flash / 1,043 B RAM.
+- **Test counts:** 352 C++ tests bare / 346 shield / 3 bare VCC switch, 31
+  Python tests, 38 tools tests; firmware sizes shield 108,538 B flash / 2,429 B
+  RAM, bare 88,940 B flash / 1,166 B RAM.
 - **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/JTAG/debugWIRE over the
   serial STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to
   `PGMTYPE_STK500`; `stk500v2_use_xprog()` only enables XPROG for
@@ -425,7 +454,9 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   is proposed in [avrdudes/avrdude PR #2260](https://github.com/avrdudes/avrdude/pull/2260)
   (pending, not yet merged). Use the Python read-only `tools/xprog_pdi_smoke.py`
   path for PDI; UPDI/JTAG hardware checks need a custom STK500v2/XPROG client;
-  debugWIRE has the full GDB RSP stub helper `tools/avr_dw_gdbstub.py`
+  classic AVR JTAG also has the GDB RSP stub helper `tools/avr_jtag_gdbstub.py`
+  for OCD debugging, and debugWIRE has the full GDB RSP stub helper
+  `tools/avr_dw_gdbstub.py`
   (`--self-test` offline, `--port/--tcp/--allow-debug` for hardware). Details
   and the source references are in
   [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md)
@@ -443,7 +474,8 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
 - `docs/architecture.md`, `docs/test-plan.md`, `docs/fake-target-spec.md`
 - `docs/hardware/xprog_adapter.md` - shield XPROG adapter wiring/safety
 - `docs/hardware/jtag_adapter.md` - JTAG pin maps (shield ZIF 5-8/40, bare
-  D4-D7), classic AVR/XMEGA wiring, level safety and host variant selection
+  D4-D7), classic AVR/XMEGA wiring, level safety, host variant selection,
+  boundary scan/OCD usage and limits
 - `docs/hardware/bare_all_protocols_wiring.md` - bare all-protocol pin map,
   ISP/XPROG/HVSP circuits, level-shifting and safety
 - `docs/hardware/bare_reset_driver.*` - standalone bare-fixture RESET driver
@@ -453,6 +485,9 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
 - `test/` - host C++ tests, simulator, Python client/integration/golden vector
   tests, fake targets; see [`test/README.md`](test/README.md)
 - `tools/` - `check_size.py`, `gen_device_tables.py`,
-  `check_device_tables.py`, `test_device_tables.py`, `serial_smoke.py`,
-  `test_serial_smoke.py`, `xprog_pdi_smoke.py`,
-  `test_xprog_pdi_smoke.py`, `avrdude_preflight.ps1`
+  `check_device_tables.py`, `test_device_tables.py`,
+  `classic_jtag_bsdl.json` (cited classic JTAG BSDL/datasheet manifest),
+  `serial_smoke.py`, `test_serial_smoke.py`, `xprog_pdi_smoke.py`,
+  `test_xprog_pdi_smoke.py`, `avr_dw_gdbstub.py`, `test_avr_dw_gdbstub.py`,
+  `avr_jtag_gdbstub.py`, `test_avr_jtag_gdbstub.py`,
+  `avrdude_preflight.ps1`

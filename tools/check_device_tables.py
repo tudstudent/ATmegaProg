@@ -48,6 +48,13 @@ DW_FIELDS = [
     'eepPage', 'dwdr', 'dwdrAlt', 'spmcsr', 'eearh', 'eearl', 'eecr',
     'eedr', 'rampz', 'spmPc', 'eepMode',
 ]
+JTAG_FIELDS = [
+    'sig0', 'sig1', 'sig2', 'flags', 'jtagPart', 'pageMode', 'flashPage',
+    'flashSize', 'eepPage', 'eepSize', 'ocdr', 'sreg', 'spl', 'sph',
+    'spmcsr', 'spmcsrData', 'rampz', 'eearh', 'eearl', 'eecr', 'eedr',
+    'spmPc', 'eepMode', 'bsIrBits', 'bsOpValid', 'bsOp0', 'bsOp1', 'bsOp2',
+    'bsOp3', 'bsOp4', 'bsOp5', 'bsBsrBits',
+]
 
 FAMILY_MAP = {
     'TINYAVR': 0, 'MEGAAVR': 1, 'AVR': 2,
@@ -57,9 +64,11 @@ def parse_cpp_tables(path=CPP_PATH):
     text = Path(path).read_text(encoding='utf-8')
 
     def parse_array(array_name, fields):
-        start = text.index('const ' + ('ProgXmegaDevice' if 'Xmega' in array_name else
-                                      'ProgUpdiDevice' if 'Updi' in array_name else
-                                      'ProgDebugWireDevice') + ' ' + array_name)
+        ctype = ('ProgXmegaDevice' if array_name == 'kXmegaDevices' else
+                 'ProgUpdiDevice' if array_name == 'kUpdiDevices' else
+                 'ProgDebugWireDevice' if array_name == 'kDebugWireDevices' else
+                 'ProgJtagDevice')
+        start = text.index('const ' + ctype + ' ' + array_name)
         fin = text.index('\n};', start) + 1
         blk = text[start:fin]
         entries = []
@@ -68,10 +77,7 @@ def parse_cpp_tables(path=CPP_PATH):
             aliases = [a.strip() for a in m.group(2).split(',') if a.strip()]
             name = re.search(r'"([^"]+)"', body).group(1)
             hexes = [int(x, 16) for x in re.findall(r'0x([0-9a-fA-F]+)u', body)]
-            if fields is XMEGA_FIELDS:
-                pass
-            if fields is DW_FIELDS:
-                # no family symbol
+            if fields is DW_FIELDS or fields is JTAG_FIELDS or fields is XMEGA_FIELDS:
                 nums = hexes
                 fam = None
             elif fields is UPDI_FIELDS:
@@ -99,6 +105,7 @@ def parse_cpp_tables(path=CPP_PATH):
         'xmega': parse_array('kXmegaDevices', XMEGA_FIELDS),
         'updi': parse_array('kUpdiDevices', UPDI_FIELDS),
         'debugwire': parse_array('kDebugWireDevices', DW_FIELDS),
+        'jtag': parse_array('kClassicJtagDevices', JTAG_FIELDS),
     }
 
 def is_pow2(v):
@@ -131,8 +138,12 @@ def check_tables(avrdude_src):
         'debugwire': sorted({p['desc'] for p in parts.values()
                              if 'PM_debugWIRE' in gen.modes(p) and gen.sigval(p)
                              and not p['_id'].startswith('.')}),
+        'jtag': sorted({p['desc'] for p in parts.values()
+                        if 'PM_JTAG' in gen.modes(p) and gen.sigval(p)
+                        and not p['_id'].startswith('.') and
+                        not p.get('desc', '').startswith('ATxmega')}),
     }
-    for kind in ('xmega', 'updi', 'debugwire'):
+    for kind in ('xmega', 'updi', 'debugwire', 'jtag'):
         covered = []
         for e in tables[kind]:
             covered.extend(e['aliases'])
@@ -145,7 +156,7 @@ def check_tables(avrdude_src):
         stats[kind + '_parts'] = len(src_sets[kind])
 
     # --- uniqueness ---
-    for kind in ('xmega', 'updi', 'debugwire'):
+    for kind in ('xmega', 'updi', 'debugwire', 'jtag'):
         seen = {}
         for e in tables[kind]:
             key = (e['sig0'], e['sig1'], e['sig2'])
@@ -161,6 +172,13 @@ def check_tables(avrdude_src):
                 err('xmega duplicate JTAG part 0x%04X: %s and %s' %
                     (p, seen_part[p], e['name']))
             seen_part[p] = e['name']
+    seen_part = {}
+    for e in tables['jtag']:
+        p = e['jtagPart']
+        if p in seen_part:
+            err('jtag duplicate JTAG part 0x%04X: %s and %s' %
+                (p, seen_part[p], e['name']))
+        seen_part[p] = e['name']
 
     # --- invariants ---
     for e in tables['xmega']:
@@ -253,6 +271,77 @@ def check_tables(avrdude_src):
         if e['spmPc'] + e['flashPage'] // 2 > e['flashSize'] // 2:
             err('%s spmPc outside top page' % n)
 
+    for e in tables['jtag']:
+        n = e['name']
+        if e['sig0'] != 0x1E:
+            err('%s bad signature byte 0' % n)
+        if e['jtagPart'] != ((e['sig1'] << 8) | e['sig2']):
+            err('%s jtagPart mismatch' % n)
+        if (e['flags'] & ~0x07) != 0 or (e['flags'] & 0x02) == 0:
+            err('%s bad flags' % n)
+        if e['pageMode'] not in (1, 2):
+            err('%s bad pageMode' % n)
+        if not is_pow2(e['flashPage']) or e['flashPage'] > 256:
+            err('%s bad flashPage' % n)
+        if e['flashSize'] < 512 or (e['flashSize'] % e['flashPage']) != 0:
+            err('%s bad flashSize' % n)
+        if not is_pow2(e['eepPage']) or e['eepPage'] > 256:
+            err('%s bad eepPage' % n)
+        if e['eepSize'] == 0:
+            err('%s bad eepSize' % n)
+        if not (1 <= e['ocdr'] <= 0x3F and 1 <= e['sreg'] <= 0x3F and
+                1 <= e['spl'] <= 0x3F and e['sph'] <= 0x3F):
+            err('%s bad SREG/SP/OCDR' % n)
+        if (e['spmcsr'] == 0) == (e['spmcsrData'] == 0):
+            err('%s SPMCSR I/O vs extended mismatch' % n)
+        if e['spmcsr'] > 0x3F:
+            err('%s bad spmcsr' % n)
+        if e['spmcsrData'] != 0 and not (0x60 <= e['spmcsrData'] <= 0xFF):
+            err('%s bad spmcsrData' % n)
+        if e['rampz'] > 0x3F:
+            err('%s bad rampz' % n)
+        if e['flashSize'] > 0x10000 and e['rampz'] == 0:
+            err('%s missing rampz for >64KiB flash' % n)
+        for f in ('eearh', 'eearl', 'eecr', 'eedr'):
+            if not (1 <= e[f] <= 0x3F):
+                err('%s bad %s' % (n, f))
+        if e['flags'] & 0x04:
+            if e['flashSize'] <= 0x20000 or e['spmPc'] != 0:
+                err('%s GT64K flag/spmPc mismatch' % n)
+        else:
+            if e['flashSize'] > 0x20000:
+                err('%s missing GT64K flag' % n)
+            exp_spm = ((e['flashSize'] // 2) - (e['flashPage'] // 2)) & 0xFFFF
+            if e['spmPc'] != exp_spm:
+                err('%s spmPc mismatch' % n)
+        if not (1 <= e['bsIrBits'] <= 32):
+            err('%s bad bsIrBits' % n)
+        if (e['bsOpValid'] & ~0x3F) != 0:
+            err('%s bad bsOpValid' % n)
+        ops = [e['bsOp%d' % i] for i in range(6)]
+        for i, op in enumerate(ops):
+            if e['bsOpValid'] & (1 << i):
+                if op >= (1 << e['bsIrBits']):
+                    err('%s BSDL opcode %d out of IR range' % (n, i))
+        if e['bsBsrBits'] > 1024:
+            err('%s bad bsBsrBits' % n)
+        if (e['flags'] & 0x01) and e['bsBsrBits'] == 0:
+            err('%s BSDL flag without BSR length' % n)
+        if not (e['flags'] & 0x01) and e['bsBsrBits'] != 0:
+            err('%s BSR length without BSDL flag' % n)
+        if e['eepMode'] > 2:
+            err('%s bad eepMode' % n)
+        manifest = gen.parse_classic_jtag_bsdl().get(e['jtagPart'])
+        if manifest is None:
+            err('%s missing from classic JTAG manifest' % n)
+        else:
+            if (e['bsBsrBits'] != manifest['bsr_bits'] or
+                    e['bsIrBits'] != manifest['ir_bits'] or
+                    e['pageMode'] != manifest['page_mode'] or
+                    e['bsOpValid'] != manifest['opcode_valid'] or
+                    ops != manifest['opcodes']):
+                err('%s disagrees with classic JTAG manifest' % n)
+
     # --- compare parsed checked-in tables with source-derived generator data ---
     field_maps = {
         'xmega': {
@@ -260,6 +349,7 @@ def check_tables(avrdude_src):
         },
         'updi': {},
         'debugwire': {},
+        'jtag': {},
     }
     def cmp_entries(kind, parsed, built):
         if len(parsed) != len(built):
@@ -310,7 +400,7 @@ def check_tables(avrdude_src):
                     'sigSize': b['sig_size'],
                 }
                 checks['family'] = {'tinyAVR': 0, 'megaAVR': 1, 'AVR': 2}[b['family']]
-            else:
+            elif kind == 'debugwire':
                 checks = {
                     'flags': b.get('flags', 0), 'flashPage': b['flash_page'],
                     'flashSize': b['flash_size'], 'eepSize': b['eep_size'],
@@ -321,6 +411,26 @@ def check_tables(avrdude_src):
                     'rampz': b['rampz'], 'spmPc': b['spm_pc'],
                     'eepMode': b.get('eep_mode', 0),
                 }
+            else:
+                checks = {
+                    'flags': b['flags'], 'jtagPart': b['jtag_part'],
+                    'pageMode': b['page_mode'],
+                    'flashPage': b['flash_page'], 'flashSize': b['flash_size'],
+                    'eepPage': b['eep_page'], 'eepSize': b['eep_size'],
+                    'ocdr': b['ocdr'], 'sreg': b['sreg'],
+                    'spl': b['spl'], 'sph': b['sph'],
+                    'spmcsr': b['spmcsr'], 'spmcsrData': b['spmcsr_data'],
+                    'rampz': b['rampz'], 'eearh': b['eearh'],
+                    'eearl': b['eearl'], 'eecr': b['eecr'],
+                    'eedr': b['eedr'], 'spmPc': b['spm_pc'],
+                    'eepMode': b.get('eep_mode', 0),
+                    'bsIrBits': b['bs_ir_bits'],
+                    'bsOpValid': b['bs_op_valid'],
+                    'bsOp0': b['bs_opcode'][0], 'bsOp1': b['bs_opcode'][1],
+                    'bsOp2': b['bs_opcode'][2], 'bsOp3': b['bs_opcode'][3],
+                    'bsOp4': b['bs_opcode'][4], 'bsOp5': b['bs_opcode'][5],
+                    'bsBsrBits': b['bs_bsr_bits'],
+                }
             for k, v in checks.items():
                 if p.get(k) != v:
                     err('%s %s field %s table=%s source=%s' %
@@ -329,6 +439,7 @@ def check_tables(avrdude_src):
     cmp_entries('xmega', tables['xmega'], data['xmega'])
     cmp_entries('updi', tables['updi'], data['updi'])
     cmp_entries('debugwire', tables['debugwire'], data['debugwire'])
+    cmp_entries('jtag', tables['jtag'], data['jtag'])
 
     return errors, stats
 

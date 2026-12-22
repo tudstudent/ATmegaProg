@@ -61,6 +61,11 @@ class FakeJtagTap {
   uint8_t ir() const { return ir_; }
   State tapState() const { return state_; }
   int tckRisingEdges() const { return tckEdges_; }
+  // Optional variable IR width for generic boundary-scan tests (1..8 bits).
+  // Default 4 preserves the existing AVR/XMEGA TAP models.
+  void setIrBits(uint8_t n) {
+    if (n >= 1 && n <= 8) irBits_ = n;
+  }
 
  protected:
   static Pin pinOf(uint8_t logicalPin) {
@@ -166,8 +171,8 @@ class FakeJtagTap {
       drCapture();
     }
     if (cur == SHIFT_IR) {
-      // True 4-bit shift register: TDI enters bit3 (LSB shifted first).
-      shift_ = (shift_ >> 1) | ((tdi ? 1u : 0u) << 3);
+      // Shift register of irBits_ bits: TDI enters the MSB, LSB shifted out.
+      shift_ = (shift_ >> 1) | ((tdi ? 1u : 0u) << (irBits_ - 1));
       bitCount_++;
     }
     if (cur == SHIFT_DR) {
@@ -184,7 +189,8 @@ class FakeJtagTap {
     }
     state_ = nextState(cur, tms);
     if (state_ == UPDATE_IR) {
-      ir_ = (uint8_t)(shift_ & 0x0F);
+      const uint32_t irMask = (1u << irBits_) - 1u;
+      ir_ = (uint8_t)(shift_ & irMask);
       onIrUpdate(ir_);
     }
     if (state_ == UPDATE_DR) {
@@ -225,6 +231,7 @@ class FakeJtagTap {
   uint32_t drWidth_ = 0;
   uint32_t bitCount_ = 0;
   uint8_t chainBypassCount_ = 0;
+  uint8_t irBits_ = 4;
   bool prevTck_ = false;
   bool vccEverOutput_ = false;
   int tckEdges_ = 0;

@@ -24,6 +24,8 @@
 #include "../targets/updi_nvm.h"
 #include "../targets/xmega_nvm.h"
 #include "../targets/jtag.h"
+#include "../targets/jtag_bsdl.h"
+#include "../targets/jtag_ocd.h"
 #include "../targets/debugwire.h"
 #include "../targets/prog_device_apply.h"
 #include "../targets/prog_device_db.h"
@@ -120,6 +122,7 @@ uint8_t handleXprogSetParam(Session& s) {
         return XPRG_ERR_ILLEGAL_PARAM;
       }
       s.xprogJtagPageSize = value;
+      s.xprogParamOverrides |= XPRG_OVR_JTAG_PAGESIZE;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_JTAG_CHAIN_LEN: {
@@ -147,6 +150,7 @@ uint8_t handleXprogSetParam(Session& s) {
         return XPRG_ERR_ILLEGAL_PARAM;
       }
       s.xprogJtagPageMode = value;
+      s.xprogParamOverrides |= XPRG_OVR_JTAG_PAGE_MODE;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_JTAG_HALF_US: {
@@ -154,6 +158,144 @@ uint8_t handleXprogSetParam(Session& s) {
       const uint8_t value = s.msgBuffer[3];
       if (value < 1 || value > 50) return XPRG_ERR_ILLEGAL_PARAM;
       s.xprogJtagHalfUs = value;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_OCDR_ADDR: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 0x3F) return XPRG_ERR_ILLEGAL_PARAM;
+      s.jtagOcdOcdrAddr = value;
+      s.xprogParamOverrides |= XPRG_OVR_JTAG_OCDR_ADDR;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_SREG_ADDR:
+    case XPRG_PARAM_JTAG_SPL_ADDR:
+    case XPRG_PARAM_JTAG_SPMCSR_ADDR:
+    case XPRG_PARAM_JTAG_RAMPZ_ADDR: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 0x3F) return XPRG_ERR_ILLEGAL_PARAM;
+      if (param == XPRG_PARAM_JTAG_SREG_ADDR) {
+        if (value == 0) return XPRG_ERR_ILLEGAL_PARAM;
+        s.jtagOcdSregAddr = value;
+        s.xprogParamOverrides |= XPRG_OVR_JTAG_SREG_ADDR;
+      } else if (param == XPRG_PARAM_JTAG_SPL_ADDR) {
+        if (value == 0) return XPRG_ERR_ILLEGAL_PARAM;
+        s.jtagOcdSplAddr = value;
+        s.xprogParamOverrides |= XPRG_OVR_JTAG_SPL_ADDR;
+      } else if (param == XPRG_PARAM_JTAG_SPMCSR_ADDR) {
+        s.jtagOcdSpmcsrAddr = value;
+        s.jtagOcdSpmcsrData = 0;
+        s.xprogParamOverrides |= XPRG_OVR_JTAG_SPMCSR_ADDR;
+      } else {
+        s.jtagOcdRampzAddr = value;
+        s.xprogParamOverrides |= XPRG_OVR_JTAG_RAMPZ_ADDR;
+      }
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_SPH_ADDR: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      // 0 disables SPH (parts with an 8-bit SP); 1..0x3F selects its I/O addr.
+      if (value > 0x3F) return XPRG_ERR_ILLEGAL_PARAM;
+      s.jtagOcdSphAddr = value;
+      s.xprogParamOverrides |= XPRG_OVR_JTAG_SPH_ADDR;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_EEPROM_REGS: {
+      if (s.msgLength != 7) return XPRG_ERR_FAILED;
+      for (uint8_t i = 0; i < 4; i++) {
+        if (s.msgBuffer[3 + i] > 0x3F) return XPRG_ERR_ILLEGAL_PARAM;
+      }
+      for (uint8_t i = 0; i < 4; i++) {
+        s.jtagOcdEepRegs[i] = s.msgBuffer[3 + i];
+      }
+      s.xprogParamOverrides |= XPRG_OVR_JTAG_EEPROM_REGS;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_SPM_PC: {
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      s.jtagOcdSpmPc = readBe16(&s.msgBuffer[3]);
+      s.xprogParamOverrides |= XPRG_OVR_JTAG_SPM_PC;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_SPM_DELAY_MS:
+    case XPRG_PARAM_JTAG_EEPROM_DELAY_MS: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 50) return XPRG_ERR_ILLEGAL_PARAM;
+      if (param == XPRG_PARAM_JTAG_SPM_DELAY_MS) {
+        s.jtagOcdSpmDelayMs = value;
+        s.xprogParamOverrides |= XPRG_OVR_JTAG_SPM_DELAY_MS;
+      } else {
+        s.jtagOcdEepDelayMs = value;
+        s.xprogParamOverrides |= XPRG_OVR_JTAG_EEPROM_DELAY_MS;
+      }
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_EEPROM_PAGE_SIZE: {
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      const uint16_t value = readBe16(&s.msgBuffer[3]);
+      if (value > 256 || (value != 0 && (value & (value - 1u)) != 0)) {
+        return XPRG_ERR_ILLEGAL_PARAM;
+      }
+      s.jtagOcdEepPageSize = value;
+      s.xprogParamOverrides |= XPRG_OVR_JTAG_EEPROM_PAGE_SIZE;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_EEPROM_MODE: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 2) return XPRG_ERR_ILLEGAL_PARAM;
+      s.jtagOcdEepMode = value;
+      s.xprogParamOverrides |= XPRG_OVR_JTAG_EEPROM_MODE;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS: {
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      const uint16_t value = readBe16(&s.msgBuffer[3]);
+      if (value > 60000) return XPRG_ERR_ILLEGAL_PARAM;
+      s.jtagOcdEepTimeoutMs = value;
+      s.xprogParamOverrides |= XPRG_OVR_JTAG_EEPROM_READY_MS;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_BSDL_IR_LEN: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value < 1 || value > 32) return XPRG_ERR_ILLEGAL_PARAM;
+      if (value != 4 && s.xprogJtagChainLen > 1) {
+        return XPRG_ERR_ILLEGAL_PARAM;
+      }
+      s.jtagBsIrBits = value;
+      s.xprogParamOverrides |= XPRG_OVR_JTAG_BSDL_IR_LEN;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_BSDL_BSR_LEN: {
+      if (s.msgLength != 5) return XPRG_ERR_FAILED;
+      const uint16_t value = readBe16(&s.msgBuffer[3]);
+      if (value > 1024) return XPRG_ERR_ILLEGAL_PARAM;
+      s.jtagBsBsrBits = value;
+      s.xprogParamOverrides |= XPRG_OVR_JTAG_BSDL_BSR_LEN;
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_BSDL_OPCODE: {
+      if (s.msgLength != 8) return XPRG_ERR_FAILED;
+      const uint8_t cls = s.msgBuffer[3];
+      if (cls >= 6) return XPRG_ERR_ILLEGAL_PARAM;
+      const uint32_t opcode = readBe32(&s.msgBuffer[4]);
+      if (s.jtagBsIrBits < 32 && (opcode >> s.jtagBsIrBits) != 0) {
+        return XPRG_ERR_ILLEGAL_PARAM;
+      }
+      s.jtagBsOpcode[cls] = opcode;
+      s.jtagBsOpcodeValid |= (uint8_t)(1u << cls);
+      s.xprogParamOverrides |= XPRG_OVR_JTAG_BSDL_OPCODE(cls);
+      return XPRG_ERR_OK;
+    }
+    case XPRG_PARAM_JTAG_BSDL_PART: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 2) return XPRG_ERR_ILLEGAL_PARAM;
+      s.jtagBsPart = value;
       return XPRG_ERR_OK;
     }
     case XPRG_PARAM_PDI_USART: {
@@ -550,12 +692,29 @@ uint8_t handleUpdiSubcmd(Session& s, uint8_t subcmd) {
   }
 }
 
+void frameJtagVendor(Session& s, uint8_t subcmd, uint8_t status,
+                     const uint8_t* data, uint8_t dataLen) {
+  s.msgBuffer[0] = CMD_XPROG;
+  s.msgBuffer[1] = subcmd;
+  s.msgBuffer[2] = status;
+  if (status == XPRG_ERR_OK && data != 0) {
+    for (uint8_t i = 0; i < dataLen; i++) s.msgBuffer[3 + i] = data[i];
+    s.msgLength = (uint16_t)(3 + dataLen);
+  } else {
+    s.msgLength = 3;
+  }
+}
+
 // JTAG subcommands (XPRG_MODE_JTAG). Validation and active-session gating
 // precede any pin activity; XMEGA uses the standard XPROG command set, while
 // classic AVR maps the same commands through the vendor variant parameter.
-uint8_t handleJtagSubcmd(Session& s, uint8_t subcmd) {
+// New vendor extensions (boundary scan 0x30..0x34, classic OCD 0x40..0x4F)
+// frame their own responses and set `framed`.
+uint8_t handleJtagSubcmd(Session& s, uint8_t subcmd, bool& framed) {
+  framed = false;
   switch (subcmd) {
     case XPRG_CMD_ENTER_PROGMODE:
+      if (s.jtagBsActive) return XPRG_ERR_FAILED;
       return jtagEnter(s);
 
     case XPRG_CMD_LEAVE_PROGMODE:
@@ -565,7 +724,9 @@ uint8_t handleJtagSubcmd(Session& s, uint8_t subcmd) {
       if (s.msgLength < 7) return XPRG_ERR_FAILED;
       const uint8_t eraseType = s.msgBuffer[2];
       const uint32_t address = readBe32(&s.msgBuffer[3]);
-      if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
+      if (s.progMode != STK_PROGMODE_JTAG || s.jtagOcdActive) {
+        return XPRG_ERR_FAILED;
+      }
       if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_CLASSIC) {
         if (eraseType != XPRG_ERASE_CHIP) return XPRG_ERR_FAILED;
       } else if (eraseType < XPRG_ERASE_CHIP ||
@@ -586,6 +747,17 @@ uint8_t handleJtagSubcmd(Session& s, uint8_t subcmd) {
       if ((uint16_t)(10 + len) > s.msgLength) return XPRG_ERR_FAILED;
       if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
       if (len == 0) return XPRG_ERR_FAILED;
+      if (s.jtagOcdActive) {
+        if (memType != XPRG_MEM_TYPE_DATA &&
+            memType != XPRG_MEM_TYPE_APPL &&
+            memType != XPRG_MEM_TYPE_BOOT &&
+            memType != XPRG_MEM_TYPE_EEPROM &&
+            memType != XPRG_MEM_TYPE_JTAG_REGS) {
+          return XPRG_ERR_FAILED;
+        }
+        return jtagOcdWriteMemory(s, memType, writeMode, address,
+                                  &s.msgBuffer[10], len);
+      }
       if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_CLASSIC) {
         if (memType != XPRG_MEM_TYPE_APPL &&
             memType != XPRG_MEM_TYPE_EEPROM &&
@@ -609,6 +781,24 @@ uint8_t handleJtagSubcmd(Session& s, uint8_t subcmd) {
       const uint16_t len = readBe16(&s.msgBuffer[7]);
       if (len > 256) return XPRG_ERR_FAILED;
       if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
+      if (s.jtagOcdActive) {
+        if (memType != XPRG_MEM_TYPE_DATA &&
+            memType != XPRG_MEM_TYPE_APPL &&
+            memType != XPRG_MEM_TYPE_BOOT &&
+            memType != XPRG_MEM_TYPE_EEPROM &&
+            memType != XPRG_MEM_TYPE_JTAG_REGS) {
+          return XPRG_ERR_FAILED;
+        }
+        const uint8_t derr = jtagOcdReadMemory(s, memType, address,
+                                               &s.msgBuffer[3], len);
+        if (derr != XPRG_ERR_OK) return derr;
+        s.msgBuffer[0] = CMD_XPROG;
+        s.msgBuffer[1] = subcmd;
+        s.msgBuffer[2] = XPRG_ERR_OK;
+        s.msgLength = (uint16_t)(3 + len);
+        framed = true;
+        return XPRG_ERR_OK;
+      }
       if (s.jtagActiveVariant == XPRG_JTAG_VARIANT_CLASSIC) {
         if (memType != XPRG_MEM_TYPE_APPL &&
             memType != XPRG_MEM_TYPE_EEPROM &&
@@ -625,6 +815,7 @@ uint8_t handleJtagSubcmd(Session& s, uint8_t subcmd) {
       s.msgBuffer[1] = subcmd;
       s.msgBuffer[2] = XPRG_ERR_OK;
       s.msgLength = (uint16_t)(3 + len);
+      framed = true;
       return XPRG_ERR_OK;
     }
 
@@ -643,26 +834,115 @@ uint8_t handleJtagSubcmd(Session& s, uint8_t subcmd) {
       s.msgBuffer[4] = crc[1];
       s.msgBuffer[5] = crc[2];
       s.msgLength = 6;
+      framed = true;
       return XPRG_ERR_OK;
     }
 
     case XPRG_CMD_JTAG_GET_IDCODE: {
       // Vendor extension: [0x50, 0x10] -> idcode big-endian.
       if (s.progMode != STK_PROGMODE_JTAG) return XPRG_ERR_FAILED;
-      s.msgBuffer[0] = CMD_XPROG;
-      s.msgBuffer[1] = subcmd;
-      s.msgBuffer[2] = XPRG_ERR_OK;
-      s.msgBuffer[3] = (uint8_t)(s.jtagIdcode >> 24);
-      s.msgBuffer[4] = (uint8_t)(s.jtagIdcode >> 16);
-      s.msgBuffer[5] = (uint8_t)(s.jtagIdcode >> 8);
-      s.msgBuffer[6] = (uint8_t)(s.jtagIdcode);
-      s.msgLength = 7;
+      uint8_t id[4] = {(uint8_t)(s.jtagIdcode >> 24),
+                       (uint8_t)(s.jtagIdcode >> 16),
+                       (uint8_t)(s.jtagIdcode >> 8),
+                       (uint8_t)(s.jtagIdcode)};
+      frameJtagVendor(s, subcmd, XPRG_ERR_OK, id, 4);
+      framed = true;
       return XPRG_ERR_OK;
     }
 
     default:
-      return XPRG_ERR_FAILED;
+      break;
   }
+
+  // ---- Classic AVR JTAG boundary-scan vendor extension (0x30..0x34) ----
+  if (subcmd >= XPRG_CMD_JTAG_BS_ENTER && subcmd <= XPRG_CMD_JTAG_BS_LEAVE) {
+    uint8_t err = XPRG_ERR_FAILED;
+    switch (subcmd) {
+      case XPRG_CMD_JTAG_BS_ENTER:
+        if (s.msgLength == 2) {
+          if (s.jtagOcdActive) {
+            err = XPRG_ERR_FAILED;
+          } else {
+            err = jtagBsEnter(s);
+          }
+        }
+        break;
+      case XPRG_CMD_JTAG_BS_LEAVE:
+        if (s.msgLength == 2) err = jtagBsLeave(s);
+        break;
+      case XPRG_CMD_JTAG_BS_LOAD_IR:
+        if (s.msgLength == 3) {
+          err = jtagBsLoadIr(s, s.msgBuffer[2]);
+        }
+        break;
+      case XPRG_CMD_JTAG_BS_SCAN_DR: {
+        if (s.msgLength < 4) {
+          err = XPRG_ERR_FAILED;
+          break;
+        }
+        const uint16_t bits = readBe16(&s.msgBuffer[2]);
+        if (bits == 0 || bits > 1024) {
+          err = XPRG_ERR_ILLEGAL_PARAM;
+          break;
+        }
+        const uint8_t nbytes = (uint8_t)((bits + 7u) / 8u);
+        if (s.msgLength != (uint16_t)(4 + nbytes)) {
+          err = XPRG_ERR_FAILED;
+          break;
+        }
+        uint8_t tdo[128];
+        err = jtagBsScanDr(s, &s.msgBuffer[4], bits, tdo);
+        if (err == XPRG_ERR_OK) {
+          frameJtagVendor(s, subcmd, err, tdo, nbytes);
+          framed = true;
+          return err;
+        }
+        break;
+      }
+      case XPRG_CMD_JTAG_BS_SCAN_IR: {
+        if (s.jtagBsIrBits < 1 || s.jtagBsIrBits > 32) {
+          err = XPRG_ERR_ILLEGAL_PARAM;
+          break;
+        }
+        const uint8_t nbytes = (uint8_t)((s.jtagBsIrBits + 7u) / 8u);
+        if (s.msgLength != (uint16_t)(2 + nbytes)) {
+          err = XPRG_ERR_FAILED;
+          break;
+        }
+        uint8_t tdo[4];
+        err = jtagBsScanIr(s, &s.msgBuffer[2], tdo);
+        if (err == XPRG_ERR_OK) {
+          frameJtagVendor(s, subcmd, err, tdo, nbytes);
+          framed = true;
+          return err;
+        }
+        break;
+      }
+      default:
+        break;
+    }
+    frameJtagVendor(s, subcmd, err, 0, 0);
+    framed = true;
+    return err;
+  }
+
+  // ---- Classic AVR JTAG OCD debugger vendor extension (0x40..0x4F) ----
+  if (subcmd >= XPRG_CMD_JTAG_OCD_GET_STATUS &&
+      subcmd <= XPRG_CMD_JTAG_OCD_LEAVE) {
+    uint8_t out[8];
+    uint8_t outLen = 0;
+    const uint16_t reqLen =
+        s.msgLength >= 2 ? (uint16_t)(s.msgLength - 2) : 0;
+    const uint8_t* req = s.msgLength >= 2 ? &s.msgBuffer[2] : 0;
+    const uint8_t err =
+        jtagOcdDebugCommand(s, subcmd, req, reqLen, out, outLen);
+    if (outLen > 8) outLen = 8;
+    frameJtagVendor(s, subcmd, err, err == XPRG_ERR_OK ? out : 0, outLen);
+    framed = true;
+    return err;
+  }
+
+  return XPRG_ERR_FAILED;
 }
 
 // debugWIRE subcommands. Same validation-before-activity / active-session
@@ -795,6 +1075,7 @@ void handleXprog(Session& s) {
     ProgXmegaDevice xd;
     ProgUpdiDevice ud;
     ProgDebugWireDevice dd;
+    ProgJtagDevice jd;
     if (s.xprogDevKind == PROG_DEV_KIND_XMEGA &&
         progDbGetXmega(s.xprogDevIndex, &xd)) {
       kind = s.xprogDevKind;
@@ -807,9 +1088,13 @@ void handleXprog(Session& s) {
                progDbGetDebugWire(s.xprogDevIndex, &dd)) {
       kind = s.xprogDevKind;
       name = (const uint8_t*)dd.name;
+    } else if (s.xprogDevKind == PROG_DEV_KIND_JTAG &&
+               progDbGetJtag(s.xprogDevIndex, &jd)) {
+      kind = s.xprogDevKind;
+      name = (const uint8_t*)jd.name;
     }
     if (kind == 0 || name == 0 ||
-        s.progMode == STK_PROGMODE_NONE) {
+        (s.progMode == STK_PROGMODE_NONE && !s.jtagBsActive)) {
       respondXprog(s, subcmd, XPRG_ERR_FAILED);
       return;
     }
@@ -848,12 +1133,9 @@ void handleXprog(Session& s) {
     return;
   }
   if (s.xprogMode == XPRG_MODE_JTAG) {
-    const uint8_t status = handleJtagSubcmd(s, subcmd);
-    if ((subcmd == XPRG_CMD_READ_MEM || subcmd == XPRG_CMD_CRC ||
-         subcmd == XPRG_CMD_JTAG_GET_IDCODE) &&
-        status == XPRG_ERR_OK) {
-      return;  // handler already framed the response
-    }
+    bool framed = false;
+    const uint8_t status = handleJtagSubcmd(s, subcmd, framed);
+    if (framed) return;  // handler already framed the response
     respondXprog(s, subcmd, status);
     return;
   }

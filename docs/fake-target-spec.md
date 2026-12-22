@@ -527,7 +527,7 @@ and schedule its own 8E2 response bit stream). It works unchanged on both fronte
   shield or bare; VCC/GND/CLK/RESET are set to input/no-op placeholders as
   appropriate for UPDI.
 
-## 3b. JTAG fake targets (`test/host/fake_jtag_tap.h`, `fake_xmega_jtag_target.h`)
+## 3b. JTAG fake targets (`test/host/fake_jtag_tap.h`, `fake_xmega_jtag_target.h`, `fake_jtag_ocd_target.h`)
 
 Purpose: bit-level IEEE 1149.1 TAP + classic AVR/XMEGA JTAG targets on the
 frontend `JTAG_PIN_TCK/TMS/TDI/TDO` logical pins (shield ZIF 5/6/7/8; bare
@@ -560,7 +560,10 @@ mapped VCC pin is never output (`vccEverOutput()`).
   result bit 9 = ready (`0x0200`) with `setBusyPolls()`/`setBusyForever()`.
   `PROG_PAGELOAD` (IR 6) accumulates bytes LSB-first into a page buffer in
   Shift-DR; `PROG_PAGEREAD` (IR 7) outputs 8 latency bits (ignored) then
-  page bytes LSB-first. Flash is `512 B`, EEPROM `256 B`, fuses/lock/signature/
+  page bytes LSB-first. Also models the ATmega16U4/32U4-class 8-bit Flash Data
+  Byte Register (`setFdbrMode(true)`, per-byte Update-DR/Capture-DR alternation)
+  and configurable `setPageSize()`, plus `setIdcode()` for auto-config/fallback
+  tests. Flash is `512 B`, EEPROM `256 B`, fuses/lock/signature/
   OSCCAL; page programming is AND-only (NOR flash) after chip erase.
   Observations: memory, erase/page/fuse/lock write counts, poll scans,
   page-load bytes/bits, page-read bits, IR/DR update counts, prog enable/reset
@@ -583,6 +586,35 @@ mapped VCC pin is never output (`vccEverOutput()`).
   page writes, fuse/lock byte writes, CRC DAT0..2 configurable, busy/forever).
   Observations: break/PDICOM frame counts, parity errors, delay frames sent,
   key match/NVMEN, last NVM command/log/counts, reset reg/cleared, VCC output.
+- **Classic AVR boundary scan + OCD target (`FakeJtagOcdTarget`,
+  `test/host/fake_jtag_ocd_target.h`):** derives from `FakeJtagTap`/works in
+  `FakeJtagChain`; adds a configurable-length EXTEST/SAMPLE_PRELOAD boundary
+  register with input vector, Update-DR latch and EXTEST pin drive, USERCODE
+  opcode/value, and AVR_RESET 1-bit register. Models the classic AVR private
+  OCD instructions: `0x08` Force Break, `0x09` Run, `0x0A` Execute AVR
+  Instruction (16-bit, 32-bit two-word, and `0xFFFF0000` PC read), `0x0B`
+  Access OCD Registers (21-bit write bit20=RW/addr/data, 5-bit read latch +
+  16-bit read), `0x0C` AVR_RESET. OCD register map: PSB0/PSB1/PDMSB/PDSB,
+  BCR (RUNTIMER/PC24/EN_STEP/EN_FLOW/EN_PSB0/EN_PSB1/BMASK/EN_PDMSB/EN_PDSB/
+  mode bits), BSR (SOFT/FORCE/PDMSB/PDSB/PSB1/PSB0/FLOW/STEP), OCDR readback
+  high byte, Control/Status bit15 EN_OCDR. A compact AVR CPU interpreter
+  executes the instructions used by the firmware (LDI/MOV/OUT/IN/LD/ST X/
+  LPM/ELPM/SPM/ADIW/JMP/RJMP/IJMP/NOP/BREAK, plus 2-word LDS/STS in the
+  debug execute path for extended-data SPMCSR access) with 0x20000-byte flash
+  (for RAMPZ/ELPM), 64 KiB SRAM, EEPROM and SPM page buffer; configurable
+  default I/O addresses (OCDR 0x31, SREG 0x3F, SPL 0x3D, SPH 0x3E, SPMCSR
+  0x37, RAMPZ 0x3B, EEARH/EEARL/EECR/EEDR 0x1F/0x1E/0x1C/0x1D) and extended
+  data-space SPMCSR (`setExtendedSpmcsrAddr`, e.g. 0x68 on ATmega64/128).
+  `applyDevice(ProgJtagDevice)` configures IDCODE, flash/EEPROM sizes, the
+  complete I/O map, extended SPMCSR address, boundary length and IR width from
+  a generated classic JTAG table row for all-entry auto-config tests. Four
+  hardware comparators implement program/data read/write/access modes and the
+  PDMSB-mask PDSB range mode; events include change-of-flow, single-step,
+  software BREAK, reset and Force Break. Observations/setters cover boundary
+  latch/input bits, PC/running/reset, BCR/BSR, OCD registers, I/O bytes,
+  flash/SRAM/EEPROM, force-break/run/extest counts and VCC/pin safety
+  (FakeJtagTap also supports optional variable IR width via `setIrBits`,
+  default 4).
 
 ## 3c. debugWIRE fake target (`test/host/fake_debugwire_target.h`)
 
@@ -649,6 +681,7 @@ open-drain and VCC-never-driven rules on both frontends.
 - [x] HVSP fake target per §3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).
 - [x] UPDI fake target per §3a implemented in `test/host/fake_updi_target.h` (virtual-time 8E2 UART, BREAK/double-BREAK, Data Link instructions, SIB/key/lock/NVMCTRL v0/v2..v6, error injection; used by `test_updi_*.cpp` on both frontends).
 - [x] JTAG fake targets per §3b implemented in `test/host/fake_jtag_tap.h` (TAP + classic AVR) and `test/host/fake_xmega_jtag_target.h` (XMEGA PDICOM/NVM) (used by `test_jtag_tap_classic.cpp` / `test_jtag_xmega.cpp` on both frontends; VCC never-driven and pin-map safety covered).
+- [x] Classic AVR JTAG boundary-scan + OCD fake target implemented in `test/host/fake_jtag_ocd_target.h` (used by `test_jtag_boundary.cpp`, `test_jtag_ocd.cpp` and the classic-JTAG auto-config tests in `test_prog_device_auto.cpp` on both frontends, incl. boundary register, OCD instruction/register protocol, CPU interpreter with LDS/STS, extended-data SPMCSR, four comparators/range mask, flash/EEPROM/SPM, `applyDevice(ProgJtagDevice)` and clean leave).
 ### Debugger/OCD and EEPROM ready model (extension v1 tests)
 
 The fake debugWIRE target models the debugger wire commands and EEPROM busy state

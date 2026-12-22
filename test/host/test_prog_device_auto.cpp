@@ -1,10 +1,11 @@
 /*
   test_prog_device_auto.cpp
-  Per-device table auto-configuration host tests for all four XPROG engines:
+  Per-device table auto-configuration host tests for all XPROG engines:
     - XMEGA PDI (signature at 0x01000090)
     - XMEGA JTAG (IDCODE part number)
     - UPDI (signature at 0x1100 + SIB NVM version)
     - debugWIRE (0xF3 signature; including the ATtiny2313/2313A DWDR probe)
+    - classic AVR JTAG programming/OCD/boundary-scan (IDCODE part number)
   Verifies zero per-device SET_PARAM operation, host override precedence,
   unknown/ambiguous identity fallback, the GET_DEVICE query extension, and
   representative memory/erase/CRC/debug operations.
@@ -25,7 +26,10 @@
 #include "pdi_test_utils.h"
 #include "updi_test_utils.h"
 #include "debugwire_test_utils.h"
+#include "jtag_test_utils.h"
 #include "fake_xmega_jtag_target.h"
+#include "fake_jtag_tap.h"
+#include "fake_jtag_ocd_target.h"
 #include "targets/prog_device_db.h"
 #include "targets/prog_device_apply.h"
 
@@ -38,15 +42,6 @@ std::vector<uint8_t> pattern(uint16_t n, uint8_t seed = 0x11) {
   std::vector<uint8_t> v(n);
   for (uint16_t i = 0; i < n; i++) v[i] = (uint8_t)(seed + i);
   return v;
-}
-
-bool sameBytes(const std::vector<uint8_t>& a,
-               const std::vector<uint8_t>& b) {
-  if (a.size() != b.size()) return false;
-  for (size_t i = 0; i < a.size(); i++) {
-    if (a[i] != b[i]) return false;
-  }
-  return true;
 }
 
 uint16_t crc16ccitt(const std::vector<uint8_t>& data) {
@@ -205,6 +200,22 @@ void enterDwAuto(Session& s, FakeDebugWireTarget& t,
       testutil::send(s, (uint8_t)(seq + 1),
                      {CMD_XPROG, XPRG_CMD_ENTER_PROGMODE});
   expectXprog(out, (uint8_t)(seq + 1), XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
+}
+
+bool findJtagName(const char* name, uint16_t* idx) {
+  for (uint16_t i = 0; i < progDbJtagCount(); i++) {
+    ProgJtagDevice d;
+    if (progDbGetJtag(i, &d) && std::string(d.name) == name) {
+      *idx = i;
+      return true;
+    }
+  }
+  return false;
+}
+
+void setModeClassicJtag(Session& s, uint8_t seq) {
+  jtagtest::setModeJtag(s, seq);
+  jtagtest::setVariant(s, (uint8_t)(seq + 1), XPRG_JTAG_VARIANT_CLASSIC);
 }
 
 }  // namespace
@@ -768,4 +779,356 @@ TEST_CASE(prog_auto_debugwire_host_overrides_and_unknown) {
   CHECK_EQ((int)s2.xprogDevKind, (int)PROG_DEV_KIND_NONE);
   QueryResult q2 = queryDevice(s2, 0x12);
   CHECK_EQ((int)q2.status, (int)XPRG_ERR_FAILED);
+}
+
+// ---------------------------------------------------------------------------
+// Classic AVR JTAG (programming + boundary scan + OCD)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+void expectXprogCall(Session& s, uint8_t& seq, uint8_t subcmd,
+                     uint8_t status, const std::vector<uint8_t>& req = {},
+                     const std::vector<uint8_t>& resp = {}) {
+  std::vector<uint8_t> body = {CMD_XPROG, subcmd};
+  body.insert(body.end(), req.begin(), req.end());
+  std::vector<uint8_t> out = testutil::send(s, seq, body);
+  expectXprog(out, seq, subcmd, status, resp);
+  seq++;
+}
+
+void expectSetParam(Session& s, uint8_t& seq, uint8_t param,
+                    const std::vector<uint8_t>& value,
+                    uint8_t status = XPRG_ERR_OK) {
+  std::vector<uint8_t> body = {CMD_XPROG, XPRG_CMD_SET_PARAM, param};
+  body.insert(body.end(), value.begin(), value.end());
+  std::vector<uint8_t> out = testutil::send(s, seq, body);
+  expectXprog(out, seq, XPRG_CMD_SET_PARAM, status);
+  seq++;
+}
+
+}  // namespace
+
+TEST_CASE(prog_auto_jtag_all_entries_ocd_and_boundary_scan) {
+  CHECK_EQ((int)progDbJtagCount(), 55);
+  for (uint16_t i = 0; i < progDbJtagCount(); i++) {
+    ProgJtagDevice d;
+    CHECK(progDbGetJtag(i, &d));
+
+    // OCD: zero per-device SET_PARAM beyond the protocol variant selector.
+    {
+      Session s = fresh();
+      FakeJtagOcdTarget t;
+      t.applyDevice(d);
+      t.setPc(0x0120);
+      uint8_t seq = 0x10;
+      setModeClassicJtag(s, seq);
+      seq = (uint8_t)(seq + 2);
+      t.attach();
+      expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_ENTER, XPRG_ERR_OK, {},
+                      {XPRG_JTAG_STATE_STOPPED, XPRG_JTAG_CAUSE_FORCE,
+                       0x01, 0x20});
+      CHECK_EQ((int)s.xprogDevKind, (int)PROG_DEV_KIND_JTAG);
+      CHECK_EQ((int)s.xprogDevIndex, (int)i);
+      CHECK_EQ((int)s.xprogJtagPageSize, (int)d.flashPage);
+      CHECK_EQ((int)s.xprogJtagPageMode, (int)d.pageMode);
+      CHECK_EQ((int)s.xprogEepPageSize, (int)d.eepPage);
+      CHECK_EQ((int)s.jtagOcdOcdrAddr, (int)d.ocdrAddr);
+      CHECK_EQ((int)s.jtagOcdSregAddr, (int)d.sregAddr);
+      CHECK_EQ((int)s.jtagOcdSplAddr, (int)d.splAddr);
+      CHECK_EQ((int)s.jtagOcdSphAddr, (int)d.sphAddr);
+      CHECK_EQ((int)s.jtagOcdSpmcsrAddr, (int)d.spmcsrAddr);
+      CHECK_EQ((int)s.jtagOcdSpmcsrData, (int)d.spmcsrData);
+      CHECK_EQ((int)s.jtagOcdRampzAddr, (int)d.rampzAddr);
+      CHECK_EQ((int)s.jtagOcdEepRegs[0], (int)d.eearhAddr);
+      CHECK_EQ((int)s.jtagOcdEepRegs[1], (int)d.eearlAddr);
+      CHECK_EQ((int)s.jtagOcdEepRegs[2], (int)d.eecrAddr);
+      CHECK_EQ((int)s.jtagOcdEepRegs[3], (int)d.eedrAddr);
+      CHECK_EQ((int)s.jtagOcdSpmPc, (int)d.spmPc);
+      CHECK_EQ((int)s.jtagOcdEepPageSize, (int)d.eepPage);
+      QueryResult q = queryDevice(s, seq++);
+      CHECK_EQ((int)q.status, (int)XPRG_ERR_OK);
+      CHECK_EQ((int)q.kind, (int)PROG_DEV_KIND_JTAG);
+      CHECK_EQ((int)q.index, (int)i);
+      CHECK_EQ(q.name, std::string(d.name));
+      expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_LEAVE, XPRG_ERR_OK);
+      CHECK_EQ((int)s.xprogDevKind, (int)PROG_DEV_KIND_NONE);
+    }
+
+    // Boundary scan: built-in BSR/IR/opcodes selected by IDCODE.
+    {
+      Session s = fresh();
+      FakeJtagOcdTarget t;
+      t.applyDevice(d);
+      t.attach();
+      uint8_t seq = 0x40;
+      jtagtest::setModeJtag(s, seq++);
+      if (d.flags & PROG_JTAG_FLAG_BSDL) {
+        expectXprogCall(s, seq, XPRG_CMD_JTAG_BS_ENTER, XPRG_ERR_OK);
+        CHECK_EQ((int)s.jtagBsActive, 1);
+        CHECK_EQ((int)s.jtagBsBsrBits, (int)d.bsBsrBits);
+        CHECK_EQ((int)s.jtagBsIrBits, (int)d.bsIrBits);
+        CHECK_EQ((int)s.xprogDevKind, (int)PROG_DEV_KIND_JTAG);
+        CHECK_EQ((int)s.xprogDevIndex, (int)i);
+        QueryResult q = queryDevice(s, seq++);
+        CHECK_EQ((int)q.status, (int)XPRG_ERR_OK);
+        CHECK_EQ((int)q.kind, (int)PROG_DEV_KIND_JTAG);
+        CHECK_EQ(q.name, std::string(d.name));
+        for (uint8_t cls = 0; cls < 6; cls++) {
+          const uint8_t expectStatus = (d.bsOpcodeValid & (1u << cls))
+                                           ? XPRG_ERR_OK
+                                           : XPRG_ERR_ILLEGAL_PARAM;
+          expectXprogCall(s, seq, XPRG_CMD_JTAG_BS_LOAD_IR, expectStatus,
+                          {cls});
+          if (expectStatus == XPRG_ERR_OK) {
+            CHECK_EQ((int)t.ir(), (int)d.bsOpcode[cls]);
+          }
+        }
+        expectXprogCall(s, seq, XPRG_CMD_JTAG_BS_LEAVE, XPRG_ERR_OK);
+      } else {
+        // ATmega406 has no published boundary-scan chain/BSDL.
+        expectXprogCall(s, seq, XPRG_CMD_JTAG_BS_ENTER,
+                        XPRG_ERR_ILLEGAL_PARAM);
+      }
+      CHECK_EQ((int)s.jtagBsActive, 0);
+      CHECK_EQ((int)s.xprogDevKind, (int)PROG_DEV_KIND_NONE);
+    }
+  }
+}
+
+TEST_CASE(prog_auto_jtag_classic_ocd_operations_without_set_param) {
+  const char* names[] = {"ATmega128", "ATmega16", "ATmega16U4",
+                         "ATmega324PB", "ATmega1280"};
+  for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++) {
+    uint16_t idx = 0;
+    CHECK(findJtagName(names[n], &idx));
+    ProgJtagDevice d;
+    CHECK(progDbGetJtag(idx, &d));
+    Session s = fresh();
+    FakeJtagOcdTarget t;
+    t.applyDevice(d);
+    t.setPc(0x0100);
+    t.attach();
+    uint8_t seq = 0x10;
+    setModeClassicJtag(s, seq);
+    seq = (uint8_t)(seq + 2);
+    expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_ENTER, XPRG_ERR_OK, {},
+                    {XPRG_JTAG_STATE_STOPPED, XPRG_JTAG_CAUSE_FORCE,
+                     0x01, 0x00});
+
+    // CPU registers via JTAG_REGS.
+    t.setReg(5, 0x5A);
+    std::vector<uint8_t> regs =
+        jtagtest::readMem(s, seq++, XPRG_MEM_TYPE_JTAG_REGS, 0, 32);
+    CHECK_EQ((int)regs[5], 0x5A);
+
+    // Flash page write/read: ATmega128 uses extended-data SPMCSR (0x68),
+    // others use low-I/O SPMCSR.
+    std::vector<uint8_t> page = pattern((uint16_t)d.flashPage, 0x40);
+    expectWrite(s, seq++, XPRG_MEM_TYPE_APPL, 0, 0x0000, page);
+    expectRead(s, seq++, XPRG_MEM_TYPE_APPL, 0x0000,
+               (uint16_t)d.flashPage, page);
+    CHECK_EQ((int)t.flashByte(0), (int)page[0]);
+
+    // EEPROM write/read using table-populated EEARH/L/EECR/EEDR + page size.
+    const uint16_t eplen = d.eepPage;
+    std::vector<uint8_t> ee = pattern(eplen, 0x80);
+    expectWrite(s, seq++, XPRG_MEM_TYPE_EEPROM, 0, 0x0010, ee);
+    expectRead(s, seq++, XPRG_MEM_TYPE_EEPROM, 0x0010, eplen, ee);
+
+    expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_LEAVE, XPRG_ERR_OK);
+    CHECK_EQ((int)s.xprogDevKind, (int)PROG_DEV_KIND_NONE);
+  }
+
+  // >64K-word parts (ATmega2560): 16-bit PC cannot reach a top boot page,
+  // so no SPM_PC is tabulated and flash writes fail cleanly (reads work).
+  {
+    uint16_t idx = 0;
+    CHECK(findJtagName("ATmega2560", &idx));
+    ProgJtagDevice d;
+    CHECK(progDbGetJtag(idx, &d));
+    Session s = fresh();
+    FakeJtagOcdTarget t;
+    t.applyDevice(d);
+    t.attach();
+    uint8_t seq = 0x20;
+    setModeClassicJtag(s, seq);
+    seq = (uint8_t)(seq + 2);
+    expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_ENTER, XPRG_ERR_OK, {},
+                    {XPRG_JTAG_STATE_STOPPED, XPRG_JTAG_CAUSE_FORCE,
+                     0x00, 0x00});
+    CHECK_EQ((int)s.jtagOcdSpmPc, 0);
+    hosthal::clearEvents();
+    std::vector<uint8_t> bad = jtagtest::writeBody(
+        XPRG_MEM_TYPE_APPL, 0, 0, std::vector<uint8_t>(2, 0xAA));
+    std::vector<uint8_t> out = testutil::send(s, seq++, bad);
+    expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_WRITE_MEM,
+                XPRG_ERR_FAILED);
+    CHECK(!hasHardwareActivity());
+    expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_LEAVE, XPRG_ERR_OK);
+  }
+}
+
+TEST_CASE(prog_auto_jtag_classic_host_overrides_and_unknown_fallback) {
+  uint16_t idx = 0;
+  CHECK(findJtagName("ATmega128", &idx));
+  ProgJtagDevice d;
+  CHECK(progDbGetJtag(idx, &d));
+
+  // Host SET_PARAM overrides win over table fields at OCD ENTER.
+  {
+    Session s = fresh();
+    FakeJtagOcdTarget t;
+    t.applyDevice(d);
+    t.setPc(0x0040);
+    t.attach();
+    uint8_t seq = 0x10;
+    setModeClassicJtag(s, seq);
+    seq = (uint8_t)(seq + 2);
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_PAGESIZE, {0x00, 0x40});
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_PAGE_MODE, {0x01});
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_OCDR_ADDR, {0x30});
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_SPMCSR_ADDR, {0x35});
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_EEPROM_REGS,
+                   {0x00, 0x00, 0x00, 0x00});
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_SPM_PC, {0x12, 0x34});
+    expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_ENTER, XPRG_ERR_OK, {},
+                    {XPRG_JTAG_STATE_STOPPED, XPRG_JTAG_CAUSE_FORCE,
+                     0x00, 0x40});
+    CHECK_EQ((int)s.xprogJtagPageSize, 64);
+    CHECK_EQ((int)s.xprogJtagPageMode, 1);
+    CHECK_EQ((int)s.jtagOcdOcdrAddr, 0x30);
+    CHECK_EQ((int)s.jtagOcdSpmcsrAddr, 0x35);
+    CHECK_EQ((int)s.jtagOcdSpmcsrData, 0);
+    CHECK_EQ((int)s.jtagOcdEepRegs[0], 0);
+    CHECK_EQ((int)s.jtagOcdSpmPc, 0x1234);
+    // Non-overridden fields still come from the table.
+    CHECK_EQ((int)s.jtagOcdSregAddr, 0x3F);
+    CHECK_EQ((int)s.jtagOcdRampzAddr, 0x3B);
+    CHECK_EQ((int)s.jtagOcdEepPageSize, 8);
+    expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_LEAVE, XPRG_ERR_OK);
+  }
+
+  // Host BSDL overrides (BSR/IR/opcode) win for a known target.
+  {
+    Session s = fresh();
+    FakeJtagOcdTarget t;
+    t.applyDevice(d);
+    t.setBoundaryBits(64);
+    t.setUserCode(0x8, 0xCAFEBABEu);
+    t.attach();
+    uint8_t seq = 0x30;
+    jtagtest::setModeJtag(s, seq++);
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_BSDL_BSR_LEN, {0x00, 0x40});
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_BSDL_OPCODE,
+                   {XPRG_JTAG_BS_INSTR_USERCODE, 0, 0, 0, 8});
+    expectXprogCall(s, seq, XPRG_CMD_JTAG_BS_ENTER, XPRG_ERR_OK);
+    CHECK_EQ((int)s.jtagBsBsrBits, 64);
+    CHECK_EQ((int)s.jtagBsIrBits, 4);
+    CHECK((s.jtagBsOpcodeValid & (1u << XPRG_JTAG_BS_INSTR_USERCODE)) != 0);
+    expectXprogCall(s, seq, XPRG_CMD_JTAG_BS_LOAD_IR, XPRG_ERR_OK,
+                    {XPRG_JTAG_BS_INSTR_USERCODE});
+    CHECK_EQ((int)t.ir(), 0x8);
+    expectXprogCall(s, seq, XPRG_CMD_JTAG_BS_LEAVE, XPRG_ERR_OK);
+  }
+
+  // Unknown Atmel IDCODE: BSDL and OCD host fallback paths still work with
+  // no table selection (GET_DEVICE -> FAILED).
+  {
+    const uint32_t unknownId = (0x9601u << 12) | (0x01Fu << 1) | 1u;
+    Session s = fresh();
+    FakeJtagOcdTarget t;
+    t.applyDevice(d);
+    t.setIdcode(unknownId);
+    t.setBoundaryBits(40);
+    t.attach();
+    uint8_t seq = 0x50;
+    jtagtest::setModeJtag(s, seq++);
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_BSDL_BSR_LEN, {0x00, 0x28});
+    expectXprogCall(s, seq, XPRG_CMD_JTAG_BS_ENTER, XPRG_ERR_OK);
+    CHECK_EQ((int)s.jtagBsBsrBits, 40);
+    CHECK_EQ((int)s.xprogDevKind, (int)PROG_DEV_KIND_NONE);
+    QueryResult q = queryDevice(s, seq++);
+    CHECK_EQ((int)q.status, (int)XPRG_ERR_FAILED);
+    expectXprogCall(s, seq, XPRG_CMD_JTAG_BS_LEAVE, XPRG_ERR_OK);
+
+    Session s2 = fresh();
+    FakeJtagOcdTarget t2;
+    t2.applyDevice(d);
+    t2.setIdcode(unknownId);
+    t2.attach();
+    seq = 0x60;
+    setModeClassicJtag(s2, seq);
+    seq = (uint8_t)(seq + 2);
+    expectSetParam(s2, seq, XPRG_PARAM_JTAG_OCDR_ADDR, {0x31});
+    expectXprogCall(s2, seq, XPRG_CMD_JTAG_OCD_ENTER, XPRG_ERR_OK, {},
+                    {XPRG_JTAG_STATE_STOPPED, XPRG_JTAG_CAUSE_FORCE,
+                     0x00, 0x00});
+    CHECK_EQ((int)s2.jtagOcdOcdrAddr, 0x31);
+    CHECK_EQ((int)s2.xprogDevKind, (int)PROG_DEV_KIND_NONE);
+    QueryResult q2 = queryDevice(s2, seq++);
+    CHECK_EQ((int)q2.status, (int)XPRG_ERR_FAILED);
+    expectXprogCall(s2, seq, XPRG_CMD_JTAG_OCD_LEAVE, XPRG_ERR_OK);
+  }
+
+  // Unknown Atmel IDCODE: classic JTAG programming host fallback.
+  {
+    const uint32_t unknownId = (0x9601u << 12) | (0x01Fu << 1) | 1u;
+    Session s = fresh();
+    FakeClassicJtagTarget t;
+    t.setIdcode(unknownId);
+    t.setPageSize(64);
+    t.attach();
+    uint8_t seq = 0x70;
+    setModeClassicJtag(s, seq);
+    seq = (uint8_t)(seq + 2);
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_PAGESIZE, {0x00, 0x40});
+    expectXprogCall(s, seq, XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
+    CHECK_EQ((int)s.xprogJtagPageSize, 64);
+    CHECK_EQ((int)s.xprogDevKind, (int)PROG_DEV_KIND_NONE);
+    QueryResult q = queryDevice(s, seq++);
+    CHECK_EQ((int)q.status, (int)XPRG_ERR_FAILED);
+    expectXprogCall(s, seq, XPRG_CMD_LEAVE_PROGMODE, XPRG_ERR_OK);
+  }
+}
+
+TEST_CASE(prog_auto_jtag_classic_programming_without_set_param) {
+  const char* names[] = {"ATmega128", "ATmega16U4", "ATmega324PB",
+                         "ATmega1280"};
+  for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++) {
+    uint16_t idx = 0;
+    CHECK(findJtagName(names[n], &idx));
+    ProgJtagDevice d;
+    CHECK(progDbGetJtag(idx, &d));
+    Session s = fresh();
+    FakeClassicJtagTarget t;
+    t.setIdcode(((uint32_t)d.jtagPart << 12) | (0x01Fu << 1) | 1u);
+    t.setPageSize((uint16_t)d.flashPage);
+    t.setFdbrMode(d.pageMode == 2);
+    t.attach();
+    uint8_t seq = 0x10;
+    setModeClassicJtag(s, seq);
+    seq = (uint8_t)(seq + 2);
+    expectXprogCall(s, seq, XPRG_CMD_ENTER_PROGMODE, XPRG_ERR_OK);
+    CHECK_EQ((int)s.xprogJtagPageSize, (int)d.flashPage);
+    CHECK_EQ((int)s.xprogJtagPageMode, (int)d.pageMode);
+    CHECK_EQ((int)s.xprogEepPageSize, (int)d.eepPage);
+    CHECK_EQ((int)s.xprogDevKind, (int)PROG_DEV_KIND_JTAG);
+    CHECK_EQ((int)s.xprogDevIndex, (int)idx);
+    QueryResult q = queryDevice(s, seq++);
+    CHECK_EQ((int)q.status, (int)XPRG_ERR_OK);
+    CHECK_EQ((int)q.kind, (int)PROG_DEV_KIND_JTAG);
+    CHECK_EQ(q.name, std::string(d.name));
+    expectXprogCall(s, seq, XPRG_CMD_ERASE, XPRG_ERR_OK,
+                    {XPRG_ERASE_CHIP, 0, 0, 0, 0});
+    std::vector<uint8_t> page = pattern((uint16_t)d.flashPage, 0x33);
+    expectWrite(s, seq++, XPRG_MEM_TYPE_APPL, XPRG_WRITE_MODE_WRITE,
+                0, page);
+    std::vector<uint8_t> got =
+        jtagtest::readMem(s, seq++, XPRG_MEM_TYPE_APPL, 0,
+                          (uint16_t)d.flashPage);
+    CHECK_BYTES_EQ(got, page);
+    expectXprogCall(s, seq, XPRG_CMD_LEAVE_PROGMODE, XPRG_ERR_OK);
+    CHECK_EQ((int)s.xprogDevKind, (int)PROG_DEV_KIND_NONE);
+  }
 }

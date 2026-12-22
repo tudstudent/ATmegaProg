@@ -105,6 +105,28 @@ void sessionInitDefaults(Session& s) {
   s.xprogDevKind = 0;
   s.xprogDevIndex = 0xFFFF;
   s.dwDwdrAltAddr = 0;
+  // Classic AVR JTAG boundary-scan defaults: 4-bit IR with the public AVR
+  // opcodes (EXTEST=0, IDCODE=1, SAMPLE/PRELOAD=2, BYPASS=0xF, AVR_RESET=0xC;
+  // USERCODE is not defined by ATmega128/16 datasheets and must be supplied
+  // by the host when a part's BSDL defines it).  Bit 4 (USERCODE) starts
+  // unset in jtagBsOpcodeValid.
+  s.jtagBsIrBits = 4;
+  s.jtagBsPart = 0;
+  s.jtagBsOpcode[0] = 0x0;  // EXTEST
+  s.jtagBsOpcode[1] = 0x1;  // IDCODE
+  s.jtagBsOpcode[2] = 0x2;  // SAMPLE/PRELOAD
+  s.jtagBsOpcode[3] = 0xF;  // BYPASS
+  s.jtagBsOpcode[4] = 0x0;  // USERCODE (not valid until host supplies)
+  s.jtagBsOpcode[5] = 0xC;  // AVR_RESET
+  s.jtagBsOpcodeValid = 0x2F;
+  s.jtagOcdSregAddr = 0x3F;
+  s.jtagOcdSplAddr = 0x3D;
+  s.jtagOcdSphAddr = 0x3E;
+  s.jtagOcdSpmcsrData = 0;
+  s.jtagOcdSpmDelayMs = 5;
+  s.jtagOcdEepDelayMs = 5;
+  s.jtagOcdEepPageSize = 1;
+  s.jtagOcdEepTimeoutMs = 20;
   s.dwRampzAddr = 0;  // 64 KiB-only default; >64 KiB requires RAMPZ configured
   s.dwSpmDelayMs = 5;
   s.dwEepromDelayMs = 5;

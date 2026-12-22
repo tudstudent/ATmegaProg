@@ -112,28 +112,47 @@ void jtagTapReset(Session& s) {
   jtagClockDummy(halfUs, false, true);
 }
 
-void jtagIrScan(Session& s, uint8_t ir) {
+uint32_t jtagIrScanBits(Session& s, uint32_t ir, uint8_t irBits) {
   const TapCfg cfg = tapCfg(s);
-  const uint32_t totalBits = (uint32_t)cfg.chainLen * 4u;
+  const bool chain4 = cfg.chainLen > 1;
+  if (irBits == 0 || irBits > 32) irBits = 4;
+  if (chain4 && irBits != 4) irBits = 4;
+  const uint32_t totalBits =
+      chain4 ? (uint32_t)cfg.chainLen * 4u : (uint32_t)irBits;
+  const uint32_t targetOff = chain4 ? (uint32_t)cfg.chainPos * 4u : 0u;
+  uint32_t tdo = 0;
   // Idle -> Select-DR -> Select-IR -> Capture-IR -> Shift-IR.
   jtagClockDummy(cfg.halfUs, true, false);
   jtagClockDummy(cfg.halfUs, true, false);
   jtagClockDummy(cfg.halfUs, false, false);
   jtagClockDummy(cfg.halfUs, false, false);
   for (uint32_t i = 0; i < totalBits; i++) {
-    // Stream bit index i belongs to device (i/4) counted from TDO; the
-    // target's slice is at 4*chainPos, all other devices get BYPASS (0xF).
+    // Stream bit index i belongs to the device at TDO order; the target's
+    // slice is at targetOff, other chain devices get 4-bit BYPASS (0xF).
     bool tdi;
-    if ((i >> 2) == cfg.chainPos) {
-      tdi = ((ir >> (i & 3u)) & 1u) != 0;
+    if (chain4) {
+      if ((i >> 2) == cfg.chainPos) {
+        tdi = ((ir >> (i & 3u)) & 1u) != 0;
+      } else {
+        tdi = true;  // BYPASS = 0xF, all four bits set
+      }
     } else {
-      tdi = true;  // BYPASS = 0xF, all four bits set
+      tdi = ((ir >> i) & 1u) != 0;
     }
+    bool tdoBit = false;
     // Last bit is shifted with TMS high to enter Exit1-IR.
-    jtagClockDummy(cfg.halfUs, i == (totalBits - 1), tdi);
+    jtagClock(cfg.halfUs, i == (totalBits - 1), tdi, tdoBit);
+    if (i >= targetOff && (i - targetOff) < irBits && tdoBit) {
+      tdo |= ((uint32_t)1u << (i - targetOff));
+    }
   }
   jtagClockDummy(cfg.halfUs, true, false);   // Update-IR
   jtagClockDummy(cfg.halfUs, false, false);  // Run-Test/Idle
+  return tdo;
+}
+
+void jtagIrScan(Session& s, uint8_t ir) {
+  (void)jtagIrScanBits(s, ir, 4);
 }
 
 void jtagDrScan(Session& s, uint32_t in, uint8_t bits, uint32_t* out) {

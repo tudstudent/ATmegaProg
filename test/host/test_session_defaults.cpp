@@ -72,6 +72,28 @@ TEST_CASE(session_defaults_parameter_values) {
   CHECK_EQ((int)s.dwHwbp, 0);
   CHECK_EQ((int)s.dwState, 0);
   CHECK_EQ((int)s.dwStopCause, 0);
+  // Classic AVR JTAG boundary-scan / OCD defaults.
+  CHECK_EQ((int)s.jtagBsIrBits, 4);
+  CHECK_EQ((int)s.jtagBsPart, 0);
+  CHECK_EQ((int)s.jtagBsBsrBits, 0);
+  CHECK_EQ((int)s.jtagBsOpcodeValid, 0x2F);
+  CHECK_EQ((int)s.jtagBsOpcode[0], 0x0);
+  CHECK_EQ((int)s.jtagBsOpcode[1], 0x1);
+  CHECK_EQ((int)s.jtagBsOpcode[2], 0x2);
+  CHECK_EQ((int)s.jtagBsOpcode[3], 0xF);
+  CHECK_EQ((int)s.jtagBsOpcode[5], 0xC);
+  CHECK_EQ((int)s.jtagBsActive, 0);
+  CHECK_EQ((int)s.jtagOcdActive, 0);
+  CHECK_EQ((int)s.jtagOcdState, 0);
+  CHECK_EQ((int)s.jtagOcdCause, 0);
+  CHECK_EQ((int)s.jtagOcdOcdrAddr, 0);
+  CHECK_EQ((int)s.jtagOcdSregAddr, 0x3F);
+  CHECK_EQ((int)s.jtagOcdSplAddr, 0x3D);
+  CHECK_EQ((int)s.jtagOcdSphAddr, 0x3E);
+  CHECK_EQ((int)s.jtagOcdSpmDelayMs, 5);
+  CHECK_EQ((int)s.jtagOcdEepDelayMs, 5);
+  CHECK_EQ((int)s.jtagOcdEepPageSize, 1);
+  CHECK_EQ((int)s.jtagOcdEepTimeoutMs, 20);
 }
 
 TEST_CASE(session_defaults_state_flags) {

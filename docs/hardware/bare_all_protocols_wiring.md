@@ -553,10 +553,12 @@ and the rest of the XPROG header stay inputs. See
 
 ### UPDI direct wiring (external target VCC, DATA D42 only)
 
-Supported UPDI families are handled at family level (no per-device table):
-tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related UPDI parts whose SIB reports NVM
-version 0, 2, 3, 4, 5 or 6. **Status: host-tested only; hardware bring-up
-pending.**
+Supported UPDI families (tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related UPDI
+parts whose SIB reports NVM version 0, 2, 3, 4, 5 or 6) are covered by the
+built-in 131-signature/140-part table (`src/targets/prog_device_db.cpp`),
+auto-applied at ENTER from SIB NVM version + signature with zero per-device
+`SET_PARAM`; host parameters remain for unknown parts/overrides. **Status:
+host-tested only; hardware bring-up pending.**
 
 | XPROG header signal | Mega pin | Target UPDI pin | Notes |
 |---|---|---|---|
@@ -617,7 +619,21 @@ no-op). Classic 5 V AVR JTAG can be wired directly with optional 33–100 Ω
 series resistors. **XMEGA is 3.3 V: do not connect 5 V Mega outputs directly
 to its TCK/TMS/TDI pins** — use a 3.3 V buffer/level shifter powered from the
 external 3.3 V target supply (and ideally level-shift TDO back as well).
-Never apply 12 V to JTAG pins. Details, wiring rules and host interface are in
+Never apply 12 V to JTAG pins. The same D4–D7 header carries classic AVR
+programming, IEEE 1149.1 boundary scan (`BS_*` 0x30–0x34) and the classic AVR
+JTAG OCD debugger (`OCD_*` 0x40–0x4F; requires OCDEN fuse programmed, lock
+bits clear and external target VCC; the host GDB stub helper
+`tools/avr_jtag_gdbstub.py` can be used for source-level debugging). The
+built-in classic JTAG table (55 unique signatures / 81 avrdude `PM_JTAG` parts;
+BSR/IR/opcodes cited in `tools/classic_jtag_bsdl.json`) auto-applies at
+programming/BS/OCD ENTER from IDCODE, populating page size/mode, EEPROM page
+size, OCDR/SREG/SP/SPMCSR (incl. extended-data `STS` for ATmega64/128)/RAMPZ/
+EEPROM I/O addresses, SPM PC and BSR/IR/opcodes with zero per-device
+`SET_PARAM`; host overrides win and unknown/custom parts keep host-supplied
+parameters. ATmega406 has no published BSR (`BS_ENTER` needs a host BSR
+length), USERCODE/cell-to-pin mapping is host-supplied, and >128 KiB parts
+(ATmega2560/2561/256RFR2/2564RFR2) fail OCD flash writes cleanly under the
+16-bit PC model. Details, wiring rules, limits and host interface are in
 [`jtag_adapter.md`](jtag_adapter.md).
 
 ### debugWIRE direct wiring (D2/PE4, external pull-up + external target VCC)
@@ -650,9 +666,13 @@ D44-D49/A8), selected with XPROG `XPRG_MODE_DEBUGWIRE = 4`.
   (≤64 KiB) by default, extended to 24-bit RAMPZ:Z when `DW_RAMPZ_ADDR` (0x14)
   is configured; page writes accept any `1..FLPAGESIZE` bytes within one page
   (full aligned pages direct, partial/unaligned writes via debugWIRE read-
-  modify-write, `FLPAGESIZE` ≤256 bytes); host supplies register addresses/SPM
-  PC/delays. Host tests: `test/host/fake_debugwire_target.h`,
-  `test_debugwire_*.cpp`; GDB stub helper `tools/avr_dw_gdbstub.py`. Stock
+  modify-write, `FLPAGESIZE` ≤256 bytes). The built-in 54-signature/87-part
+  debugWIRE table auto-populates `FLPAGESIZE`, DWDR/SPMCSR/EEPROM regs, SPM PC,
+  RAMPZ and EEPROM page/mode at ENTER with zero per-device `SET_PARAM` (host
+  overrides win; unknown parts keep host-supplied register addresses/SPM
+  PC/delays; delays remain host/default configured). Host tests:
+  `test/host/fake_debugwire_target.h`, `test_debugwire_*.cpp`; GDB stub helper
+  `tools/avr_dw_gdbstub.py`. Stock
   avrdude has no serial STK500v2 debugWIRE programmer type; use a custom/generic
   STK500v2/XPROG client or the GDB stub. Exact protocol/parameters are in
   [`../protocol-reference.md`](../protocol-reference.md).

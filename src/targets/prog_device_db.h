@@ -30,6 +30,11 @@
 /* ProgDebugWireDevice::flags */
 #define PROG_DW_FLAG_DWDR_PROBE   0x01u  /* probe dwdrAddr then dwdrAltAddr */
 
+/* ProgJtagDevice::flags */
+#define PROG_JTAG_FLAG_BSDL       0x01u  /* built-in BSR length/opcodes */
+#define PROG_JTAG_FLAG_OCD        0x02u  /* OCD register map populated */
+#define PROG_JTAG_FLAG_FLASH_GT_64K_WORDS 0x04u  /* >128KiB: 16-bit PC cannot reach top page */
+
 struct ProgXmegaDevice {
   char name[20];
   uint8_t sig[3];          /* 0x1E, DEVID1, DEVID2 */
@@ -113,13 +118,45 @@ struct ProgDebugWireDevice {
   uint8_t eepMode;         /* default EEPM mode (0 atomic) */
 };
 
+/* Classic AVR JTAG programming + boundary-scan + OCD device profile. */
+struct ProgJtagDevice {
+  char name[20];
+  uint8_t sig[3];          /* 0x1E, sig1, sig2 (avrdude.conf order) */
+  uint8_t flags;           /* PROG_JTAG_FLAG_* */
+  uint16_t jtagPart;       /* IDCODE bits 27:12 = sig[1]:sig[2] */
+  uint8_t pageMode;        /* XPRG_JTAG_PAGE_MODE_VIRTUAL/FDBR */
+  uint16_t flashPage;      /* XPRG_PARAM_JTAG_PAGESIZE */
+  uint32_t flashSize;
+  uint16_t eepPage;        /* avrdude.conf eeprom page_size */
+  uint16_t eepSize;
+  uint8_t ocdrAddr;        /* OCDR/IDR I/O address (avrdude idr) */
+  uint8_t sregAddr;        /* SREG I/O address (0x3F) */
+  uint8_t splAddr;         /* SPL I/O address (0x3D) */
+  uint8_t sphAddr;         /* SPH I/O address (0x3E, 0 = 8-bit SP) */
+  uint8_t spmcsrAddr;      /* SPMCSR I/O address (0 if extended data) */
+  uint8_t spmcsrData;      /* extended SPMCSR data address (e.g. 0x68) */
+  uint8_t rampzAddr;       /* RAMPZ I/O address, 0 if not needed */
+  uint8_t eearhAddr;       /* I/O address */
+  uint8_t eearlAddr;       /* I/O address */
+  uint8_t eecrAddr;        /* I/O address */
+  uint8_t eedrAddr;        /* I/O address */
+  uint16_t spmPc;          /* word PC in top flash page (0 if >128KiB) */
+  uint8_t eepMode;         /* default EEPM mode (0 atomic) */
+  uint8_t bsIrBits;        /* boundary-scan IR length */
+  uint8_t bsOpcodeValid;   /* bitmask over XPRG_JTAG_BS_INSTR_* overrides */
+  uint8_t bsOpcode[6];     /* EXTEST,IDCODE,SAMPLE,BYPASS,USERCODE,AVR_RESET */
+  uint16_t bsBsrBits;      /* boundary register length (0 = unavailable) */
+};
+
 uint16_t progDbXmegaCount(void);
 uint16_t progDbUpdiCount(void);
 uint16_t progDbDebugWireCount(void);
+uint16_t progDbJtagCount(void);
 
 bool progDbGetXmega(uint16_t idx, ProgXmegaDevice* out);
 bool progDbGetUpdi(uint16_t idx, ProgUpdiDevice* out);
 bool progDbGetDebugWire(uint16_t idx, ProgDebugWireDevice* out);
+bool progDbGetJtag(uint16_t idx, ProgJtagDevice* out);
 
 bool progDbFindXmegaBySignature(uint8_t s0, uint8_t s1, uint8_t s2,
                                 uint16_t* idx);
@@ -128,3 +165,6 @@ bool progDbFindUpdiBySignature(uint8_t s0, uint8_t s1, uint8_t s2,
                                uint16_t* idx);
 bool progDbFindDebugWireBySignature(uint8_t s0, uint8_t s1, uint8_t s2,
                                     uint16_t* idx);
+bool progDbFindJtagBySignature(uint8_t s0, uint8_t s1, uint8_t s2,
+                               uint16_t* idx);
+bool progDbFindJtagByPart(uint16_t part, uint16_t* idx);

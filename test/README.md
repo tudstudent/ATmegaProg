@@ -4,18 +4,19 @@ Offline, hardware-free tests that compile the **same portable core sources**
 (`src/programmer`, `src/protocol`, `src/targets`, `src/frontends`) with the
 host `g++` against a fake HAL and fake UI, plus a host firmware simulator,
 Python protocol integration tests, vendored golden vectors, safe serial-smoke,
-read-only XPROG/PDI smoke and debugWIRE GDB stub tool tests (no dedicated UPDI smoke helper yet),
+read-only XPROG/PDI smoke and debugWIRE/JTAG GDB stub tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **338** C++ tests in `host_tests_bare`, **332** in
+Current host results: **352** C++ tests in `host_tests_bare`, **346** in
 `host_tests_shield`, and **3** in the focused `host_tests_bare_vcc` build
 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), all 0 failed; **31** Python tests in
 `test/py` (including the golden vector suite and XPROG SETMODE simulator checks,
-0 skipped); **29** tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke +
-8 debugWIRE GDB stub/XPROG client suite + 4 device-table generator/checker
-suite; no dedicated UPDI or JTAG smoke helper yet); all PlatformIO size/symbol
-checks pass (shield 93,468 B flash / 2,350 B RAM; bare 73,854 B flash / 1,043 B
-RAM; see current sizes in `docs/test-plan.md` / `docs/architecture.md`).
+0 skipped); **38** tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke +
+8 debugWIRE GDB stub/XPROG client + 9 classic AVR JTAG GDB stub/XPROG client +
+4 device-table generator/checker suite; no dedicated UPDI smoke helper yet);
+all PlatformIO size/symbol checks pass (shield 108,538 B flash / 2,429 B RAM;
+bare 88,940 B flash / 1,166 B RAM; see current sizes in `docs/test-plan.md` /
+`docs/architecture.md`).
 The bare frontend now enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
 JTAG/debugWIRE/XPROG), so the protocol suites run on both frontends.
 (see [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
@@ -58,6 +59,7 @@ python tools/check_device_tables.py        # table integrity/coverage/source che
 python tools/serial_smoke.py --self-test   # safe smoke suite over in-memory pseudo firmware
 python tools/xprog_pdi_smoke.py --self-test   # read-only PDI smoke over in-memory pseudo firmware
 python tools/avr_dw_gdbstub.py --self-test    # debugWIRE GDB stub over fake target
+python tools/avr_jtag_gdbstub.py --self-test  # classic AVR JTAG GDB stub over fake target
 python tools/check_size.py            # check existing .pio/build/*/firmware.elf
 python tools/check_size.py --build    # run `pio run -e shield -e bare_atmega64a` first
 ```
@@ -86,8 +88,8 @@ test/
 │   ├── test_parser.cpp       hardened parser spec (275-byte limit, error responses, resync, timeout, fuzz)
 │   ├── test_session_defaults.cpp  Session defaults + type layout invariants
 │   ├── test_device_db.cpp    signature lookup (ATmega64A 1E 96 02, clones, unknown)
-│   ├── test_prog_device_db.cpp   built-in PROGMEM table counts/names, signature+JTAG uniqueness, page powers of two, ranges, known rows, apply override precedence (8 tests)
-│   ├── test_prog_device_auto.cpp per-device auto-config at ENTER for XMEGA PDI/JTAG, UPDI and debugWIRE: zero SET_PARAM, GET_DEVICE, ops/CRC/erase, host overrides, unknown/SIB-mismatch fallback, ATtiny2313/A DWDR probe, EEARH-absent EEPROM (16 tests)
+│   ├── test_prog_device_db.cpp   built-in PROGMEM table counts/names, signature+JTAG uniqueness, page powers of two, ranges, known rows (incl. classic JTAG extended SPMCSR/FDBR/no-BSDL/>64K-word), apply override precedence (10 tests)
+│   ├── test_prog_device_auto.cpp per-device auto-config at ENTER for XMEGA PDI/JTAG, UPDI, debugWIRE and classic AVR JTAG: zero SET_PARAM, GET_DEVICE kind 1..4, ops/CRC/erase, host overrides, unknown/SIB-mismatch fallback, ATtiny2313/A DWDR probe, EEARH-absent EEPROM, all-entry classic OCD+boundary-scan auto-config, extended SPMCSR/EEPROM/programming page modes (20 tests)
 │   ├── test_package_db.cpp   package profiles, DIP offsets, setupISP/setupHVxP,
 │   │                         SHIELD + BARE pin registers after pin setup
 │   ├── test_frontend_bare.cpp    D22-D40 map, D39/D40 dead-time trace, hooks, D13/PB7 clock-out, no-op optional VCC switch
@@ -139,7 +141,7 @@ test/
 │   ├── fake_jtag_tap.h              bit-level IEEE 1149.1 TAP, FakeJtagChain multi-device series model (TDO-to-TDI
 │   │                                order, bypass offsets) and classic AVR JTAG target (IDCODE, PROG_ENABLE 0xA370,
 │   │                                PROG_COMMANDS Table 130, virtual page stream and 8-bit FDBR page mode,
-│   │                                memory/fuses/lock, busy injection)
+│   │                                memory/fuses/lock, busy injection; optional variable IR width via setIrBits)
 │   ├── fake_xmega_jtag_target.h     bit-level XMEGA JTAG target (IDCODE, PDICOM 9-bit parity frames, BREAK/DELAY/EMPTY,
 │   │                                PDI byte engine + NVM controller/memory/page buffers, delay/drop/key rejection;
 │   │                                usable as a chain member)
@@ -147,6 +149,21 @@ test/
 │   │                                NEW parameter validation (chain/page-mode/half-us), HALF_US delay timing, FDBR
 │   │                                page write/read/padding/ranges/timeout, params/gating/malformed/timeout,
 │   │                                JTAG pin-map and VCC-safety contract (both frontends)
+│   ├── fake_jtag_ocd_target.h       bit-level classic AVR JTAG model for boundary scan + OCD (configurable EXTEST/
+│   │                                SAMPLE-PRELOAD boundary register, IDCODE/BYPASS/USERCODE/AVR_RESET, OCD IR
+│   │                                0x08..0x0C, PSB0/PSB1/PDMSB/PDSB/BCR/BSR/OCDR/Control, AVR CPU interpreter for
+│   │                                LDI/MOV/OUT/IN/LD/ST/LPM/ELPM/SPM/ADIW/JMP/RJMP/IJMP/NOP/BREAK plus debug
+│   │                                2-word LDS/STS, flash/SRAM/EEPROM/SPM page buffer, configurable extended-data
+│   │                                SPMCSR address, applyDevice(ProgJtagDevice), four comparators with range mask,
+│   │                                flow/step/BREAK)
+│   ├── test_jtag_boundary.cpp       classic AVR boundary scan: IDCODE/BYPASS/SAMPLE-PRELOAD/EXTEST/AVR_RESET, built-in
+│   │                                table BSR/IR/opcodes for tabulated parts (e.g. ATmega128 205-bit + ATmega16
+│   │                                141-bit, ATmega406 clean no-BSDL failure), host BSDL IR/BSR/opcode/USERCODE
+│   │                                overrides, raw IR/DR scans, multi-device chain positions, validation/gating/pin release
+│   ├── test_jtag_ocd.cpp            classic AVR JTAG OCD debugger: enter/status/PC/STEP/HALT/CONTINUE/RESET/RUN_TO/
+│   │                                WAIT_STOP, JTAG_REGS+DATA context, EXEC_INSTR, four comparators/data/range mask,
+│   │                                flow/step/software-BREAK causes, raw OCD regs, flash RMW/RAMPZ/ELPM, EEPROM,
+│   │                                clean LEAVE/combined boundary→OCD, gating/validation errors
 │   ├── test_jtag_chain.cpp          multi-device chain TAP/IDCODE/IR BYPASS/DR offsets for N=2,3 at all positions,
 │   │                                target-vs-filler IDCODE selection, classic mode-1/2 flash/fuse streaming
 │   │                                and XMEGA 9-bit PDICOM frames through chains (both frontends)
@@ -187,12 +204,16 @@ ENTER/READ_MEM/LEAVE smoke + `--self-test`; no erase/write commands),
 `test_xprog_pdi_smoke.py` (9 unit tests), `avr_dw_gdbstub.py` (debugWIRE GDB
 RSP stub + XPROG mode-4 debug client + `--self-test`; hardware requires
 `--allow-debug`), `test_avr_dw_gdbstub.py` (8 unit tests),
-`avrdude_preflight.ps1` (read-only `stk500pp` preflight wrapper),
-`gen_device_tables.py` (regenerates `src/targets/prog_device_db.cpp` from
-avrdude primary sources; `--check` verifies up-to-date), `check_device_tables.py`
-(integrity/uniqueness/range/source-consistency gate; currently 38 XMEGA
-rows/50 parts, 131 UPDI rows/140 parts, 54 debugWIRE rows/87 parts),
-`test_device_tables.py` (4 unit tests for the generator/checker) and
+`avr_jtag_gdbstub.py` (classic AVR JTAG GDB RSP stub + XPROG mode-1/OCD debug
+client + `--self-test`; hardware requires `--allow-debug`),
+`test_avr_jtag_gdbstub.py` (9 unit tests), `avrdude_preflight.ps1` (read-only
+`stk500pp` preflight wrapper), `gen_device_tables.py` (regenerates
+`src/targets/prog_device_db.cpp` from avrdude primary sources and
+`tools/classic_jtag_bsdl.json`; `--check` verifies up-to-date),
+`check_device_tables.py` (integrity/uniqueness/range/source-consistency gate;
+currently 38 XMEGA rows/50 parts, 131 UPDI rows/140 parts, 54 debugWIRE
+rows/87 parts, 55 classic JTAG rows/81 parts), `test_device_tables.py`
+(4 unit tests for the generator/checker) and `check_size.py`.
 `check_size.py`.
 
 ## How the host build selects the frontend
@@ -207,7 +228,7 @@ test binary / simulator twice:
 
 Common sources compiled into every host binary: `programmer/session.cpp`,
 `protocol/{frame,parser,commands,cmd_general,cmd_xprog,cmd_isp,cmd_hvpp,cmd_hvsp}.cpp`,
-`targets/{device_db,prog_device_db,prog_device_apply,package_db,hvpp,hvsp,isp,bitbang_spi,tpi,pdi,xmega_nvm,updi,updi_nvm,jtag_tap,jtag,classic_jtag,debugwire}.cpp`,
+`targets/{device_db,prog_device_db,prog_device_apply,package_db,hvpp,hvsp,isp,bitbang_spi,tpi,pdi,xmega_nvm,updi,updi_nvm,jtag_tap,jtag,classic_jtag,jtag_bsdl,jtag_ocd,debugwire}.cpp`,
 `frontends/frontend_{bare,shield}.cpp` (the non-selected one compiles to an
 empty TU; all protocol handlers/engines are compiled on both frontends, with
 bare-only package profiles 12/13 conditionally included) plus
@@ -407,21 +428,31 @@ updated general/device/package/session tests and Python sim tests):**
 `targets/prog_device_apply.*`): XMEGA PDI/JTAG 38 unique signatures / 50
   avrdude parts (16 JTAG-flagged rows, 12 merged alias pairs), UPDI 131 / 140
   parts (85 AVR, 47 tinyAVR incl. 9 `*auto`, 8 megaAVR; 9 merged aliases),
-  debugWIRE 54 / 87 parts (25 merged alias groups). At `ENTER_PROGMODE`:
+  debugWIRE 54 / 87 parts (25 merged alias groups), classic AVR JTAG
+  55 unique signatures / 81 `PM_JTAG` parts (BSDL/IR/opcode/page-mode from
+  `tools/classic_jtag_bsdl.json`; 54 with BSR, ATmega406 `bsBsrBits=0`).
+  At `ENTER_PROGMODE` (and classic `BS_ENTER`/`OCD_ENTER`):
   PDI reads the signature at `0x01000090` using NVM CMD `READNVM 0x43` +
-  `LDS`; JTAG maps IDCODE part bits 27:12 (revision ignored) to the shared
-  XMEGA table; UPDI uses SIB NVM version (`'0'`/`'2'`/`'3'` -> sig `0x1100`,
+  `LDS`; XMEGA JTAG maps IDCODE part bits 27:12 (revision ignored) to the
+  shared XMEGA table; UPDI uses SIB NVM version (`'0'`/`'2'`/`'3'` -> sig `0x1100`,
   `'4'`/`'5'`/`'6'` -> `0x1080`) and applies only when table `nvmVer` equals
   the SIB version; debugWIRE reads `0xF3` and applies table row (probing DWDR
   `0x1F`/`0x27` for shared-signature ATtiny2313/A, skipping EEARH write when
-  `dwEepRegs[0]==0`, where EEPROM config requires DWDR+EEARL+EECR+EEDR).
+  `dwEepRegs[0]==0`, where EEPROM config requires DWDR+EEARL+EECR+EEDR);
+  classic JTAG maps IDCODE part bits 27:12 (classic `(sig1<<8)|sig2` order)
+  to the classic row and fills page size/mode, EEPROM page size, OCDR/SREG/SP/
+  SPMCSR (low-I/O `OUT` or extended-data `STS` e.g. 0x68 ATmega64/128)/
+  RAMPZ/EEPROM I/O addresses, SPM PC (0 for >128 KiB parts), EEPROM mode/page
+  and BSR/IR/opcodes.
   Table application fills fields not overridden by host `SET_PARAM`
-  (`Session::xprogParamOverrides` bitmask), records
-  `xprogDevKind`/`xprogDevIndex`, clears on LEAVE/failed ENTER, and
-  `XPRG_CMD_GET_DEVICE` (0x11, exact `[0x50,0x11]`) returns
-  `[0x50,0x11,OK,kind,index_be16,name[20]]` (26 bytes; FAILED when no row /
-  inactive). Unknown/SIB-mismatched parts leave selection empty and keep the
-  legacy host-supplied flow. New tests: 8 + 16 per frontend
+  (64-bit `Session::xprogParamOverrides` bitmask including all classic JTAG
+  page/OCD/BSDL bits), records
+  `xprogDevKind`/`xprogDevIndex` (kind 4 = classic JTAG), clears on
+  LEAVE/failed ENTER, and `XPRG_CMD_GET_DEVICE` (0x11, exact `[0x50,0x11]`)
+  returns `[0x50,0x11,OK,kind,index_be16,name[20]]` (26 bytes; FAILED when no
+  row/inactive; also allowed during an active classic boundary-scan session).
+  Unknown/SIB-mismatched parts leave selection empty and keep the legacy
+  host-supplied flow. New tests: 10 + 20 per frontend
   (`test_prog_device_db.cpp`, `test_prog_device_auto.cpp`); tools
   `check_device_tables.py`/`test_device_tables.py` verify source consistency
   and `gen_device_tables.py --check`.
@@ -434,7 +465,14 @@ updated general/device/package/session tests and Python sim tests):**
   `xprogUpdiFlashBase`, `xprogUpdiFlashSize` all default `0` (unset),
   `xprogJtagVariant` default `2` (XMEGA),
   `jtagActiveVariant` default `0`, `xprogJtagPageSize` default `256`,
- `jtagIdcode` default `0`; debugWIRE fields `dwBitUs=0`, `dwDwdrAddr=0`,
+ `jtagIdcode` default `0`; JTAG boundary/OCD defaults `jtagBsIrBits=4`,
+ `jtagBsPart=0`, `jtagBsBsrBits=0`, `jtagBsOpcodeValid=0x2F` (EXTEST 0x0,
+ IDCODE 0x1, SAMPLE 0x2, BYPASS 0xF, AVR_RESET 0xC; USERCODE unset),
+ `jtagBsActive=0`, `jtagOcdActive=0`, `jtagOcdState=0`, `jtagOcdCause=0`,
+ `jtagOcdOcdrAddr=0`, `jtagOcdSregAddr=0x3F`, `jtagOcdSplAddr=0x3D`,
+ `jtagOcdSphAddr=0x3E`, `jtagOcdSpmDelayMs=5`, `jtagOcdEepDelayMs=5`,
+ `jtagOcdEepPageSize=1`, `jtagOcdEepTimeoutMs=20`, `jtagOcdSpmcsrData=0`,
+ EEPROM/SPMCSR/RAMPZ addresses 0, comparator slots OFF; debugWIRE fields `dwBitUs=0`, `dwDwdrAddr=0`,
  `dwSpmcsrAddr=0`, `dwEepRegs[4]=0`, `dwRampzAddr=0`, `dwSpmPc=0`, `dwSpmDelayMs=5`,
  `dwEepromDelayMs=5`, `dwEepPageSize=1`, `dwEepMode=0`, `dwEepReadyTimeoutMs=20`,
  `dwPc=0`, `dwHwbp=0`, `dwState=0`, `dwStopCause=0`,
@@ -487,7 +525,11 @@ updated general/device/package/session tests and Python sim tests):**
  `DW_EEPROM_REGS` 0x12 four I/O addresses <=0x3F (7), `DW_SPM_PC` 0x13
  2-byte BE full 16-bit word PC 0..0xFFFF (5), `DW_RAMPZ_ADDR` 0x14 1-byte
  I/O address <=0x3F (4; 0 clears/disables, default; >0x3F -> `ILLEGAL_PARAM`), `DW_SPM_DELAY_MS` 0x15 and
- `DW_EEPROM_DELAY_MS` 0x16 1-byte delays 0..50 ms (4, default 5), and UPDI section geometry `UPDI_APP_BASE` 0x18, `UPDI_APP_SIZE` 0x19, `UPDI_BOOT_BASE` 0x1A, `UPDI_BOOT_SIZE` 0x1B, `UPDI_FLASH_BASE` 0x1C, `UPDI_FLASH_SIZE` 0x1D (each 4-byte BE, body length 7, default 0 = unset, stored verbatim and validated at CRC/erase use before pin activity). Truncated,
+ `DW_EEPROM_DELAY_MS` 0x16 1-byte delays 0..50 ms (4, default 5), classic JTAG
+ boundary-scan/OCD params `JTAG_BSDL_IR_LEN`/`BSR_LEN`/`OPCODE`/`PART`
+ 0x30–0x33 and `JTAG_OCDR_ADDR`..`JTAG_EEPROM_READY_TIMEOUT_MS` 0x20–0x2C
+ (each sets its override bit; explicit `JTAG_SPMCSR_ADDR` clears the tabulated
+ extended-data address), and UPDI section geometry `UPDI_APP_BASE` 0x18, `UPDI_APP_SIZE` 0x19, `UPDI_BOOT_BASE` 0x1A, `UPDI_BOOT_SIZE` 0x1B, `UPDI_FLASH_BASE` 0x1C, `UPDI_FLASH_SIZE` 0x1D (each 4-byte BE, body length 7, default 0 = unset, stored verbatim and validated at CRC/erase use before pin activity). Truncated,
  oversized or unknown params -> `XPRG_ERR_FAILED`; out-of-range values ->
  `XPRG_ERR_ILLEGAL_PARAM` with no partial writes.
 * TPI only when `xprogMode == XPRG_MODE_TPI`: `ENTER`/`LEAVE` dispatch
@@ -659,16 +701,53 @@ many ms and releases it before driving the new RESET level (delay 0 bypasses).
   over JTAG transport (NVMBASE/EEPPAGESIZE, read/write/erase/CRC); variant 1
   classic AVR: AVR_RESET=1, PROG_ENABLE=0xA370, 15-bit PROG_COMMANDS
   (Table 130), chip erase only, flash page PROG_PAGELOAD/PAGEREAD with
-  `JTAG_PAGE_MODE=1` virtual page registers (continuous stream, 8-bit read
-  latency) or `JTAG_PAGE_MODE=2` 8-bit Flash Data Byte Register (one 8-bit
-  DR scan per byte, low/high alternation, 13 TCK cycles between Update-DRs,
-  immediate Capture-DR read, odd-offset/unaligned slice extraction) and
-  `JTAG_PAGESIZE` page size, EEPROM page chunks with `EEPPAGESIZE`, fuse
-  0/1/2, lock, FACTORY_CALIBRATION addresses 0..2 signature and 0x100
-  OSCCAL, poll result bit9 bounded 50 ms/1000 scans, CRC -> FAILED.
-  Gating/malformed/range errors rejected before pin activity; LEAVE requires
-  active JTAG session, clears programming state/reset and releases pins
-  (VCC never driven).
+  table-selected `JTAG_PAGE_MODE=1` virtual page registers (continuous stream,
+  8-bit read latency) or `JTAG_PAGE_MODE=2` 8-bit Flash Data Byte Register
+  (one 8-bit DR scan per byte, low/high alternation, 13 TCK cycles between
+  Update-DRs, immediate Capture-DR read, odd-offset/unaligned slice
+  extraction) and table-selected `JTAG_PAGESIZE` page size, EEPROM page chunks
+  with `EEPPAGESIZE`, fuse 0/1/2, lock, FACTORY_CALIBRATION addresses 0..2
+  signature and 0x100 OSCCAL, poll result bit9 bounded 50 ms/1000 scans,
+  CRC -> FAILED. At classic programming/BS/OCD ENTER the IDCODE-selected
+  table row fills page/mode/EEPROM/OCD/SPM/BSDL fields (host `SET_PARAM`
+  overrides win; unknown Atmel IDCODEs leave selection empty and keep host
+  values); `GET_DEVICE` kind 4 reports it. Gating/malformed/range errors
+  rejected before pin activity; LEAVE requires active classic
+  programming/OCD session, clears programming state/table selection/reset and
+  releases pins (VCC never driven). Classic AVR boundary scan (vendor
+  `BS_*` 0x30–0x34, `jtag_bsdl.*`, params `JTAG_BSDL_IR_LEN`/`BSR_LEN`/
+  `OPCODE`/`PART` 0x30–0x33 as host overrides): `BS_ENTER` validates config +
+  Atmel IDCODE, clears previous selection and applies the built-in
+  55-signature/81-part row (BSR/IR/opcodes from `tools/classic_jtag_bsdl.json`)
+  before resolving BSR (explicit host length wins; ATmega128 `0x9702`=205,
+  ATmega16 `0x9403`=141, ATmega16U4 89, ATmega324PB 59, ATmega406 no BSR ->
+  host override required; chains require 4-bit IR), `BS_LOAD_IR` class 0..5
+  (USERCODE rejected until host supplies opcode), `BS_SCAN_DR` 1..1024 bits
+  raw LSB-first with exact byte length, `BS_SCAN_IR` raw IR length 1..32,
+  idempotent pin-silent `BS_LEAVE` clearing selection; separate session from
+  programming/OCD (`progMode == NONE`, `GET_DEVICE` still allowed).
+  Classic AVR OCD debugger (vendor `OCD_*` 0x40–0x4F, `jtag_ocd.*`, params
+  `JTAG_OCDR_ADDR`..`JTAG_EEPROM_READY_TIMEOUT_MS` 0x20–0x2C): IR 0x08 Force
+  Break/0x09 Run/0x0A Execute/0x0B Access OCD Registers/0x0C AVR_RESET;
+  21-bit OCD write, 5-bit latch + 16-bit read, reg map PSB0/PSB1/PDMSB/PDSB/
+  BCR/BSR/OCDR readback/Control EN_OCDR; status record
+  `[state,cause,pc_hi,pc_lo]`, causes STOP/SW_BREAK/HWBP/RESET/STEP/FLOW/
+  FORCE, flags TIMERS(`RUNTIMER`)/FLOW(`EN_FLOW`); ENTER applies the
+  IDCODE-selected table row (OCDR/SP/SPMCSR low-I/O or extended-data `STS`/
+  RAMPZ/EEPROM/SPM_PC/EEPROM page size) with host overrides winning,
+  LEAVE clears selection and resumes cleanly, GET_STATUS/HALT/CONTINUE/STEP/
+  RESET/READ_PC/WRITE_PC (JMP 0x940C)/RUN_TO/WAIT_STOP/EXEC_INSTR (one-word
+  only), SET/GET_HWBP slots 0 PSB0/1 PSB1/2 PDMSB/3 PDSB with program/data
+  read/write/access modes and slot-3 range modes (mask in PDMSB under BMASK
+  -> mutually exclusive with slot 2), raw READ/WRITE_OCD_REG, debug READ_MEM/
+  WRITE_MEM for DATA/JTAG_REGS/APPL/BOOT/EEPROM with CPU context save/restore,
+  flash LPM/ELPM+SPM full/partial RMW page writes (SPMCSR/SPM_PC/optional
+  RAMPZ), EEPROM EECR byte reads/writes with EEPM modes, page-size chunk
+  grouping and EEPE ready polling, fuse/lock/etc rejected during debug;
+  genuine limits (OCDEN fuse + lock bits clear, 16-bit word PC scope with
+  >128 KiB parts tabulating SPM_PC=0 so OCD flash writes fail cleanly while
+  reads work, 4 comparators, byte-wise EEPROM, USERCODE/cell mapping and
+  ATmega406 BSR host-supplied) documented in `docs/protocol-reference.md`.
 * debugWIRE (`targets/debugwire.cpp`, selected by `XPRG_MODE_DEBUGWIRE=4`,
   `STK_PROGMODE_DEBUGWIRE`): ENTER auto-detects the `0xF3` signature and
   populates `FLPAGESIZE`/DWDR/SPMCSR/EEPROM regs/SPM PC/RAMPZ/EEPROM page+mode
@@ -1087,16 +1166,19 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 93,468 B (`feature/per-device-tables` baseline update; see `BASELINE_HISTORY`) | 2,350 B (`feature/per-device-tables` baseline update; see `BASELINE_HISTORY`) |
-| `bare_atmega64a` | 73,854 B (`feature/per-device-tables` baseline update; see `BASELINE_HISTORY`) | 1,043 B (`feature/per-device-tables` baseline update; see `BASELINE_HISTORY`) |
+| env | baseline flash | baseline RAM |
+|---|---:|---:|
+| `shield` | 108,538 B (`feature/per-device-tables` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) | 2,429 B (`feature/per-device-tables` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) |
+| `bare_atmega64a` | 88,940 B (`feature/per-device-tables` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) | 1,166 B (`feature/per-device-tables` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) |
 
-Current sizes on `feature/per-device-tables` (explicit baseline update
-documented in `tools/check_size.py`):
+Current sizes on `feature/per-device-tables` merged with
+`integration/complete` (`4d0d0f7`; explicit baseline update documented in
+`tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 93,468 B (limit 98,141; baseline 93,468) | 2,350 B (limit 2,467; baseline 2,350) |
-| `bare_atmega64a` | 73,854 B (limit 77,546; baseline 73,854) | 1,043 B (limit 1,095; baseline 1,043) |
+| `shield` | 108,538 B (limit 113,964; baseline 108,538) | 2,429 B (limit 2,550; baseline 2,429) |
+| `bare_atmega64a` | 88,940 B (limit 93,387; baseline 88,940) | 1,166 B (limit 1,224; baseline 1,166) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

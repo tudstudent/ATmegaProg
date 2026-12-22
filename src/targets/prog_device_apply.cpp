@@ -79,3 +79,46 @@ bool progDbApplyDebugWire(Session& s, uint16_t idx) {
   s.xprogDevIndex = idx;
   return true;
 }
+
+bool progDbApplyJtag(Session& s, uint16_t idx) {
+  ProgJtagDevice d;
+  if (!progDbGetJtag(idx, &d)) return false;
+  const uint64_t ovr = s.xprogParamOverrides;
+  if ((ovr & XPRG_OVR_JTAG_PAGESIZE) == 0) s.xprogJtagPageSize = d.flashPage;
+  if ((ovr & XPRG_OVR_JTAG_PAGE_MODE) == 0) s.xprogJtagPageMode = d.pageMode;
+  if ((ovr & XPRG_OVR_EEPPAGESIZE) == 0) s.xprogEepPageSize = d.eepPage;
+  if ((ovr & XPRG_OVR_JTAG_OCDR_ADDR) == 0) s.jtagOcdOcdrAddr = d.ocdrAddr;
+  if ((ovr & XPRG_OVR_JTAG_SREG_ADDR) == 0) s.jtagOcdSregAddr = d.sregAddr;
+  if ((ovr & XPRG_OVR_JTAG_SPL_ADDR) == 0) s.jtagOcdSplAddr = d.splAddr;
+  if ((ovr & XPRG_OVR_JTAG_SPH_ADDR) == 0) s.jtagOcdSphAddr = d.sphAddr;
+  if ((ovr & XPRG_OVR_JTAG_SPMCSR_ADDR) == 0) {
+    s.jtagOcdSpmcsrAddr = d.spmcsrAddr;
+    s.jtagOcdSpmcsrData = d.spmcsrData;
+  }
+  if ((ovr & XPRG_OVR_JTAG_RAMPZ_ADDR) == 0) s.jtagOcdRampzAddr = d.rampzAddr;
+  if ((ovr & XPRG_OVR_JTAG_EEPROM_REGS) == 0) {
+    s.jtagOcdEepRegs[0] = d.eearhAddr;
+    s.jtagOcdEepRegs[1] = d.eearlAddr;
+    s.jtagOcdEepRegs[2] = d.eecrAddr;
+    s.jtagOcdEepRegs[3] = d.eedrAddr;
+  }
+  if ((ovr & XPRG_OVR_JTAG_SPM_PC) == 0) s.jtagOcdSpmPc = d.spmPc;
+  if ((ovr & XPRG_OVR_JTAG_EEPROM_PAGE_SIZE) == 0) {
+    s.jtagOcdEepPageSize = d.eepPage;
+  }
+  if ((ovr & XPRG_OVR_JTAG_EEPROM_MODE) == 0) s.jtagOcdEepMode = d.eepMode;
+  if ((ovr & XPRG_OVR_JTAG_BSDL_IR_LEN) == 0) s.jtagBsIrBits = d.bsIrBits;
+  if ((ovr & XPRG_OVR_JTAG_BSDL_BSR_LEN) == 0) s.jtagBsBsrBits = d.bsBsrBits;
+  for (uint8_t cls = 0; cls < 6; cls++) {
+    if (ovr & XPRG_OVR_JTAG_BSDL_OPCODE(cls)) continue;
+    if (d.bsOpcodeValid & (uint8_t)(1u << cls)) {
+      s.jtagBsOpcode[cls] = d.bsOpcode[cls];
+      s.jtagBsOpcodeValid |= (uint8_t)(1u << cls);
+    } else {
+      s.jtagBsOpcodeValid &= (uint8_t)~(1u << cls);
+    }
+  }
+  s.xprogDevKind = PROG_DEV_KIND_JTAG;
+  s.xprogDevIndex = idx;
+  return true;
+}

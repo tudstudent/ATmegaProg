@@ -16,8 +16,10 @@ struct Session;
 #define PROG_DEV_KIND_XMEGA     1
 #define PROG_DEV_KIND_UPDI      2
 #define PROG_DEV_KIND_DEBUGWIRE 3
+#define PROG_DEV_KIND_JTAG      4  /* classic AVR JTAG (programming/BS/OCD) */
 
 void progDbClearSelection(Session& s);
 bool progDbApplyXmega(Session& s, uint16_t idx);
 bool progDbApplyUpdi(Session& s, uint16_t idx);
 bool progDbApplyDebugWire(Session& s, uint16_t idx);
+bool progDbApplyJtag(Session& s, uint16_t idx);

@@ -52,6 +52,8 @@ CORE_FILES := \
 	targets/updi_nvm.cpp \
 	targets/jtag_tap.cpp \
 	targets/jtag.cpp \
+	targets/jtag_bsdl.cpp \
+	targets/jtag_ocd.cpp \
 	targets/classic_jtag.cpp \
 	targets/debugwire.cpp \
 	frontends/frontend_bare.cpp \
@@ -110,6 +112,8 @@ TEST_FILES := \
 	test_jtag_tap_classic.cpp \
 	test_jtag_chain.cpp \
 	test_jtag_xmega.cpp \
+	test_jtag_boundary.cpp \
+	test_jtag_ocd.cpp \
 	test_hvsp_validation.cpp \
 	test_hvsp_enter_leave.cpp \
 	test_hvsp_mem.cpp \

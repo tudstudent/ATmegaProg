@@ -32,9 +32,11 @@ class DeviceTableTests(unittest.TestCase):
         self.assertEqual(stats['xmega_entries'], 38)
         self.assertEqual(stats['updi_entries'], 131)
         self.assertEqual(stats['debugwire_entries'], 54)
+        self.assertEqual(stats['jtag_entries'], 55)
         self.assertEqual(stats['xmega_parts'], 50)
         self.assertEqual(stats['updi_parts'], 140)
         self.assertEqual(stats['debugwire_parts'], 87)
+        self.assertEqual(stats['jtag_parts'], 81)
 
     def test_conf_spot_values_match_table(self):
         tables = chk.parse_cpp_tables()
@@ -67,6 +69,36 @@ class DeviceTableTests(unittest.TestCase):
         self.assertEqual((e['eearh'], e['eearl'], e['eecr'], e['eedr']),
                          (0x22, 0x21, 0x1F, 0x20))
         self.assertEqual(e['dwdr'], 0x31)
+        # Classic AVR JTAG: ATmega128 extended SPMCSR + ATmega16U4 FDBR.
+        p = next(p for p in parts.values() if p.get('desc') == 'ATmega128')
+        e = next(e for e in tables['jtag'] if e['name'] == 'ATmega128')
+        self.assertEqual(e['jtagPart'], 0x9702)
+        self.assertEqual(e['flashPage'], 256)
+        self.assertEqual(e['ocdr'], 0x22)
+        self.assertEqual(e['ocdr'], int(p['idr'], 0))
+        self.assertEqual((e['spmcsr'], e['spmcsrData']), (0, 0x68))
+        self.assertEqual(e['rampz'], 0x3B)
+        self.assertEqual(e['pageMode'], 1)
+        self.assertEqual(e['bsBsrBits'], 205)
+        self.assertEqual((e['eearh'], e['eearl'], e['eecr'], e['eedr']),
+                         (0x1F, 0x1E, 0x1C, 0x1D))
+        e = next(e for e in tables['jtag'] if e['name'] == 'ATmega16U4')
+        self.assertEqual(e['jtagPart'], 0x9488)
+        self.assertEqual(e['flashPage'], 128)
+        self.assertEqual(e['pageMode'], 2)
+        self.assertEqual(e['bsBsrBits'], 89)
+        self.assertEqual((e['ocdr'], e['spmcsr'], e['rampz']), (0x31, 0x37, 0))
+        e = next(e for e in tables['jtag'] if e['name'] == 'ATmega324PB')
+        self.assertEqual(e['pageMode'], 1)
+        self.assertEqual(e['bsBsrBits'], 59)
+        e = next(e for e in tables['jtag'] if e['name'] == 'ATmega406')
+        self.assertEqual(e['bsBsrBits'], 0)
+        self.assertEqual((e['flags'] & 1), 0)
+        self.assertEqual(e['pageMode'], 2)
+        manifest = gen.parse_classic_jtag_bsdl()
+        self.assertEqual(len(manifest), 55)
+        self.assertEqual(manifest[0x9702]['bsr_bits'], 205)
+        self.assertEqual(manifest[0x9488]['page_mode'], 2)
 
 
 if __name__ == '__main__':
