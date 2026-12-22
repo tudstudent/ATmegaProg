@@ -271,9 +271,12 @@ TEST_CASE(commands_baseline_shield_enter_leave_isp_idc06) {
                  (std::vector<uint8_t>{0x53, 0x53, 0x53, 0x53}));
   CHECK(hasEvent(hosthal::EventType::DelayMs, 20));
 
-  // IDC06 logical pins 41,42,43 -> port B bits 1,2,3. RESET (B1) output low.
-  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x06, 0x02);
-  CHECK_EQ((int)hosthal::portReg(HAL_PORTB) & 0x06, 0x00);
+  // IDC06 schematic mapping: SCK=logical 41=PB1, MOSI=42=PB2, MISO=43=PB3
+  // (true ATmega2560 hardware SPI pins) and RESET=logical 44=PB4/D10 (via
+  // 4053 U2 Z1). Only the GPIO reset pin is driven by zifMode; hardware SPI
+  // owns PB1/PB2/PB3. Reset (PB4) is output low, PB1..PB3 untouched here.
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTB) & 0x1E, 0x10);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTB) & 0x1E, 0x00);
 
   out = testutil::send(s, 0x41, {CMD_LEAVE_PROGMODE_ISP, 0, 0});
   expectSimpleResponse(out, 0x41, CMD_LEAVE_PROGMODE_ISP, STATUS_CMD_OK);

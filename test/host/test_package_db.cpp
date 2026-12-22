@@ -340,19 +340,34 @@ TEST_CASE(package_db_bare_hvsp_profiles_12_and_13) {
 #endif  // ATMEGAPROG_FRONTEND_BARE_MEGA2560
 
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
-TEST_CASE(package_db_setupISP_pkg0_baseline_zeros_package_writes_low_pins) {
-  // BASELINE quirk: setupISP(pkg 0) on the shield copies the all-zero package
-  // profile, drives all ZIF pins low and outputs logical pin 0 (PORTF bit0).
-  // ENTER_PROGMODE_ISP with no package uses this path before IDC06 setup.
+TEST_CASE(package_db_setupISP_pkg0_never_drives_pf0_vtg_and_releases_it) {
+  // Regression: package 0 (IDC06 / no package) has all-zero GND/VCC fields.
+  // Logical pin 0 is NOT a ZIF contact: on shield it is PF0/A0 = VTG_PIN
+  // (target-voltage ADC divider). setupISP(0, true) must init ZIF contacts
+  // 1..40 low/inputs, never treat 0 as a real GND/VCC pin, and release PF0
+  // to a plain input (no output, no pull-up) even if it was driven before.
   Session s = fresh();
+  hosthal::setDdrReg(HAL_PORTF, 0x01);
+  hosthal::setPortReg(HAL_PORTF, 0x01);
   setupISP(s, 0, true);
   CHECK_EQ((int)s.currentMCU.size, 0);
   CHECK_EQ((int)s.ZIF40_PIN_RESET, 0);
   CHECK_EQ((int)s.ZIF40_PIN_MOSI, 0);
   CHECK_EQ((int)s.ZIF40_PIN_MISO, 0);
   CHECK_EQ((int)s.ZIF40_PIN_SCK, 0);
-  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTF) & 0x01, 0x01);
-  CHECK_EQ((int)hosthal::portReg(HAL_PORTF) & 0x01, 0x01);
+  // PF0/A0 is input low (no drive, no pull-up); other ZIF contacts 1..40
+  // remain inputs low (F bit7, K/L/C/A, B bit0 all released by this profile).
+  CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTF) & 0x01), 0);
+  CHECK_EQ((int)(hosthal::portReg(HAL_PORTF) & 0x01), 0);
+  for (uint8_t p = 0; p < HAL_PORT_COUNT; p++) {
+    CHECK_EQ((int)hosthal::ddrReg(p), 0);
+  }
   CHECK_EQ((int)hosthal::portReg(HAL_PORTK), 0);
+  // VTG ADC sensing remains functional after package-0 setup and release.
+  hosthal::setAnalogValue(VTG_PIN, 800);
+  CHECK_EQ((int)frontendReadVTarget(50), 40);  // 4.0 V (raw/20)
+  setupISP(s, 0, false);
+  CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTF) & 0x01), 0);
+  CHECK_EQ((int)(hosthal::portReg(HAL_PORTF) & 0x01), 0);
 }
 #endif

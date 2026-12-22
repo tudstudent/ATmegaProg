@@ -1,24 +1,30 @@
 #!/usr/bin/env python3
 """Generate src/targets/prog_device_db.cpp from avrdude primary sources.
 
-Sources (default paths point at the local avrdude checkout; override with
---avrdude-src or AVRDUDE_SRC):
-  src/avrdude.conf.in       part definitions (signature, nvm_base, family_id,
-                            prog_modes, memory geometries/offsets/page sizes,
-                            boot_section_size)
-  src/avrintel.c            register files per classic AVR part (EEPROM/SPM/
-                            RAMPZ/DWDR I/O addresses)
-  src/pickit5_lut_dw.c      Microchip debugWIRE scripts per part; the
-                            WriteProgmem script's D2 IN/OUT DWDR operand is
-                            the device's DWDR I/O address for parts that do
-                            not expose cpu.dwdr in avrintel.c
-  src/pickit5.c             references debugWIRE signature byte order
+Offline/reproducible by default: the tool reads a vendored, gzipped snapshot
+of the three required avrdude files from tools/avrdude_snapshot/
+(manifest.json records the exact avrdude commit and SHA-256 hashes), so a
+fresh clone needs no external avrdude checkout or network. Override
+--avrdude-src or AVRDUDE_SRC to verify/regenerate against a full avrdude
+checkout; if an override lacks avrdude.conf.in the tool warns and falls back
+to the vendored snapshot.
+
+Sources:
+  avrdude.conf.in       part definitions (signature, nvm_base, family_id,
+                        prog_modes, memory geometries/offsets/page sizes,
+                        boot_section_size)
+  avrintel.c            register files per classic AVR part (EEPROM/SPM/
+                        RAMPZ/DWDR I/O addresses)
+  pickit5_lut_dw.c      Microchip debugWIRE scripts per part; the
+                        WriteProgmem script's D2 IN/OUT DWDR operand is
+                        the device's DWDR I/O address for parts that do
+                        not expose cpu.dwdr in avrintel.c
   tools/classic_jtag_bsdl.json
-                            classic AVR JTAG BSDL/datasheet metadata (BSR/IR
-                            lengths, public opcodes, page-mode generation)
-                            with exact source citation per group; cross-checked
-                            against avrdude.conf IDCODE part numbers and the
-                            avrintel register maps.
+                        classic AVR JTAG BSDL/datasheet metadata (BSR/IR
+                        lengths, public opcodes, page-mode generation)
+                        with exact source citation per group; cross-checked
+                        against avrdude.conf IDCODE part numbers and the
+                        avrintel register maps.
 NVM controller (SIB NVM version) mapping for UPDI families is derived from
 Microchip device-pack ATDF NVMCTRL register layouts (Microchip.AVR-Dx_DFP
 2.8.343, AVR-Ex_DFP 2.13.241, AVR-Lx_DFP 1.4.50, AVR-Sx_DFP 1.2.26,
@@ -26,14 +32,49 @@ ATmega_DFP 3.6.299, ATtiny_DFP 3.4.278) and the avrdude serialupdi/updi_nvm
 implementation, cross-checked with Microchip pymcuprog serialupdi mapping.
 """
 import argparse
+import gzip
 import json
 import os
 import re
 import sys
 from pathlib import Path
 
-DEFAULT_AVRDUDE_SRC = r"C:\Users\jschl\dev\avrdude\src"
+SNAPSHOT_AVRDUDE_SRC = Path(__file__).resolve().parent / 'avrdude_snapshot'
+DEFAULT_AVRDUDE_SRC = str(SNAPSHOT_AVRDUDE_SRC)
+REQUIRED_AVRDUDE_FILES = ('avrdude.conf.in', 'avrintel.c', 'pickit5_lut_dw.c')
 CLASSIC_JTAG_BSDL_PATH = Path(__file__).resolve().parent / 'classic_jtag_bsdl.json'
+
+
+def resolve_avrdude_source(src=None):
+    """Return a source dir containing the required files.
+
+    Unset/empty/path-missing -> vendored offline snapshot (with a note when
+    an explicit override was ignored). A full external avrdude checkout
+    (AVRDUDE_SRC/--avrdude-src) is optional and only used when it contains
+    the required files.
+    """
+    candidate = Path(src) if src else SNAPSHOT_AVRDUDE_SRC
+    if all((candidate / name).is_file() or (candidate / (name + '.gz')).is_file()
+           for name in REQUIRED_AVRDUDE_FILES):
+        return candidate
+    if candidate != SNAPSHOT_AVRDUDE_SRC:
+        print('NOTE: avrdude source override %s lacks required files; '
+              'using vendored snapshot %s' % (candidate, SNAPSHOT_AVRDUDE_SRC),
+              file=sys.stderr)
+    return SNAPSHOT_AVRDUDE_SRC
+
+
+def open_text(path):
+    """Open a plain file or its .gz sibling (vendored snapshot)."""
+    path = Path(path)
+    if path.is_file():
+        return open(path, encoding='utf-8', errors='replace')
+    gz = path.with_name(path.name + '.gz')
+    if gz.is_file():
+        return gzip.open(gz, mode='rt', encoding='utf-8', errors='replace')
+    raise FileNotFoundError(
+        'required avrdude source missing: %s (or %s); use the vendored '
+        'snapshot or set AVRDUDE_SRC to a full avrdude/src checkout' % (path, gz))
 
 # ---------------------------------------------------------------------------
 # avrdude.conf parser (inheritance-resolving)
@@ -49,7 +90,7 @@ def parse_conf(path):
     parts = {}
     cur = None
     in_mem = None
-    with open(path, encoding='utf-8', errors='replace') as f:
+    with open_text(path) as f:
         for raw in f:
             line = raw.strip()
             if not line or line.startswith('#'):
@@ -138,7 +179,7 @@ def mem_val(p, name, key):
 # ---------------------------------------------------------------------------
 
 def parse_avrintel(path):
-    with open(path, encoding='utf-8', errors='replace') as f:
+    with open_text(path) as f:
         txt = f.read()
     dev_rgf = {}
     lines = txt.splitlines()
@@ -161,7 +202,7 @@ def parse_avrintel(path):
 # ---------------------------------------------------------------------------
 
 def parse_dw_lut(path):
-    with open(path, encoding='utf-8', errors='replace') as f:
+    with open_text(path) as f:
         txt = f.read()
     arrays = {}
     for m in re.finditer(r'const unsigned char (\w+)\[(\d+)\] = \{(.*?)\};', txt, re.S):
@@ -706,8 +747,8 @@ def merge_entries(entries, kind, key_fields):
         out.append(base)
     return out, ambiguity_notes
 
-def build(avrdude_src):
-    src = Path(avrdude_src)
+def build(avrdude_src=None):
+    src = resolve_avrdude_source(avrdude_src)
     parts = parse_conf(src / 'avrdude.conf.in')
     dev_rgf, rgf = parse_avrintel(src / 'avrintel.c')
     desc_dwdr, dw_arrays, dw_txt = parse_dw_lut(src / 'pickit5_lut_dw.c')
@@ -1039,13 +1080,20 @@ def emit_cpp(data):
     return '\n'.join(L)
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('--avrdude-src', default=os.environ.get('AVRDUDE_SRC', DEFAULT_AVRDUDE_SRC))
+    ap = argparse.ArgumentParser(
+        description='Generate prog_device_db.cpp from the vendored avrdude '
+                    'snapshot (default, offline) or an external avrdude/src '
+                    'checkout via --avrdude-src/AVRDUDE_SRC.')
+    ap.add_argument('--avrdude-src',
+                    default=os.environ.get('AVRDUDE_SRC') or DEFAULT_AVRDUDE_SRC,
+                    help='optional avrdude src directory; default is the '
+                         'vendored tools/avrdude_snapshot (offline)')
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--write', action='store_true')
     ap.add_argument('--out', default=str(Path(__file__).resolve().parent.parent / 'src' / 'targets' / 'prog_device_db.cpp'))
     args = ap.parse_args()
     data = build(args.avrdude_src)
+    print('avrdude source:', resolve_avrdude_source(args.avrdude_src))
     print('XMEGA entries:', len(data['xmega']))
     print('UPDI entries:', len(data['updi']))
     print('debugWIRE entries:', len(data['debugwire']))

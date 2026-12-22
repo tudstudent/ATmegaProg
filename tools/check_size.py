@@ -7,7 +7,7 @@ executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         108,538 B flash / 2,429 B RAM (see BASELINE_HISTORY)
+    shield         108,574 B flash / 2,429 B RAM (see BASELINE_HISTORY)
     bare_atmega64a 88,940 B flash / 1,166 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
@@ -134,7 +134,7 @@ TOLERANCE_DEFAULT = 0.05
 #     and RAM baseline 1902 -> 1911 (+9 B); bare flash baseline 26246 -> 30608
 #     (+4362 B) and RAM baseline 639 -> 648 (+9 B). Adds the classic-AVR
 #     debugWIRE programming engine on both frontends: single-wire open-drain
-#     8N1 PHY on the dedicated dW/RESET pin (shield IDC06 RESET logical 41,
+#     8N1 PHY on the dedicated dW/RESET pin (shield IDC06 RESET logical 44, J9 pin 5/PB4 via 4053,
 #     bare D2/PE4 logical 39), BREAK/0x55 auto-baud, XPROG mode 4 with
 #     ENTER/LEAVE/READ_MEM/WRITE_MEM, DWDR/LPM/SPM flash page programming and
 #     EEPROM read/write via instructions, four vendor SET_PARAM registers
@@ -310,7 +310,7 @@ TOLERANCE_DEFAULT = 0.05
 #     61,800/1,165 (bare); new +5% limits int(81354*1.05)=85,421 B flash /
 #     int(2428*1.05)=2,549 B RAM (shield) and int(61800*1.05)=64,890 B flash /
 #     int(1165*1.05)=1,223 B RAM (bare). Bare still has no Timer2 symbols.
-#   feature/per-device-tables merged with integration/complete @ 4d0d0f7:
+#   feature/per-device-tables merged with integration/complete @ adffd66:
 #     combines both feature sets and extends the generated PROGMEM tables to
 #     classic AVR JTAG programming/OCD/boundary scan: 55 unique signatures /
 #     81 avrdude PM_JTAG parts (tools/classic_jtag_bsdl.json cited manifest
@@ -330,10 +330,20 @@ TOLERANCE_DEFAULT = 0.05
 #     int(1166*1.05)=1,224 B RAM (bare). Bare still has no Timer2 symbols; the
 #     device tables are PROGMEM/const data referenced only through pgm_read_*
 #     and are not the legacy signatureTable symbol.
+#   fix/hardware-audit-findings (based on adffd66): stock Rev2 schematic fixes:
+#     shield IDC06 logical pins corrected to SCK=41/PB1, MOSI=42/PB2,
+#     MISO=43/PB3, RESET=44/PB4 via 4053 to J9 pin 5 (debugWIRE uses the same
+#     logical 44), KEY_OK corrected to D14/PJ1, and setupISP package 0/IDC06 no
+#     longer drives logical pin 0 (PF0/A0 VTG ADC) and releases PF0 to input.
+#     Exact sizes: shield 108,574 B flash (108,172 text + 402 data + 2,027 bss)
+#     / 2,429 B RAM; bare 88,940 B flash / 1,166 B RAM (unchanged). Explicit
+#     baseline update for shield: baseline 108,574/2,429, limits
+#     int(108574*1.05)=114,002 B flash / 2,550 B RAM; bare remains 88,940/1,166
+#     with limits 93,387/1,224. Bare still has no Timer2 symbols.
 ENVS = {
     "shield": {
-        "baseline_flash": 108538,  # feature/per-device-tables merged integration/complete (see BASELINE_HISTORY)
-        "baseline_ram": 2429,  # feature/per-device-tables merged integration/complete (see BASELINE_HISTORY)
+        "baseline_flash": 108574,  # fix/hardware-audit-findings (see BASELINE_HISTORY)
+        "baseline_ram": 2429,  # fix/hardware-audit-findings (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],

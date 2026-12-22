@@ -28,11 +28,11 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | ISP | ZIF40 bit-bang or IDC06 hardware SPI | direct D50-D53 header (hardware SPI + software limp fallback) |
 | HVPP | yes (ZIF package profiles 1/2/3/6/7) | yes (target-independent fixed-signal fixture D22-D40 + D39/D40 reset driver; any HVPP target via passive adapter and host control stack) |
 | HVSP (+ STK600 aliases 0x3D/0x3E) | yes (ZIF packages 4/5) | yes (direct header D44-D49/A8 + reset driver; wiring presets 12/13; any HVSP part via passive adapter, including ATtiny15L 16-pulse SCI mode) |
-| XPROG/TPI (reduced-core tinyAVR) | yes via ZIF XPROG adapter (bit-bang default; optional USART3 fast path on D14/D15 + XCK3, RESET stays on ZIF pin 4) | yes via D41/D42/D43 header (bit-bang default; optional USART3 fast path on D14/D15 + XCK3, RESET stays on D43), external VCC |
-| XPROG/PDI (XMEGA NVM) | yes via ZIF XPROG adapter (software bit-bang default; optional USART3 fast path 50..8000 kHz on D14/D15 + XCK3 TQFP pin 65) | yes via D41/D42 + external 3.3 V + level-safe adapter (software bit-bang default; same optional USART3 fast path on D14/D15 + XCK3 TQFP pin 65) |
+| XPROG/TPI (reduced-core tinyAVR) | yes via ZIF XPROG adapter (bit-bang default; optional USART3 fast path on D14/D15 + XCK3, RESET stays on ZIF pin 4; shield D14/PJ1 is shared with OK key SW4 - do not press OK during fast path) | yes via D41/D42/D43 header (bit-bang default; optional USART3 fast path on D14/D15 + XCK3, RESET stays on D43; D14/D15 free), external VCC |
+| XPROG/PDI (XMEGA NVM) | yes via ZIF XPROG adapter (software bit-bang default; optional USART3 fast path 50..8000 kHz on D14/D15 + XCK3 TQFP pin 65; shield D14/PJ1 shared with OK key SW4 - do not press OK during fast path) | yes via D41/D42 + external 3.3 V + level-safe adapter (software bit-bang default; same optional USART3 fast path on D14/D15 + XCK3 TQFP pin 65; D14/D15 free) |
 | XPROG/UPDI (tinyAVR 0/1/2, megaAVR 0, AVR-Dx and related) | yes via ZIF XPROG adapter DATA pin 3 + external target VCC; 12 V HV-UPDI pulse via 4053 route to ZIF pin 4 and external protection adapter | yes via D42 DATA + external target VCC; 12 V HV-UPDI pulse reuses D39/D40 reset-driver output with external protection adapter; external DATA pull-up; level-safe adapter (e.g. TXS0108E) for 3.3 V parts |
 | XPROG/JTAG (classic AVR variant 1, XMEGA default variant 2) | yes via passive JTAG header on ZIF pins 5/6/7/8 = TCK/TMS/TDI/TDO, GND=40; VCC pin 1 input-only, external target VCC | yes via direct D4/D5/D6/D7 = TCK/TMS/TDI/TDO header; external target VCC only |
-| XPROG/debugWIRE (classic AVR with DWEN fuse programmed) | yes via IDC06 connector RESET logical pin 41 as open-drain dW/RESET, external target VCC | yes via dedicated D2/PE4 logical pin 39, external target VCC |
+| XPROG/debugWIRE (classic AVR with DWEN fuse programmed) | yes via IDC06 connector RESET J9 pin 5 (logical pin 44/PB4 via 4053 U2 Z1) as open-drain dW/RESET, external target VCC | yes via dedicated D2/PE4 logical pin 39, external target VCC |
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
 | Target VCC switching | yes (ZIF VCC pins, `drivesVcc`) | no by default (external target VDD supply); optional external high-side load switch on free D3/PE5 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, `hasVccSwitch`) honors HVPP/HVSP `toggleVtg`/`powerOffDelay` without the Mega driving VCC directly |
 | Bare aux circuits (`+12 V` reset/HV-UPDI, VCC switch) | n/a | user-supplied external circuits per `docs/hardware/schematics/` (`bare_reset_driver`, `bare_vcc_switch`, `updi_hv_wiring`); Mega never drives target VCC or 3.3 V logic |
@@ -41,7 +41,7 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | ISP SCK duration (`PARAM_SCK_DURATION` AVR068 0..254 / `PARAM2_SCK_DURATION` STK600 16-bit) | yes — ATmega2560 hardware divider <= requested (8 MHz..125 kHz) on IDC06, GPIO software SPI down to ~4 kHz / lower, ZIF virtual SPI bit-bang, live SET update | yes — same hardware divider <= requested on D50-D53 direct header, GPIO software SPI for slower rates, live SET update |
 | AVR053 `CMD_OSCCAL` calibration | yes — ISP MOSI/MISO and classic AVR JTAG TDI/TDO paths, Timer4 C-clock, 8-toggle / low-fail / timeout handshake, cleanup | yes — same ISP and classic AVR JTAG paths on the direct headers |
 | STK600 status/board-management emulation | yes — shield VTG_PIN ADC target voltage/connection status, virtual card IDs/periphery/table revisions, validated AREF0/1, CLOCK_CONF mapped to D13/PB7, PARAM_RESET, CHECK_TARGET_CONNECTION, LOAD_RC/EC_ID_TABLE | yes — same protocol emulation with documented deterministic `PARAM_VTARGET` emulation for connection status (no VTG ADC circuit wired on bare) |
-| `PARAM_DISCHARGEDELAY` 510 Ω reset discharge sink (D17/PH0) | yes — external NPN/MOSFET + 510 Ω circuit on D17/PH0, switched for the programmed ms before each TPI RESET level | yes — same D17/PH0 control and external circuit |
+| `PARAM_DISCHARGEDELAY` 510 Ω reset discharge sink (D17/PH0) | yes — external NPN/MOSFET + 510 Ω discharge-only shunt on D17/PH0, switched for the programmed ms while TPI RESET is released before driving the new level (not series resistance on the push-pull recharge edge) | yes — same D17/PH0 control and external circuit |
 
 UPDI, JTAG and debugWIRE are implemented on both frontends. All have
 built-in PROGMEM per-device tables (shared XMEGA PDI/JTAG table: 38 unique
@@ -126,8 +126,8 @@ setups:
   wiring for 3.3 V-class parts because Mega I/O is 5 V.
 - debugWIRE uses a single-wire open-drain RESET/dW line with an external
   10–20 kΩ pull-up to target VDD (no capacitor, no external reset source) and
-  external target VCC. On shield it is the IDC06 connector RESET logical pin
-  41; on bare it is the dedicated D2/PE4 logical pin 39. The engine uses
+  external target VCC. On shield it is the IDC06 connector RESET J9 pin 5
+  (logical pin 44/PB4/D10 through 4053 U2 Z1 RST->RSTH); on bare it is the dedicated D2/PE4 logical pin 39. The engine uses
   open-drain signalling only (drive low / release input, no internal pull-up)
   and never drives VCC, so it is level-safe for 3.3 V targets with an external
   pull-up to the target rail. Do not connect ISP/HVSP/XPROG adapters to the
@@ -137,7 +137,9 @@ setups:
   adapter on PDI_CLK/PDI_DATA because Mega outputs 5 V and XMEGA is a 3.3 V part.
   The optional hardware-USART PDI fast path uses USART3 TXD3=D14 and RXD3=D15
   (each through 220 Ω to PDI_DATA) plus XCK3=PJ2 (ATmega2560 TQFP-100 pin 65,
-  not on Arduino headers) to PDI_CLK; enable it with XPROG vendor parameter
+  not on Arduino headers) to PDI_CLK; on shield D14/PJ1 is the OK key net
+  KEY_O (SW4 to GND) and must not be pressed during the fast path (D15 free),
+  bare D14/D15 are free of keys; enable it with XPROG vendor parameter
   `PDI_USART (0xE0) = 1` (default 0 = bit-bang on the XPROG header; bit-bang
   half-bit delay `PDI_BIT_US` 0xE1 and USART baud
   `PDI_USART_BAUD_KHZ` 0xE2 are runtime-selectable, defaults 1 us / 2000 kHz).
@@ -196,7 +198,7 @@ for the host harness and test layers.
   7 TDI (PF7), 8 TDO (PK0, input) and 40 GND; logical VCC pin 1 is forced
   input/high-Z and target VCC is external. See
   [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md).
-- debugWIRE via the IDC06 connector RESET line (logical pin 41) as a
+- debugWIRE via the IDC06 connector RESET line (J9 pin 5, logical pin 44/PB4/D10 via 4053) as a
   single-wire open-drain dW/RESET pin: external 10–20 kΩ pull-up to target
   VDD, external target VCC, common ground, no capacitor/external reset source;
   the engine sets XPROG VCC logical pin 1 to input/high-Z and never drives
@@ -204,8 +206,9 @@ for the host harness and test layers.
 - Shield VTG_PIN (A0) ADC target-voltage sense (`raw / 20` = volts x10, same
   as `uiShowVTarget()`) feeds STK600 `PARAM_STATUS_TGT_CONN`,
   `CMD_CHECK_TARGET_CONNECTION` and the `PARAM_STATUS` VTG-error bit; free
-  pin D17/PH0 is the external switched 510 Ω reset discharge sink control
-  (`PARAM_DISCHARGEDELAY`, input/low safe off).
+  pin D17/PH0 is the external switched 510 Ω TPI-reset pre-discharge shunt
+  control (`PARAM_DISCHARGEDELAY`, input/low safe off; discharge-only while
+  RESET is released, not series resistance on the push-pull recharge edge).
 - Programmable clock-out pin D13/PB7 (logical 47) is the same physical pin as
   the bare frontend: wire it to the target XTAL1/CLKI for clocked ISP/HV
   experiments; use a 3.3 V level-safe adapter for 3.3 V targets. The
@@ -220,7 +223,7 @@ for the host harness and test layers.
 - Shield VTG_PIN (A0) ADC target-voltage sense (`raw / 20` = volts x10, same
   as `uiShowVTarget()`) feeds `PARAM_STATUS_TGT_CONN`,
   `CMD_CHECK_TARGET_CONNECTION` and the `PARAM_STATUS` VTG-error bit.
-- External PARAM_DISCHARGEDELAY 510 Ω reset-line discharge sink control on
+- External PARAM_DISCHARGEDELAY 510 Ω TPI reset-line pre-discharge shunt control on
   free pin **D17/PH0** (input/low safe off at init/disconnect; external
   NPN/MOSFET + 510 Ω circuit in `docs/hardware/schematics/discharge_sink.svg`;
   see `docs/hardware/bare_all_protocols_wiring.md` §1.4).
@@ -263,7 +266,7 @@ preserve unrelated port bits and the D39/D40 reset-driver state.
 | 21 | D41 | PG0 | XPROG_CLK (TPICLK / PDI_CLK; unused by UPDI) |
 | 22 | D42 | PL7 | XPROG_DATA (TPIDATA / PDI_DATA / UPDI DATA, half-duplex) |
 | 23 | D43 | PL6 | XPROG_RESET (TPI target RESET; unused for PDI/UPDI) |
-| 24 | D53 | PB0 | `IDC06_PIN_RESET` (ISP target RESET) |
+| 24 | D53 | PB0 | `IDC06_PIN_RESET` (bare direct-wire ISP target RESET) |
 | 25 | D51 | PB2 | `IDC06_PIN_MOSI` (hardware SPI MOSI) |
 | 26 | D50 | PB3 | `IDC06_PIN_MISO` (hardware SPI MISO) |
 | 27 | D52 | PB1 | `IDC06_PIN_SCK` (hardware SPI SCK) |
@@ -281,7 +284,16 @@ preserve unrelated port bits and the D39/D40 reset-driver state.
 | 44 | D7 | PH4 | JTAG TDO (input) |
 | 39 | D2 | PE4 | DEBUGWIRE dW/RESET (single-wire open-drain, dedicated) |
 | 47 | D13 | PB7 | CLOCKOUT: programmable AVR068/STK500 clock output (Timer1 OC1C hardware toggle; `PARAM2_CLOCK_CONF` also drives this pin); wire to target XTAL1/CLKI; 3.3 V level-safe adapter needed for 3.3 V targets |
-| — | D17 | PH0 | `DISCHARGE_EN` (`frontendDischarge`): input/low safe off; external switched 510 Ω reset/TPI-reset discharge sink for `PARAM_DISCHARGEDELAY`, not a logical protocol pin |
+| — | D17 | PH0 | `DISCHARGE_EN` (`frontendDischarge`): input/low safe off; external switched 510 Ω TPI-reset pre-discharge shunt for `PARAM_DISCHARGEDELAY` (discharge-only; not series resistance in the push-pull reset path), not a logical protocol pin |
+
+Shield IDC06 connector J9 (stock Rev2 schematic) vs logical IDs:
+J9 pin 1 MISO = PB3/D50 = logical 43 (`IDC06_PIN_MISO`), pin 3 SCK =
+PB1/D52 = logical 41 (`IDC06_PIN_SCK`), pin 4 MOSI = PB2/D51 = logical 42
+(`IDC06_PIN_MOSI`), pin 5 RSTH = 4053 U2 Z output fed from RST net PB4/D10 =
+logical 44 (`IDC06_PIN_RESET`), pin 2 VTG = J10-selected +3V3/+5V, pin 6 GND.
+Shield keys (SW2/SW3/SW4): `KEY_UP`=D12/PB6, `KEY_DOWN`=D11/PB5,
+`KEY_OK`=D14/PJ1 (KEY_O net; shared with USART3 TXD3). D10/PB4 is the 4053
+RST net, not a key.
 
 XPROG adapter macros on bare: `XPROG_PIN_VCC=19`, `XPROG_PIN_CLK=21`,
 `XPROG_PIN_DATA=22`, `XPROG_PIN_RESET=23`, `XPROG_PIN_GND=20` (UPDI uses only
@@ -291,12 +303,14 @@ The optional PDI hardware-USART fast path is selected by XPROG SET_PARAM
 `PDI_USART (0xE0)=1` (with selectable baud `PDI_USART_BAUD_KHZ` 0xE2,
 50..8000 kHz, default 2 MHz) and uses USART3 pins D14/D15 plus XCK3 (ATmega2560 TQFP
 pin 65) on either frontend; all XPROG header pins are inputs in that mode.
+On shield D14/PJ1 is shared with the OK button (KEY_O/SW4 to GND) and
+`KEY_OK` is D14/PJ1; do not press OK while either USART fast path is active.
 JTAG macros on bare: `JTAG_PIN_TCK=41/D4`, `JTAG_PIN_TMS=42/D5`,
 `JTAG_PIN_TDI=43/D6`, `JTAG_PIN_TDO=44/D7`; `JTAG_PIN_VCC`/`JTAG_PIN_GND`
 reuse the no-op placeholders 19/20 (external target VCC, hardwired ground).
 Shield keeps its own 1/2/3/4/40 macros unchanged. The debugWIRE pin macro
-`DEBUGWIRE_PIN_DATA` is logical 39 (dedicated D2/PE4) on bare and logical 41
-(`IDC06_PIN_RESET`) on shield; `frontendInit()`/`frontendDisconnect()`/
+`DEBUGWIRE_PIN_DATA` is logical 39 (dedicated D2/PE4) on bare and logical 44
+(`IDC06_PIN_RESET` = PB4/D10 via 4053 to IDC06 pin 5) on shield; `frontendInit()`/`frontendDisconnect()`/
 `releaseExtendedPins()` keep D2/PE4 released input low. The bare clock output
 is logical 47 (D13/PB7, `BARE_LP_CLOCKOUT`, `hasClockOut=true`): the
 AVR068/STK500 oscillator (`PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`) drives D13/PB7
@@ -306,7 +320,7 @@ fallback or Timer2 symbols on bare). Wire D13 to the target XTAL1/CLKI with a
 XTAL1 on D38/PD7 (T0 external clock input). `frontendInit()`/
 `frontendDisconnect()` preserve an active clock output on PB7 and leave
 D17/PH0 (`DISCHARGE_EN`, `frontendDischarge`) input/low for the external
-switched 510 Ω reset/TPI reset discharge sink (`PARAM_DISCHARGEDELAY`, see
+switched 510 Ω TPI-reset pre-discharge shunt (`PARAM_DISCHARGEDELAY`, discharge-only, see
 [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
 §1.4 and `docs/hardware/schematics/discharge_sink.svg`). Bare has no VTG ADC
 divider wired: `PARAM_STATUS_TGT_CONN`/`CMD_CHECK_TARGET_CONNECTION` use the
@@ -442,8 +456,8 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   and the wiring notes in
   [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
   / [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
-- **Test counts:** 352 C++ tests bare / 346 shield / 3 bare VCC switch, 31
-  Python tests, 38 tools tests; firmware sizes shield 108,538 B flash / 2,429 B
+- **Test counts:** 352 C++ tests bare / 348 shield / 3 bare VCC switch, 31
+  Python tests, 39 tools tests; firmware sizes shield 108,574 B flash / 2,429 B
   RAM, bare 88,940 B flash / 1,166 B RAM.
 - **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/JTAG/debugWIRE over the
   serial STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to

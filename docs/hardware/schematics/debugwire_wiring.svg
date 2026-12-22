@@ -3,7 +3,7 @@
 <rect x="0" y="0" width="1600" height="1180" rx="6" fill="#ffffff" stroke="#335" stroke-width="1.6"/>
 <rect x="14" y="14" width="1572" height="1152" rx="10" fill="none" stroke="#333333" stroke-width="2"/>
 <text x="36" y="52" font-size="22" font-weight="bold" text-anchor="start" fill="#111111">debugWIRE wiring — single-wire RESET/dW programming</text>
-<text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">Bare dedicated D2/PE4 or shield IDC06 RESET logical pin 41 + external target VCC and 10-20 kΩ pull-up</text>
+<text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">Bare dedicated D2/PE4 or shield IDC06 RESET J9 pin 5 (logical 44, PB4 via 4053) + external target VCC and 10-20 kΩ pull-up</text>
 <line x1="36" y1="94" x2="1564" y2="94" stroke="#999999" stroke-width="1" stroke-linecap="round"/>
 <rect x="45" y="140" width="520" height="151" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
 <rect x="45" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
@@ -16,12 +16,12 @@
 <line x1="341.4" y1="176" x2="341.4" y2="290" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
 <text x="53" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D2 (PE4, logical 39)</text>
 <text x="203.79999999999998" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">DW_DATA</text>
-<text x="349.4" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">IDC06 RESET logical pin 41</text>
+<text x="349.4" y="221" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">IDC06 RESET J9 pin 5 = logical 44 (PB4/D10 via 4053)</text>
 <line x1="46" y1="229" x2="564" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
 <rect x="46" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
 <text x="53" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">—</text>
 <text x="203.79999999999998" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VCC_TGT (external)</text>
-<text x="349.4" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">IDC06 VCC (target supply only)</text>
+<text x="349.4" y="248" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">external target VCC only (IDC06 pin 2 VTG is J10-selected +3V3/+5V; verify/isolate)</text>
 <line x1="46" y1="256" x2="564" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
 <text x="53" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
 <text x="203.79999999999998" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
@@ -92,7 +92,7 @@
 <text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
 <text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Bare: connect dedicated D2/PE4 to target RESET/dW, add an external 10-20 kΩ pull-up to target VDD, and supply target VCC externally (3.3 V or 5 V per</text>
-<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">part) with common ground. Shield uses the IDC06 RESET line (logical pin 41).</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">part) with common ground. Shield uses IDC06 RESET J9 pin 5 = logical 44 (PB4/D10 through 4053 U2 Z1 RST-&gt;RSTH; not connector pin 1).</text>
 <text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Single-wire open-drain: the Mega only sinks the line low or releases it to input (no internal pull-up, never drives high), so the wiring is level-safe</text>
 <text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">for 3.3 V parts when target VDD is 3.3 V.</text>
@@ -100,13 +100,19 @@
 <text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Target must have the DWEN fuse programmed and lock bits clear; remove any RESET capacitor and external reset source. The target clock must run</text>
 <text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">(debugWIRE default baud = target clock/128).</text>
 <text x="58" y="983" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">debugWIRE supports signature/ID, CPU registers, SRAM, flash page programming/readback (&lt;=64 KiB, full page-aligned writes) and EEPROM read/write. It</text>
-<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">cannot program fuses/lock bits/user signature and has no chip erase: LEAVE sends 0x06 to restore RESET/ISP, then use ISP/HVSP/HVPP and power-cycle</text>
-<text x="74" y="1019" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">after clearing DWEN.</text>
+<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Built-in 54-signature/87-part table auto-identifies the part at ENTER from the 0xF3 signature and populates FLPAGESIZE, DW_DWDR_ADDR, DW_SPMCSR_ADDR,</text>
+<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">DW_EEPROM_REGS, DW_SPM_PC, DW_RAMPZ_ADDR and EEPROM page size/mode with zero per-device SET_PARAM calls (host SET_PARAM overrides win; unknown parts</text>
+<text x="74" y="1019" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">keep host-supplied values; ATtiny2313/ATtiny2313A probe DWDR 0x1F/0x27).</text>
 <text x="58" y="1041" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host supplies FLPAGESIZE and the per-part DW_DWDR_ADDR/DW_SPMCSR_ADDR/DW_EEPROM_REGS/DW_SPM_PC parameters, plus optional DW_SPM_DELAY_MS (0x15) /</text>
-<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">DW_EEPROM_DELAY_MS (0x16) 0..50 ms delays (default 5 ms); stock avrdude has no serial STK500v2 debugWIRE programmer type. Reference:</text>
-<text x="74" y="1077" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">docs/hardware/xprog_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.</text>
+<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">debugWIRE supports signature/ID, CPU registers/SREG/SP/PC, SRAM, full debugger/OCD extension v1 (DW_* 0x20-0x2B: halt/continue/step/reset, PC</text>
+<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">read/write, run-to comparator, EXEC_INSTR, WAIT_STOP, software BREAK breakpoints) and GDB RSP stub tools/avr_dw_gdbstub.py. Flash page</text>
+<text x="74" y="1077" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">erase/program/readback via LPM/ELPM+SPM/DWDR supports &gt;64 KiB with DW_RAMPZ_ADDR=0x14 and full 16-bit DW_SPM_PC; partial/unaligned page writes use</text>
+<text x="74" y="1095" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">read-modify-write. EEPROM implements EEPM 00/01/10, page grouping, bounded EEPE ready polling/timeout and legacy delay. It cannot program fuses/lock</text>
+<text x="74" y="1113" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">bits/user signature and has no chip erase: LEAVE sends 0x06 to restore RESET/ISP, then use ISP/HVSP/HVPP and power-cycle after clearing DWEN.</text>
+<text x="58" y="1135" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1135" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host supplies timings/flags (DW_SPM_DELAY_MS 0x15, DW_EEPROM_DELAY_MS 0x16 0..50 ms default 5; DW_EEPROM_PAGE_SIZE 0x17, DW_EEPROM_MODE 0x1F,</text>
+<text x="74" y="1153" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">DW_EEPROM_READY_TIMEOUT_MS 0xE7) and overrides/unknown-part values; stock avrdude has no serial STK500v2 debugWIRE programmer type. Reference:</text>
+<text x="74" y="1171" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">docs/hardware/xprog_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.</text>
 <text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/debugwire_wiring.svg</text>
 <text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
 </svg>

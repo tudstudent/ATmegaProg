@@ -36,7 +36,7 @@ adapter pins).
 |---:|---|---|---|---|---|
 | 1 | PF1 | target VCC | driven HIGH (shield 5 V) | **never driven** by shield (kept input/high-Z); external 3.3 V supply required | **never driven** (input/high-Z); external target VDD supply required (5 V or 3.3 V per part) |
 | 2 | PF2 | XPROG_CLK | TPICLK (output) | PDI_CLK (output; wired to XMEGA RESET/PDI_CLK) | unused (input) |
-| 3 | PF3 | XPROG_DATA | TPIDATA, half-duplex with pull-up for reads | PDI_DATA (half-duplex with pull-up for reads; wired to XMEGA RESET/PDI_DATA/TEST) | **UPDI_DATA**, single-wire open-drain half-duplex; external pull-up to target VDD recommended |
+| 3 | PF3 | XPROG_DATA | TPIDATA, half-duplex with pull-up for reads | PDI_DATA (half-duplex with pull-up for reads; wired to XMEGA RESET/PDI_DATA/TEST) | **UPDI_DATA**, single-wire open-drain half-duplex; external 4.7–10 kΩ pull-up to target VDD required (firmware internal pull-up is on the Mega 5 V rail; use a level-safe adapter for 3.3 V targets) |
 | 4 | PF4 | target RESET | driven by TPI entry/leave | unused by PDI (reset is controlled through STCS RESET/PDI registers) | unused (input; UPDI is on the target UPDI/RESET pin via DATA) |
 | 40 | PB0 | GND | driven LOW | driven LOW (shared reference) | driven LOW (shared reference) |
 
@@ -69,9 +69,13 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
   logical VCC to input/high-Z at every ENTER and never drives it; never
   connect target VCC to shield pin 1 in the hope of powering the target. Wire
   the target UPDI pin to XPROG DATA only (shield pin 3 / bare D42), add an
-  external pull-up (for example 4.7 kΩ to target VDD; the Mega uses open-drain
+  external 4.7–10 kΩ pull-up to target VDD (the Mega uses open-drain
   signalling: drive low for 0 and release for 1), and use a level-safe adapter
-  for 3.3 V targets because Mega 2560 I/O is 5 V only. A TXS0108E (or
+  for 3.3 V targets because Mega 2560 I/O is 5 V only. Firmware caveat: on
+  release the engine enables the Mega 2560 internal pull-up
+  (`HAL_INPUT_PULLUP`), which pulls toward the Mega 5 V rail; 3.3 V targets
+  therefore rely on the level-safe adapter/external pull-up arrangement to
+  keep that current away from the target pin. A TXS0108E (or
   equivalent auto-direction level translator, or BSS138 pass-MOSFET array)
   powered from the target 3.3 V rail is a suitable user-supplied wiring
   solution; 3.3 V parts are not a protocol limitation, just a level-shifting
@@ -97,7 +101,14 @@ identification (bare uses direct fixed pins 21/22/23 instead of ZIF pins):
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md) §1.4), the
   firmware releases the RESET drive, asserts D17/PH0 for the programmed time,
   releases it and then drives the new RESET level on each TPI RESET toggle
-  (delay 0 bypasses the sink); never wire D17 directly to RESET or 12 V.
+  (delay 0 bypasses the sink). This is a discharge-only shunt: the 510 Ω
+  resistor pre-discharges the reset capacitor while RESET is released and is
+  NOT in series with the subsequent push-pull RESET drive, so recharge
+  current is not limited (only the discharge phase of AVR069 3.4.10 / AVR079
+  11.8 is emulated). Wire it to the TPI reset node only: shield `XPROG_PIN_RESET`
+  = ZIF socket pin 4 (PF4, logical 4); bare D43 (logical 23). Never wire it to
+  the IDC06 reset (J9 pin 5, ISP/debugWIRE) or to 12 V/`HVPP_Reset`, and never
+  connect D17 directly to RESET or 12 V.
 * TPI `LEAVE_PROGMODE` sets RESET high (after the optional discharge pulse) and releases DATA/CLK to inputs, but
   leaves VCC and GND as set (AVR068 stop-state parity).
 * PDI `LEAVE_PROGMODE` waits briefly for the NVM bus, clears the RESET key
@@ -229,6 +240,12 @@ ATmega2560 synchronous-master hardware maximum at 16 MHz (`UBRR=0` gives
 - Wire both 220 Ω resistors from D14 and D15 to the single PDI_DATA line
   (AVRISP-MKII XPROG hardware-USART method); XCK3 drives PDI_CLK directly
   through the same level-safe adapter used for the bit-bang pins.
+- **Shield pin sharing (Rev2 schematic):** D14/PJ1 is the OK button net
+  `KEY_O` (`SW4` to GND) on the shield, and `KEY_OK` in firmware is D14/PJ1;
+  D15/PJ0 is free. The fast path drives USART3 TXD3 on D14, so do not press
+  the OK button while the fast path is active (it would short TXD3 to GND);
+  use the default bit-bang path if the OK key must remain usable. Bare D14/D15
+  are free of keys.
 - Target VCC remains external (3.3 V for XMEGA; never driven by the Mega);
   Mega 2560 outputs are 5 V, so use level shifting/series protection on
   TXD3/XCK3 and level-safe RX wiring for the 3.3 V target.
@@ -265,6 +282,10 @@ as PDI, so the USART setup is the same 8E2 synchronous master (UCPOL=1). The
 - Wire both 220 Ω resistors from D14 and D15 to the single TPIDATA line and
   keep the external 4.7-10 kΩ TPIDATA pull-up to target VDD; XCK3 drives
   TPICLK. Add 100 nF decoupling at the target.
+- **Shield pin sharing (Rev2 schematic):** D14/PJ1 is the OK button net
+  `KEY_O` (`SW4` to GND), so do not press OK while the TPI fast path drives
+  TXD3; D15/PJ0 is free. Use the default bit-bang path if the OK key must
+  remain usable. Bare D14/D15 are free of keys.
 - Mega 2560 I/O is 5 V; 5 V TPI tinyAVRs (ATtiny4/5/9/10/20/40/102/104)
   accept this directly. For a TPI target powered below 5 V use a level-safe
   adapter; shield pin 1 must not be used to power a non-5 V target.
@@ -438,11 +459,11 @@ pending.
 
 ## debugWIRE direct-wire pin and wiring
 
-debugWIRE is an on-chip debug interface on AVR silicon; this firmware implements the complete classic debugWIRE programming and debugger/OCD surface (`DW_*` 0x20–0x2B halt/run/step/reset/PC/HWBP/EXEC_INSTR/WAIT_STOP, software BREAK flash breakpoints, one comparator, EEPROM EEPM modes/ready polling/page grouping) plus the host GDB stub `tools/avr_dw_gdbstub.py`. It uses a separate dedicated single-wire pin, not one of the XPROG adapter pins: **shield** uses the IDC06 connector RESET line (logical ID 41, `DEBUGWIRE_PIN_DATA = IDC06_PIN_RESET`); **bare** uses D2/PE4 (logical ID 39, `DEBUGWIRE_PIN_DATA = BARE_LP_DEBUGWIRE`). `frontendInit()`/`frontendDisconnect()`/`releaseExtendedPins()` leave the bare debugWIRE pin released input low. The engine only touches this pin in `XPRG_MODE_DEBUGWIRE` (plus forcing `XPROG_PIN_VCC` input/high-Z) and releases it on `LEAVE`; ISP/HVSP/XPROG/HVPP are not active at the same time and must not be wired to the same target simultaneously.
+debugWIRE is an on-chip debug interface on AVR silicon; this firmware implements the complete classic debugWIRE programming and debugger/OCD surface (`DW_*` 0x20–0x2B halt/run/step/reset/PC/HWBP/EXEC_INSTR/WAIT_STOP, software BREAK flash breakpoints, one comparator, EEPROM EEPM modes/ready polling/page grouping) plus the host GDB stub `tools/avr_dw_gdbstub.py`. It uses a separate dedicated single-wire pin, not one of the XPROG adapter pins: **shield** uses the IDC06 connector RESET line (J9 pin 5, logical ID 44/PB4 via 4053 U2 Z1; `DEBUGWIRE_PIN_DATA = IDC06_PIN_RESET`); **bare** uses D2/PE4 (logical ID 39, `DEBUGWIRE_PIN_DATA = BARE_LP_DEBUGWIRE`). `frontendInit()`/`frontendDisconnect()`/`releaseExtendedPins()` leave the bare debugWIRE pin released input low. The engine only touches this pin in `XPRG_MODE_DEBUGWIRE` (plus forcing `XPROG_PIN_VCC` input/high-Z) and releases it on `LEAVE`; ISP/HVSP/XPROG/HVPP are not active at the same time and must not be wired to the same target simultaneously.
 
 Wiring checklist for a spare classic AVR with the DWEN fuse programmed and lock bits clear (Microchip ATmega48A/PA/88A/PA/168A/PA/328/P datasheet DS40002061B §25.3):
 
-- Connect target RESET/dW to shield IDC06 RESET (pin 1, logical 41) or bare D2 (logical 39); connect target GND and Mega GND common; supply target VDD externally at the part's voltage (3.3 V or 5 V). The Mega never drives target VCC in debugWIRE mode. On shield also keep target VCC off the shield’s switched supply or verify it is not driven; the debugWIRE engine forces `XPROG_PIN_VCC` input.
+- Connect target RESET/dW to shield IDC06 RESET (J9 pin 5, logical 44/PB4 via 4053) or bare D2 (logical 39); connect target GND and Mega GND common; supply target VDD externally at the part's voltage (3.3 V or 5 V). The Mega never drives target VCC in debugWIRE mode. On shield also keep target VCC off the shield’s switched supply or verify it is not driven (IDC06 pin 2 VTG is selected by J10 between +3V3 and +5V, not firmware-switched: set/isolate accordingly for 3.3 V parts); the debugWIRE engine forces `XPROG_PIN_VCC` input.
 - Add an external **10–20 kΩ pull-up from RESET/dW to target VDD** (datasheet requires ≥10 kΩ; the internal pull-up is not relied on and the firmware uses no internal pull-up so it is safe for 3.3 V targets). Do **not** fit a reset capacitor and disconnect external reset sources/drivers; never tie RESET directly to VCC. The line is open-drain: the Mega only sinks low or releases input.
 - The target clock must be running from the CKSEL fuse selection; default debugWIRE baud is target clock/128 and the engine auto-bauds from the BREAK/`0x55` response (supports bit times ~4–200 µs; 16 MHz = 8 µs, 8 MHz = 16 µs, 1 MHz = 128 µs).
 - Post-SPM delays (page erase, page write, RWW enable) default to 5 ms and are selectable with `XPRG_PARAM_DW_SPM_DELAY_MS` (0x15, 0..50 ms). EEPROM uses `DW_EEPROM_DELAY_MS` (0x16, default 5 ms) as the initial settle/poll interval, `DW_EEPROM_MODE` (0x1F, EEPM 00 atomic / 01 erase-only / 10 write-only), `DW_EEPROM_PAGE_SIZE` (0x17, default 1 = byte fallback) and `DW_EEPROM_READY_TIMEOUT_MS` (0xE7, default 20 ms, 0 = legacy delay-only); EEPE ready is polled via `IN r0,EECR` with bounded timeout. Classic AVR CPU EEPROM has no page-buffer/commit hardware (the page buffer belongs to the parallel/SPI/JTAG programming interfaces); the engine implements EEPM byte stages and page grouping honestly.
@@ -455,8 +476,8 @@ DebugWIRE host protocol (XPROG mode 4, vendor `SET_PARAM` IDs, memory types and 
 * **Shield** (`shield` env): `hasTpi = true`, `hasPdi = true`, `hasUpdi = true`,
   `hasDebugWire = true`; XPROG/TPI, PDI/XMEGA and UPDI commands are handled
   through the ZIF adapter pins described above (UPDI uses pin 3 DATA only,
-  external VCC, never drives pin 1); debugWIRE uses the IDC06 RESET logical
-  pin 41 with external pull-up/target VCC and never drives VCC or the dW pin
+  external VCC, never drives pin 1); debugWIRE uses the IDC06 RESET J9 pin 5
+  (logical 44/PB4/D10 via 4053) with external pull-up/target VCC and never drives VCC or the dW pin
   high.
 * **Bare Mega 2560** (`bare_atmega64a` env): `hasTpi = true`, `hasPdi = true`,
   `hasUpdi = true`, `hasDebugWire = true`; XPROG/TPI, PDI/XMEGA and UPDI

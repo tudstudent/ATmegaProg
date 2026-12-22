@@ -209,6 +209,50 @@ TEST_CASE(stk600_status_target_connection_and_vtarget) {
   CHECK_EQ((int)t.PARAM_VTARGET_VAL, (int)before);
 }
 
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+TEST_CASE(stk600_status_vtg_works_during_and_after_shield_idc06_isp) {
+  // Regression C2: shield IDC06 ISP (package 0) used to drive logical pin 0
+  // (PF0/A0 = VTG_PIN) push-pull HIGH, corrupting the VTG divider and the
+  // PARAM_STATUS / connection sensing. PF0 must stay a plain input during
+  // and after ENTER/LEAVE while VTG ADC + status stay live.
+  Session s = fresh();
+  s.PARAM_SCK_DURATION_VAL = 0;  // hardware-capable 1 MHz SPI divider
+  hosthal::setSpiFixedResponse(0x53);
+  // Simulate a previously mis-driven PF0 to prove ENTER releases it.
+  hosthal::setDdrReg(HAL_PORTF, 0x01);
+  hosthal::setPortReg(HAL_PORTF, 0x01);
+  hosthal::setAnalogValue(VTG_PIN, 800);  // 4.0 V target present
+
+  std::vector<uint8_t> out = testutil::send(
+      s, 0xB0,
+      {CMD_ENTER_PROGMODE_ISP, 200, 0, 0, 1, 0, 0x53, 3,
+       0xAC, 0x53, 0x00, 0x00});
+  expectSimpleResponse(out, 0xB0, CMD_ENTER_PROGMODE_ISP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_ISP);
+  CHECK_EQ(s.targetISP, true);  // IDC06 path (package 0)
+  // PF0/A0 released to input low (no drive, no pull-up) during the session.
+  CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTF) & 0x01), 0);
+  CHECK_EQ((int)(hosthal::portReg(HAL_PORTF) & 0x01), 0);
+  CHECK_EQ((int)frontendReadVTarget(50), 40);  // raw 800 / 20 = 4.0 V
+  expectGetByte(s, 0xB1, PARAM_STATUS_TGT_CONN, 0x00);  // powered/connected
+  expectGetByte(s, 0xB2, PARAM_STATUS, 0x40);            // PROGMODE only
+  hosthal::setAnalogValue(VTG_PIN, 0);                   // target unpowered
+  expectGetByte(s, 0xB3, PARAM_STATUS_TGT_CONN, 0x10);
+  expectGetByte(s, 0xB4, PARAM_STATUS, 0x50);            // PROGMODE + VTG err
+  hosthal::setAnalogValue(VTG_PIN, 800);
+
+  out = testutil::send(s, 0xB5, {CMD_LEAVE_PROGMODE_ISP, 0, 0});
+  expectSimpleResponse(out, 0xB5, CMD_LEAVE_PROGMODE_ISP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
+  // PF0/A0 remains input low after LEAVE and status/VTG still report 4.0 V.
+  CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTF) & 0x01), 0);
+  CHECK_EQ((int)(hosthal::portReg(HAL_PORTF) & 0x01), 0);
+  CHECK_EQ((int)frontendReadVTarget(50), 40);
+  expectGetByte(s, 0xB6, PARAM_STATUS_TGT_CONN, 0x00);
+  expectGetByte(s, 0xB7, PARAM_STATUS, 0x00);
+}
+#endif
+
 TEST_CASE(stk600_aref_clock_conf_and_reset_params) {
   Session s = fresh();
   expectGetTwoByte(s, 0x80, PARAM2_AREF0, 500);

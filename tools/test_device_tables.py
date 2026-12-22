@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""unittest wrapper for the built-in device table integrity checker."""
+"""unittest wrapper for the built-in device table integrity checker.
+
+Offline/reproducible: defaults to the vendored gzipped avrdude snapshot in
+tools/avrdude_snapshot/ (manifest.json pins the upstream commit and hashes).
+AVRDUDE_SRC/--avrdude-src optionally points at a full avrdude/src checkout;
+an invalid override falls back to the snapshot with a notice.
+"""
+import gzip
+import hashlib
+import json
 import os
 import sys
 import unittest
@@ -12,13 +21,39 @@ import check_device_tables as chk  # noqa: E402
 
 
 def _src():
-    return os.environ.get('AVRDUDE_SRC', gen.DEFAULT_AVRDUDE_SRC)
+    return gen.resolve_avrdude_source(
+        os.environ.get('AVRDUDE_SRC') or gen.DEFAULT_AVRDUDE_SRC)
 
 
 class DeviceTableTests(unittest.TestCase):
     def test_avrdude_source_available(self):
-        src = Path(_src()) / 'avrdude.conf.in'
-        self.assertTrue(src.exists(), 'avrdude.conf.in not found at %s' % src)
+        src = _src()
+        conf = Path(src) / 'avrdude.conf.in'
+        with gen.open_text(conf) as f:
+            head = f.read(64)
+        self.assertIn('avrdude', head.lower())
+        # Vendored snapshot manifest pins the upstream commit and hashes.
+        snap = gen.SNAPSHOT_AVRDUDE_SRC
+        manifest = json.loads((snap / 'manifest.json').read_text(encoding='utf-8'))
+        self.assertEqual(manifest['project'], 'avrdude')
+        self.assertEqual(len(manifest['commit']), 40)
+        for name in gen.REQUIRED_AVRDUDE_FILES:
+            entry = manifest['files'][name]
+            gz = (snap / entry['gzip']).read_bytes()
+            self.assertEqual(hashlib.sha256(gz).hexdigest(),
+                             entry['sha256_gzip'])
+            data = gzip.decompress(gz)
+            self.assertEqual(hashlib.sha256(data).hexdigest(),
+                             entry['sha256_uncompressed'])
+
+    def test_missing_avrdude_src_override_falls_back_to_snapshot(self):
+        # Fresh-clone/offline behaviour: an explicit but nonexistent/non-
+        # checkout AVRDUDE_SRC must not break the standard test suite.
+        resolved = gen.resolve_avrdude_source('Z:/definitely/missing/avrdude/src')
+        self.assertEqual(Path(resolved), gen.SNAPSHOT_AVRDUDE_SRC)
+        errors, stats = chk.check_tables('Z:/definitely/missing/avrdude/src')
+        self.assertEqual(errors, [], '\n'.join(errors[:60]))
+        self.assertEqual(stats['jtag_entries'], 55)
 
     def test_tables_up_to_date_with_avrdude_sources(self):
         data = gen.build(_src())

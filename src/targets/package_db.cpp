@@ -128,14 +128,24 @@ void setupISP(Session& s, uint8_t p, bool connect) {
       ptr[i] = getOffsetPin(s.currentMCU, ptr[i]);
     }
 
-    for (int i = 1; i < 41; i++) {    // All pins to GROUND
+    for (int i = 1; i < 41; i++) {    // All ZIF contacts 1..40 low (inputs)
       zifWrite(i, false); }
 
-      zifMode(s.currentMCU.GND1, HAL_OUTPUT);
+    // Logical pin 0 is not a ZIF socket contact. On the shield it is
+    // PF0/A0 = VTG_PIN (target-voltage ADC divider sense). Package 0
+    // (IDC06 / no package) has all-zero GND/VCC fields, so the old
+    // unguarded setup drove PF0 as a push-pull output HIGH, corrupting the
+    // VTG divider and PARAM_STATUS/connection sensing. Always release
+    // logical 0 to a plain input with no pull-up and never treat 0 as a
+    // real GND/VCC pin.
+    if (p == 0) zifMode(0, HAL_INPUT);
+    if (s.currentMCU.GND1) {
+      zifMode(s.currentMCU.GND1, HAL_OUTPUT); }
     if (s.currentMCU.GND2) {
       zifMode(s.currentMCU.GND2, HAL_OUTPUT); }
+    if (s.currentMCU.VCC1) {
       zifWrite(s.currentMCU.VCC1, true);
-      zifMode(s.currentMCU.VCC1, HAL_OUTPUT);
+      zifMode(s.currentMCU.VCC1, HAL_OUTPUT); }
     if (s.currentMCU.VCC2) {
       zifWrite(s.currentMCU.VCC2, true);
       zifMode(s.currentMCU.VCC2, HAL_OUTPUT); }
@@ -146,10 +156,11 @@ void setupISP(Session& s, uint8_t p, bool connect) {
     s.ZIF40_PIN_MISO  = s.currentMCU.MISO;
     s.ZIF40_PIN_SCK   = s.currentMCU.SCK;
   } else {
-    // All pins OFF
+    // All pins OFF; on package-0/IDC06 leave PF0/A0 as a VTG ADC input too.
     for (int i = 1; i < 41; i++) {
       zifMode(i, HAL_INPUT);
     }
+    if (p == 0) zifMode(0, HAL_INPUT);
   }
 }
 

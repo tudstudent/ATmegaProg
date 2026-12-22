@@ -20,7 +20,7 @@ host harness documentation in [`../test/README.md`](../test/README.md).
 | **PY** | STK500v2 codec/client, golden vector schema/re-encode and hardened replay against the bare simulator, shared protocol helpers | `test/py/` |
 | **UNIT** | Portable firmware core compiled with host `g++ -std=c++11` against a fake HAL and fake UI; virtual time and pin/port event traces; both frontends (all protocol suites run on shield and bare) | `test/host/` |
 | **SIM** | `sim_main_{bare,shield}` driven over stdin/stdout pipes by `stk500v2.py` | `test/py/test_sim_integration.py` |
-| **TOOLS** | Safe serial smoke, read-only XPROG/PDI smoke against in-memory pseudo firmware (no hardware), debugWIRE GDB helper, and per-device table checker/generator consistency | `tools/test_serial_smoke.py`, `tools/test_xprog_pdi_smoke.py`, `tools/test_avr_dw_gdbstub.py`, `tools/test_device_tables.py`, `tools/check_device_tables.py` |
+| **TOOLS** | Safe serial smoke, read-only XPROG/PDI smoke against in-memory pseudo firmware (no hardware), debugWIRE and classic AVR JTAG GDB helpers, and per-device table checker/generator consistency (offline vendored avrdude snapshot) | `tools/test_serial_smoke.py`, `tools/test_xprog_pdi_smoke.py`, `tools/test_avr_dw_gdbstub.py`, `tools/test_avr_jtag_gdbstub.py`, `tools/test_device_tables.py`, `tools/check_device_tables.py` |
 | **SIZE** | PlatformIO AVR builds, `avr-size` budgets and `avr-nm` symbol isolation | `tools/check_size.py` |
 | **HW** | Scope/rig/avrdude/Python validation on spare hardware (manual; not yet run) | `docs/hardware/bringup_checklist.md`, `tools/` |
 
@@ -74,7 +74,7 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **352 tests, 0 failed**; shield **346 tests, 0
+- **C++ host tests:** bare **352 tests, 0 failed**; shield **348 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`); plus **3 tests, 0 failed**
   in the focused `host_tests_bare_vcc` binary compiled with
   `-DATMEGAPROG_BARE_VCC_SWITCH=1` (optional D3/PE5 VCC load switch and
@@ -111,12 +111,13 @@ erase/write/program commands exist in the tool).
   all-entry OCD+boundary-scan auto-config, representative OCD flash/EEPROM/
   extended-SPMCSR/debug ops, host overrides/unknown fallback, classic
   programming auto mode1/FDBR) = 30 added tests per frontend over the
-  integration/complete 322/316 baseline (352/346 combined).
-- **Tools unit tests:** **38 tests, 0 failed** (8 `test_serial_smoke.py` +
+  integration/complete 322/316 baseline (352/348 combined).
+- **Tools unit tests:** **39 tests, 0 failed** (8 `test_serial_smoke.py` +
   9 `test_xprog_pdi_smoke.py` + 8 `test_avr_dw_gdbstub.py` + 9
   `test_avr_jtag_gdbstub.py` for the debugWIRE and classic AVR JTAG GDB RSP
-  stub/XPROG clients over fake targets and pseudo firmware + 4
-  `test_device_tables.py` for the table generator/checker: regex parse of
+  stub/XPROG clients over fake targets and pseudo firmware + 5
+  `test_device_tables.py` for the table generator/checker (offline vendored
+  avrdude snapshot by default; invalid `AVRDUDE_SRC` falls back): regex parse of
   generated C++, uniqueness/integrity/source consistency and conflict/alias
   handling; `python tools/check_device_tables.py` itself passes with 38 XMEGA /
   50 parts, 131 UPDI / 140 parts, 54 debugWIRE / 87 parts and 55 classic JTAG /
@@ -124,7 +125,7 @@ erase/write/program commands exist in the tool).
 - **Golden vectors:** `test/py/golden_vectors.json` (82 vectors: 67 baseline,
   15 hardened; all valid frames decode/re-encode exactly). Hardened
   deterministic response vectors replay against the bare simulator in an
-  active HVPP session; two vectors whose original proposal predates the final
+  active HVPP session; three vectors whose original proposal predates the final
   decisions have dedicated final-behavior exceptions:
   `PARSE-ZERO-HARDENED` (final parser replies `[00 C9]` immediately instead of
   dropping), `GEN-XPROG-SETMODE-HARDENED` (final bare firmware now enables
@@ -133,12 +134,12 @@ erase/write/program commands exist in the tool).
   `PARAM_SW_MAJOR_PERIPHERY2`, returning OK + SWMAJOR=2; 0xCF still returns
   FAILED). Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **108,538 B flash / 2,429 B RAM**
-  (baseline 108,538 / 2,429, limit 113,964 / 2,550; 108,136 text + 402 data +
+- **Firmware size/symbol gate:** shield **108,574 B flash / 2,429 B RAM**
+  (baseline 108,574 / 2,429, limit 114,002 / 2,550; 108,172 text + 402 data +
   2,027 bss); bare **88,940 B flash / 1,166 B RAM** (baseline 88,940 / 1,166,
   limit 93,387 / 1,224; 88,826 text + 114 data + 1,052 bss). Over the
   integration/complete combined baseline (81,354/2,428 and 61,800/1,165) this
-  is +27,184/+1 shield and +27,140/+1 bare. The combined tree includes the
+  is +27,220/+1 shield and +27,140/+1 bare. The combined tree includes the
   STK500v2 general-command/entry-timing code, full debugWIRE debugger/OCD
   extension + GDB stub + >64 KiB/partial-page/EEPROM modes-ready support,
   classic AVR JTAG boundary scan + OCD debugger + GDB stub, optional TPI USART3
@@ -148,12 +149,12 @@ erase/write/program commands exist in the tool).
   AVR068/STK600 ISP SCK duration selection, active legacy
   CMD_SET_DEVICE_PARAMETERS fallbacks/gates/bounds, AVR053 CMD_OSCCAL on
   classic AVR JTAG TDI/TDO, STK600 status/cards/AREF/CLOCK_CONF/RESET/
-  table-revision emulation and the external switched 510 ? PARAM_DISCHARGEDELAY
-  sink on D17/PH0) and the generated per-device tables (XMEGA PDI/JTAG 38
+  table-revision emulation and the external switched 510 Ω PARAM_DISCHARGEDELAY
+  TPI-reset pre-discharge shunt on D17/PH0, discharge-only) and the generated per-device tables (XMEGA PDI/JTAG 38
   rows/50 parts, UPDI 131 rows/140 parts, debugWIRE 54 rows/87 parts, classic
   AVR JTAG 55 rows/81 parts using the cited `tools/classic_jtag_bsdl.json`
   manifest) with ENTER-time identity reads/apply (programming, boundary scan
-  and OCD) and GET_DEVICE kind 1?4. Explicit combined baseline update is
+  and OCD) and GET_DEVICE kind 1–4. Explicit combined baseline update is
   documented with exact numbers in `BASELINE_HISTORY` in
   `tools/check_size.py`. All PlatformIO size/symbol checks pass (bare has no
   Timer2 symbols; shield keeps its Timer2 ISR; tables are const/PROGMEM read
@@ -214,7 +215,7 @@ erase/write/program commands exist in the tool).
   requested; `test_frontend_bare.cpp` / `test_frontend_shield.cpp` verify D17
   discharge init/low glitch-free on/off/release and VTG ADC/emulated reads.
 - `test_stk500v2_completeness.cpp`: TPI `PARAM_DISCHARGEDELAY` now verifies
-  switched 510 Ω sink assert -> DelayMs -> release -> RESET write ordering on
+  switched 510 Ω pre-discharge shunt assert -> DelayMs -> release -> RESET write ordering on
   ENTER/LEAVE, delay-0 bypass and control pin cleanup (in addition to AVR053
   ISP OSCCAL and existing completeness tests).
 
@@ -320,7 +321,7 @@ erase/write/program commands exist in the tool).
   word write/read, limits, malformed, PHY parity/stop/timeout. Bare tests
   assert VCC/GND placeholders are unmapped/no-op and D41/D42/D43 mapping
   works end-to-end with `fake_tpi_target.h`; shield tests remain unchanged.
-  `test_stk500v2_completeness.cpp` verifies the switched 510 Ω
+  `test_stk500v2_completeness.cpp` verifies the switched 510 Ω discharge-only shunt
   `PARAM_DISCHARGEDELAY` sink assertion/delay/release ordering before the new
   RESET level on TPI LEAVE and both TPI ENTER reset toggles (preset before
   ENTER), delay-0 bypass and control pin cleanup on both frontends.
@@ -449,7 +450,7 @@ erase/write/program commands exist in the tool).
 - **debugWIRE (`test_debugwire_enter.cpp`, `test_debugwire_mem.cpp`,
   `test_debugwire_over64k.cpp`, `test_debugwire_partial_page.cpp`,
   `test_debugwire_debug.cpp`, `test_debugwire_eeprom.cpp`, both frontends):** `test_debugwire_enter.cpp` covers `hasDebugWire` and pin
-  maps (shield IDC06 RESET logical 41, bare dedicated D2/PE4 logical 39 and
+  maps (shield IDC06 RESET J9 pin 5 = logical 44/PB4 via 4053, bare dedicated D2/PE4 logical 39 and
   safe release), `XPRG_MODE_DEBUGWIRE=4` acceptance/JTAG/unknown rejection,
   the debugWIRE `SET_PARAM` registers and delay parameters (storage, lengths,
   illegal I/O addresses/delays, no mutation/no pin activity, full 16-bit SPM
@@ -536,11 +537,10 @@ erase/write/program commands exist in the tool).
   Timer2 fallback) while retaining `packageTable`/`HVxPpinsTable`; shield
   retains UI/signature/Timer2 symbols (Timer2 ISR remains the arbitrary-ZIF-pin
   fallback); both flash/RAM baselines are updated explicitly per branch in
-  `BASELINE_HISTORY`; combined current sizes on
-  `feature/per-device-tables` (merged with `integration/complete` `4d0d0f7`)
-  are 108,538 B flash / 2,429 B RAM shield and 88,940 B flash / 1,166 B RAM
-  bare (explicit combined baseline update documented in `tools/check_size.py`;
-  limits 113,964/2,550 and 93,387/1,224).
+  `BASELINE_HISTORY`; current sizes on `fix/hardware-audit-findings` (based
+  on `adffd66`) are 108,574 B flash / 2,429 B RAM shield and 88,940 B flash /
+  1,166 B RAM bare (explicit baseline update documented in
+  `tools/check_size.py`; limits 114,002/2,550 and 93,387/1,224).
 
 ### Built-in per-device tables (`test_prog_device_db.cpp`, `test_prog_device_auto.cpp`, tools)
 
@@ -570,7 +570,10 @@ erase/write/program commands exist in the tool).
   flash/EEPROM/extended-SPMCSR/debug ops incl. ATmega2560 clean write failure,
   host overrides and unknown Atmel IDCODE fallback, classic programming
   auto-config for mode 1 virtual page registers and mode 2 FDBR.
-- `tools/check_device_tables.py` / `tools/gen_device_tables.py --check`:
+- `tools/check_device_tables.py` / `tools/gen_device_tables.py --check`
+  (offline: both default to the vendored gzipped avrdude source snapshot in
+  `tools/avrdude_snapshot/`; `AVRDUDE_SRC`/`--avrdude-src` optionally point at
+  a full avrdude checkout to refresh/verify against upstream):
   checked-in `src/targets/prog_device_db.cpp` equals generator output from
   avrdude `avrdude.conf.in`/`avrintel.c`/`pickit5_lut_dw.c`/`tools/classic_jtag_bsdl.json`;
   coverage equals every avrdude.conf part per engine (38 XMEGA rows/50 parts,
@@ -578,7 +581,8 @@ erase/write/program commands exist in the tool).
   rows/81 parts; 15 recorded ambiguity notes); classic JTAG checks also verify
   manifest/source equality, unique IDCODE part numbers, ranges, opcodes,
   extended SPMCSR and >64K-word/no-BSDL invariants;
-  `tools/test_device_tables.py` (4 tests) unit-tests the checker/parser.
+  `tools/test_device_tables.py` (5 tests) unit-tests the checker/parser,
+  snapshot manifest/hashes and offline fallback.
 
 ## Fake target models
 
@@ -651,7 +655,7 @@ frontends:
   NVM base/page sizes/geometry, plus setters for overrides/mismatch tests
   (`setSibVersion`, `setNvmBase`, `setFlashPageSize`, `setEepromPageSize`).
 - `test/host/fake_debugwire_target.h`: virtual-time bit-level classic-AVR
-  debugWIRE target on shield IDC06 RESET logical 41 / bare D2/PE4 logical 39:
+  debugWIRE target on shield IDC06 RESET J9 pin 5 (logical 44/PB4 via 4053) / bare D2/PE4 logical 39:
   open-drain line model (target only sinks low/releases high via host HAL
   external input), configurable target clock/128 bit time, BREAK/0x55 sync,
   0x06 disable and two-stage DWEN/power-cycle/RESET/ISP state, 0xF3 signature,

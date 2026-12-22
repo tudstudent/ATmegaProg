@@ -61,6 +61,31 @@ TEST_CASE(frontend_shield_capabilities) {
   CHECK_EQ((int)XPROG_PIN_GND, 40);
 }
 
+TEST_CASE(frontend_shield_rev2_schematic_idc06_key_and_debugwire_pin_map) {
+  // Stock ATmegaProg Rev2 schematic (images/ATmegaProg_sch.pdf) J7/J9/U2:
+  //   J9 pin 1 MISO -> R16 -> PB3 (D50)  = logical 43
+  //   J9 pin 3 SCK  -> R14 -> PB1 (D52)  = logical 41
+  //   J9 pin 4 MOSI -> R15 -> PB2 (D51)  = logical 42
+  //   J9 pin 5 RSTH -> 4053 U2 Z output; Z1 = RST = PB4 (D10) = logical 44
+  CHECK_EQ((int)IDC06_PIN_SCK, 41);
+  CHECK_EQ((int)IDC06_PIN_MOSI, 42);
+  CHECK_EQ((int)IDC06_PIN_MISO, 43);
+  CHECK_EQ((int)IDC06_PIN_RESET, 44);
+  CHECK_EQ((int)shieldPort(IDC06_PIN_SCK), (int)HAL_PORTB);
+  CHECK_EQ((int)shieldMaskOf(IDC06_PIN_SCK), 0x02);   // PB1 / D52
+  CHECK_EQ((int)shieldMaskOf(IDC06_PIN_MOSI), 0x04);  // PB2 / D51
+  CHECK_EQ((int)shieldMaskOf(IDC06_PIN_MISO), 0x08);  // PB3 / D50
+  CHECK_EQ((int)shieldMaskOf(IDC06_PIN_RESET), 0x10); // PB4 / D10
+  // debugWIRE reuses IDC06 RESET pin 5 (logical 44/PB4 via the 4053).
+  CHECK_EQ((int)DEBUGWIRE_PIN_DATA, 44);
+  CHECK_EQ((int)shieldMaskOf(DEBUGWIRE_PIN_DATA), 0x10);
+  // Keys (SW2/SW3/SW4): KEY_U=PB6/D12, KEY_D=PB5/D11, KEY_O=PJ1/D14.
+  // D10/PB4 is the 4053 RST net, not OK; D14/PJ1 is the OK key net.
+  CHECK_EQ((int)KEY_UP, 12);
+  CHECK_EQ((int)KEY_DOWN, 11);
+  CHECK_EQ((int)KEY_OK, 14);
+}
+
 TEST_CASE(frontend_shield_zif_logical_pin_to_port_mapping) {
   // ZIF logical pins 0..47 map to ports F,K,L,C,A,B (8 bits each).
   for (uint8_t lp = 0; lp < 48; lp++) {

@@ -1,7 +1,7 @@
 /*
   fake_debugwire_target.h
   Host-side bit-level fake classic-AVR debugWIRE target on the frontend
-  DEBUGWIRE_PIN_DATA logical pin (shield IDC06 RESET logical 41, bare D2/PE4
+  DEBUGWIRE_PIN_DATA logical pin (shield IDC06 RESET J9 pin 5 = logical 44/PB4 via 4053, bare D2/PE4
   logical 39). Models the single-wire open-drain RESET/dW line (target only
   sinks low / releases high via the host HAL's external-drive input), 8N1
   asynchronous serial at target-clock/128, BREAK + 0x55 auto-baud response,

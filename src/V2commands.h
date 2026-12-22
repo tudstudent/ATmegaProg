@@ -275,8 +275,11 @@
 #define XPRG_JTAG_VARIANT_XMEGA             2
 #define XPRG_JTAG_PAGE_MODE_VIRTUAL         1  // ATmega128/64/32/16/162-class PROG_PAGE*
 #define XPRG_JTAG_PAGE_MODE_FDBR            2  // ATmega16U4/32U4/AT90USB 8-bit Flash Data Byte Reg
-// debugWIRE vendor configuration parameters (host supplies the classic-AVR
-// register addresses for the target part; see docs/protocol-reference.md).
+// debugWIRE vendor configuration parameters. At ENTER the built-in
+// 54-signature/87-part PROGMEM table auto-detects the part from the 0xF3
+// signature and fills FLPAGESIZE plus the register addresses/SPM PC/RAMPZ/
+// EEPROM page+mode below. Explicit host SET_PARAM values override the table;
+// unknown parts keep host-supplied values (see docs/protocol-reference.md).
 #define XPRG_PARAM_DW_DWDR_ADDR             0x10  // 1 byte I/O address of DWDR
 #define XPRG_PARAM_DW_SPMCSR_ADDR           0x11  // 1 byte I/O address of SPMCSR
 #define XPRG_PARAM_DW_EEPROM_REGS           0x12  // 4 bytes I/O: EEARH,EEARL,EECR,EEDR
@@ -285,11 +288,13 @@
 #define XPRG_PARAM_DW_SPM_DELAY_MS          0x15  // 1 byte: post-SPM delay in ms (0..50, default 5)
 #define XPRG_PARAM_DW_EEPROM_DELAY_MS       0x16  // 1 byte: debugWIRE EEPROM settle/poll interval ms (0..50, default 5)
 #define XPRG_PARAM_DW_EEPROM_PAGE_SIZE      0x17  // 2 bytes BE: EEPROM page size 0..256 power-of-two (0/1=byte fallback, default 1)
-// UPDI section geometry (vendor; host supplies because the UPDI engine has no
-// per-device table). All six are 4-byte big-endian data-space values (body
-// length 7) and default to 0 (= unset). Used by firmware-emulated section
-// erase (APP/BOOT) and CRC (APP/BOOT/FLASH); validated at use before pin
-// activity.
+// UPDI section geometry (vendor). At ENTER the built-in 131-signature/140-part
+// PROGMEM table auto-populates NVM/page geometry and these six values from the
+// SIB NVM version + 3-byte signature. All six are 4-byte big-endian
+// data-space values (body length 7) and default to 0 (= unset); explicit host
+// SET_PARAM overrides win and unknown/SIB-mismatched parts keep host values.
+// Used by firmware-emulated section erase (APP/BOOT) and CRC (APP/BOOT/FLASH);
+// validated at use before pin activity.
 #define XPRG_PARAM_UPDI_APP_BASE            0x18  // 4-byte BE APP section base address
 #define XPRG_PARAM_UPDI_APP_SIZE            0x19  // 4-byte BE APP section byte size
 #define XPRG_PARAM_UPDI_BOOT_BASE           0x1A  // 4-byte BE BOOT section base address
@@ -307,9 +312,12 @@
 #define XPRG_PARAM_TPI_USART_BAUD_KHZ       0xE6  // vendor 2-byte BE: USART3 TPI baud kHz (50..2000, default 1000)
 #define XPRG_PARAM_DW_EEPROM_MODE           0x1F  // vendor 1-byte: EEPM 0=atomic(00),1=erase-only(01),2=write-only(10)
 #define XPRG_PARAM_DW_EEPROM_READY_TIMEOUT_MS 0xE7 // vendor 2-byte BE: EEPE ready poll timeout ms (0=delay only, 0..60000, default 20)
-// Classic AVR JTAG OCD vendor configuration parameters (host supplies the
-// device-specific classic-AVR I/O register addresses; see
-// docs/protocol-reference.md).  I/O addresses are 0..0x3F.
+// Classic AVR JTAG OCD vendor configuration parameters. At ENTER the built-in
+// 55-signature/81-part PROGMEM table auto-applies the IDCODE-matched row
+// (flash page size/mode, EEPROM page size, OCDR/SREG/SP/SPMCSR/RAMPZ/EEPROM
+// I/O addresses, SPM PC, BSDL BSR/IR/opcodes). Explicit host SET_PARAM values
+// override the table; unknown/custom parts keep host-supplied values (see
+// docs/protocol-reference.md). I/O addresses are 0..0x3F.
 #define XPRG_PARAM_JTAG_OCDR_ADDR           0x20  // 1 byte I/O address of OCDR (0=unset; e.g. 0x22 ATmega128, 0x31 ATmega16)
 #define XPRG_PARAM_JTAG_SREG_ADDR           0x21  // 1 byte I/O address of SREG (default 0x3F)
 #define XPRG_PARAM_JTAG_SPL_ADDR            0x22  // 1 byte I/O address of SPL (default 0x3D)
@@ -323,13 +331,15 @@
 #define XPRG_PARAM_JTAG_EEPROM_PAGE_SIZE    0x2A  // 2 bytes BE: EEPROM page size 0..256 power-of-two (0/1=byte, default 1)
 #define XPRG_PARAM_JTAG_EEPROM_MODE         0x2B  // 1 byte: EEPM 0=atomic,1=erase-only,2=write-only (default 0)
 #define XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS 0x2C // 2 bytes BE: EEPE ready poll timeout ms 0..60000 (0=delay only, default 20)
-// Classic AVR JTAG boundary-scan BSDL/chain metadata (host supplied; built-in
-// defaults for ATmega128/ATmega16 are selected from the ENTER IDCODE when
-// these are left at their defaults).
+// Classic AVR JTAG boundary-scan BSDL/chain metadata. The built-in
+// 55-signature/81-part classic JTAG table is selected by ENTER IDCODE and
+// fills BSR/IR lengths and opcodes when these are left at their defaults;
+// explicit host SET_PARAM values override the table (custom/unknown parts
+// and ATmega406, which has no published BSR, still need host BSR length).
 #define XPRG_PARAM_JTAG_BSDL_IR_LEN         0x30  // 1 byte: target IR length 1..32 (default 4)
 #define XPRG_PARAM_JTAG_BSDL_BSR_LEN        0x31  // 2 bytes BE: boundary register bits 1..1024 (0=auto built-in)
 #define XPRG_PARAM_JTAG_BSDL_OPCODE         0x32  // 1 byte class (0..5) + 4 bytes BE opcode (default 0)
-#define XPRG_PARAM_JTAG_BSDL_PART           0x33  // 1 byte: 0=auto IDCODE, 1=ATmega128, 2=ATmega16
+#define XPRG_PARAM_JTAG_BSDL_PART           0x33  // 1 byte: 0=auto IDCODE, 1=expect ATmega128 (0x9702), 2=expect ATmega16 (0x9403)
 // EEPM[1:0] programming mode values (classic AVR EECR bits 5:4; 0b11 reserved).
 #define XPRG_DW_EEP_MODE_ATOMIC             0  // EEPM=00 erase+write atomic
 #define XPRG_DW_EEP_MODE_ERASE_ONLY         1  // EEPM=01 erase only

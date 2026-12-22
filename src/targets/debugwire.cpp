@@ -31,8 +31,10 @@
       (mode C2 04), taken from the ReadMem8_dw/WriteMem8_dw script loops.
     - Flash/EEPROM data transfer via the CPU DWDR register using D2
       instruction execution (IN r0,DWDR consumes the following wire byte;
-      OUT DWDR,r0 returns one byte) with host-supplied I/O register addresses
-      and SPM boot-section word PC via XPRG_PARAM_DW_* parameters.
+      OUT DWDR,r0 returns one byte). At ENTER the built-in 54-signature/87-part
+      table auto-detects the part from the 0xF3 signature and supplies the I/O
+      register addresses, SPM boot-section word PC and EEPROM page geometry;
+      XPRG_PARAM_DW_* values override the table or supply unknown parts.
 */
 
 #include "../config.h"

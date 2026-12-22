@@ -1,0 +1,28 @@
+{
+  "project": "avrdude",
+  "url": "https://github.com/avrdudes/avrdude",
+  "commit": "2ba635560fd9ed3828f39cb69d39c242ccc9ad7f",
+  "files": {
+    "avrdude.conf.in": {
+      "gzip": "avrdude.conf.in.gz",
+      "sha256_uncompressed": "6eae986a0597be639fa66cbc1634d24e14a3502cac7196dfc8dbde85457d2650",
+      "sha256_gzip": "1e122ecd021fd0ce7e7737433b03b32864d5eb04a1a80fa30a18c2c2becc759e",
+      "size": 936119,
+      "gzip_size": 70505
+    },
+    "avrintel.c": {
+      "gzip": "avrintel.c.gz",
+      "sha256_uncompressed": "639e6da6294a0bd71620705046b8d7f4707f568f07c68bf1fbb3c555b78807a9",
+      "sha256_gzip": "be65d516ba9b336f856779205831f25d7bdf879a0ec8161fa3ddf81c4f5b4c0b",
+      "size": 4954758,
+      "gzip_size": 395799
+    },
+    "pickit5_lut_dw.c": {
+      "gzip": "pickit5_lut_dw.c.gz",
+      "sha256_uncompressed": "931c472719afea96777fbc51c3731d4547ff4ad25c4f8a4ed6c3b8f3a7dd586f",
+      "sha256_gzip": "35c74630f743b05c6591a8cc7f56fe4b28cede86016abe04f008f136de5a13dc",
+      "size": 400195,
+      "gzip_size": 8384
+    }
+  }
+}

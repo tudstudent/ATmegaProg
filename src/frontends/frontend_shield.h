@@ -25,9 +25,14 @@
 #define LED_RUN     5
 #define LED_ERR     4
 #define LED_PROG    3
-#define KEY_UP      12  // PB6 / 47
-#define KEY_DOWN    11  // PB5 / 46
-#define KEY_OK      10  // PB4 / 45
+// UI keys from the stock Rev2 schematic (SW2/SW3/SW4, nets KEY_U/KEY_D/KEY_O):
+// KEY_U -> PB6 (D12), KEY_D -> PB5 (D11), KEY_O -> PJ1 (D14).
+// D10/PB4 is NOT a key: it is the RST net feeding 4053 U2 Z1 (IDC06 reset).
+// Note D14/PJ1 is also USART3 TXD3; the OK button and the optional USART3
+// fast path share that pin (see docs/hardware/xprog_adapter.md).
+#define KEY_UP      12  // PB6 / D12
+#define KEY_DOWN    11  // PB5 / D11
+#define KEY_OK      14  // PJ1 / D14 (shared with USART3 TXD3)
 #define VTG_PIN     54  // A0
 #define VTG_REF     INTERNAL2V56 // DEFAULT
 
@@ -64,16 +69,27 @@
 // ZIF logical pin, IDC06, 4053, key/LED, VTG ADC or I2C pin). See frontend.h.
 #define SHIELD_PIN_DISCHARGE DISCHARGE_PIN
 
-// PROGMODE_ISP External IDC6 Connector
-#define IDC06_PIN_RESET 41  // 53; // PB0
-#define IDC06_PIN_MOSI  43  // 51; // PB2
-#define IDC06_PIN_MISO  44  // 50; // PB3
-#define IDC06_PIN_SCK   42  // 52; // PB1
+// PROGMODE_ISP External IDC06 connector (J9, stock Rev2 schematic):
+//   J9 pin 1 MISO -> R16 100R -> PB3 (D50, hardware SPI MISO)  = logical 43
+//   J9 pin 2 VTG  -> target VTG selector (J10: +3V3/+5V)
+//   J9 pin 3 SCK  -> R14 100R -> PB1 (D52, hardware SPI SCK)   = logical 41
+//   J9 pin 4 MOSI -> R15 100R -> PB2 (D51, hardware SPI MOSI)  = logical 42
+//   J9 pin 5 RSTH -> 4053 U2 Z output; Z1 = RST net = PB4 (D10) = logical 44
+//   J9 pin 6 GND
+// The reset line is NOT a hardware-SPI pin: PB4/D10 is bit-banged through
+// the 4053 Z channel (U2 Inh tied low, Z1 selected while HV is disabled), so
+// firmware logical 44 drives IDC06 pin 5. Logical 40 = PB0 is the ZIF40
+// contact-40 net (not IDC06).
+#define IDC06_PIN_SCK   41  // PB1 / D52 -> R14 -> J9 pin 3
+#define IDC06_PIN_MOSI  42  // PB2 / D51 -> R15 -> J9 pin 4
+#define IDC06_PIN_MISO  43  // PB3 / D50 <- R16 <- J9 pin 1
+#define IDC06_PIN_RESET 44  // PB4 / D10 -> 4053 U2 Z1 (RST) -> RSTH -> J9 pin 5
 
 // debugWIRE single-wire target dW/RESET pin: reuses the IDC06 connector
-// RESET line (pin 1, logical 41) as a dedicated open-drain debugWIRE pin;
-// external 10-20 kOhm pull-up to target VDD and external target VCC are
-// required. The engine only drives it in DEBUGWIRE mode and releases it.
+// RESET line (J9 pin 5, logical 44 / PB4 via the 4053) as a dedicated
+// open-drain debugWIRE pin; external 10-20 kOhm pull-up to target VDD and
+// external target VCC are required. The engine only drives it in DEBUGWIRE
+// mode and releases it.
 #define DEBUGWIRE_PIN_DATA IDC06_PIN_RESET
 
 /*
