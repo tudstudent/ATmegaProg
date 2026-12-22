@@ -3,7 +3,7 @@
   part of ATmegaProg-fixture
 
   Classic-AVR debugWIRE programming engine over the single-wire open-drain
-  target RESET/dW pin (DEBUGWIRE_PIN_DATA: shield IDC06 RESET logical pin 41,
+  target RESET/dW pin (DEBUGWIRE_PIN_DATA: shield IDC06 RESET J9 pin 5 = logical 44/PB4 via 4053,
   bare dedicated D2/PE4 logical pin 39). Physical layer is 8N1 asynchronous
   serial, open-drain host signalling (drive low / release input, never drive
   high), bit time auto-bauded from the 0x55 response to a BREAK; the target

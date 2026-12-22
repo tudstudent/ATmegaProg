@@ -4,7 +4,9 @@
 Inputs:
   src/targets/prog_device_db.cpp (parsed directly from the checked-in table)
   tools/gen_device_tables.py     (source extraction from avrdude)
-  avrdude src/                   (avrdude.conf.in, avrintel.c, pickit5_lut_dw.c)
+  tools/avrdude_snapshot/        (vendored gzipped avrdude.conf.in, avrintel.c,
+                                  pickit5_lut_dw.c + manifest; offline default)
+  AVRDUDE_SRC / --avrdude-src    (optional full avrdude checkout override)
 
 Checks:
   - checked-in tables equal the generator output from the avrdude sources
@@ -152,14 +154,15 @@ def parse_cpp_tables(path=CPP_PATH):
 def is_pow2(v):
     return v > 0 and (v & (v - 1)) == 0
 
-def check_tables(avrdude_src):
+def check_tables(avrdude_src=None):
     errors = []
     stats = {}
 
     def err(msg):
         errors.append(msg)
 
-    data = gen.build(avrdude_src)
+    src = gen.resolve_avrdude_source(avrdude_src)
+    data = gen.build(src)
     expected_text = gen.emit_cpp(data)
     actual_text = CPP_PATH.read_text(encoding='utf-8')
     if actual_text != expected_text:
@@ -167,7 +170,7 @@ def check_tables(avrdude_src):
     tables = parse_cpp_tables()
 
     # --- source coverage via alias comments ---
-    parts = gen.parse_conf(Path(avrdude_src) / 'avrdude.conf.in')
+    parts = gen.parse_conf(src / 'avrdude.conf.in')
     src_sets = {
         'xmega': sorted({p['desc'] for p in parts.values()
                          if 'PM_PDI' in gen.modes(p) and gen.sigval(p) and
@@ -494,7 +497,15 @@ def check_tables(avrdude_src):
     return errors, stats
 
 def main():
-    src = os.environ.get('AVRDUDE_SRC', gen.DEFAULT_AVRDUDE_SRC)
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument('--avrdude-src',
+                    default=os.environ.get('AVRDUDE_SRC') or gen.DEFAULT_AVRDUDE_SRC,
+                    help='optional avrdude src directory; default is the '
+                         'vendored tools/avrdude_snapshot (offline)')
+    args = ap.parse_args()
+    src = gen.resolve_avrdude_source(args.avrdude_src)
+    print('avrdude source:', src)
     errors, stats = check_tables(src)
     for k in sorted(stats):
         print('%s: %s' % (k, stats[k]))

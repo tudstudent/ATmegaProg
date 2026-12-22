@@ -17,11 +17,11 @@ spare targets only.
 | Optional bare target-VCC load switch (`toggleVtg`) | [SVG](bare_vcc_switch.svg) · [PNG](bare_vcc_switch.png) · [PDF](bare_vcc_switch.pdf) | D3/PE5 → Q5 N-MOSFET → Q4 P-MOSFET gating external target VDD; opt-in `-DATMEGAPROG_BARE_VCC_SWITCH=1` |
 | PDI (XMEGA, default bit-bang) | [SVG](pdi_wiring.svg) · [PNG](pdi_wiring.png) · [PDF](pdi_wiring.pdf) | Bare D41/D42; shield XPROG pins 2/3/40; external 3.3 V XMEGA VCC + mandatory level-safe adapter |
 | PDI hardware-USART3 fast path (optional, 2 MHz default, baud selectable 50..8000 kHz; 8 MHz ATmega2560 max) | [SVG](pdi_usart_fast_path.svg) · [PNG](pdi_usart_fast_path.png) · [PDF](pdi_usart_fast_path.pdf) | D14/TXD3 + D15/RXD3 via two 220 Ω to PDI_DATA, XCK3 (TQFP-100 pin 65) to PDI_CLK; opt-in `XPRG_PARAM_PDI_USART=1`; external 3.3 V + level-safe adapter |
-| UPDI (tinyAVR 0/1/2, megaAVR 0, AVR-Dx, XPROG) | [SVG](updi_wiring.svg) · [PNG](updi_wiring.png) · [PDF](updi_wiring.pdf) | Bare D42 (XPROG DATA) only; shield XPROG pin 3 + GND pin 40; external target VCC + 4.7 kΩ pull-up; level-safe adapter for 3.3 V parts |
+| UPDI (tinyAVR 0/1/2, megaAVR 0, AVR-Dx, XPROG) | [SVG](updi_wiring.svg) · [PNG](updi_wiring.png) · [PDF](updi_wiring.pdf) | Bare D42 (XPROG DATA) only; shield XPROG pin 3 + GND pin 40; external target VCC + 4.7–10 kΩ pull-up; built-in 131-signature/140-part table auto-configures geometry at ENTER; level-safe adapter for 3.3 V parts (firmware internal pull-up is on the Mega 5 V rail) |
 | UPDI 12 V HV activation (optional, external pulse/protection adapter) | [SVG](updi_hv_wiring.svg) · [PNG](updi_hv_wiring.png) · [PDF](updi_hv_wiring.pdf) | Shield ZIF pin 4 (4053 12 V route) or bare D39/D40 reset-driver output -> R_HV 100 Ω -> target UPDI/RESET; DATA pin 3 / D42 -> R_DATA 1 kΩ -> same node; 5.1 V clamp + 4.7-10 kΩ pull-up; opt-in `XPRG_PARAM_12V_UPDI_ACTIVATION=1`, pulse `UPDI_HV_PULSE_US` 0x1E; 3.3 V parts need TXS0108E-like level-safe adapter |
 | JTAG (classic AVR + XMEGA, XPROG mode 1) | [SVG](jtag_wiring.svg) · [PNG](jtag_wiring.png) · [PDF](jtag_wiring.pdf) | Bare D4/D5/D6/D7 = TCK/TMS/TDI/TDO; shield logical ZIF pins 5/6/7/8/40; external target VCC; 3.3 V level shifter for XMEGA |
-| debugWIRE (XPROG mode 4) | [SVG](debugwire_wiring.svg) · [PNG](debugwire_wiring.png) · [PDF](debugwire_wiring.pdf) | Bare D2/PE4 (logical 39) or shield IDC06 RESET (logical 41); external target VCC + external 10–20 kΩ pull-up; remove RESET capacitor/external reset source |
-| RESET discharge sink (`PARAM_DISCHARGEDELAY` / STK600 TPI reset high-resistance interval) | [SVG](discharge_sink.svg) · [PNG](discharge_sink.png) · [PDF](discharge_sink.pdf) | D17/PH0 (both frontends; input/low safe off) → R1 1 kΩ → Q1 NPN 2N3904/BC547 or logic-level N-MOSFET → R2 510 Ω 0.5 W → target RESET/TPI RESET; R3 100 kΩ pull-down. Firmware asserts D17 for `PARAM_DISCHARGEDELAY` ms before driving each TPI RESET level (delay 0 bypasses) |
+| debugWIRE (XPROG mode 4) | [SVG](debugwire_wiring.svg) · [PNG](debugwire_wiring.png) · [PDF](debugwire_wiring.pdf) | Bare D2/PE4 (logical 39) or shield IDC06 RESET J9 pin 5 (logical 44/PB4/D10 via 4053); external target VCC + external 10–20 kΩ pull-up; remove RESET capacitor/external reset source |
+| RESET discharge sink (`PARAM_DISCHARGEDELAY` / STK600 TPI reset high-resistance interval) | [SVG](discharge_sink.svg) · [PNG](discharge_sink.png) · [PDF](discharge_sink.pdf) | D17/PH0 (both frontends; input/low safe off) → R1 1 kΩ → Q1 NPN 2N3904/BC547 or logic-level N-MOSFET → R2 510 Ω 0.5 W → target RESET/TPI RESET; R3 100 kΩ pull-down. Firmware asserts D17 for `PARAM_DISCHARGEDELAY` ms to pre-discharge the reset capacitor while RESET is released, then drives the new TPI RESET level push-pull (discharge-only shunt; no series resistance on recharge; delay 0 bypasses). TPI reset node: shield ZIF pin 4/PF4 (XPROG_PIN_RESET), bare D43; not IDC06 reset |
 
 The shared bare HVPP/HVSP reset driver is documented separately in
 [`../bare_reset_driver.md`](../bare_reset_driver.md) with its own
@@ -37,8 +37,12 @@ The shared bare HVPP/HVSP reset driver is documented separately in
   the SVG directly) and run `python generate_schematics.py` from this
   directory to regenerate all SVG/PNG/PDF files (`--no-render` writes SVG
   only).
-- Rendering PNG/PDF uses headless Google Chrome (`--no-render` skips it) and
-  the SVG remains the source of truth.
+- Rendering PNG/PDF uses headless Chrome/Chromium located via the `CHROME`
+  (or `CHROME_PATH`) environment variable, `PATH`, or common install paths.
+  `--no-render` writes SVG only and exits 0; with rendering enabled (default)
+  a missing browser or failed render exits nonzero with a clear error. The
+  regenerated SVG/PNG/PDF files are committed; the SVG remains the source of
+  truth.
 - There is no `.kicad_sch` file yet because KiCad is not installed in the
   build environment; the schematics are presented as standalone vector
   drawings rather than a KiCad project. The generator is the reproducible

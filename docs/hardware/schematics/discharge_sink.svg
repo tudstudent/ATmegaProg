@@ -25,7 +25,7 @@
 <line x1="46" y1="256" x2="564" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
 <text x="53" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">—</text>
 <text x="198.60000000000002" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">RESET_TGT</text>
-<text x="323.40000000000003" y="275" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">Target RESET / TPI RESET line (shield ZIF RESET or IDC06 RESET; bare D43 XPROG RESET for TPI)</text>
+<text x="323.40000000000003" y="275" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">TPI RESET only: shield XPROG_PIN_RESET = ZIF pin 4/PF4 (logical 4); bare D43. Not IDC06 reset and never 12 V HVPP_Reset</text>
 <line x1="46" y1="283" x2="564" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
 <rect x="1035" y="140" width="520" height="205" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
 <rect x="1035" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
@@ -58,27 +58,32 @@
 <text x="1110.6" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">optional 100 nF</text>
 <text x="1303.0" y="329" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">Reset capacitor to ground (the C the 510 Ω discharges; t &gt; 510 Ω × C)</text>
 <line x1="1036" y1="337" x2="1554" y2="337" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
-<rect x="610" y="145" width="380" height="222" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
+<rect x="610" y="145" width="380" height="312" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
 <text x="622" y="168" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">OPERATION (FIRMWARE + HARDWARE)</text>
 <text x="622" y="189" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">frontendInit()/Disconnect(): D17 input LOW -&gt; Q1 OFF.</text>
 <text x="622" y="207" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">TPI RESET toggle (PARAM_DISCHARGEDELAY != 0):</text>
 <text x="622" y="225" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  1. release RESET pin drive (input high-Z)</text>
 <text x="622" y="243" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  2. frontendDischarge(true): D17 output HIGH,</text>
-<text x="622" y="261" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">     Q1 ON -&gt; 510 Ω pulls RESET line toward GND</text>
+<text x="622" y="261" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">     Q1 ON -&gt; 510 Ω pre-discharges C_reset to GND</text>
 <text x="622" y="279" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  3. halDelayMs(PARAM_DISCHARGEDELAY)</text>
 <text x="622" y="297" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  4. frontendDischarge(false): D17 input low, Q1 OFF</text>
-<text x="622" y="315" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  5. drive new RESET level (OUTPUT high/low)</text>
-<text x="622" y="333" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">PARAM_DISCHARGEDELAY = 0: sink never turned on, no delay.</text>
-<text x="622" y="351" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Use t &gt; 510 Ω × C_reset (AVR079 11.8).</text>
+<text x="622" y="315" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  5. drive new RESET level push-pull (no series R)</text>
+<text x="622" y="333" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">DISCHARGE-ONLY: the 510 Ω sink is a shunt to GND</text>
+<text x="622" y="351" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">while RESET is released; it is NOT in series with</text>
+<text x="622" y="369" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">the push-pull RESET driver, so the recharge edge</text>
+<text x="622" y="387" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">current is not limited (AVR079 11.8 higher-resistance</text>
+<text x="622" y="405" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">toggle interval is only partially emulated).</text>
+<text x="622" y="423" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">PARAM_DISCHARGEDELAY = 0: sink never turned on, no delay.</text>
+<text x="622" y="441" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Use t &gt; 510 Ω × C_reset (AVR079 11.8).</text>
 <rect x="610" y="405" width="380" height="204" rx="6" fill="#fff7f0" stroke="#8a4a1a" stroke-width="2.0"/>
 <text x="622" y="428" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">SAFETY / WIRING LIMITS</text>
 <text x="622" y="449" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D17 is a 5 V logic output only; never connect D17</text>
 <text x="622" y="467" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">directly to target RESET or to 12 V HVPP_Reset.</text>
 <text x="622" y="485" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">The 510 Ω resistor is in the target line to GND</text>
-<text x="622" y="503" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">through Q1 (current limited); do not omit R2.</text>
-<text x="622" y="521" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Shield: wire to ZIF/IDC06 RESET node of the target;</text>
-<text x="622" y="539" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">bare: wire to TPI RESET D43 (or the target RESET pin).</text>
-<text x="622" y="557" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">TPI target line must be high-Z when sink is on:</text>
+<text x="622" y="503" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">through Q1 (pre-discharge current limited); do not omit R2.</text>
+<text x="622" y="521" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Shield TPI reset node = XPROG_PIN_RESET = ZIF pin 4 (PF4, logical 4);</text>
+<text x="622" y="539" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">bare TPI reset = D43 (logical 23). IDC06 reset (J9 pin 5) is ISP/</text>
+<text x="622" y="557" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">debugWIRE, not TPI. TPI target line must be high-Z when sink is on:</text>
 <text x="622" y="575" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">firmware releases its RESET drive first.</text>
 <text x="622" y="593" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Do not use the HVPP/HVSP 12 V reset driver node.</text>
 <line x1="700" y1="700" x2="700" y2="735" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
@@ -98,24 +103,27 @@
 <rect x="40" y="815" width="1520" height="300" rx="6" fill="#fffdf5" stroke="#8a7a33" stroke-width="1.8"/>
 <text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
 <text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">AVR079 11.8 PARAM_DISCHARGEDELAY: when reset is toggled a 510 Ω resistor is switched in for the programmed time to limit discharge/recharge current of</text>
-<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">a reset capacitor; set t &gt; 510 Ω × C. Firmware drives D17/PH0 via frontendDischarge() on both frontends; D17 is free of all protocol/UI pins and</text>
-<text x="74" y="899" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">starts input/low.</text>
-<text x="58" y="921" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Circuit: D17/PH0 -&gt; R1 1 kΩ -&gt; NPN base (2N3904/BC547) or logic-level N-MOSFET gate (BSS138/2N7002); emitter/source -&gt; GND; collector/drain -&gt; R2 510</text>
-<text x="74" y="939" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Ω 0.5 W -&gt; target RESET / TPI RESET line. R3 100 kΩ from D17 to GND keeps Q1 off when D17 is input/Hi-Z. Optional target reset capacitor C forms t ~</text>
-<text x="74" y="957" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">510 Ω × C.</text>
-<text x="58" y="979" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="979" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Sequence per TPI RESET toggle with PARAM_DISCHARGEDELAY != 0: release RESET drive, D17 high (Q1 on) for the programmed milliseconds, D17 released (Q1</text>
-<text x="74" y="997" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">off), then drive the new RESET level. Delay 0 bypasses the sink; frontendInit/frontendDisconnect leave D17 input low.</text>
-<text x="58" y="1019" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1019" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Shield target RESET: selected ZIF package RESET pin or IDC06 RESET (use the actual reset net of the target being programmed via TPI/ZIF; never 12 V</text>
-<text x="74" y="1037" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">HVPP_Reset). Bare TPI RESET is D43 (logical 23). This is an external add-on circuit; without it the firmware still toggles RESET normally and</text>
-<text x="74" y="1055" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">PARAM_DISCHARGEDELAY=0 does no delay.</text>
-<text x="58" y="1077" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1077" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host tests: test_frontend_shield.cpp / test_frontend_bare.cpp assert D17/PH0 init low, glitch-free on/off sequence and release;</text>
-<text x="74" y="1095" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">test_stk500v2_completeness.cpp asserts sink-on -&gt; DelayMs -&gt; sink-off -&gt; RESET write ordering for TPI ENTER/LEAVE and delay-0 bypass. Hardware</text>
-<text x="74" y="1113" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">bring-up pending.</text>
+<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">AVR069 3.4.10 / AVR079 11.8 PARAM_DISCHARGEDELAY describes a reset line with higher resistance for each toggle (a 510 Ω resistor switched in; t &gt; 510</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Ω × C) to limit discharge/recharge current. This firmware/circuit implements the discharge phase only: a switched 510 Ω SHUNT to GND that</text>
+<text x="74" y="899" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">pre-discharges the reset capacitor while the RESET driver is released; it is NOT a 510 Ω series resistor in the push-pull RESET path, so the</text>
+<text x="74" y="917" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">subsequent active recharge edge is driven directly without current limiting. Firmware drives D17/PH0 via frontendDischarge() on both frontends; D17 is</text>
+<text x="74" y="935" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">free of all protocol/UI pins and starts input/low.</text>
+<text x="58" y="957" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="957" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Circuit: D17/PH0 -&gt; R1 1 kΩ -&gt; NPN base (2N3904/BC547) or logic-level N-MOSFET gate (BSS138/2N7002); emitter/source -&gt; GND; collector/drain -&gt; R2 510</text>
+<text x="74" y="975" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Ω 0.5 W -&gt; target TPI RESET line. R3 100 kΩ from D17 to GND keeps Q1 off when D17 is input/Hi-Z. Optional target reset capacitor C discharges through</text>
+<text x="74" y="993" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">R2 (t ~ 510 Ω × C) during the delay.</text>
+<text x="58" y="1015" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1015" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Sequence per TPI RESET toggle with PARAM_DISCHARGEDELAY != 0: release RESET drive (high-Z), D17 high (Q1 on) for the programmed milliseconds so the</text>
+<text x="74" y="1033" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">510 Ω shunt pre-discharges the reset node, D17 released (Q1 off), then drive the new RESET level push-pull. Delay 0 bypasses the sink;</text>
+<text x="74" y="1051" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">frontendInit/frontendDisconnect leave D17 input low.</text>
+<text x="58" y="1073" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1073" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Shield TPI reset node: XPROG_PIN_RESET = ZIF socket pin 4 (PF4, logical 4, via 4053 U3 Z channel) - wire the sink there. IDC06 RESET (J9 pin 5,</text>
+<text x="74" y="1091" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">logical 44/PB4 via 4053 U2) is the ISP/debugWIRE reset, not the TPI reset. Bare TPI RESET is D43 (logical 23). Never use the 12 V HVPP/HVSP HVPP_Reset</text>
+<text x="74" y="1109" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">node. This is an external add-on circuit; without it the firmware still toggles RESET normally and PARAM_DISCHARGEDELAY=0 does no delay.</text>
+<text x="58" y="1131" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1131" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host tests: test_frontend_shield.cpp / test_frontend_bare.cpp assert D17/PH0 init low, glitch-free on/off sequence and release;</text>
+<text x="74" y="1149" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">test_stk500v2_completeness.cpp asserts sink-on -&gt; DelayMs -&gt; sink-off -&gt; RESET write ordering for TPI ENTER/LEAVE and delay-0 bypass. Hardware</text>
+<text x="74" y="1167" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">bring-up pending.</text>
 <text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/discharge_sink.svg</text>
 <text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
 </svg>

@@ -16,7 +16,7 @@
 <line x1="346.59999999999997" y1="176" x2="346.59999999999997" y2="371" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
 <text x="53" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D14 (PJ1, TXD3)</text>
 <text x="203.79999999999998" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">USART_TXD3</text>
-<text x="354.59999999999997" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">220 Ω to PDI_DATA</text>
+<text x="354.59999999999997" y="221" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">220 Ω to PDI_DATA; shield: shared with OK key SW4</text>
 <line x1="46" y1="229" x2="564" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
 <rect x="46" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
 <text x="53" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D15 (PJ0, RXD3)</text>
@@ -93,13 +93,15 @@
 <text x="618" y="491" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">XCK3 (PJ2/TQFP 65)</text>
 <line x1="790" y1="490" x2="1010" y2="490" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
 <text x="900" y="478" font-size="11.5" font-weight="bold" text-anchor="middle" fill="#1d4e89">→ PDI_CLK_TGT</text>
-<rect x="610" y="540" width="380" height="137" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
+<rect x="610" y="540" width="380" height="175" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
 <text x="622" y="563" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">LEVEL-SAFE ADAPTER (mandatory for 3.3 V)</text>
 <text x="622" y="584" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">TXD3/XCK3 are 5 V outputs: add a 3.3 V</text>
 <text x="622" y="603" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">buffer/level shifter (or divider on XCK3);</text>
 <text x="622" y="622" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">RXD3/PDI_DATA must be protected for 3.3 V.</text>
 <text x="622" y="641" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Tie TXD3 and RXD3 through separate 220 Ω</text>
 <text x="622" y="660" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">resistors to the target PDI_DATA node.</text>
+<text x="622" y="679" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Shield D14/PJ1 = OK key SW4 to GND:</text>
+<text x="622" y="698" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">do not press OK during the fast path.</text>
 <rect x="610" y="705" width="380" height="90" rx="6" fill="#fff8ec" stroke="#8a5a00" stroke-width="2.0"/>
 <text x="622" y="726" font-size="14" font-weight="bold" text-anchor="start" fill="#7a4d00">EXTERNAL SUPPLY  +3.30 V</text>
 <text x="622" y="744" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">External XMEGA VCC; common ground.</text>
@@ -124,7 +126,10 @@
 <text x="58" y="1023" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">In this mode all XPROG header pins remain inputs/high-Z; use the normal bit-bang schematic for the standard adapter wiring.</text>
 <text x="58" y="1045" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1045" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host-tested with a byte-level PDI responder; real-chip USART/XCK timing and level shifting remain bench-validation items (docs/hardware/xprog_adapter.md).</text>
+<text x="74" y="1045" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Shield pin sharing: D14/PJ1 is the OK button net KEY_O (SW4 to GND) on the Rev2 schematic, so do not press OK while the fast path drives TXD3; D15/PJ0</text>
+<text x="74" y="1063" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">is free. Bare D14/D15 are free of keys. Use the default bit-bang path if the OK key must remain usable.</text>
+<text x="58" y="1085" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1085" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Host-tested with a byte-level PDI responder; real-chip USART/XCK timing and level shifting remain bench-validation items (docs/hardware/xprog_adapter.md).</text>
 <text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/pdi_usart_fast_path.svg</text>
 <text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
 </svg>

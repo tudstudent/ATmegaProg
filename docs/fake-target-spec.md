@@ -10,7 +10,7 @@ Implementation status in this fork:
   (UPDI single-wire UART/NVM target using pin, read and virtual-time observers), and
   `test/host/fake_hvsp_target.h` (HVSP target with SDO read-observer polling), and
   `test/host/fake_debugwire_target.h` (classic-AVR debugWIRE single-wire target on
-  shield IDC06 RESET logical 41 / bare D2/PE4 logical 39). All use
+  shield IDC06 RESET J9 pin 5 = logical 44/PB4 via 4053 / bare D2/PE4 logical 39). All use
   `frontendLogicalPin`/`frontendPinPort`/`frontendPinMask` and therefore run on **both**
   frontends: shield ZIF adapter/package pins and bare direct pins (TPI/PDI/UPDI D41/D42/D43,
   HVSP D44-D47 profiles 12/13). Fake XMEGA observes CLK and DATA on separate ports for bare
@@ -626,7 +626,7 @@ mapped VCC pin is never output (`vccEverOutput()`).
 ## 3c. debugWIRE fake target (`test/host/fake_debugwire_target.h`)
 
 Purpose: virtual-time bit-level classic-AVR debugWIRE target on the dedicated
-single-wire open-drain pin `DEBUGWIRE_PIN_DATA` (shield logical 41 = IDC06 RESET,
+single-wire open-drain pin `DEBUGWIRE_PIN_DATA` (shield logical 44 = IDC06 RESET J9 pin 5 via 4053, PB4/D10,
 bare logical 39 = D2/PE4). Like the UPDI model it observes host port/DDR writes
 via `hosthal::setPinObserver`, supplies the line/response level through
 `hosthal::setPinReadObserver` / `driveExternal` (wired-AND: low if the host sinks

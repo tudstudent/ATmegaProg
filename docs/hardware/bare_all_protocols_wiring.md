@@ -72,7 +72,7 @@ input/low state by `frontendInit()` and `frontendDisconnect()`.
 | D43 | PL6 | 23 | XPROG_RESET | TPI only | TPI target RESET; unused for PDI/UPDI |
 | D2 | PE4 | 39 | DEBUGWIRE_DATA | debugWIRE | Dedicated single-wire open-drain dW/RESET; external 10–20 kΩ pull-up to target VDD, external target VCC; released input low at init/disconnect |
 | D3 | PE5 | — | VCC_SWITCH_EN (optional) | HVPP/HVSP toggleVtg | Optional external high-side target-VDD load-switch control (build `-DATMEGAPROG_BARE_VCC_SWITCH=1`, see §1.2); default build leaves it untouched; not a logical protocol pin |
-| D17 | PH0 | — | DISCHARGE_EN (`frontendDischarge`) | STK600 PARAM_DISCHARGEDELAY | Input/low at init (sink OFF); drives external NPN/MOSFET + 510 Ω reset-line discharge sink (see §1.4 and `schematics/discharge_sink.svg`); not a logical protocol pin; same pin on shield |
+| D17 | PH0 | — | DISCHARGE_EN (`frontendDischarge`) | STK600 PARAM_DISCHARGEDELAY | Input/low at init (sink OFF); drives external NPN/MOSFET + 510 Ω TPI-reset pre-discharge shunt (discharge-only while RESET is released; §1.4 and `schematics/discharge_sink.svg`); not a logical protocol pin; same pin on shield |
 | D44 | PL5 | 31 | HVSP_SCI | HVSP | Also TPI/PDI uses separate pins |
 | D45 | PL4 | 32 | HVSP_SDI | HVSP | Profile 12: PEN0/SDI; profile 13: SDI |
 | D46 | PL3 | 33 | HVSP_SII | HVSP | Profile 12: PEN1/SII; profile 13: SII |
@@ -89,8 +89,10 @@ input/low state by `frontendInit()` and `frontendDisconnect()`.
 | GND | — | 20 | Common ground | all | Hardwired; logical GND 20 no-op |
 | — | — | 19 | External target VCC | all | External target VDD supply; logical VCC 19 no-op |
 
-`IDC06_PIN_RESET/MOSI/MISO/SCK` are logical IDs **24/25/26/27** on bare; the
-shield's existing IDC06 constants are unchanged.
+`IDC06_PIN_RESET/MOSI/MISO/SCK` are logical IDs **24/25/26/27** on bare
+(D53/PB0, D51/PB2, D50/PB3, D52/PB1). On shield the schematic-wired
+IDC06 constants are SCK=41 (PB1/D52), MOSI=42 (PB2/D51), MISO=43 (PB3/D50)
+and RESET=44 (PB4/D10 via 4053 U2 Z1 to J9 pin 5).
 
 ### Bench power and grounding
 
@@ -350,12 +352,19 @@ output on PB7.
 
 ### 1.4 Optional reset discharge sink (D17/PH0, `PARAM_DISCHARGEDELAY`)
 
-AVR079 §11.8 `PARAM_DISCHARGEDELAY` (`0xA4`, ms): "When the reset is toggled a
-resistor of 510ohm will be switched in" to limit reset-capacitor discharge/
-recharge current; the delay should satisfy `t > 510 Ω × C_reset`. The firmware
-implements this with a real switched external sink on free pin **D17/PH0**
-(the same pin on the shield and bare frontends; `frontendDischarge(bool)` in
-`src/frontends/`):
+AVR069 §3.4.10 / AVR079 §11.8 `PARAM_DISCHARGEDELAY` (`0xA4`, ms): "When
+the reset is toggled a resistor of 510ohm will be switched in" to limit
+reset-capacitor discharge/recharge current; the delay should satisfy
+`t > 510 Ω × C_reset`. The reference circuit switches that resistance into
+the reset-line path for each toggle. The firmware + external circuit here
+implements the **discharge phase only** with a real switched 510 Ω **shunt**
+sink on free pin **D17/PH0** (same pin on shield and bare;
+`frontendDischarge(bool)` in `src/frontends/`). Because the 510 Ω resistor is
+not in series with the subsequent push-pull RESET driver, it limits the
+pre-discharge current of the reset capacitor while RESET is released, but it
+does **not** limit the recharge current on the following active RESET edge;
+the full "higher resistance for each toggle" behaviour is only partially
+emulated:
 
 | Ref | Part / value | Connection |
 |---|---|---|
@@ -366,14 +375,17 @@ implements this with a real switched external sink on free pin **D17/PH0**
 | R4 | optional reset capacitor (the C being discharged) | target RESET → GND |
 
 Wiring: D17 → R1 → Q1 base/gate; Q1 emitter/source → GND; Q1 collector/drain →
-R2 510 Ω → target RESET/TPI RESET node (shield: selected ZIF package RESET or
-IDC06 RESET; bare TPI: D43 logical 23; never the 12 V `HVPP_Reset` node).
+R2 510 Ω → target **TPI** RESET node (shield: `XPROG_PIN_RESET` = ZIF socket
+pin 4/PF4, logical 4, routed via 4053 U3 Z; bare: D43 logical 23; never the
+IDC06 reset J9 pin 5, which is the ISP/debugWIRE reset, and never the 12 V
+`HVPP_Reset` node).
 `frontendInit()`/`frontendDisconnect()` leave D17 input/low (switch off). On
 each TPI RESET toggle with `PARAM_DISCHARGEDELAY != 0` the firmware releases the
 RESET drive, drives D17 high (glitch-free: latch low, DDR output, then high)
-for the programmed milliseconds via `halDelayMs`, releases D17 (latch low, DDR
-input; Q1 off), then drives the new RESET level. With delay 0 the sink is
-never asserted and no delay is inserted. Schematic:
+for the programmed milliseconds via `halDelayMs` (pre-discharging the reset
+capacitor through 510 Ω), releases D17 (latch low, DDR input; Q1 off), then
+drives the new RESET level push-pull (no series resistance in that edge). With
+delay 0 the sink is never asserted and no delay is inserted. Schematic:
 [`schematics/discharge_sink.svg`](schematics/discharge_sink.svg) (PNG/PDF
 alongside). Never connect D17 directly to the target RESET line or to 12 V;
 R2 is required.
@@ -487,8 +499,10 @@ fast path (`XPRG_PARAM_TPI_USART` 0xE5 = 1, baud `XPRG_PARAM_TPI_USART_BAUD_KHZ`
 220 ohm resistors to TPIDATA and XCK3 (TQFP-100 pin 65) to TPICLK, while
 TPI RESET stays on D43 and target VDD remains external 5 V; the 2 MHz upper
 bound is the TPI target limit (ATtiny4/5/9/10 DS40002060A Table 17-9). D41
-and D42 stay inputs in fast-path mode; see
-[`xprog_adapter.md`](xprog_adapter.md) for the pin table.
+and D42 stay inputs in fast-path mode. On shield D14/PJ1 is shared with the
+OK button net KEY_O (SW4 to GND), so do not press OK while the fast path is
+active; D15/PJ0 is free. See [`xprog_adapter.md`](xprog_adapter.md) for the
+pin table.
 
 ### PDI XMEGA128 wiring (external 3.3 V, **level shifting required**)
 
@@ -568,14 +582,18 @@ host-tested only; hardware bring-up pending.**
 
 | XPROG header signal | Mega pin | Target UPDI pin | Notes |
 |---|---|---|---|
-| DATA | D42 | UPDI (often shared with RESET) | Single-wire open-drain UPDI; add an external pull-up (e.g. 4.7 kOhm) to target VDD; 5.1 V clamp + 1 kOhm series resistor when HV-UPDI is wired |
+| DATA | D42 | UPDI (often shared with RESET) | Single-wire open-drain UPDI; add an external 4.7–10 kΩ pull-up to target VDD; 5.1 V clamp + 1 kOhm series resistor when HV-UPDI is wired |
 | GND | GND | Target GND | Common ground |
 | VCC | External target VDD supply | Target VCC/AVCC | **Never Mega-driven**; 5 V or 3.3 V per part |
 | CLK, RESET | D41, D43 | Not connected | Firmware sets them to inputs for UPDI |
 
 - The UPDI line is open-drain: the Mega drives low for 0 and releases to the
   pull-up for 1; the target drives responses/ACK on the same wire. Use short
-  leads and the external pull-up to target VDD.
+  leads and the external 4.7–10 kΩ pull-up to target VDD. Caveat: on release
+  the firmware enables the Mega 2560 internal pull-up (`HAL_INPUT_PULLUP`),
+  which pulls toward the Mega 5 V rail; for 3.3 V targets use a level-safe
+  adapter/external pull-up arrangement that protects the target from that
+  internal pull-up.
 - UPDI framing defaults to ~100 kbaud (10 us bit time, 8E2), selectable
   4..100 us with `XPRG_PARAM_UPDI_BIT_US` (0xE3); the initial BREAK scales as
   16 bit times, while double-BREAK recovery stays fixed at 40 ms/100 ms.
@@ -606,8 +624,9 @@ host-tested only; hardware bring-up pending.**
 - **Read-only validation path:** stock avrdude 8.3 cannot select XPROG over
   this firmware's serial `STK500_2` identity (same limitation as TPI/PDI), and
   `tools/xprog_pdi_smoke.py` is PDI-only. There is no dedicated read-only UPDI
-  smoke helper yet; hardware checks require a custom/generic STK500v2/XPROG
-  client (or the host simulator/tests). Exact UPDI commands/parameters are in
+  smoke helper yet (debugWIRE and classic JTAG have GDB stub helpers); UPDI
+  hardware checks require a custom/generic STK500v2/XPROG client (or the host
+  simulator/tests). Exact UPDI commands/parameters are in
   [`../protocol-reference.md`](../protocol-reference.md).
 
 ### JTAG direct header (D4-D7; external target VCC only)

@@ -7,19 +7,20 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke,
 read-only XPROG/PDI smoke and debugWIRE/JTAG GDB stub tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **357** C++ tests in `host_tests_bare`, **351** in
-`host_tests_shield`, and **3** in the focused `host_tests_bare_vcc` build
-(`-DATMEGAPROG_BARE_VCC_SWITCH=1`), all 0 failed; **31** Python tests in
-`test/py` (including the golden vector suite and XPROG SETMODE simulator checks,
-0 skipped); **50** tools tests in `tools/` (8 serial smoke + 9 XPROG/PDI smoke +
-14 debugWIRE GDB stub/XPROG client + 14 classic AVR JTAG GDB stub/XPROG client +
-5 device-table generator/checker suite; no dedicated UPDI smoke helper yet);
-all PlatformIO size/symbol checks pass (shield 109,210 B flash / 2,445 B RAM;
-bare 89,624 B flash / 1,180 B RAM; see current sizes in `docs/test-plan.md` /
-`docs/architecture.md`).
-The bare frontend now enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
-JTAG/debugWIRE/XPROG), so the protocol suites run on both frontends.
-(see [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
+Current host results: **357** C++ tests in `host_tests_bare`,
+**353** in `host_tests_shield`, and **3** in the focused
+`host_tests_bare_vcc` build (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), all 0 failed;
+**31** Python tests in `test/py` (including the golden vector suite and XPROG
+SETMODE simulator checks, 0 skipped); **51** tools tests in `tools/`
+(8 serial smoke + 9 XPROG/PDI smoke + 14 debugWIRE GDB stub/XPROG client +
+14 classic AVR JTAG GDB stub/XPROG client + 6 device-table generator/checker/
+snapshot suite; no dedicated UPDI smoke helper yet); all PlatformIO
+size/symbol checks pass (shield 109,264 B flash / 2,445 B RAM; bare
+89,624 B flash / 1,180 B RAM; see current sizes in
+`docs/test-plan.md` / `docs/architecture.md`).
+The bare frontend enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
+JTAG/debugWIRE/XPROG), so the protocol suites run on both frontends. See
+[`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md).
 
 No source files under `src/` are modified or mocked in place: the AVR-only
 pieces (`src/hal/hal_avr.*`, `src/hal/ui_u8g2.cpp`, `src/app/app_shield.cpp`)
@@ -45,7 +46,11 @@ device-table checker tests), and runs `tools/check_size.py --build`
 
 Prerequisites: MinGW `g++` (tested 16.2.0), GNU `make`, Python 3 (stdlib
 only, tested 3.13), PlatformIO CLI only for the size gate. No network is
-needed.
+needed: device-table generation/checking defaults to the vendored
+`tools/avrdude_snapshot/` (an external `AVRDUDE_SRC` is optional and invalid
+overrides fall back with a note), and firmware dependency versions are pinned
+in `platformio.ini` (`atmelavr@5.3.0`, `framework-arduino-avr@5.4.0`,
+`toolchain-atmelavr@1.70300.191015`, `U8g2@2.36.18`).
 
 ### Manual steps
 
@@ -54,8 +59,8 @@ make -C test all            # build host_tests_{bare,shield,bare_vcc} + sim_main
 make -C test check          # run all C++ test binaries (or filter: .\test\build\host_tests_bare.exe parser)
 python -m unittest discover -s test/py -p "test_*.py" -v
 python -m unittest discover -s tools -p "test_*.py" -v
-python tools/gen_device_tables.py --check  # generated table matches avrdude sources
-python tools/check_device_tables.py        # table integrity/coverage/source checks
+python tools/gen_device_tables.py --check  # table matches offline vendored avrdude snapshot
+python tools/check_device_tables.py        # table integrity/coverage/source checks (offline)
 python tools/serial_smoke.py --self-test   # safe smoke suite over in-memory pseudo firmware
 python tools/xprog_pdi_smoke.py --self-test   # read-only PDI smoke over in-memory pseudo firmware
 python tools/avr_dw_gdbstub.py --self-test    # debugWIRE GDB stub over fake target
@@ -94,13 +99,13 @@ test/
 │   │                         SHIELD + BARE pin registers after pin setup
 │   ├── test_frontend_bare.cpp    D22-D40 map, D39/D40 dead-time trace, hooks, D13/PB7 clock-out, no-op optional VCC switch
 │   ├── test_frontend_bare_vcc.cpp optional bare D3/PE5 VCC load switch (compiled only in host_tests_bare_vcc with -DATMEGAPROG_BARE_VCC_SWITCH=1)
-│   ├── test_frontend_shield.cpp  ZIF map, 4053 HV_apply table, hooks, frontendClockOutSet/xtalSetup clock-out
+│   ├── test_frontend_shield.cpp  ZIF map, Rev2 IDC06/KEY_OK/debugWIRE pin map, 4053 HV_apply table, hooks, frontendClockOutSet/xtalSetup clock-out
 │   ├── test_commands_baseline.cpp   general commands golden responses + UI trace hooks
 │   ├── test_commands_general.cpp    parameter compat (1/2-byte), AVR068 fsys 7.3728 MHz OSC_PSCALE/CMATCH live clock-out conversion, SCK duration range validation, control stack, XPROG_SETMODE, LED hook
 │   ├── test_stk500v2_completeness.cpp SET_DEVICE_PARAMETERS validation/storage, OSCCAL AVR053 ISP handshake, FIRMWARE_UPGRADE validation, PARAM_DATA, ISP entry/leave timing, TPI PARAM_DISCHARGEDELAY switched 510 Ω sink timing/order/cleanup/delay-0 (both frontends)
 │   ├── test_legacy_device_params.cpp AVR061/AVR068 0x04 active-field behavior: progType/parMode gates, poll/selfTimed fallbacks, ENTER 0x53 poll fallback, flash/EEPROM poll values, flash/eeprom/page bounds, per-index fuse/lock bounds incl. ISP fuse command decode and 0xAC 0x80 rejection (ISP/HVPP/HVSP)
 │   ├── test_osccal_jtag.cpp AVR053 CMD_OSCCAL classic AVR JTAG path: TDI clock/TDO handshake, timeout/TDO-low failure, TAP leave + pin/clock cleanup, XMEGA JTAG/other-mode rejection
-│   ├── test_stk600_status.cpp STK600 status/cards/periphery/table-revision/AREF/CLOCK_CONF/RESET emulation, VTG_PIN ADC status on shield and deterministic PARAM_VTARGET emulation on bare, CMD_CHECK_TARGET_CONNECTION (both frontends)
+│   ├── test_stk600_status.cpp STK600 status/cards/periphery/table-revision/AREF/CLOCK_CONF/RESET emulation, VTG_PIN ADC status on shield (including VTG/PF0 during and after shield IDC06 ISP) and deterministic PARAM_VTARGET emulation on bare, CMD_CHECK_TARGET_CONNECTION (both frontends)
 │   ├── hvpp_test_utils.h            shared HVPP trace/decode helpers for the three suites below
 │   ├── test_hvpp_correctness.cpp    HVPP validation/gating, poll timeout, chip erase
 │   ├── test_hvpp_program_sequences.cpp  flash/EEPROM sequencing, fuse/lock BS tables, signature/OSCCAL
@@ -135,8 +140,8 @@ test/
 │   ├── test_updi_enter.cpp          UPDI pins/VCC safety/BREAK/double-BREAK/SIB/key/enter/leave, locked/unlock, timeouts/errors
 │   ├── test_updi_mem.cpp            UPDI DATA/SIB reads, flash/EEPROM/userrow/fuse/lock writes, page-size/bounds, PHY errors, >256-byte pages
 │   ├── test_updi_erase.cpp          UPDI NVMCTRL v0/v2/v3/v4/v5/v6 command matrix + erase types/page-size validation/unset-geometry CRC
-│   ├── test_updi_geometry_crc.cpp
-│   ├── test_updi_hv.cpp              UPDI 12V HV activation one-shot/pulse width, shield 4053/D9+fault and bare D39/D40 pulse, high-Z release   UPDI section geometry params (0x18..0x1D), emulated CRC-16/CCITT-FALSE correctness/validation/errors, APP/BOOT section erase emulation/validation/error stop
+│   ├── test_updi_geometry_crc.cpp   UPDI section geometry params (0x18..0x1D), emulated CRC-16/CCITT-FALSE correctness/validation/errors, APP/BOOT section erase emulation/validation/error stop
+│   ├── test_updi_hv.cpp              UPDI 12V HV activation one-shot/pulse width, shield 4053/D9+fault and bare D39/D40 pulse, high-Z release
 │   ├── jtag_test_utils.h            JTAG/XPROG request builders, variant/page-size/ENTER helpers, READ_MEM payload helper
 │   ├── fake_jtag_tap.h              bit-level IEEE 1149.1 TAP, FakeJtagChain multi-device series model (TDO-to-TDI
 │   │                                order, bypass offsets) and classic AVR JTAG target (IDCODE, PROG_ENABLE 0xA370,
@@ -212,12 +217,13 @@ client + `--self-test`; hardware requires `--allow-debug`),
 `test_avr_jtag_gdbstub.py` (14 unit tests), `avrdude_preflight.ps1` (read-only
 `stk500pp` preflight wrapper), `gen_device_tables.py` (regenerates
 `src/targets/prog_device_db.cpp` from avrdude primary sources and
-`tools/classic_jtag_bsdl.json`; `--check` verifies up-to-date),
+`tools/avrdude_snapshot/` and `tools/classic_jtag_bsdl.json`; default offline,
+`--avrdude-src`/`AVRDUDE_SRC` optional; `--check` verifies up-to-date),
 `check_device_tables.py` (integrity/uniqueness/range/source-consistency gate;
 currently 38 XMEGA rows/50 parts, 131 UPDI rows/140 parts, 54 debugWIRE
 rows/87 parts, 55 classic JTAG rows/81 parts), `test_device_tables.py`
-(5 unit tests for the generator/checker, including literal BSDL XMEGA and
-classic JTAG IDCODE cross-checks) and `check_size.py`.
+(6 unit tests for the generator/checker/snapshot, including literal BSDL XMEGA
+and classic JTAG IDCODE cross-checks) and `check_size.py`.
 
 ## How the host build selects the frontend
 
@@ -498,7 +504,7 @@ updated general/device/package/session tests and Python sim tests):**
   `sessionInitDefaults`). Capabilities: `hasTpi`/`hasPdi`/`hasUpdi`/`hasJtag`/
   `hasDebugWire` true on both frontends. Shield adapter logical pins
   `XPROG_PIN_VCC=1`, `CLK=2`, `DATA=3`, `RESET=4`, `GND=40`; JTAG pins
-  5/6/7/8/40; debugWIRE pin `DEBUGWIRE_PIN_DATA=IDC06_PIN_RESET=41`.
+  5/6/7/8/40; debugWIRE pin `DEBUGWIRE_PIN_DATA=IDC06_PIN_RESET=44` (J9 pin 5, PB4/D10 via 4053).
   bare uses `VCC=19`/`GND=20` no-op placeholders, `CLK=21` (D41/PG0),
   `DATA=22` (D42/PL7), `RESET=23` (D43/PL6), debugWIRE `DEBUGWIRE_PIN_DATA=39`
   (D2/PE4) with external VCC (UPDI uses DATA/PL7 only; VCC/CLK/RESET stay
@@ -668,9 +674,8 @@ updated general/device/package/session tests and Python sim tests):**
   FAILED), polls NVM ready, reads the section via `updiReadData` in chunks
   <=256 bytes, computes CRC-16/CCITT-FALSE (0x1021/0xFFFF/no reflection/
   xorout 0, check 0x29B1) read-only and returns `[0x50,0x06,OK,0x00,lo,hi]`.
- 12 V UPDI activation is a one-shot `XPRG_PARAM_12V_UPDI_ACTIVATION` (0x07)
+  12 V UPDI activation is a one-shot `XPRG_PARAM_12V_UPDI_ACTIVATION` (0x07)
  flag with `UPDI_HV_PULSE_US` (0x1E, 100..1000 us, default 500); ENTER pulses the documented external HV-UPDI adapter path (shield 4053 pin 4 route or bare D39/D40 reset-driver output) and never applies 12 V directly to DATA. NVM polling is bounded (500 reads/200 ms) and ASI status polls bounded (1200 read cap).
-  bounded (1200 read cap).
 * TPI hardware-USART fast path (`test_tpi_usart.cpp`): vendor XPROG SET_PARAM
   `TPI_USART (0xE5)` accepts 0 (default bit-bang) / 1 (USART3 sync 8E2
   master on D14/D15 + XCK3 TQFP pin 65) and rejects other values/lengths;
@@ -777,7 +782,7 @@ updated general/device/package/session tests and Python sim tests):**
   from the built-in table (host overrides win; unknown signatures keep
   host-supplied values; EEARH=0 skips the EEARH write; ATtiny2313/2313A probe
   DWDR `0x1F`/`0x27`); dedicated open-drain pin `DEBUGWIRE_PIN_DATA`
-  (shield IDC06 RESET logical 41 / bare D2/PE4 logical 39), VCC/CLK unused
+  (shield IDC06 RESET J9 pin 5 = logical 44/PB4 via 4053 / bare D2/PE4 logical 39), VCC/CLK unused
   inputs (never drive VCC/high), 3 ms BREAK + bounded 0x55 auto-baud
   (4..200 us bit time, 2 attempts), 8N1 TX/RX with collision-on-release and
   stop validation; ENTER/LEAVE (active LEAVE sends 0x06 and restores
@@ -1152,8 +1157,9 @@ tests and Python sim tests):**
   the fault path drives HV off and reports `STATUS_CMD_FAILED`; on bare
   `ENTER_PROGMODE_PP`, ISP ENTER and HVSP ENTER are accepted through the
   direct fixture/headers without a host-selected package.
-* `test_package_db.cpp`: `setupISP(pkg 0)` on the shield drives logical pin 0
-  (PORTF bit0); HVSP/Fixture offset mappings as implemented.
+* `test_package_db.cpp`: `setupISP(pkg 0)` on the shield releases PF0/A0
+  (`VTG_PIN`) to a plain input with no pull-up and never treats logical pin 0
+  as a real GND/VCC pin; HVSP/Fixture offset mappings as implemented.
 
 Do not "fix" baseline-labeled quirks in the harness; change the firmware in
 its own branch and update the affected assertions there.
@@ -1178,7 +1184,7 @@ the repository; a missing file fails the test):
 - replays the deterministic hardened response vectors against
   `sim_main_bare --package=10 --ext=C:0x80:0x80` after entering HVPP so the
   PP handler paths execute; verifies sign-on/parser recovery afterwards;
-- asserts the two hardened vectors whose original proposal predates the final
+- asserts the three hardened vectors whose original proposal predates the final
   hardened firmware decision in a dedicated test:
   `PARSE-ZERO-HARDENED` (final parser replies `[00 C9]` immediately instead of
   dropping), `GEN-XPROG-SETMODE-HARDENED` (final bare firmware now enables
@@ -1197,15 +1203,16 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 109,210 B (`fix/firmware-audit-findings` combined baseline update; see `BASELINE_HISTORY`) | 2,445 B (`fix/firmware-audit-findings` combined baseline update; see `BASELINE_HISTORY`) |
-| `bare_atmega64a` | 89,624 B (`fix/firmware-audit-findings` combined baseline update; see `BASELINE_HISTORY`) | 1,180 B (`fix/firmware-audit-findings` combined baseline update; see `BASELINE_HISTORY`) |
+| `shield` | 109,264 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) | 2,445 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) |
+| `bare_atmega64a` | 89,624 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) | 1,180 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) |
 
-Current sizes on `fix/firmware-audit-findings` (base `adffd66`; explicit
-baseline update documented in `tools/check_size.py`):
+Current sizes on `fix/firmware-audit-findings` merged with
+`integration/complete` (`b9c3606`; explicit baseline update documented in
+`tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 109,210 B (limit 114,670; baseline 109,210; 108,792 text + 418 data + 2,027 bss) | 2,445 B (limit 2,567; baseline 2,445) |
+| `shield` | 109,264 B (limit 114,727; baseline 109,264; 108,846 text + 418 data + 2,027 bss) | 2,445 B (limit 2,567; baseline 2,445) |
 | `bare_atmega64a` | 89,624 B (limit 94,105; baseline 89,624; 89,496 text + 128 data + 1,052 bss) | 1,180 B (limit 1,239; baseline 1,180) |
 
 Symbol assertions: `bare_atmega64a` must contain none of the truly absent

@@ -2,14 +2,21 @@
 """Generate per-protocol wiring schematics (SVG source + PNG/PDF renders).
 
 The SVG files are the editable vector sources; PNG and PDF are rendered with
-headless Chrome when available. All diagrams are passive wiring / level-safety
-references for the ATmegaProg Mega 2560 shield and bare direct-wire frontends.
-Run from this directory:  python generate_schematics.py [--no-render]
+headless Chrome/Chromium located via the CHROME environment variable, PATH, or
+common install paths. If rendering is requested (the default) and no browser is
+found or a render fails, the script prints a clear error and exits nonzero.
+All diagrams are passive wiring / level-safety references for the ATmegaProg
+Mega 2560 shield and bare direct-wire frontends.
+Run from this directory:
+    python generate_schematics.py               # write SVG + render PNG/PDF
+    python generate_schematics.py --no-render   # write SVG only, exit 0
+    CHROME=/path/to/chrome python generate_schematics.py
 """
 from __future__ import annotations
 
 import html
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,7 +24,6 @@ from pathlib import Path
 
 W, H = 1600, 1180
 FONT = "Arial,Helvetica,sans-serif"
-CHROME = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 
 class Svg:
     def __init__(self, title: str, subtitle: str):
@@ -70,7 +76,10 @@ class Svg:
 
     def save(self, path: Path):
         self.parts.append("</svg>")
-        path.write_text("\n".join(self.parts) + "\n", encoding="utf-8")
+        # Always LF line endings so generated SVGs are byte-reproducible
+        # across Windows/Linux checkouts and clean for `git diff --check`.
+        path.write_text("\n".join(self.parts) + "\n", encoding="utf-8",
+                        newline="\n")
 
 
 def connector(svg: Svg, x, y, w, title, columns, rows, col_fracs=None):
@@ -243,12 +252,58 @@ def finish(name: str, svg: Svg, title: str, bullets):
     svg.save(out / f"{name}.svg")
 
 
-def render(name: str):
+def find_chrome():
+    """Locate a Chrome/Chromium/Edge executable for headless rendering."""
+    candidates = []
+    for var in ("CHROME", "CHROME_PATH", "BROWSER"):
+        value = os.environ.get(var)
+        if value:
+            candidates.append(Path(value))
+    for exe in ("chrome", "google-chrome", "google-chrome-stable",
+                "chromium", "chromium-browser", "chrome.exe",
+                "msedge", "msedge.exe"):
+        found = shutil.which(exe)
+        if found:
+            candidates.append(Path(found))
+    if os.name == "nt":
+        roots = [os.environ.get("PROGRAMFILES"),
+                 os.environ.get("PROGRAMFILES(X86)"),
+                 os.environ.get("LOCALAPPDATA")]
+        rels = (Path("Google") / "Chrome" / "Application" / "chrome.exe",
+                Path("Chromium") / "Application" / "chrome.exe",
+                Path("Microsoft") / "Edge" / "Application" / "msedge.exe")
+        for root in roots:
+            if root:
+                for rel in rels:
+                    candidates.append(Path(root) / rel)
+    else:
+        candidates.extend([
+            Path("/usr/bin/google-chrome"),
+            Path("/usr/bin/google-chrome-stable"),
+            Path("/usr/bin/chromium"),
+            Path("/usr/bin/chromium-browser"),
+            Path("/snap/bin/chromium"),
+            Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
+        ])
+    seen = set()
+    for cand in candidates:
+        key = str(cand)
+        if key in seen:
+            continue
+        seen.add(key)
+        if cand.is_file():
+            return cand
+    return None
+
+
+def render(name: str, chrome: Path):
     svg = Path(__file__).resolve().parent / f"{name}.svg"
     png = svg.with_suffix(".png")
     pdf = svg.with_suffix(".pdf")
-    if not CHROME.exists():
-        return False
+    if chrome is None or not Path(chrome).is_file():
+        raise RuntimeError("Chrome/Chromium executable not found "
+                           "(set CHROME, add it to PATH, or use --no-render)")
     svg_text = svg.read_text(encoding="utf-8")
     html_txt = (
         "<!doctype html><html><head><meta charset='utf-8'>"
@@ -260,16 +315,30 @@ def render(name: str):
         html_path = Path(td) / "page.html"
         html_path.write_text(html_txt, encoding="utf-8")
         url = html_path.as_uri()
-        subprocess.run(
-            [str(CHROME), "--headless=new", "--disable-gpu", "--hide-scrollbars",
-             "--no-sandbox", f"--screenshot={png}", f"--window-size={W},{H}", url],
-            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-        subprocess.run(
-            [str(CHROME), "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
-             "--no-sandbox", f"--print-to-pdf={pdf}", url],
-            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
+        for old in (png, pdf):
+            if old.exists():
+                old.unlink()
+        try:
+            subprocess.run(
+                [str(chrome), "--headless=new", "--disable-gpu",
+                 "--hide-scrollbars", "--no-sandbox", f"--screenshot={png}",
+                 f"--window-size={W},{H}", url],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                text=True,
+            )
+            subprocess.run(
+                [str(chrome), "--headless=new", "--disable-gpu",
+                 "--no-pdf-header-footer", "--no-sandbox",
+                 f"--print-to-pdf={pdf}", url],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                text=True,
+            )
+        except (OSError, subprocess.CalledProcessError) as exc:
+            detail = getattr(exc, "stderr", "") or str(exc)
+            raise RuntimeError(f"headless render failed for {name}: {detail.strip()}") from exc
+    for out in (png, pdf):
+        if not out.is_file() or out.stat().st_size == 0:
+            raise RuntimeError(f"headless render produced no/empty file output: {out}")
     return True
 
 
@@ -277,11 +346,11 @@ def draw_isp():
     svg = Svg("ISP wiring \u2014 STK500v2 / AVR ISP",
               "Bare Mega 2560 direct header D50-D53 + external target VDD, or shield IDC06 6-pin header")
     connector(svg, 45, 140, 520, "MEGA 2560 \u2014 ISP CONNECTIONS", ["Mega pin", "Signal / net", "Shield equivalent"], [
-        ("D50 (PB3)", "ISP_MISO", "IDC06 pin 1 MISO"),
-        ("D51 (PB2)", "ISP_MOSI", "IDC06 pin 4 MOSI"),
-        ("D52 (PB1)", "ISP_SCK", "IDC06 pin 3 SCK"),
-        ("D53 (PB0)", "ISP_RESET", "IDC06 pin 5 RESET"),
-        ("\u2014", "VDD_5V (external target)", "shield switched VCC 5 V"),
+        ("D50 (PB3)", "ISP_MISO", "IDC06 pin 1 MISO (logical 43, via R16)"),
+        ("D51 (PB2)", "ISP_MOSI", "IDC06 pin 4 MOSI (logical 42, via R15)"),
+        ("D52 (PB1)", "ISP_SCK", "IDC06 pin 3 SCK (logical 41, via R14)"),
+        ("D53 (PB0)", "ISP_RESET (bare direct)", "shield: IDC06 pin 5 RSTH via 4053 U2 Z1 from PB4/D10 (logical 44)"),
+        ("\u2014", "VDD_5V (external target)", "shield IDC06 pin 2 VTG from J10 +3V3/+5V selector"),
         ("GND", "GND (common)", "IDC06 pin 6 GND"),
     ], [0.25, 0.38, 0.37])
     connector(svg, 1035, 140, 520, "TARGET \u2014 6-PIN ISP / AVR TARGET", ["Target signal", "Net / connect", "Notes"], [
@@ -314,7 +383,7 @@ def draw_isp():
     supply(svg, 610, 610, 380, 100, "+5.0 V", "Bare: external target VDD supply. Shield: switched 5 V VCC.")
     finish("isp_wiring", svg, "ISP", [
         "Bare: connect D50-D53 directly to the target 6-pin ISP header plus external target VDD (+5.00 V) and common ground; the Mega never drives target VCC.",
-        "Shield: the stock IDC06 6-pin connector carries the same four ISP signals and switched 5 V target supply; use the standard 6-pin cable.",
+        "Shield: the stock IDC06 6-pin connector carries MISO/SCK/MOSI from PB3/PB1/PB2 (D50/D52/D51); reset pin 5 (RSTH) comes from PB4/D10 (logical 44) through 4053 U2 Z1 (RST), not from D53. Pin 2 VTG is selected on J10 between +3V3 and +5V.",
         "Optional 33-100 \u03a9 series resistors on SCK/MOSI/MISO and a 100 nF decoupling capacitor at the target improve signal integrity; keep leads short.",
         "ISP is 5 V logic on the bare direct header. For lower-voltage targets use a level-safe adapter; never connect target VCC to a Mega GPIO.",
         "Full pinout and ATmega644 example: docs/hardware/bare_all_protocols_wiring.md \u00a72. Safety/stop rules: docs/hardware/bringup_checklist.md.",
@@ -364,7 +433,7 @@ def draw_tpi_usart():
     svg = Svg("TPI hardware-USART3 fast path \u2014 optional sync transport (1 MHz default, max 2 MHz)",
               "ATmega2560 USART3 synchronous master: D14/TXD3 and D15/RXD3 via 220 \u03a9 to TPIDATA; XCK3 (TQFP-100 pin 65) to TPICLK; normal RESET/VCC wiring kept")
     connector(svg, 45, 140, 520, "MEGA 2560 \u2014 USART3 TPI FAST PATH", ["Mega pin", "Signal / net", "Notes"], [
-        ("D14 (PJ1, TXD3)", "USART_TXD3", "220 \u03a9 to TPIDATA"),
+        ("D14 (PJ1, TXD3)", "USART_TXD3", "220 \u03a9 to TPIDATA; shield: shared with OK key SW4"),
         ("D15 (PJ0, RXD3)", "USART_RXD3", "220 \u03a9 to TPIDATA"),
         ("PJ2 (TQFP pin 65)", "USART_XCK3", "NOT on headers; solder wire"),
         ("D43 / shield ZIF4", "TPI_RESET", "target RESET (still used)"),
@@ -400,6 +469,8 @@ def draw_tpi_usart():
         "Keep 4.7-10 k\u03a9 TPIDATA pull-up to target VDD.",
         "Add 100 nF decoupling at the target.",
         "For <5 V targets use a level-safe adapter.",
+        "Shield D14/PJ1 = KEY_O (OK button to GND):",
+        "do not press OK during the fast path.",
     ])
     supply(svg, 610, 705, 380, 86, "+5 V", "External target VDD (TPI NVM needs 5 V); common ground.")
     finish("tpi_usart_fast_path", svg, "TPI USART", [
@@ -408,6 +479,7 @@ def draw_tpi_usart():
         "XCK3 is NOT on the Arduino Mega headers: this option requires a solder wire to the ATmega2560 TQFP pin 65 (or an equivalent direct connection to that MCU pad).",
         "The firmware runs USART3 synchronous master at a runtime-selectable baud (XPRG_PARAM_TPI_USART_BAUD_KHZ 0xE6, 50..2000 kHz, default 1000 kHz = 1 MHz), 8 data bits, even parity, 2 stop bits, UCPOL=1. 2000 kHz is the TPI target limit (ATtiny4/5/9/10 DS40002060A Table 17-9).",
         "ENTER keeps the normal VCC/RESET sequencing and generates >= 32 TPICLK cycles with TPIDATA high through USART3; XPROG DATA/CLK pins stay inputs. LEAVE tristates TXD3/RXD3/XCK3 and drives RESET high.",
+        "Shield pin sharing: D14/PJ1 is the OK button net KEY_O (SW4 to GND) on the Rev2 schematic, so do not press OK while the fast path drives TXD3; D15/PJ0 is free. Bare D14/D15 are free of keys. Use the default bit-bang path if the OK key must remain usable.",
         "Host-tested with a byte-level TPI responder; real-chip USART/XCK timing remains bench-validation work (docs/hardware/xprog_adapter.md).",
     ])
 
@@ -465,7 +537,7 @@ def draw_pdi_usart():
     svg = Svg("PDI hardware-USART3 fast path \u2014 optional sync transport (2 MHz default)",
               "ATmega2560 USART3 synchronous master: D14/TXD3 and D15/RXD3 via 220 \u03a9 to PDI_DATA; XCK3 (TQFP-100 pin 65) to PDI_CLK")
     connector(svg, 45, 140, 520, "MEGA 2560 \u2014 USART3 PDI FAST PATH", ["Mega pin", "Signal / net", "Notes"], [
-        ("D14 (PJ1, TXD3)", "USART_TXD3", "220 \u03a9 to PDI_DATA"),
+        ("D14 (PJ1, TXD3)", "USART_TXD3", "220 \u03a9 to PDI_DATA; shield: shared with OK key SW4"),
         ("D15 (PJ0, RXD3)", "USART_RXD3", "220 \u03a9 to PDI_DATA"),
         ("PJ2 (TQFP pin 65)", "USART_XCK3", "NOT on headers; solder wire"),
         ("GND", "GND (common)", "board ground"),
@@ -502,6 +574,8 @@ def draw_pdi_usart():
         "RXD3/PDI_DATA must be protected for 3.3 V.",
         "Tie TXD3 and RXD3 through separate 220 \u03a9",
         "resistors to the target PDI_DATA node.",
+        "Shield D14/PJ1 = OK key SW4 to GND:",
+        "do not press OK during the fast path.",
     ])
     supply(svg, 610, 705, 380, 86, "+3.30 V", "External XMEGA VCC; common ground.")
     finish("pdi_usart_fast_path", svg, "PDI USART", [
@@ -510,6 +584,7 @@ def draw_pdi_usart():
         "XCK3 is NOT on the Arduino Mega headers: this option requires a solder wire to the ATmega2560 TQFP pin 65 (or an equivalent direct connection to that MCU pad).",
         "The firmware runs USART3 synchronous master at a runtime-selectable baud (XPRG_PARAM_PDI_USART_BAUD_KHZ 0xE2, 50..8000 kHz, default 2 MHz), 8 data bits, even parity, 2 stop bits, UCPOL=1; target VCC must still be external 3.30 V and XMEGA 3.3 V pins require level-safe wiring (Mega outputs are 5 V).",
         "In this mode all XPROG header pins remain inputs/high-Z; use the normal bit-bang schematic for the standard adapter wiring.",
+        "Shield pin sharing: D14/PJ1 is the OK button net KEY_O (SW4 to GND) on the Rev2 schematic, so do not press OK while the fast path drives TXD3; D15/PJ0 is free. Bare D14/D15 are free of keys. Use the default bit-bang path if the OK key must remain usable.",
         "Host-tested with a byte-level PDI responder; real-chip USART/XCK timing and level shifting remain bench-validation items (docs/hardware/xprog_adapter.md).",
     ])
 
@@ -531,11 +606,12 @@ def draw_updi():
     block(svg, 610, 150, 380, "UPDI DATA LINE (open-drain)", [
         "Mega drives LOW or releases to input pull-up;",
         "target drives responses/ACK on the same wire.",
-        "Add external pull-up 4.7 k\u03a9 to target VDD.",
-        "Use short leads and common ground.",
+        "Add external pull-up 4.7-10 k\u03a9 to target VDD.",
+        "Firmware internal pull-up is on the Mega 5 V rail:",
+        "3.3 V targets need a level-safe adapter.",
         "HV-UPDI 12 V pulse uses a separate HV route/adapter (see updi_hv_wiring);",
     ])
-    resistor(svg, 700, 370, 500, "4.7 k\u03a9 pull-up")
+    resistor(svg, 700, 370, 500, "4.7-10 k\u03a9 pull-up")
     svg.line(700, 370, 720, 370, "#111111", 2)
     svg.line(700, 500, 720, 500, "#111111", 2)
     net_tag(svg, 720, 370, "VCC_TGT")
@@ -549,11 +625,12 @@ def draw_updi():
     ], fill="#f5f5ff", stroke="#444488")
     supply(svg, 610, 690, 380, 80, "5 V / 3.3 V", "External target VDD only; Mega never drives VCC.")
     finish("updi_wiring", svg, "UPDI", [
-        "Bare: connect D42 (XPROG DATA) to target UPDI/RESET, add an external pull-up (e.g. 4.7 k\u03a9) to target VDD, and supply target VCC externally (5 V or 3.3 V per part) with common ground; D41/D43 stay inputs.",
-        "Shield: wire XPROG adapter DATA pin 3 and GND pin 40; pin 1 (VCC) is kept input/high-Z and is never driven for UPDI. CLK/RESET pins are unused.",
-        "UPDI is open-drain single-wire. For 3.3 V-class parts use a bidirectional level-safe adapter (e.g. TXS0108E or BSS138 pass-MOSFET shifter) because Mega 2560 I/O is 5 V only; this is user wiring, not a protocol limitation. Never drive the UPDI line high push-pull.",
+        "Bare: connect D42 (XPROG DATA) to target UPDI/RESET, add an external 4.7-10 k\u03a9 pull-up to target VDD, and supply target VCC externally (5 V or 3.3 V per part) with common ground; D41/D43 stay inputs.",
+        "Shield: wire XPROG adapter DATA pin 3 and GND pin 40; pin 1 (VCC) is kept input/high-Z and is never driven for UPDI. CLK/RESET pins are unused. Use the same external 4.7-10 k\u03a9 pull-up to target VDD.",
+        "UPDI is open-drain single-wire. Use a bidirectional level-safe adapter (e.g. TXS0108E or BSS138 pass-MOSFET shifter) for 3.3 V-class parts because Mega 2560 I/O is 5 V only. Caveat: the firmware releases DATA with the Mega internal pull-up enabled (HAL_INPUT_PULLUP), which pulls toward the Mega 5 V rail; the adapter/external pull-up arrangement must protect 3.3 V targets from that current. Never drive the UPDI line high push-pull.",
         "The firmware uses an 8E2 UPDI PHY defaulting to ~100 kbaud (10 us bit time, selectable 4..100 us via XPRG_PARAM_UPDI_BIT_US 0xE3) and supports SIB NVM versions 0 and 2-6 (flash/EEPROM/user row/fuses/lockbits, DATA/SIB reads, chip/page/EEPROM/user-row erase, software chip-erase-to-enter unlock).",
-        "Native UPDI NVMCTRL has no CRC or section-erase command; the firmware emulates CRC (CRC-16/CCITT-FALSE over UPDI reads) and APP/BOOT section erase (per-page NVM erases) using host-supplied section geometry (XPRG 0x18..0x1D). CONFIG erase remains unsupported (no UPDI CONFIG section). 12 V HV-UPDI activation is implemented via XPRG_PARAM_12V_UPDI_ACTIVATION (0x07) = 1 and an external protection adapter shown in updi_hv_wiring.svg; never connect 12 V directly to D42.",
+        "Built-in 131-signature/140-part table auto-identifies the UPDI part at ENTER from the SIB NVM version + 3-byte signature and populates NVM base/page sizes and APP/BOOT/FLASH section geometry with zero per-device SET_PARAM calls (host SET_PARAM overrides win; unknown/SIB-mismatched parts fall back to host-supplied geometry XPRG 0x18..0x1D).",
+        "Native UPDI NVMCTRL has no CRC or section-erase command; the firmware emulates CRC (CRC-16/CCITT-FALSE over UPDI reads) and APP/BOOT section erase (per-page NVM erases) over the table-populated or host-supplied section geometry. CONFIG erase remains unsupported (no UPDI CONFIG section). 12 V HV-UPDI activation is implemented via XPRG_PARAM_12V_UPDI_ACTIVATION (0x07) = 1 and an external protection adapter shown in updi_hv_wiring.svg; never connect 12 V directly to D42.",
         "Reference: docs/hardware/xprog_adapter.md, docs/hardware/bare_all_protocols_wiring.md \u00a73, docs/protocol-reference.md. Host-tested only; hardware bring-up pending.",
     ])
 
@@ -654,18 +731,19 @@ def draw_jtag():
     finish("jtag_wiring", svg, "JTAG", [
         "Bare: wire D4=TCK, D5=TMS, D6=TDI, D7=TDO (Mega input) and common GND; target VCC is always external and never driven by the Mega. Shield: passive header on logical ZIF pins 5/6/7/8/40, with VCC pin 1 input-only.",
         "Classic 5 V AVR JTAG can be wired directly (optional 33-100 \u03a9 series resistors). XMEGA JTAG is 3.3 V: use a 3.3 V buffer/level shifter on TCK/TMS/TDI and level-safe TDO wiring; never apply 5 V or 12 V to JTAG pins.",
-        "The engine is fixed at ~250 kHz TCK (2 \u00b5s half-period). XPROG mode 1 defaults to XMEGA variant 2 (PDICOM 9-bit frames); classic AVR hosts set XPRG_PARAM_JTAG_VARIANT=1 and optional XPRG_PARAM_JTAG_PAGESIZE.",
-        "XMEGA JTAG requires Fuse Byte 4 JTAGEN programmed and MCUCR.JTAGD clear. Classic AVR JTAG implements the ATmega128-style virtual page registers; ATmega16U4/32U4-class 8-bit Flash Data Byte Register parts use ISP.",
+        "Runtime TCK half-period JTAG_HALF_US (1..50 us, default 2 us ~ 250 kHz) and multi-device scan chains 1..16 (JTAG_CHAIN_LEN/JTAG_CHAIN_POS, others BYPASS). XPROG mode 1 defaults to XMEGA variant 2 (PDICOM 9-bit frames); classic AVR hosts set XPRG_PARAM_JTAG_VARIANT=1.",
+        "XMEGA JTAG requires Fuse Byte 4 JTAGEN programmed and MCUCR.JTAGD clear. Classic AVR JTAG auto-applies its IDCODE-matched row from the built-in 55-signature/81-part table (flash page size and page mode 1 virtual page registers or 2 8-bit Flash Data Byte Register, EEPROM page size, OCDR/SREG/SP/SPMCSR/RAMPZ/EEPROM addresses, SPM PC, BSDL BSR/IR/opcodes) with zero per-device SET_PARAM; host overrides win and unknown parts keep host parameters.",
+        "Classic AVR JTAG also implements full IEEE 1149.1 boundary scan (BS_* 0x30-0x34), the classic AVR JTAG OCD debugger (OCD_* 0x40-0x4F) and the GDB RSP stub tools/avr_jtag_gdbstub.py. XMEGA JTAG IDCODE auto-selects the shared XMEGA table (16 JTAG rows / 21 parts).",
         "Use short leads, common ground and 100 nF decoupling at target VCC. One target at a time. Reference: docs/hardware/jtag_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.",
     ])
 
 
 def draw_debugwire():
     svg = Svg("debugWIRE wiring \u2014 single-wire RESET/dW programming",
-              "Bare dedicated D2/PE4 or shield IDC06 RESET logical pin 41 + external target VCC and 10-20 k\u03a9 pull-up")
+              "Bare dedicated D2/PE4 or shield IDC06 RESET J9 pin 5 (logical 44, PB4 via 4053) + external target VCC and 10-20 k\u03a9 pull-up")
     connector(svg, 45, 140, 520, "MEGA 2560 \u2014 debugWIRE CONNECTIONS", ["Mega pin", "Signal / net", "Shield equivalent"], [
-        ("D2 (PE4, logical 39)", "DW_DATA", "IDC06 RESET logical pin 41"),
-        ("\u2014", "VCC_TGT (external)", "IDC06 VCC (target supply only)"),
+        ("D2 (PE4, logical 39)", "DW_DATA", "IDC06 RESET J9 pin 5 = logical 44 (PB4/D10 via 4053)"),
+        ("\u2014", "VCC_TGT (external)", "external target VCC only (IDC06 pin 2 VTG is J10-selected +3V3/+5V; verify/isolate)"),
         ("GND", "GND (common)", "IDC06 GND pin 6"),
     ], [0.29, 0.28, 0.43])
     connector(svg, 1035, 140, 520, "TARGET \u2014 debugWIRE DEVICE", ["Target pin / net", "Connect", "Notes"], [
@@ -692,11 +770,12 @@ def draw_debugwire():
     ground(svg, 860, 500)
     supply(svg, 610, 555, 380, 115, "3.3 V / 5 V", "External target VDD only; Mega never drives target VCC.")
     finish("debugwire_wiring", svg, "debugWIRE", [
-        "Bare: connect dedicated D2/PE4 to target RESET/dW, add an external 10-20 k\u03a9 pull-up to target VDD, and supply target VCC externally (3.3 V or 5 V per part) with common ground. Shield uses the IDC06 RESET line (logical pin 41).",
+        "Bare: connect dedicated D2/PE4 to target RESET/dW, add an external 10-20 k\u03a9 pull-up to target VDD, and supply target VCC externally (3.3 V or 5 V per part) with common ground. Shield uses IDC06 RESET J9 pin 5 = logical 44 (PB4/D10 through 4053 U2 Z1 RST->RSTH; not connector pin 1).",
         "Single-wire open-drain: the Mega only sinks the line low or releases it to input (no internal pull-up, never drives high), so the wiring is level-safe for 3.3 V parts when target VDD is 3.3 V.",
         "Target must have the DWEN fuse programmed and lock bits clear; remove any RESET capacitor and external reset source. The target clock must run (debugWIRE default baud = target clock/128).",
-        "debugWIRE supports signature/ID, CPU registers, SRAM, flash page programming/readback (<=64 KiB, full page-aligned writes) and EEPROM read/write. It cannot program fuses/lock bits/user signature and has no chip erase: LEAVE sends 0x06 to restore RESET/ISP, then use ISP/HVSP/HVPP and power-cycle after clearing DWEN.",
-        "Host supplies FLPAGESIZE and the per-part DW_DWDR_ADDR/DW_SPMCSR_ADDR/DW_EEPROM_REGS/DW_SPM_PC parameters, plus optional DW_SPM_DELAY_MS (0x15) / DW_EEPROM_DELAY_MS (0x16) 0..50 ms delays (default 5 ms); stock avrdude has no serial STK500v2 debugWIRE programmer type. Reference: docs/hardware/xprog_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.",
+        "Built-in 54-signature/87-part table auto-identifies the part at ENTER from the 0xF3 signature and populates FLPAGESIZE, DW_DWDR_ADDR, DW_SPMCSR_ADDR, DW_EEPROM_REGS, DW_SPM_PC, DW_RAMPZ_ADDR and EEPROM page size/mode with zero per-device SET_PARAM calls (host SET_PARAM overrides win; unknown parts keep host-supplied values; ATtiny2313/ATtiny2313A probe DWDR 0x1F/0x27).",
+        "debugWIRE supports signature/ID, CPU registers/SREG/SP/PC, SRAM, full debugger/OCD extension v1 (DW_* 0x20-0x2B: halt/continue/step/reset, PC read/write, run-to comparator, EXEC_INSTR, WAIT_STOP, software BREAK breakpoints) and GDB RSP stub tools/avr_dw_gdbstub.py. Flash page erase/program/readback via LPM/ELPM+SPM/DWDR supports >64 KiB with DW_RAMPZ_ADDR=0x14 and full 16-bit DW_SPM_PC; partial/unaligned page writes use read-modify-write. EEPROM implements EEPM 00/01/10, page grouping, bounded EEPE ready polling/timeout and legacy delay. It cannot program fuses/lock bits/user signature and has no chip erase: LEAVE sends 0x06 to restore RESET/ISP, then use ISP/HVSP/HVPP and power-cycle after clearing DWEN.",
+        "Host supplies timings/flags (DW_SPM_DELAY_MS 0x15, DW_EEPROM_DELAY_MS 0x16 0..50 ms default 5; DW_EEPROM_PAGE_SIZE 0x17, DW_EEPROM_MODE 0x1F, DW_EEPROM_READY_TIMEOUT_MS 0xE7) and overrides/unknown-part values; stock avrdude has no serial STK500v2 debugWIRE programmer type. Reference: docs/hardware/xprog_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.",
     ])
 
 
@@ -865,7 +944,7 @@ def draw_discharge_sink():
     connector(svg, 45, 140, 520, "MEGA 2560 \u2014 DISCHARGE CONTROL", ["Mega pin", "Signal / net", "Notes"], [
         ("D17 (PH0, both frontends)", "DISCHARGE_EN", "Free pin (not ZIF/IDC06/4053/keys/LED/D13/PB7/VTG/I2C/XPROG/JTAG/ISP/HVSP); init input low = sink OFF"),
         ("GND", "GND (common)", "Mega GND, Q1 emitter/source, target GND"),
-        ("\u2014", "RESET_TGT", "Target RESET / TPI RESET line (shield ZIF RESET or IDC06 RESET; bare D43 XPROG RESET for TPI)"),
+        ("\u2014", "RESET_TGT", "TPI RESET only: shield XPROG_PIN_RESET = ZIF pin 4/PF4 (logical 4); bare D43. Not IDC06 reset and never 12 V HVPP_Reset"),
     ], [0.28, 0.24, 0.48])
     connector(svg, 1035, 140, 520, "EXTERNAL SWITCH \u2014 REFDES / CONNECTIONS", ["Ref", "Part / value", "Connections"], [
         ("Q1", "2N3904 / BC547 NPN or BSS138/2N7002 N-MOSFET", "NPN: B \u2190 R1, C \u2192 R2, E \u2192 GND; NMOS: G \u2190 R1, D \u2192 R2, S \u2192 GND"),
@@ -879,10 +958,15 @@ def draw_discharge_sink():
         "TPI RESET toggle (PARAM_DISCHARGEDELAY != 0):",
         "  1. release RESET pin drive (input high-Z)",
         "  2. frontendDischarge(true): D17 output HIGH,",
-        "     Q1 ON -> 510 \u03a9 pulls RESET line toward GND",
+        "     Q1 ON -> 510 \u03a9 pre-discharges C_reset to GND",
         "  3. halDelayMs(PARAM_DISCHARGEDELAY)",
         "  4. frontendDischarge(false): D17 input low, Q1 OFF",
-        "  5. drive new RESET level (OUTPUT high/low)",
+        "  5. drive new RESET level push-pull (no series R)",
+        "DISCHARGE-ONLY: the 510 \u03a9 sink is a shunt to GND",
+        "while RESET is released; it is NOT in series with",
+        "the push-pull RESET driver, so the recharge edge",
+        "current is not limited (AVR079 11.8 higher-resistance",
+        "toggle interval is only partially emulated).",
         "PARAM_DISCHARGEDELAY = 0: sink never turned on, no delay.",
         "Use t > 510 \u03a9 \u00d7 C_reset (AVR079 11.8).",
     ], line_h=18)
@@ -890,10 +974,10 @@ def draw_discharge_sink():
         "D17 is a 5 V logic output only; never connect D17",
         "directly to target RESET or to 12 V HVPP_Reset.",
         "The 510 \u03a9 resistor is in the target line to GND",
-        "through Q1 (current limited); do not omit R2.",
-        "Shield: wire to ZIF/IDC06 RESET node of the target;",
-        "bare: wire to TPI RESET D43 (or the target RESET pin).",
-        "TPI target line must be high-Z when sink is on:",
+        "through Q1 (pre-discharge current limited); do not omit R2.",
+        "Shield TPI reset node = XPROG_PIN_RESET = ZIF pin 4 (PF4, logical 4);",
+        "bare TPI reset = D43 (logical 23). IDC06 reset (J9 pin 5) is ISP/",
+        "debugWIRE, not TPI. TPI target line must be high-Z when sink is on:",
         "firmware releases its RESET drive first.",
         "Do not use the HVPP/HVSP 12 V reset driver node.",
     ], fill="#fff7f0", stroke="#8a4a1a", line_h=18)
@@ -902,10 +986,10 @@ def draw_discharge_sink():
     net_tag(svg, 590, 700, "Q1 collector/drain")
     net_tag(svg, 815, 700, "RESET_TGT (target RESET / TPI RESET)")
     finish("discharge_sink", svg, "RESET discharge sink (optional external circuit)", [
-        "AVR079 11.8 PARAM_DISCHARGEDELAY: when reset is toggled a 510 \u03a9 resistor is switched in for the programmed time to limit discharge/recharge current of a reset capacitor; set t > 510 \u03a9 \u00d7 C. Firmware drives D17/PH0 via frontendDischarge() on both frontends; D17 is free of all protocol/UI pins and starts input/low.",
-        "Circuit: D17/PH0 -> R1 1 k\u03a9 -> NPN base (2N3904/BC547) or logic-level N-MOSFET gate (BSS138/2N7002); emitter/source -> GND; collector/drain -> R2 510 \u03a9 0.5 W -> target RESET / TPI RESET line. R3 100 k\u03a9 from D17 to GND keeps Q1 off when D17 is input/Hi-Z. Optional target reset capacitor C forms t ~ 510 \u03a9 \u00d7 C.",
-        "Sequence per TPI RESET toggle with PARAM_DISCHARGEDELAY != 0: release RESET drive, D17 high (Q1 on) for the programmed milliseconds, D17 released (Q1 off), then drive the new RESET level. Delay 0 bypasses the sink; frontendInit/frontendDisconnect leave D17 input low.",
-        "Shield target RESET: selected ZIF package RESET pin or IDC06 RESET (use the actual reset net of the target being programmed via TPI/ZIF; never 12 V HVPP_Reset). Bare TPI RESET is D43 (logical 23). This is an external add-on circuit; without it the firmware still toggles RESET normally and PARAM_DISCHARGEDELAY=0 does no delay.",
+        "AVR069 3.4.10 / AVR079 11.8 PARAM_DISCHARGEDELAY describes a reset line with higher resistance for each toggle (a 510 \u03a9 resistor switched in; t > 510 \u03a9 \u00d7 C) to limit discharge/recharge current. This firmware/circuit implements the discharge phase only: a switched 510 \u03a9 SHUNT to GND that pre-discharges the reset capacitor while the RESET driver is released; it is NOT a 510 \u03a9 series resistor in the push-pull RESET path, so the subsequent active recharge edge is driven directly without current limiting. Firmware drives D17/PH0 via frontendDischarge() on both frontends; D17 is free of all protocol/UI pins and starts input/low.",
+        "Circuit: D17/PH0 -> R1 1 k\u03a9 -> NPN base (2N3904/BC547) or logic-level N-MOSFET gate (BSS138/2N7002); emitter/source -> GND; collector/drain -> R2 510 \u03a9 0.5 W -> target TPI RESET line. R3 100 k\u03a9 from D17 to GND keeps Q1 off when D17 is input/Hi-Z. Optional target reset capacitor C discharges through R2 (t ~ 510 \u03a9 \u00d7 C) during the delay.",
+        "Sequence per TPI RESET toggle with PARAM_DISCHARGEDELAY != 0: release RESET drive (high-Z), D17 high (Q1 on) for the programmed milliseconds so the 510 \u03a9 shunt pre-discharges the reset node, D17 released (Q1 off), then drive the new RESET level push-pull. Delay 0 bypasses the sink; frontendInit/frontendDisconnect leave D17 input low.",
+        "Shield TPI reset node: XPROG_PIN_RESET = ZIF socket pin 4 (PF4, logical 4, via 4053 U3 Z channel) - wire the sink there. IDC06 RESET (J9 pin 5, logical 44/PB4 via 4053 U2) is the ISP/debugWIRE reset, not the TPI reset. Bare TPI RESET is D43 (logical 23). Never use the 12 V HVPP/HVSP HVPP_Reset node. This is an external add-on circuit; without it the firmware still toggles RESET normally and PARAM_DISCHARGEDELAY=0 does no delay.",
         "Host tests: test_frontend_shield.cpp / test_frontend_bare.cpp assert D17/PH0 init low, glitch-free on/off sequence and release; test_stk500v2_completeness.cpp asserts sink-on -> DelayMs -> sink-off -> RESET write ordering for TPI ENTER/LEAVE and delay-0 bypass. Hardware bring-up pending.",
     ])
 
@@ -927,13 +1011,38 @@ def main():
         ("discharge_sink", draw_discharge_sink),
     ]
     render_enabled = "--no-render" not in sys.argv
+    chrome = find_chrome() if render_enabled else None
+    failures = []
     for i, (name, fn) in enumerate(draws, 1):
         fn()
-        ok = render(name) if render_enabled else False
-        print(f"[{i}/{len(draws)}] {name}.svg" + ("" if ok else " (not rendered)"))
-    if render_enabled:
-        print("PNG/PDF renders complete.")
+        if not render_enabled:
+            print(f"[{i}/{len(draws)}] {name}.svg (SVG only; --no-render)")
+            continue
+        if chrome is None:
+            print(f"[{i}/{len(draws)}] {name}.svg (rendered: SKIPPED, Chrome not found)",
+                  file=sys.stderr)
+            continue
+        try:
+            render(name, chrome)
+            print(f"[{i}/{len(draws)}] {name}.svg + .png + .pdf")
+        except Exception as exc:
+            failures.append((name, str(exc)))
+            print(f"[{i}/{len(draws)}] {name}.svg ERROR: {exc}", file=sys.stderr)
+    if not render_enabled:
+        print("SVG generation complete (PNG/PDF rendering skipped by --no-render).")
+        return 0
+    if chrome is None:
+        print("ERROR: PNG/PDF rendering requested but Chrome/Chromium was not found. "
+              "Set CHROME to the browser executable, add Chrome/Chromium to PATH, "
+              "or pass --no-render to write SVG sources only.", file=sys.stderr)
+        return 1
+    if failures:
+        print(f"ERROR: {len(failures)} render(s) failed: " +
+              ", ".join(n for n, _ in failures), file=sys.stderr)
+        return 1
+    print(f"PNG/PDF renders complete ({len(draws)} diagrams).")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main() or 0)

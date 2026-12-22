@@ -54,17 +54,18 @@
 <text x="1214.6" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
 <text x="1349.8" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">common ground</text>
 <line x1="1036" y1="283" x2="1554" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
-<rect x="610" y="150" width="380" height="137" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
+<rect x="610" y="150" width="380" height="156" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
 <text x="622" y="173" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">UPDI DATA LINE (open-drain)</text>
 <text x="622" y="194" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Mega drives LOW or releases to input pull-up;</text>
 <text x="622" y="213" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">target drives responses/ACK on the same wire.</text>
-<text x="622" y="232" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Add external pull-up 4.7 kΩ to target VDD.</text>
-<text x="622" y="251" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Use short leads and common ground.</text>
-<text x="622" y="270" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">HV-UPDI 12 V pulse uses a separate HV route/adapter (see updi_hv_wiring);</text>
+<text x="622" y="232" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Add external pull-up 4.7-10 kΩ to target VDD.</text>
+<text x="622" y="251" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Firmware internal pull-up is on the Mega 5 V rail:</text>
+<text x="622" y="270" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">3.3 V targets need a level-safe adapter.</text>
+<text x="622" y="289" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">HV-UPDI 12 V pulse uses a separate HV route/adapter (see updi_hv_wiring);</text>
 <line x1="700" y1="370" x2="700" y2="400" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
 <polyline points="700,400 709,405.8333333333333 691,417.5 709,429.1666666666667 691,440.8333333333333 709,452.5 691,464.1666666666667 700,470" fill="none" stroke="#8a3b12" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
 <line x1="700" y1="470" x2="700" y2="500" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
-<text x="716" y="433" font-size="11.5" font-weight="normal" text-anchor="start" fill="#8a3b12">4.7 kΩ pull-up</text>
+<text x="716" y="433" font-size="11.5" font-weight="normal" text-anchor="start" fill="#8a3b12">4.7-10 kΩ pull-up</text>
 <text x="716" y="449" font-size="10.5" font-weight="normal" text-anchor="start" fill="#555555">1/4 W</text>
 <line x1="700" y1="370" x2="720" y2="370" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
 <line x1="700" y1="500" x2="720" y2="500" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
@@ -89,24 +90,30 @@
 <rect x="40" y="815" width="1520" height="300" rx="6" fill="#fffdf5" stroke="#8a7a33" stroke-width="1.8"/>
 <text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
 <text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Bare: connect D42 (XPROG DATA) to target UPDI/RESET, add an external pull-up (e.g. 4.7 kΩ) to target VDD, and supply target VCC externally (5 V or 3.3</text>
-<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">V per part) with common ground; D41/D43 stay inputs.</text>
+<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Bare: connect D42 (XPROG DATA) to target UPDI/RESET, add an external 4.7-10 kΩ pull-up to target VDD, and supply target VCC externally (5 V or 3.3 V</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">per part) with common ground; D41/D43 stay inputs.</text>
 <text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Shield: wire XPROG adapter DATA pin 3 and GND pin 40; pin 1 (VCC) is kept input/high-Z and is never driven for UPDI. CLK/RESET pins are unused.</text>
-<text x="58" y="925" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="925" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">UPDI is open-drain single-wire. For 3.3 V-class parts use a bidirectional level-safe adapter (e.g. TXS0108E or BSS138 pass-MOSFET shifter) because</text>
-<text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Mega 2560 I/O is 5 V only; this is user wiring, not a protocol limitation. Never drive the UPDI line high push-pull.</text>
-<text x="58" y="965" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="965" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">The firmware uses an 8E2 UPDI PHY defaulting to ~100 kbaud (10 us bit time, selectable 4..100 us via XPRG_PARAM_UPDI_BIT_US 0xE3) and supports SIB NVM</text>
-<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">versions 0 and 2-6 (flash/EEPROM/user row/fuses/lockbits, DATA/SIB reads, chip/page/EEPROM/user-row erase, software chip-erase-to-enter unlock).</text>
-<text x="58" y="1005" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1005" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Native UPDI NVMCTRL has no CRC or section-erase command; the firmware emulates CRC (CRC-16/CCITT-FALSE over UPDI reads) and APP/BOOT section erase</text>
-<text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">(per-page NVM erases) using host-supplied section geometry (XPRG 0x18..0x1D). CONFIG erase remains unsupported (no UPDI CONFIG section). 12 V HV-UPDI</text>
-<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">activation is implemented via XPRG_PARAM_12V_UPDI_ACTIVATION (0x07) = 1 and an external protection adapter shown in updi_hv_wiring.svg; never connect</text>
-<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">12 V directly to D42.</text>
-<text x="58" y="1081" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1081" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Reference: docs/hardware/xprog_adapter.md, docs/hardware/bare_all_protocols_wiring.md §3, docs/protocol-reference.md. Host-tested only; hardware</text>
-<text x="74" y="1099" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">bring-up pending.</text>
+<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Shield: wire XPROG adapter DATA pin 3 and GND pin 40; pin 1 (VCC) is kept input/high-Z and is never driven for UPDI. CLK/RESET pins are unused. Use</text>
+<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">the same external 4.7-10 kΩ pull-up to target VDD.</text>
+<text x="58" y="943" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">UPDI is open-drain single-wire. Use a bidirectional level-safe adapter (e.g. TXS0108E or BSS138 pass-MOSFET shifter) for 3.3 V-class parts because</text>
+<text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Mega 2560 I/O is 5 V only. Caveat: the firmware releases DATA with the Mega internal pull-up enabled (HAL_INPUT_PULLUP), which pulls toward the Mega 5</text>
+<text x="74" y="979" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">V rail; the adapter/external pull-up arrangement must protect 3.3 V targets from that current. Never drive the UPDI line high push-pull.</text>
+<text x="58" y="1001" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">The firmware uses an 8E2 UPDI PHY defaulting to ~100 kbaud (10 us bit time, selectable 4..100 us via XPRG_PARAM_UPDI_BIT_US 0xE3) and supports SIB NVM</text>
+<text x="74" y="1019" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">versions 0 and 2-6 (flash/EEPROM/user row/fuses/lockbits, DATA/SIB reads, chip/page/EEPROM/user-row erase, software chip-erase-to-enter unlock).</text>
+<text x="58" y="1041" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Built-in 131-signature/140-part table auto-identifies the UPDI part at ENTER from the SIB NVM version + 3-byte signature and populates NVM base/page</text>
+<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">sizes and APP/BOOT/FLASH section geometry with zero per-device SET_PARAM calls (host SET_PARAM overrides win; unknown/SIB-mismatched parts fall back</text>
+<text x="74" y="1077" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">to host-supplied geometry XPRG 0x18..0x1D).</text>
+<text x="58" y="1099" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1099" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Native UPDI NVMCTRL has no CRC or section-erase command; the firmware emulates CRC (CRC-16/CCITT-FALSE over UPDI reads) and APP/BOOT section erase</text>
+<text x="74" y="1117" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">(per-page NVM erases) over the table-populated or host-supplied section geometry. CONFIG erase remains unsupported (no UPDI CONFIG section). 12 V</text>
+<text x="74" y="1135" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">HV-UPDI activation is implemented via XPRG_PARAM_12V_UPDI_ACTIVATION (0x07) = 1 and an external protection adapter shown in updi_hv_wiring.svg; never</text>
+<text x="74" y="1153" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">connect 12 V directly to D42.</text>
+<text x="58" y="1175" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1175" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Reference: docs/hardware/xprog_adapter.md, docs/hardware/bare_all_protocols_wiring.md §3, docs/protocol-reference.md. Host-tested only; hardware</text>
+<text x="74" y="1193" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">bring-up pending.</text>
 <text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/updi_wiring.svg</text>
 <text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
 </svg>

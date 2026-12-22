@@ -16,8 +16,9 @@ Related hardware docs:
   [`bare_reset_driver.md`](bare_reset_driver.md) (SVG/PNG/PDF alongside)
 - per-protocol wiring schematics (SVG/PNG/PDF) for every protocol:
   [`schematics/README.md`](schematics/README.md)
-- optional external switched 510 Ω reset discharge sink for
-  `PARAM_DISCHARGEDELAY` on D17/PH0:
+- optional external switched 510 Ω TPI-reset pre-discharge shunt for
+  `PARAM_DISCHARGEDELAY` on D17/PH0 (discharge-only: not in series with the
+  push-pull RESET drive):
   [`schematics/discharge_sink.svg`](schematics/discharge_sink.svg) and
   [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md) §1.4
 - shield XPROG adapter (reference; not used for the bare-only matrix):
@@ -126,10 +127,14 @@ pio run -e bare_atmega64a -t upload --upload-port COMx
       target connected it must be input/low after boot (`frontendInit()`) and
       never driven high outside a TPI RESET toggle. If the external Q1 + R2
       510 Ω circuit (§1.4 / `discharge_sink.svg`) is fitted, verify with a
-      DMM/scope that D17 goes high (Q1 on, ~510 Ω to GND) for
-      `PARAM_DISCHARGEDELAY` ms before RESET is driven, then returns input/low;
-      `PARAM_DISCHARGEDELAY=0` must leave it low. Never connect D17 directly
-      to target RESET or to 12 V.
+      DMM/scope that D17 goes high (Q1 on, ~510 Ω shunt to GND pre-discharging
+      the reset node) for `PARAM_DISCHARGEDELAY` ms while RESET is released,
+      then returns input/low before the new RESET level is driven push-pull
+      (discharge-only shunt: the recharge edge is not current-limited by this
+      circuit); `PARAM_DISCHARGEDELAY=0` must leave it low. On shield wire the
+      sink to the TPI reset node: `XPROG_PIN_RESET` = ZIF socket pin 4
+      (PF4, logical 4), not IDC06 reset (J9 pin 5); bare TPI reset is D43.
+      Never connect D17 directly to a RESET line or to 12 V/`HVPP_Reset`.
 - [ ] STK600 status sanity: on shield, `GET_PARAMETER PARAM_VTARGET` returns the
       stored value while `PARAM_STATUS_TGT_CONN`/`CMD_CHECK_TARGET_CONNECTION`
       follow the VTG_PIN ADC (`raw/20`; 0 V = `0x10` not detected, >=2.0 V =
@@ -187,7 +192,7 @@ one ISP target (ATmega644) and one XMEGA PDI target.
 | 5 | Optional ATtiny4/5/9/10/20/40/102/104 (5 V) | TPI D41/D42/D43, external 5 V before ENTER | no stock avrdude path; use Python read-only XPROG note below | read-only TPI ENTER/READ_MEM/LEAVE | optional custom TPI test |
 | 6 | Optional UPDI part (5 V or 3.3 V per part; e.g. tinyAVR 0/1/2, megaAVR 0, AVR-Dx) | UPDI DATA D42 only + external target VDD + external DATA pull-up; level-safe wiring for 3.3 V parts (e.g. TXS0108E); optional 12 V HV-UPDI pulse via external protection adapter (see updi_hv_wiring) | no stock avrdude XPROG path and no dedicated UPDI helper yet; use a custom/generic STK500v2/XPROG client (host tests cover the protocol) | read-only UPDI ENTER/SIB or READ_MEM/LEAVE | optional custom UPDI test; hardware bring-up pending |
 | 7 | Optional JTAG target: classic 5 V AVR (e.g. ATmega128/16 with `JTAG_PAGE_MODE=1`, or ATmega32U4/AT90USB-class with `JTAG_PAGE_MODE=2`) or XMEGA (3.3 V), optionally in a scan chain | JTAG D4 TCK / D5 TMS / D6 TDI / D7 TDO; external target VCC; XMEGA needs a level-safe 3.3 V adapter on TCK/TMS/TDI | no stock avrdude serial-XPROG path; use a custom STK500v2/XPROG client: SETMODE mode 1, XPROG ENTER, GET_IDCODE (0x10) read-only check | verify IDCODE manufacturer `0x01F` and LSB 1; classic send `JTAG_VARIANT=1` (and matching `JTAG_PAGE_MODE`), XMEGA default variant 2; optional `JTAG_CHAIN_LEN`/`JTAG_CHAIN_POS` and `JTAG_HALF_US` | optional custom JTAG read/verify; never drive target VCC or apply 12 V to JTAG pins; hardware bring-up pending |
-| 8 | Optional classic AVR with DWEN fuse programmed + lock bits clear (e.g. spare ATmega328P on adapter) | debugWIRE D2/PE4 (bare) or IDC06 RESET logical 41 (shield) + external 10–20 kΩ pull-up to target VDD + external target VCC; no RESET cap/external reset | no stock avrdude serial STK500v2 debugWIRE programmer type; use a custom/generic STK500v2/XPROG client (`SETMODE 4`, `SET_PARAM` page/register values, `ENTER`, `READ_MEM` ID etc.) | read-only debugWIRE ENTER + signature/ID READ_MEM + LEAVE (0x06 restores RESET/ISP) | optional custom flash-page/EEPROM test; leave with 0x06 then clear DWEN via ISP and power-cycle; hardware bring-up pending |
+| 8 | Optional classic AVR with DWEN fuse programmed + lock bits clear (e.g. spare ATmega328P on adapter) | debugWIRE D2/PE4 (bare) or IDC06 RESET J9 pin 5 = logical 44/PB4/D10 via 4053 (shield) + external 10–20 kΩ pull-up to target VDD + external target VCC; no RESET cap/external reset | no stock avrdude serial STK500v2 debugWIRE programmer type; use a custom/generic STK500v2/XPROG client (`SETMODE 4`, `SET_PARAM` page/register values, `ENTER`, `READ_MEM` ID etc.) | read-only debugWIRE ENTER + signature/ID READ_MEM + LEAVE (0x06 restores RESET/ISP) | optional custom flash-page/EEPROM test; leave with 0x06 then clear DWEN via ISP and power-cycle; hardware bring-up pending |
 
 ### 3.1 HVPP fixed-signal fixture (D22-D40 + reset driver; ATmega64A example)
 
