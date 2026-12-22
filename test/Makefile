@@ -169,11 +169,11 @@ $(BUILD)/sim_main_shield$(EXE): $(CORE_SRCS) $(CORE_HDRS) $(HOST_LIB_SRCS) $(HOS
 
 # ---- Run C++ tests ----------------------------------------------------------
 check: $(TEST_BINS) $(BARE_VCC_BIN)
-	@echo "== host_tests [bare_atmega64a] =="
+	@echo "== host_tests [bare_mega2560] =="
 	@"$(BUILD)/host_tests_bare$(EXE)"
 	@echo "== host_tests [shield] =="
 	@"$(BUILD)/host_tests_shield$(EXE)"
-	@echo "== host_tests [bare_atmega64a + ATMEGAPROG_BARE_VCC_SWITCH=1] =="
+	@echo "== host_tests [bare_mega2560 + ATMEGAPROG_BARE_VCC_SWITCH=1] =="
 	@"$(BARE_VCC_BIN)"
 
 clean:

@@ -931,7 +931,7 @@ def draw_bare_vcc_switch():
            "Switched to VCC_TGT_SW by Q4 (drain); use level-safe parts for 3.3 V targets.")
     finish("bare_vcc_switch", svg, "VCC switch (optional)", [
         "This circuit is optional: it gives the bare Mega 2560 an external target-VCC load switch on free pin D3/PE5 so HVPP/HVSP ENTER can honor AVR068 toggleVtg and powerOffDelay.",
-        "Build flag: add -DATMEGAPROG_BARE_VCC_SWITCH=1 to the bare_atmega64a build_flags (default 0 leaves D3 untouched and keeps external target VDD permanently on).",
+        "Build flag: add -DATMEGAPROG_BARE_VCC_SWITCH=1 to the bare_mega2560 build_flags (default 0 leaves D3 untouched and keeps external target VDD permanently on).",
         "Behavior: frontendInit() drives D3 HIGH (switch on). HVPP/HVSP ENTER with toggleVtg != 0 drives D3 LOW, waits powerOffDelay ms, then drives D3 HIGH again; toggleVtg == 0 leaves target VCC on.",
         "The logical VCC placeholder 19 remains a no-op for TPI/PDI/UPDI/JTAG safety; the switch only gates the external target-VDD supply and never connects a Mega pin directly to target VCC.",
         "Shield frontend: uses ZIF VCC1/VCC2 pins (drivesVcc=true); no D3 switch is used. Full pin maps/circuit notes: docs/hardware/bare_all_protocols_wiring.md \u00a71.2; host-tested with test_frontend_bare_vcc.cpp, hardware bring-up pending.",

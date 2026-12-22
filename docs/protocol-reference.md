@@ -2,7 +2,7 @@
 
 This document is the developer and advanced-user reference for the firmware's STK500v2 / STK600 XPROG implementation. It covers wire framing, parser behavior, every implemented command and subcommand, parameter semantics, timing/polling rules and firmware-side limits. For a user overview start with the [README](../README.md); per-device signatures, package profiles and exclusions are in [supported-ics.md](supported-ics.md); test coverage is in [test-plan.md](test-plan.md) and [test/README.md](../test/README.md); hardware wiring and safety are in [hardware/](hardware/).
 
-Both compile-time frontends (`shield` and `bare_atmega64a`) compile and enable all protocol engines described here; the frontend only changes the pin mapping, reset/HV/VCC hooks and UI. Capability flags remain in the dispatcher so a configuration that disables a protocol family rejects it cleanly with `STATUS_CMD_FAILED` and no pin activity.
+Both compile-time frontends (`shield` and `bare_mega2560`) compile and enable all protocol engines described here; the frontend only changes the pin mapping, reset/HV/VCC hooks and UI. Capability flags remain in the dispatcher so a configuration that disables a protocol family rejects it cleanly with `STATUS_CMD_FAILED` and no pin activity.
 
 ## Supported protocols, commands and methods
 

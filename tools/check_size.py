@@ -2,13 +2,13 @@
 """Firmware size + symbol regression gate for the two PlatformIO environments.
 
 Checks the existing build artifacts (.pio/build/<env>/firmware.elf) unless
---build is given, in which case `pio run -e shield -e bare_atmega64a` is
+--build is given, in which case `pio run -e shield -e bare_mega2560` is
 executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
     shield         109,264 B flash / 2,445 B RAM (see BASELINE_HISTORY)
-    bare_atmega64a 89,624 B flash / 1,180 B RAM (see BASELINE_HISTORY)
+    bare_mega2560  89,624 B flash / 1,180 B RAM (see BASELINE_HISTORY)
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -387,7 +387,7 @@ ENVS = {
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
-    "bare_atmega64a": {
+    "bare_mega2560": {
         "baseline_flash": 89624,  # fix/firmware-audit-findings merged integration/complete (see BASELINE_HISTORY)
         "baseline_ram": 1180,  # fix/firmware-audit-findings merged integration/complete (see BASELINE_HISTORY)
         "max_flash": 253952,
@@ -438,7 +438,7 @@ def run_pio_build() -> bool:
     if not pio:
         print("ERROR: PlatformIO CLI not found in PATH (set PIO or run without --build)", file=sys.stderr)
         return False
-    cmd = [pio, "run", "-e", "shield", "-e", "bare_atmega64a"]
+    cmd = [pio, "run", "-e", "shield", "-e", "bare_mega2560"]
     print("Building firmware: " + " ".join(cmd))
     proc = run(cmd, cwd=ROOT, capture=True)
     if proc.returncode != 0:
@@ -495,7 +495,7 @@ def check_symbols(names: list[str], forbidden: list[str], required: list[str]) -
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--build", action="store_true",
-                    help="run `pio run -e shield -e bare_atmega64a` before checking")
+                    help="run `pio run -e shield -e bare_mega2560` before checking")
     ap.add_argument("--tolerance", type=float, default=TOLERANCE_DEFAULT,
                     help=f"allowed growth over baseline (default {TOLERANCE_DEFAULT:.0%})")
     args = ap.parse_args()

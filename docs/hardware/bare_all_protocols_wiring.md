@@ -2,7 +2,7 @@
 
 **Status: reference design only — no hardware bring-up has been performed
 yet.** This document defines and logs the circuits for using the **bare Mega
-2560** (`bare_atmega64a` frontend) without the stock ZIF/4053 shield to
+2560** (`bare_mega2560` frontend) without the stock ZIF/4053 shield to
 validate **every protocol engine on real chips**:
 
 - Any HVPP-capable spare target (e.g. ATmega64A, ATmega328P, ATtiny2313): HVPP via the fixed-signal D22-D40 fixture + reset driver (passive adapter tables in section 1.1)
@@ -287,7 +287,7 @@ conflicting with any protocol pin by fitting an optional external high-side
 load switch controlled by **D3 (PE5)**, a free Mega pin not used by HVPP, ISP,
 XPROG, HVSP, JTAG or debugWIRE. Compile the bare firmware with
 `-DATMEGAPROG_BARE_VCC_SWITCH=1` (PlatformIO `build_flags`: add
-`-DATMEGAPROG_BARE_VCC_SWITCH=1` to `bare_atmega64a`); the default build keeps
+`-DATMEGAPROG_BARE_VCC_SWITCH=1` to `bare_mega2560`); the default build keeps
 `drivesVcc=false`, `hasVccSwitch=false` and leaves D3 untouched.
 
 Reference circuit (all-MOSFET, active-high enable, external supply remains the
@@ -713,7 +713,7 @@ HVSP `ENTER` automatically selects the compile-time preset:
   compatible 8-pin HVSP parts).
 - **Profile 13 (`-DATMEGAPROG_BARE_HVSP_PACKAGE=13` build flag)**: 14-pin
   DIP pin positions (ATtiny24/44/84 and compatible 14-pin HVSP parts). Add
-  the flag to the PlatformIO `bare_atmega64a` `build_flags` (or Arduino
+  the flag to the PlatformIO `bare_mega2560` `build_flags` (or Arduino
   compiler flags), rebuild and flash firmware. No runtime package command is
   needed.
 

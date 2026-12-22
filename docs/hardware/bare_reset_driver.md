@@ -1,4 +1,4 @@
-# Bare fixture RESET driver (`bare_atmega64a` frontend)
+# Bare fixture RESET driver (`bare_mega2560` frontend)
 
 Standalone reference schematic for the generic bare fixed-signal HVPP/HVSP RESET circuit driven
 by Mega 2560 **D39** (12 V high-side enable) and **D40** (RESET-low sink enable).

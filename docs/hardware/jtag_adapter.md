@@ -80,7 +80,7 @@ connect a target while HV is applied. The JTAG engine does not call the
 4053/HV setup, sets GND low, and leaves every control pin as an input after
 `LEAVE_PROGMODE` or failed ENTER.
 
-### Bare Mega 2560 frontend (`bare_atmega64a`)
+### Bare Mega 2560 frontend (`bare_mega2560`)
 
 Direct-wire JTAG header on spare digital pins D4–D7
 (`src/frontends/frontend_bare.h`, `JTAG_PIN_*`):

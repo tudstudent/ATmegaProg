@@ -43,7 +43,7 @@ python -m unittest discover -s test/py -p "test_*.py" -v
 python -m unittest discover -s tools -p "test_*.py" -v
 python tools/gen_device_tables.py --check    # generated table up to date vs avrdude sources
 python tools/check_device_tables.py          # integrity/uniqueness/range/source-consistency gates
-python tools/check_size.py --build      # pio run -e shield -e bare_atmega64a
+python tools/check_size.py --build      # pio run -e shield -e bare_mega2560
 
 # Safe hardware smoke, in-memory self-tests, read-only preflight/PDI smoke:
 python tools/serial_smoke.py --self-test

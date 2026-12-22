@@ -3,7 +3,7 @@
 <rect x="0" y="0" width="1600" height="1240" fill="#ffffff"/>
 <rect x="14" y="14" width="1572" height="1212" rx="10" fill="none" stroke="#333" stroke-width="2"/>
 <text x="36" y="52" font-family="Arial,Helvetica,sans-serif" font-size="21" font-weight="bold" text-anchor="start" fill="#111">Bare fixed-signal HVPP/HVSP fixture — all-MOSFET RESET driver (D39/Q2 → Q1 12 V high-side + D40/Q3 low-side sink)</text>
-<text x="36" y="78" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="normal" text-anchor="start" fill="#555">ATmegaProg fork · frontend bare_atmega64a · standalone fixture schematic (part of this repository)</text>
+<text x="36" y="78" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="normal" text-anchor="start" fill="#555">ATmegaProg fork · frontend bare_mega2560 · standalone fixture schematic (part of this repository)</text>
 <text x="96" y="126" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="bold" text-anchor="start" fill="#b00">EXTERNAL +12 V RESET-DRIVER SUPPLY</text>
 <circle cx="80" cy="150" r="5.5" fill="#fff" stroke="#111" stroke-width="2.6"/>
 <path d="M 80 150 L 660 150" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>

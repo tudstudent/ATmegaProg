@@ -21,7 +21,7 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | Value | Macro | Target hardware |
 |---|---|---|
 | `1` | `ATMEGAPROG_FRONTEND_SHIELD` | Stock ATmegaProg Mega 2560 shield: ZIF40, 4053 HV switch, IDC06 ISP, OLED/keys/LEDs. Default; upstream behaviour. |
-| `2` | `ATMEGAPROG_FRONTEND_BARE_MEGA2560` | Bare Mega 2560 direct-wired all-protocol frontend: target-independent fixed-signal HVPP fixture D22-D40 + direct ISP/XPROG/HVSP headers with user-supplied passive adapters and external reset driver (no onboard ZIF/4053/OLED; the `bare_atmega64a` env name is kept for compatibility). |
+| `2` | `ATMEGAPROG_FRONTEND_BARE_MEGA2560` | Bare Mega 2560 direct-wired all-protocol frontend: target-independent fixed-signal HVPP fixture D22-D40 + direct ISP/XPROG/HVSP headers with user-supplied passive adapters and external reset driver (no onboard ZIF/4053/OLED). |
 
 | Capability | Shield | Bare direct-wire |
 |---|---|---|
@@ -170,11 +170,11 @@ setups:
 pio run -e shield
 
 # bare Mega 2560 all-protocols fixture
-pio run -e bare_atmega64a
+pio run -e bare_mega2560
 # optional 14-pin HVSP profile 13 (ATtiny24/44/84): add
-# -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to bare_atmega64a build_flags
+# -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to bare_mega2560 build_flags
 # optional D3/PE5 external target-VDD load switch (toggleVtg): add
-# -DATMEGAPROG_BARE_VCC_SWITCH=1 to bare_atmega64a build_flags
+# -DATMEGAPROG_BARE_VCC_SWITCH=1 to bare_mega2560 build_flags
 ```
 
 Outputs are in `.pio/build/<env>/firmware.hex` / `firmware.elf`.
@@ -238,7 +238,7 @@ for the host harness and test layers.
   NPN/MOSFET + 510 Ω circuit in `docs/hardware/schematics/discharge_sink.svg`;
   see `docs/hardware/bare_all_protocols_wiring.md` §1.4).
 
-## Bare direct-wire fixture (`bare_atmega64a`)
+## Bare direct-wire fixture (`bare_mega2560`)
 
 ### HVPP fixed-signal pin map (target-independent)
 
@@ -369,7 +369,7 @@ those header pins with a passive adapter:
 Compile-time macro in `src/config.h`:
 `#ifndef ATMEGAPROG_BARE_HVSP_PACKAGE` / `#define ATMEGAPROG_BARE_HVSP_PACKAGE 12`.
 Override with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` (add to PlatformIO
-`bare_atmega64a` `build_flags` or Arduino compiler flags) and rebuild.
+`bare_mega2560` `build_flags` or Arduino compiler flags) and rebuild.
 `handleEnterProgmodeHvsp` sets `currentMCUpackage = ATMEGAPROG_BARE_HVSP_PACKAGE`
 on bare before setup and programs `latchCycles` from the ENTER body; a value
 `>= 16` selects the ATtiny15L 16-pulse SCI clock mode (SCI is PB3 = physical

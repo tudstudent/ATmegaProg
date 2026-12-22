@@ -9,7 +9,7 @@ implemented and compiled for shield and bare.
 - **Shield** (`shield` env, this document): XPROG adapter wired to fixed
   logical ZIF40 positions (`src/frontends/frontend_shield.h` `XPROG_PIN_*`:
   VCC=1, CLK=2, DATA=3, RESET=4, GND=40).
-- **Bare Mega 2560** (`bare_atmega64a` env): direct D41/D42/D43 header
+- **Bare Mega 2560** (`bare_mega2560` env): direct D41/D42/D43 header
   (`src/frontends/frontend_bare.h` `XPROG_PIN_CLK=21`, `XPROG_PIN_DATA=22`,
   `XPROG_PIN_RESET=23`); `XPROG_PIN_VCC=19` / `XPROG_PIN_GND=20` are no-op
   placeholders (external target supply/common GND). **XMEGA PDI on bare
@@ -479,7 +479,7 @@ DebugWIRE host protocol (XPROG mode 4, vendor `SET_PARAM` IDs, memory types and 
   external VCC, never drives pin 1); debugWIRE uses the IDC06 RESET J9 pin 5
   (logical 44/PB4/D10 via 4053) with external pull-up/target VCC and never drives VCC or the dW pin
   high.
-* **Bare Mega 2560** (`bare_atmega64a` env): `hasTpi = true`, `hasPdi = true`,
+* **Bare Mega 2560** (`bare_mega2560` env): `hasTpi = true`, `hasPdi = true`,
   `hasUpdi = true`, `hasDebugWire = true`; XPROG/TPI, PDI/XMEGA and UPDI
   commands are handled through direct D41 (CLK/PG0), D42 (DATA/PL7), D43 (TPI
   RESET/PL6); UPDI uses D42 only, D41/D43 stay inputs; debugWIRE uses the

@@ -115,7 +115,7 @@ and [`fake-target-spec.md`](fake-target-spec.md) for the target models.
 (`-DATMEGAPROG_FRONTEND=1` shield default, `=2` bare). `g_frontendCaps`
 describes compile-time capabilities:
 
-| Capability | Shield (`shield`) | Bare (`bare_atmega64a`) |
+| Capability | Shield (`shield`) | Bare (`bare_mega2560`) |
 |---|---|---|
 | `hasIsp`, `hasHvsp`, `hasHvpp` | true, true, true | true, true, true |
 | `hasZif`, `hasIdc06` | true, true | false, true (direct D50-D53 header) |
@@ -268,7 +268,7 @@ the size/symbol baselines.
 | Env | Frontend | Purpose |
 |---|---|---|
 | `shield` | `ATMEGAPROG_FRONTEND_SHIELD` | stock Mega 2560 shield + XPROG adapter, U8g2 UI |
-| `bare_atmega64a` | `ATMEGAPROG_FRONTEND_BARE_MEGA2560` | bare Mega 2560 direct-wired all-protocol fixture, no UI; optional `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` for 14-pin HVSP |
+| `bare_mega2560` | `ATMEGAPROG_FRONTEND_BARE_MEGA2560` | bare Mega 2560 direct-wired all-protocol fixture, no UI; optional `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` for 14-pin HVSP |
 
 `tools/check_size.py` enforces a +5% tolerance over accepted per-branch
 baselines with hard Mega 2560 limits (253,952 B flash / 8,192 B RAM) and

@@ -10,6 +10,6 @@ int main(int argc, char** argv) {
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   return testRunAll(argc, argv, "host_tests [shield]");
 #else
-  return testRunAll(argc, argv, "host_tests [bare_atmega64a]");
+  return testRunAll(argc, argv, "host_tests [bare_mega2560]");
 #endif
 }

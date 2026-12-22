@@ -42,7 +42,7 @@ The wrapper builds the host binaries, runs all C++ test suites, runs the
 Python `unittest` simulator/golden-vector tests (`test/py`) and the tools
 unit tests (`tools`: serial smoke + XPROG/PDI read-only smoke + GDB stub +
 device-table checker tests), and runs `tools/check_size.py --build`
-(PlatformIO `pio run -e shield -e bare_atmega64a`, offline via cached deps).
+(PlatformIO `pio run -e shield -e bare_mega2560`, offline via cached deps).
 
 Prerequisites: MinGW `g++` (tested 16.2.0), GNU `make`, Python 3 (stdlib
 only, tested 3.13), PlatformIO CLI only for the size gate. No network is
@@ -66,7 +66,7 @@ python tools/xprog_pdi_smoke.py --self-test   # read-only PDI smoke over in-memo
 python tools/avr_dw_gdbstub.py --self-test    # debugWIRE GDB stub over fake target
 python tools/avr_jtag_gdbstub.py --self-test  # classic AVR JTAG GDB stub over fake target
 python tools/check_size.py            # check existing .pio/build/*/firmware.elf
-python tools/check_size.py --build    # run `pio run -e shield -e bare_atmega64a` first
+python tools/check_size.py --build    # run `pio run -e shield -e bare_mega2560` first
 ```
 
 Build outputs go to `test/build/` (git-ignored).
@@ -282,7 +282,7 @@ feeds them to `stk500v2Process()` and writes raw response bytes to **stdout**
 AVR app loop/UI.
 
 ```
-test/build/sim_main_bare.exe   [options]    # bare_atmega64a frontend
+test/build/sim_main_bare.exe   [options]    # bare_mega2560 frontend
 test/build/sim_main_shield.exe [options]    # shield frontend
   --package=N            initial Session.currentMCUpackage (default 10 bare / 0 shield)
   --ext=PORT:MASK:VALUE  strong external drive on input pins (repeatable), e.g. --ext=C:0x80:0x80
@@ -1204,7 +1204,7 @@ refactor baseline `b12558f` with a +5% tolerance (override with
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
 | `shield` | 109,264 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) | 2,445 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) |
-| `bare_atmega64a` | 89,624 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) | 1,180 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) |
+| `bare_mega2560` | 89,624 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) | 1,180 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) |
 
 Current sizes on `fix/firmware-audit-findings` merged with
 `integration/complete` (`b9c3606`; explicit baseline update documented in
@@ -1213,9 +1213,9 @@ Current sizes on `fix/firmware-audit-findings` merged with
 | env | flash | RAM |
 |---|---:|---:|
 | `shield` | 109,264 B (limit 114,727; baseline 109,264; 108,846 text + 418 data + 2,027 bss) | 2,445 B (limit 2,567; baseline 2,445) |
-| `bare_atmega64a` | 89,624 B (limit 94,105; baseline 89,624; 89,496 text + 128 data + 1,052 bss) | 1,180 B (limit 1,239; baseline 1,180) |
+| `bare_mega2560` | 89,624 B (limit 94,105; baseline 89,624; 89,496 text + 128 data + 1,052 bss) | 1,180 B (limit 1,239; baseline 1,180) |
 
-Symbol assertions: `bare_atmega64a` must contain none of the truly absent
+Symbol assertions: `bare_mega2560` must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
 symbols and must keep `packageTable`/`HVxPpinsTable`; all protocol engines
 are now expected on bare (they are no longer forbidden), and bare clock-out

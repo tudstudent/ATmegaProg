@@ -3,7 +3,7 @@
   "version": 1,
   "description": "Golden STK500v2 frame vectors for ATmegaProg fork baseline (fbabdbb) and proposed hardened behaviors (analysis/01, analysis/02).",
   "target_defaults": {
-    "frontend": "bare_atmega64a (package profile 10) unless target_frontend elsewhere",
+    "frontend": "bare_mega2560 (package profile 10) unless target_frontend elsewhere",
     "fake_target_memory": {
       "signature": "1e9602",
       "lfuse": "0x62",

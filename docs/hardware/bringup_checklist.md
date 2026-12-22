@@ -3,7 +3,7 @@
 **Status: NO hardware has been tested yet in this fork.** All automated tests
 are host-side (fake HAL/targets/simulator). This checklist is the manual
 hardware validation plan for the **bare Mega 2560 direct-wired setup**
-(`bare_atmega64a` frontend, no ZIF shield) covering every protocol engine on
+(`bare_mega2560` frontend, no ZIF shield) covering every protocol engine on
 real spare chips. Run it first on **spare sacrifice targets only**; never on
 an original/production chip. Stop at the first unexpected value or physical
 symptom.
@@ -91,17 +91,17 @@ Related hardware docs:
 
 ```powershell
 # Build both firmware environments (no hardware interaction):
-pio run -e shield -e bare_atmega64a
+pio run -e shield -e bare_mega2560
 
 # Flash the bare all-protocols image to the Mega 2560 (adjust COM port):
-pio run -e bare_atmega64a -t upload --upload-port COMx
+pio run -e bare_mega2560 -t upload --upload-port COMx
 
 # Optional 14-pin HVSP wiring preset 13 (ATtiny24/44/84): add
-# -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to the bare_atmega64a build_flags, rebuild,
+# -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to the bare_mega2560 build_flags, rebuild,
 # and reflash. Default 12 = 8-pin direct-header wiring preset.
 #
 # Optional D3/PE5 external target-VDD load switch (enables toggleVtg power
-# cycling): add -DATMEGAPROG_BARE_VCC_SWITCH=1 to bare_atmega64a build_flags
+# cycling): add -DATMEGAPROG_BARE_VCC_SWITCH=1 to bare_mega2560 build_flags
 # and fit the Q4/Q5 circuit in docs/hardware/bare_all_protocols_wiring.md §1.2.
 # Default build leaves D3 untouched and VCC permanently external.
 ```
@@ -109,7 +109,7 @@ pio run -e bare_atmega64a -t upload --upload-port COMx
 - [ ] Confirm the Mega runs the intended image:
       `python tools\serial_smoke.py --port COMx --baud 115200` (SIGN_ON returns
       `"STK500_2"`, safe read-only checks pass; no programming commands sent).
-- [ ] Confirm `bare_atmega64a` boot safe state: 12 V OFF, RESET-low sink ON
+- [ ] Confirm `bare_mega2560` boot safe state: 12 V OFF, RESET-low sink ON
       (D39=0, D40=1), D4-D7 (JTAG) and D41-D53/A8/A9 all inputs low, no
       heat/odour. Default build: D3/PE5 remains input/low. If built with the
       optional VCC switch (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), D3/PE5 goes
@@ -467,7 +467,7 @@ JTAG pins and never drive target VCC from the Mega.
 ## 5. Sign-off record
 
 Record for each hardware session / matrix row: firmware git commit, env
-(`bare_atmega64a`, plus `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` if profile 13),
+(`bare_mega2560`, plus `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` if profile 13),
 target part/package/signature, rail voltages/current limits, scope captures
 (reset dead time, RDY/WR, ISP edges, PDI/TPI levels, HVSP timing),
 `serial_smoke.py` result, `xprog_pdi_smoke.py` result/data if PDI, avrdude

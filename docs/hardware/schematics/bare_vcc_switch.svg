@@ -108,7 +108,7 @@
 <text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">This circuit is optional: it gives the bare Mega 2560 an external target-VCC load switch on free pin D3/PE5 so HVPP/HVSP ENTER can honor AVR068</text>
 <text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">toggleVtg and powerOffDelay.</text>
 <text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Build flag: add -DATMEGAPROG_BARE_VCC_SWITCH=1 to the bare_atmega64a build_flags (default 0 leaves D3 untouched and keeps external target VDD</text>
+<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Build flag: add -DATMEGAPROG_BARE_VCC_SWITCH=1 to the bare_mega2560 build_flags (default 0 leaves D3 untouched and keeps external target VDD</text>
 <text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">permanently on).</text>
 <text x="58" y="943" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Behavior: frontendInit() drives D3 HIGH (switch on). HVPP/HVSP ENTER with toggleVtg != 0 drives D3 LOW, waits powerOffDelay ms, then drives D3 HIGH</text>
