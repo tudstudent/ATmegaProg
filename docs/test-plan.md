@@ -125,6 +125,8 @@ erase/write/program commands exist in the tool).
   the tools tests); the hardware audit adds 2 shield-only tests (Rev2
   IDC06/KEY_OK/debugWIRE pin map and VTG/PF0 during/after shield IDC06 ISP)
   = 357 bare / 353 shield.
+- **Python simulator/golden-vector tests:** **31 tests, 0 failed** (26 in
+  `test/py/test_sim_integration.py` + 5 in `test/py/test_golden_vectors.py`).
 - **Tools unit tests:** **51 tests, 0 failed** (8 `test_serial_smoke.py` +
   9 `test_xprog_pdi_smoke.py` + 14 `test_avr_dw_gdbstub.py` + 14
   `test_avr_jtag_gdbstub.py` for the debugWIRE and classic AVR JTAG GDB RSP

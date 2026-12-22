@@ -29,18 +29,19 @@
       comparator (ATmega128 datasheet pages 249-250, AVR060 pages 14-15).
     * OCDEN fuse must be programmed and lock bits clear for OCD to operate
       (ATmega128 datasheet page 250); otherwise Force Break/OCD are disabled.
-    * 16-bit word PC proof: AVR060 "JTAG ICE Communication Protocol"
-      pp. 4-5 documents the JTAG ICE PC as 16 bits (high byte ignored on
-      write, read as zero); FreeICE measured raw OCD IR 0x0A reads PC as
-      0xFFFF0000 SDR and documents BCR bit14 as the +4/+2 break PC-read
-      offset selector, NOT a 24-bit PC select; ATmega2560 datasheet §27.6
-      documents PRIVATE0..3 only as private instructions with no OCD
-      register/PC map or EIND extension (EIND applies only to EIJMP/EICALL),
-      and PyAvrOCD's MKI_PARTS excludes ATmega2560. No primary source
-      documents a raw 24-bit PC/EIND OCD mechanism, so the firmware keeps
-      the 16-bit word PC model; 2-word JMP writes reach the full
-      0x0000..0xFFFF word address range, and >128 KiB parts carry
-      SPM_PC=0 so top-page OCD flash writes fail cleanly.
+    * 16-bit word PC model: repo-cited AVR060 "JTAG ICE Communication
+      Protocol" pp. 4-5 documents the JTAG ICE PC as 16 bits (high byte
+      ignored on write, read as zero); repo-cited FreeICE notes record raw
+      OCD IR 0x0A reading PC as 0xFFFF0000 SDR and BCR bit14 as the +4/+2
+      break PC-read offset selector (not a 24-bit PC select; repo-cited
+      measurement, not independently re-verified); repo-cited ATmega2560
+      datasheet §27.6 documents PRIVATE0..3 only as private instructions
+      with no OCD register/PC map or EIND extension (EIND applies only to
+      EIJMP/EICALL), and PyAvrOCD's MKI_PARTS excludes ATmega2560. The
+      firmware keeps the 16-bit word PC model and implements no 24-bit
+      PC/EIND extension; 2-word JMP writes reach the full 0x0000..0xFFFF
+      word address range, and >128 KiB parts carry SPM_PC=0 so top-page OCD
+      flash writes fail cleanly.
 */
 
 #include "../config.h"
@@ -74,9 +75,10 @@ const uint8_t kOcdRegCtrl = 0xD;
 
 // Break Control Register bits (ATmega16 AVR Studio traces + Cornell/AVR060).
 const uint16_t kBcrRuntimer = 0x8000;  // timers run while stopped
-// BCR bit14: FreeICE-measured break PC-read offset selector (+4 vs +2 for
-// two-word instructions), NOT a 24-bit PC select; no primary source
-// documents a 24-bit raw OCD PC/EIND mechanism (see top comment).
+// BCR bit14: FreeICE-recorded break PC-read offset selector (+4 vs +2 for
+// two-word instructions; repo-cited, not independently re-verified), NOT a
+// 24-bit PC select; no 24-bit PC/EIND extension is implemented (see top
+// comment).
 const uint16_t kBcrBreakPcOffset = 0x4000;
 const uint16_t kBcrEnStep = 0x2000;    // single step
 const uint16_t kBcrEnFlow = 0x1000;    // break on change of program flow
