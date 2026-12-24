@@ -8,6 +8,18 @@ real spare chips. Run it first on **spare sacrifice targets only**; never on
 an original/production chip. Stop at the first unexpected value or physical
 symptom.
 
+**USB-serial (ATmega16U2) profile:** flash the bare Mega with
+`bare_mega2560_stock` for stock Arduino 16U2 firmware (115200 baud, default)
+or `bare_mega2560_custom` for the custom 1 Mbaud full-duplex 16U2 bridge
+(fixed 1,000,000 8N1, host virtual line coding ignored; 1 Mbaud is
+non-whitelisted so the bridge stays in probe mode; the external 16U2 firmware
+currently shows an MSP430Prog bridge USB identity). Bootloader uploads always
+use 115200 + DTR (`upload_speed = 115200`); normal host tools open with
+DTR/RTS deasserted and use `--baud 115200` (stock) or `--baud 1000000`
+(custom; `-Baud 1000000` for `avrdude_preflight.ps1`). 2 Mbaud is
+unsupported. Both profiles are host-tested only; 1 Mbaud bench validation is
+still pending.
+
 Related hardware docs:
 
 - bare all-protocol pin map, ISP/XPROG/HVSP circuits and level-shifting:
@@ -95,25 +107,34 @@ Related hardware docs:
 ## 1. Build and flash the bare Mega image
 
 ```powershell
-# Build both firmware environments (no hardware interaction):
-pio run -e shield -e bare_mega2560
+# Build all four firmware environments (no hardware interaction):
+pio run -e shield_stock -e shield_custom -e bare_mega2560_stock -e bare_mega2560_custom
 
-# Flash the bare all-protocols image to the Mega 2560 (adjust COM port):
-pio run -e bare_mega2560 -t upload --upload-port COMx
+# Flash the bare all-protocols image matching the 16U2 firmware (adjust COM port):
+pio run -e bare_mega2560_stock -t upload --upload-port COMx   # stock 16U2, 115200
+pio run -e bare_mega2560_custom -t upload --upload-port COMx  # custom 1 Mbaud 16U2 bridge
+# Bootloader uploads always stay at 115200 + DTR through the 16U2 pass-through.
 
 # Optional 14-pin HVSP wiring preset 13 (ATtiny24/44/84): add
-# -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to the bare_mega2560 build_flags, rebuild,
-# and reflash. Default 12 = 8-pin direct-header wiring preset.
+# -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to the bare_mega2560_stock /
+# bare_mega2560_custom build_flags, rebuild, and reflash. Default 12 = 8-pin
+# direct-header wiring preset.
 #
 # Optional D3/PE5 external target-VDD load switch (enables toggleVtg power
-# cycling): add -DATMEGAPROG_BARE_VCC_SWITCH=1 to bare_mega2560 build_flags
-# and fit the Q4/Q5 circuit in docs/hardware/bare_all_protocols_wiring.md §1.2.
-# Default build leaves D3 untouched and VCC permanently external.
+# cycling): add -DATMEGAPROG_BARE_VCC_SWITCH=1 to the bare_mega2560_stock /
+# bare_mega2560_custom build_flags and fit the Q4/Q5 circuit in
+# docs/hardware/bare_all_protocols_wiring.md §1.2. Default build leaves D3
+# untouched and VCC permanently external.
 ```
 
-- [ ] Confirm the Mega runs the intended image:
-      `python tools\serial_smoke.py --port COMx --baud 115200` (SIGN_ON returns
-      `"STK500_2"`, safe read-only checks pass; no programming commands sent).
+- [ ] Confirm the Mega runs the intended image with the matching 16U2 profile:
+      stock 16U2 `python tools\serial_smoke.py --port COMx --baud 115200` or
+      custom bridge `python tools\serial_smoke.py --port COMx --baud 1000000`
+      (SIGN_ON returns `"STK500_2"`, safe read-only checks pass; no programming
+      commands sent). The Python tool deasserts DTR/RTS before open, so a
+      normal session does not reset the Mega into the bootloader.
+- [ ] On the custom 1 Mbaud bridge, confirm the enumerated USB identity
+      currently shows the MSP430Prog bridge string and select that port.
 - [ ] Confirm `bare_mega2560` boot safe state: 12 V OFF, RESET-low sink ON
       (D39=0, D40=1), D4-D7 (JTAG) and D41-D53/A8/A9 all inputs low, no
       heat/odour. Default build: D3/PE5 remains input/low. If built with the
@@ -186,7 +207,10 @@ Reference: [`bare_reset_driver.md`](bare_reset_driver.md).
 Run in the order below; stop on any anomaly. Each row is optional if the
 corresponding spare chip/header is not available, but at minimum validate one
 HVPP target (for example a spare ATmega64A or ATmega328P wired per section 1.1),
-one ISP target (ATmega644) and one XMEGA PDI target.
+one ISP target (ATmega644) and one XMEGA PDI target. The avrdude and preflight
+examples below use `-b 115200` (stock 16U2 / `bare_mega2560_stock`); for the
+custom 1 Mbaud bridge (`bare_mega2560_custom`) substitute `-b 1000000` and
+`-Baud 1000000`, and add `--baud 1000000` to the Python smoke tools.
 
 | # | Target (spare) | Interface / bare pins | Read-only check first | Expected identity / read | Then safe write test |
 |---:|---|---|---|---|---|
@@ -213,6 +237,8 @@ it is dry-run by default and is not part of the automated host test suite):
 ```powershell
 # Safe default: prints the exact command/warnings without running avrdude.
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx
+# Custom 1 Mbaud 16U2 bridge: add -Baud 1000000.
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Baud 1000000
 # Actually run the read-only preflight on the spare (-Execute):
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Execute
 ```
@@ -474,7 +500,9 @@ JTAG pins and never drive target VCC from the Mega.
 ## 5. Sign-off record
 
 Record for each hardware session / matrix row: firmware git commit, env
-(`bare_mega2560`, plus `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` if profile 13),
+(`bare_mega2560_stock` or `bare_mega2560_custom`, plus
+`-DATMEGAPROG_BARE_HVSP_PACKAGE=13` if profile 13; record which 16U2 firmware
+and baud were used),
 target part/package/signature, rail voltages/current limits, scope captures
 (reset dead time, RDY/WR, ISP edges, PDI/TPI levels, HVSP timing),
 `serial_smoke.py` result, `xprog_pdi_smoke.py` result/data if PDI, avrdude

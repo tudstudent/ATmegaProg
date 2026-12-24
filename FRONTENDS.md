@@ -169,19 +169,48 @@ setups:
 
 ### Build and test
 
-```sh
-# stock shield variant
-pio run -e shield
+Four PlatformIO envs pair each frontend with a 16U2 USB-serial profile:
 
-# bare Mega 2560 all-protocols fixture
-pio run -e bare_mega2560
+```sh
+# shield frontend (ZIF40/4053/OLED): stock 16U2 (115200, default) or custom 1 Mbaud
+pio run -e shield_stock
+pio run -e shield_custom
+
+# bare_mega2560 frontend (no-socket all-protocols fixture): stock 16U2 or custom 1 Mbaud
+pio run -e bare_mega2560_stock
+pio run -e bare_mega2560_custom
 # optional 14-pin HVSP profile 13 (ATtiny24/44/84): add
-# -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to bare_mega2560 build_flags
+# -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to the bare_mega2560_* build_flags
 # optional D3/PE5 external target-VDD load switch (toggleVtg): add
-# -DATMEGAPROG_BARE_VCC_SWITCH=1 to bare_mega2560 build_flags
+# -DATMEGAPROG_BARE_VCC_SWITCH=1 to the bare_mega2560_* build_flags
+
+# uploads always use the 115200 Mega bootloader through 16U2 DTR pass-through:
+pio run -e shield_stock -t upload --upload-port COMx
+pio run -e bare_mega2560_stock -t upload --upload-port COMx
+# serial monitor: stock env uses 115200; custom env uses 1,000,000 with DTR/RTS off
+pio device monitor -e shield_stock
+pio device monitor -e shield_custom
 ```
 
 Outputs are in `.pio/build/<env>/firmware.hex` / `firmware.elf`.
+
+**16U2 baud profiles (stock vs custom):**
+
+| 16U2 firmware | Envs | Normal host baud | Notes |
+|---|---|---|---|
+| Stock Mega 2560 16U2 | `shield_stock`, `bare_mega2560_stock` | 115200 | Default; `upload_speed = 115200`, monitor 115200. |
+| Custom 1 Mbaud full-duplex 16U2 bridge | `shield_custom`, `bare_mega2560_custom` | 1,000,000 | Fixed 1,000,000 8N1 full duplex; ignores host virtual line coding; 1 Mbaud is non-whitelisted so the bridge stays in probe mode. Monitor 1,000,000 with `monitor_dtr = 0`/`monitor_rts = 0`. Custom 16U2 firmware is maintained outside this repository and currently shows an MSP430Prog bridge USB identity. |
+
+`ATMEGAPROG_BAUDRATE` in `src/config.h` defaults to 115200; custom envs pass
+`-DATMEGAPROG_BAUDRATE=1000000UL`. Only 115200 and 1000000 are accepted;
+2 Mbaud and other values fail compilation with `#error`. The serial profile
+changes only the host link rate (protocol behavior is unchanged).
+`upload_speed` stays 115200 in every env because bootloader uploads use
+PlatformIO/`avrdude -c wiring -b 115200` through the 16U2 DTR pass-through.
+Normal Python host tools open with DTR/RTS deasserted before open and default
+to 115200; pass `--baud 1000000` (or `-Baud 1000000` to the preflight helper)
+for `*_custom` builds. Both profiles are host-tested only; the 1 Mbaud link
+itself has no target-level hardware validation yet.
 
 ```powershell
 # full host suite: C++ + Python sim/golden + tools tests + size/symbol gate
@@ -372,8 +401,9 @@ those header pins with a passive adapter:
 
 Compile-time macro in `src/config.h`:
 `#ifndef ATMEGAPROG_BARE_HVSP_PACKAGE` / `#define ATMEGAPROG_BARE_HVSP_PACKAGE 12`.
-Override with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` (add to PlatformIO
-`bare_mega2560` `build_flags` or Arduino compiler flags) and rebuild.
+Override with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` (add to the PlatformIO
+`bare_mega2560_stock` / `bare_mega2560_custom` `build_flags` or Arduino
+compiler flags) and rebuild.
 `handleEnterProgmodeHvsp` sets `currentMCUpackage = ATMEGAPROG_BARE_HVSP_PACKAGE`
 on bare before setup and programs `latchCycles` from the ENTER body; a value
 `>= 16` selects the ATtiny15L 16-pulse SCI clock mode (SCI is PB3 = physical
@@ -422,17 +452,24 @@ programmer types sharing the framed serial protocol:
 ```powershell
 # Read-only HVPP preflight (manual-only operator helper requiring PowerShell
 # and avrdude; not part of the automated test suite; dry-run by default;
-# -Execute runs it on a spare):
+# -Execute runs it on a spare; add -Baud 1000000 for *_custom firmware):
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Execute
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Baud 1000000 -Execute
 
 # Safe read-only serial smoke (no programming/entry/erase commands):
+# stock 16U2 uses --baud 115200 (default); *_custom firmware uses --baud 1000000
 python tools\serial_smoke.py --port COMx --baud 115200
+python tools\serial_smoke.py --port COMx --baud 1000000
 python tools\serial_smoke.py --self-test
 
 # Read-only XMEGA PDI smoke (explicit opt-in; no erase/write commands):
+# add --baud 1000000 for *_custom firmware; all serial opens keep DTR/RTS off
 python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
 ```
+
+For normal avrdude sessions use `-b 115200` with `*_stock` firmware or
+`-b 1000000` with `*_custom` firmware; bootloader uploads stay
+`avrdude -c wiring -b 115200` (115200 + DTR).
 
 - Supply target VDD from the external target VDD supply (5.00 V
   classic/TPI/HVSP and many UPDI parts; **3.30 V XMEGA** and 3.3 V-class UPDI
@@ -475,9 +512,11 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   and the wiring notes in
   [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
   / [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
-- **Test counts:** 357 C++ tests bare / 353 shield / 3 bare VCC switch, 31
-  Python tests, 51 tools tests; firmware sizes shield 109,264 B flash / 2,445 B
-  RAM, bare 89,624 B flash / 1,180 B RAM.
+- **Test counts:** 358 C++ tests bare / 354 shield / 3 bare VCC switch / 1
+  focused custom-1 Mbaud baud-profile test, 31 Python tests, 56 tools tests.
+  Firmware sizes: `shield_stock` 109,264 B flash / 2,445 B RAM;
+  `shield_custom` 109,268 B / 2,445 B; `bare_mega2560_stock` 89,624 B / 1,180 B;
+  `bare_mega2560_custom` 89,628 B / 1,180 B.
 - **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/JTAG/debugWIRE over the
   serial STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to
   `PGMTYPE_STK500`; `stk500v2_use_xprog()` only enables XPROG for

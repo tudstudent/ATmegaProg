@@ -468,6 +468,8 @@ class CliTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertIn("JTAG GDB", proc.stdout)
+        self.assertIn("115200", proc.stdout)
+        self.assertIn("1000000", proc.stdout)
 
     def _run_main_with_fake_fw(self, extra_args):
         fw = _PseudoFirmware()

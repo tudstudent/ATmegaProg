@@ -888,9 +888,19 @@ class PipeTransport(Transport):
 
 
 class SerialTransport(Transport):
-    """pyserial-backed transport for real hardware (pyserial imported lazily)."""
+    """pyserial-backed transport for real hardware (pyserial imported lazily).
 
-    def __init__(self, port: str, baudrate: int = 115200, timeout_s: float = 1.0) -> None:
+    Normal ATmegaProg host sessions open the port with DTR and RTS deasserted
+    *before* the device is opened, so neither the stock 16U2 auto-reset
+    circuit nor the custom 1 Mbaud bridge resets the Mega 2560 or leaves it
+    in the bootloader. Bootloader uploads do not use this class: they stay
+    with PlatformIO / ``avrdude -c wiring -b 115200`` (115200 + DTR). The
+    default 115200 baud targets stock 16U2 firmware; pass ``baudrate=1000000``
+    for the custom 1 Mbaud full-duplex 16U2 bridge.
+    """
+
+    def __init__(self, port: str, baudrate: int = 115200, timeout_s: float = 1.0,
+                 dtr: bool = False, rts: bool = False) -> None:
         try:
             import serial  # type: ignore[import-not-found]
         except ImportError as exc:  # pragma: no cover - depends on environment
@@ -898,7 +908,22 @@ class SerialTransport(Transport):
                 "SerialTransport requires pyserial (pip install pyserial); "
                 "tests should use MemoryTransport or PipeTransport"
             ) from exc
-        self._serial = serial.Serial(port, baudrate=baudrate, timeout=timeout_s)
+        # Construct closed (port=None) so DTR/RTS state is latched before
+        # open(): pyserial applies the requested control-line state during
+        # the initial port configuration instead of asserting DTR/RTS on open.
+        ser = serial.Serial(port=None, baudrate=baudrate, timeout=timeout_s)
+        try:
+            ser.dtr = bool(dtr)
+            ser.rts = bool(rts)
+            ser.port = port
+            ser.open()
+        except Exception:
+            try:
+                ser.close()
+            except Exception:  # pragma: no cover - best-effort cleanup
+                pass
+            raise
+        self._serial = ser
 
     def send_bytes(self, data: bytes) -> None:
         self._serial.write(data)

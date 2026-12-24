@@ -2,7 +2,7 @@
 
 **Turn an Arduino Mega 2560 into a universal AVR programmer — STK500v2 / STK600 XPROG, avrdude-compatible.**
 
-ATmegaProg is a serial AVR programmer for classic AVR tiny/mega microcontrollers, reduced-core tinyAVRs, XMEGA devices and modern UPDI parts. It speaks the Atmel STK500v2 and STK600 XPROG protocols over USB serial at 115200 baud and works with either the stock ATmegaProg Mega 2560 shield or a bare no-socket Mega 2560 wired directly to the target. This repository is a maintained fork of [rocob/ATmegaProg](https://github.com/rocob/ATmegaProg) (upstream v1.1.0 / Rev2, commit `83a6e708d27e2e2fac41cca78430c7c0d22ea15e`), distributed under the same **GNU GPL v3.0** ([`LICENSE`](LICENSE), unchanged).
+ATmegaProg is a serial AVR programmer for classic AVR tiny/mega microcontrollers, reduced-core tinyAVRs, XMEGA devices and modern UPDI parts. It speaks the Atmel STK500v2 and STK600 XPROG protocols over USB serial — 115200 baud with stock Mega 2560 16U2 firmware (default), or 1,000,000 baud with the custom 1 Mbaud full-duplex 16U2 bridge — and works with either the stock ATmegaProg Mega 2560 shield or a bare no-socket Mega 2560 wired directly to the target. This repository is a maintained fork of [rocob/ATmegaProg](https://github.com/rocob/ATmegaProg) (upstream v1.1.0 / Rev2, commit `83a6e708d27e2e2fac41cca78430c7c0d22ea15e`), distributed under the same **GNU GPL v3.0** ([`LICENSE`](LICENSE), unchanged).
 
 ## Targets and interfaces
 
@@ -19,8 +19,20 @@ All protocols are available on both frontends. Per-device lists and package prof
 
 ## Hardware options
 
-- **`shield`** — stock ATmegaProg Mega 2560 add-on board: ZIF40 socket with package detection, 4053 HV routing, 12 V switch, switched target VCC, IDC06 ISP header, HV fault sense, OLED/keys/LEDs, and XPROG, JTAG and debugWIRE access through the documented adapters/headers.
-- **`bare_mega2560`** — bare no-socket Mega 2560 wired directly to the target: target-independent fixed-signal HVPP fixture (D22–D40) with the external D39/D40 reset driver, direct ISP (D50–D53), XPROG (D41–D43; UPDI uses D42), HVSP (D44–D49/A8) and JTAG (D4–D7) headers, and debugWIRE on D2/PE4. It has no ZIF/4053/OLED/UI, no switched target VCC, no VTG ADC and no HV fault sense; the user adds passive package adapters and external circuits. Build options: `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` selects the 14-pin HVSP wiring preset (default `12` is the 8-pin preset); `-DATMEGAPROG_BARE_VCC_SWITCH=1` enables the optional external high-side target-VCC load switch on D3/PE5.
+- **`shield`** frontend — stock ATmegaProg Mega 2560 add-on board: ZIF40 socket with package detection, 4053 HV routing, 12 V switch, switched target VCC, IDC06 ISP header, HV fault sense, OLED/keys/LEDs, and XPROG, JTAG and debugWIRE access through the documented adapters/headers.
+- **`bare_mega2560`** frontend — bare no-socket Mega 2560 wired directly to the target: target-independent fixed-signal HVPP fixture (D22–D40) with the external D39/D40 reset driver, direct ISP (D50–D53), XPROG (D41–D43; UPDI uses D42), HVSP (D44–D49/A8) and JTAG (D4–D7) headers, and debugWIRE on D2/PE4. It has no ZIF/4053/OLED/UI, no switched target VCC, no VTG ADC and no HV fault sense; the user adds passive package adapters and external circuits. Build options: `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` selects the 14-pin HVSP wiring preset (default `12` is the 8-pin preset); `-DATMEGAPROG_BARE_VCC_SWITCH=1` enables the optional external high-side target-VCC load switch on D3/PE5.
+
+### USB-serial (ATmega16U2) profiles: stock vs custom
+
+| 16U2 firmware | PlatformIO envs | Normal host baud | Notes |
+|---|---|---|---|
+| Stock Mega 2560 16U2 | `shield_stock` (default), `bare_mega2560_stock` | 115200 | Works out of the box; host tools default to `--baud 115200`. |
+| Custom 1 Mbaud full-duplex 16U2 bridge | `shield_custom`, `bare_mega2560_custom` | 1,000,000 | Fixed 1,000,000 8N1 full duplex; host virtual line coding is ignored and 1 Mbaud is non-whitelisted so the bridge stays in probe mode. Pass `--baud 1000000` (or `-Baud 1000000` to the preflight helper). The 16U2 firmware is maintained outside this repository and currently shows an MSP430Prog bridge USB identity. |
+
+- **Match firmware to the 16U2:** flash a `*_stock` env for stock 16U2 firmware or a `*_custom` env for the custom bridge. `ATMEGAPROG_BAUDRATE` defaults to 115200 and custom envs pass `-DATMEGAPROG_BAUDRATE=1000000UL`; 2 Mbaud and any other rate fail the build with `#error`. Only the USB-serial rate changes — protocol behavior, target timing and ISP/HVPP/HVSP behavior are unchanged.
+- **Bootloader uploads stay 115200 + DTR:** `pio run -e <env> -t upload` (all envs keep `upload_speed = 115200`) or `avrdude -c wiring -b 115200`; the Mega 2560 bootloader is flashed through the 16U2 DTR pass-through, never at the normal-session baud.
+- **Normal host sessions keep DTR/RTS deasserted:** the Python host tools open the port with DTR/RTS low before open, so the Mega is not reset into the bootloader. Monitors/config select the baud from the env (`monitor_dtr = 0`, `monitor_rts = 0`).
+- **Verification scope:** baud-profile selection, the unsupported-rate guard, DTR/RTS-before-open ordering and host-tool baud propagation are host-tested only. The 1 Mbaud 16U2 link itself still requires bench validation; there is no target-level hardware validation yet.
 
 **Wiring requirements**
 
@@ -37,14 +49,18 @@ Full pin maps, adapters and schematics: [`FRONTENDS.md`](FRONTENDS.md), [`docs/h
 
 ## Quick start
 
-1. **Build and flash** with PlatformIO (Arduino framework, Mega 2560, 115200 baud):
+1. **Build and flash** with PlatformIO (Arduino framework, Mega 2560):
 
 ```powershell
-pio run -e shield                                        # stock shield + XPROG adapter + OLED UI
-pio run -e bare_mega2560                                 # bare Mega 2560 direct-wire frontend
-pio run -e shield -t upload --upload-port COMx           # flash firmware to the Mega 2560
-pio run -e bare_mega2560 -t upload --upload-port COMx
-pio device monitor -b 115200                             # serial monitor (115200 baud; binary STK500v2 protocol)
+pio run -e shield_stock                                  # shield frontend + stock 16U2 (115200, default)
+pio run -e shield_custom                                 # shield frontend + custom 1 Mbaud 16U2 bridge
+pio run -e bare_mega2560_stock                           # bare Mega 2560 frontend + stock 16U2 (115200)
+pio run -e bare_mega2560_custom                          # bare Mega 2560 frontend + custom 1 Mbaud bridge
+pio run -e shield_stock -t upload --upload-port COMx     # bootloader upload: always 115200 + DTR
+pio run -e bare_mega2560_stock -t upload --upload-port COMx
+pio run -e shield_custom -t upload --upload-port COMx    # custom build still uploads at 115200 + DTR
+pio device monitor -e shield_stock                       # 115200 monitor (stock 16U2)
+pio device monitor -e shield_custom                      # 1,000,000 monitor, DTR/RTS off (custom 16U2)
 ```
 
 2. **Run the host test suite** (offline; requires MinGW `g++`, GNU `make`, Python 3 stdlib and PlatformIO for the size gate):
@@ -56,12 +72,13 @@ pio device monitor -b 115200                             # serial monitor (11520
 3. **Program a target with avrdude** (wired, externally powered target):
 
 ```powershell
-avrdude -c stk500v2   -p m328p -P COMx -b 115200 -U flash:w:app.hex:i   # classic AVR over ISP
-avrdude -c stk500pp   -p m328p -P COMx -b 115200 -U signature:r:-:h     # HVPP over bare fixed-signal fixture (adapter required)
-avrdude -c stk500hvsp -p t85   -P COMx -b 115200 -U flash:v:app.hex:i   # HVSP tiny (ATtiny15L: -p t15, 16-pulse SCI mode)
+avrdude -c stk500v2   -p m328p -P COMx -b 115200  -U flash:w:app.hex:i   # classic AVR over ISP (stock 16U2 / *_stock)
+avrdude -c stk500v2   -p m328p -P COMx -b 1000000 -U flash:w:app.hex:i   # custom 1 Mbaud 16U2 build (*_custom)
+avrdude -c stk500pp   -p m328p -P COMx -b 115200  -U signature:r:-:h     # HVPP over bare fixed-signal fixture (adapter required)
+avrdude -c stk500hvsp -p t85   -P COMx -b 115200  -U flash:v:app.hex:i   # HVSP tiny (ATtiny15L: -p t15, 16-pulse SCI mode)
 ```
 
-4. **XPROG modes and helpers:** TPI, PDI, UPDI, JTAG and debugWIRE are selected with `CMD_XPROG_SETMODE` (`0x51`) and driven through `CMD_XPROG` (`0x50`). Use a custom/generic STK500v2/XPROG client, the GDB RSP stub helpers `tools/avr_dw_gdbstub.py` and `tools/avr_jtag_gdbstub.py` (`--self-test` offline; `--port`/`--tcp`/`--allow-debug` for hardware), and the safe read-only helpers `tools/serial_smoke.py`, `tools/xprog_pdi_smoke.py` (automated self-tests in `tools/test_*.py`) and `tools/avrdude_preflight.ps1` (manual-only operator helper requiring PowerShell and avrdude on PATH, not part of the automated test suite; dry-run by default, `-Execute` runs the read-only ATmega64A preflight on a spare target only). Bench setup, smoke order and stop rules: [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md). Test layers and manual commands: [`test/README.md`](test/README.md), [`docs/test-plan.md`](docs/test-plan.md).
+4. **XPROG modes and helpers:** TPI, PDI, UPDI, JTAG and debugWIRE are selected with `CMD_XPROG_SETMODE` (`0x51`) and driven through `CMD_XPROG` (`0x50`). Use a custom/generic STK500v2/XPROG client, the GDB RSP stub helpers `tools/avr_dw_gdbstub.py` and `tools/avr_jtag_gdbstub.py` (`--self-test` offline; `--port`/`--tcp`/`--allow-debug` for hardware; `--baud 1000000` for `*_custom` firmware), and the safe read-only helpers `tools/serial_smoke.py`, `tools/xprog_pdi_smoke.py` (automated self-tests in `tools/test_*.py`; add `--baud 1000000` for `*_custom` firmware) and `tools/avrdude_preflight.ps1` (manual-only operator helper requiring PowerShell and avrdude on PATH, not part of the automated test suite; dry-run by default, `-Baud 1000000` for `*_custom` firmware, `-Execute` runs the read-only ATmega64A preflight on a spare target only). All Python serial tools open with DTR/RTS deasserted; the host tools default to 115200 for stock 16U2 firmware. Bench setup, smoke order and stop rules: [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md). Test layers and manual commands: [`test/README.md`](test/README.md), [`docs/test-plan.md`](docs/test-plan.md).
 
 **Host tooling note:** stock avrdude 8.3 cannot select XPROG over this firmware's serial `STK500_2` identity (its XPROG support is tied to USB STK600/AVRISP-MKII/JTAGICE-MKII programmer types); this affects TPI, PDI, UPDI, JTAG and debugWIRE. Generic upstream STK600-over-serial support is proposed in [avrdudes/avrdude PR #2260](https://github.com/avrdudes/avrdude/pull/2260) (pending, not merged). Use the helpers above or a custom/generic STK500v2/XPROG client for those modes; ISP, HVPP and HVSP work with stock avrdude.
 
@@ -88,8 +105,8 @@ Defined by Atmel/Microchip AVR silicon and protocol specifications; implementati
 
 ### Verification status and safety
 
-- **Host-side verification only — no real-chip hardware validation yet.** Current results from the verified build: C++ host tests **357** bare / **353** shield / **3** bare VCC-switch variant; **31** Python simulator/golden-vector tests; **51** tools tests; all passing. Firmware size/symbol gate: `shield` **109,264 B flash / 2,445 B RAM** (limits 114,727 / 2,567); `bare_mega2560` **89,624 B flash / 1,180 B RAM** (limits 94,105 / 1,239). Test layers: [`docs/test-plan.md`](docs/test-plan.md) and [`test/README.md`](test/README.md).
-- Electrical timing, level shifters, pull-ups, 12 V HV-UPDI pulse shape, USART3 timing, clock-output waveforms/duty and HV sequencing still require bench/scope validation. Use spare/sacrificial targets only, never original or production chips, and stop immediately on an unexpected signature, overcurrent, heating, smoke or repeated timeout. Follow [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
+- **Host-side verification only — no real-chip hardware validation yet.** Current results from the verified build: C++ host tests **358** bare / **354** shield / **3** bare VCC-switch variant / **1** focused custom-1 Mbaud baud-profile test; **31** Python simulator/golden-vector tests; **56** tools tests; all passing. Firmware size/symbol gate: `shield_stock` **109,264 B flash / 2,445 B RAM** (limits 114,727 / 2,567); `shield_custom` **109,268 B / 2,445 B** (114,731 / 2,567); `bare_mega2560_stock` **89,624 B / 1,180 B** (94,105 / 1,239); `bare_mega2560_custom` **89,628 B / 1,180 B** (94,109 / 1,239). Test layers: [`docs/test-plan.md`](docs/test-plan.md) and [`test/README.md`](test/README.md).
+- The 1 Mbaud 16U2 serial link, electrical timing, level shifters, pull-ups, 12 V HV-UPDI pulse shape, USART3 timing, clock-output waveforms/duty and HV sequencing still require bench/scope validation. Use spare/sacrificial targets only, never original or production chips, and stop immediately on an unexpected signature, overcurrent, heating, smoke or repeated timeout. Follow [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
 
 ## Documentation
 

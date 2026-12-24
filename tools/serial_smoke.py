@@ -8,9 +8,17 @@ SIGN_ON, GET_PARAMETER, SET_PARAMETER (writes back the current harmless
 SCK_DURATION value), and LOAD_ADDRESS (0). Malformed-frame checks exercise
 bad checksum, zero-length body, bad header timeout and an unknown command.
 
+The serial port is opened with DTR and RTS deasserted before open, so a
+normal host session does not reset the Mega 2560 or enter the bootloader.
+Stock 16U2 firmware uses 115200 (default); the custom 1 Mbaud full-duplex
+16U2 bridge build uses --baud 1000000 (the bridge ignores host line coding
+and runs fixed 1,000,000 8N1). Bootloader uploads are separate: PlatformIO
+or `avrdude -c wiring -b 115200` (115200 + DTR). 2 Mbaud is not supported.
+
 Examples:
   python tools/serial_smoke.py --list
   python tools/serial_smoke.py --port COM5 --baud 115200
+  python tools/serial_smoke.py --port COM5 --baud 1000000
   python tools/serial_smoke.py --self-test
 """
 
@@ -334,7 +342,9 @@ def main(argv: list[str] | None = None) -> int:
                     "(no programming/entry/erase commands are ever sent).")
     parser.add_argument("--port", help="serial port, e.g. COM5 or /dev/ttyACM0")
     parser.add_argument("--baud", type=int, default=115200,
-                        help="serial baud rate (default 115200)")
+                        help="serial baud rate: 115200 stock 16U2 (default) "
+                             "or 1000000 custom 1 Mbaud 16U2 bridge; "
+                             "DTR/RTS are deasserted before open")
     parser.add_argument("--timeout", type=float, default=1.5,
                         help="response timeout in seconds (default 1.5)")
     parser.add_argument("--list", action="store_true",

@@ -70,7 +70,26 @@
 #error "ATMEGAPROG_BARE_HVSP_PACKAGE must be 12 (8-pin) or 13 (14-pin)"
 #endif
 
-#define ATMEGAPROG_BAUDRATE     115200
+/*
+  Host USB-serial (ATmega16U2) baud profile (compile-time):
+    115200  = stock Arduino Mega 2560 16U2 firmware (default, always safe)
+    1000000 = custom 1 Mbaud full-duplex 16U2 bridge (fixed 8N1, ignores
+              host line coding)
+  2 Mbaud and any other rate are not supported. Override with
+  -DATMEGAPROG_BAUDRATE=1000000UL (PlatformIO *_custom envs); the stock
+  16U2 link stays at 115200. Only the serial link changes: protocol
+  behavior and target-side timing are unaffected.
+*/
+#define ATMEGAPROG_BAUDRATE_STOCK   115200UL
+#define ATMEGAPROG_BAUDRATE_CUSTOM  1000000UL
+#ifndef ATMEGAPROG_BAUDRATE
+#define ATMEGAPROG_BAUDRATE ATMEGAPROG_BAUDRATE_STOCK
+#endif
+#if (ATMEGAPROG_BAUDRATE != ATMEGAPROG_BAUDRATE_STOCK) && \
+    (ATMEGAPROG_BAUDRATE != ATMEGAPROG_BAUDRATE_CUSTOM)
+#error "ATmegaProg supports only 115200 (stock 16U2 firmware) or 1000000 (custom 1 Mbaud full-duplex 16U2 bridge); 2000000 and other baud rates are unsupported"
+#endif
+
 #define ATMEGAPROG_SPI_CLOCK    (1000000UL/6)
 
 /* Legacy aliases (previously defined in frontend.h) */

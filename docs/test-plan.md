@@ -20,8 +20,8 @@ host harness documentation in [`../test/README.md`](../test/README.md).
 | **PY** | STK500v2 codec/client, golden vector schema/re-encode and hardened replay against the bare simulator, shared protocol helpers | `test/py/` |
 | **UNIT** | Portable firmware core compiled with host `g++ -std=c++11` against a fake HAL and fake UI; virtual time and pin/port event traces; both frontends (all protocol suites run on shield and bare) | `test/host/` |
 | **SIM** | `sim_main_{bare,shield}` driven over stdin/stdout pipes by `stk500v2.py` | `test/py/test_sim_integration.py` |
-| **TOOLS** | Safe serial smoke, read-only XPROG/PDI smoke against in-memory pseudo firmware (no hardware), debugWIRE and classic AVR JTAG GDB helpers, and per-device table checker/generator consistency (offline vendored avrdude snapshot) | `tools/test_serial_smoke.py`, `tools/test_xprog_pdi_smoke.py`, `tools/test_avr_dw_gdbstub.py`, `tools/test_avr_jtag_gdbstub.py`, `tools/test_device_tables.py`, `tools/check_device_tables.py` |
-| **SIZE** | PlatformIO AVR builds, `avr-size` budgets and `avr-nm` symbol isolation | `tools/check_size.py` |
+| **TOOLS** | Safe serial smoke, serial-transport DTR/RTS/baud tests, read-only XPROG/PDI smoke against in-memory pseudo firmware (no hardware), debugWIRE and classic AVR JTAG GDB helpers, and per-device table checker/generator consistency (offline vendored avrdude snapshot) | `tools/test_serial_smoke.py`, `tools/test_serial_transport.py`, `tools/test_xprog_pdi_smoke.py`, `tools/test_avr_dw_gdbstub.py`, `tools/test_avr_jtag_gdbstub.py`, `tools/test_device_tables.py`, `tools/check_device_tables.py` |
+| **SIZE** | PlatformIO AVR builds for all four envs (`shield_stock`, `shield_custom`, `bare_mega2560_stock`, `bare_mega2560_custom`), `avr-size` budgets and `avr-nm` symbol isolation | `tools/check_size.py` |
 | **HW** | Scope/rig/avrdude/Python validation on spare hardware (manual; not yet run) | `docs/hardware/bringup_checklist.md`, `tools/` |
 
 Everything in PY/UNIT/SIM/TOOLS/SIZE is deterministic and offline. Unit
@@ -30,7 +30,7 @@ timing assertions use the fake HAL virtual clock, never wall clock.
 ## How to run
 
 ```powershell
-# One-command full wrapper (builds host + both firmware envs, runs C++,
+# One-command full wrapper (builds host + all four firmware envs, runs C++,
 # Python simulator/golden tests, tools tests and the size/symbol gate):
 .\test\run_host_tests.ps1
 .\test\run_host_tests.ps1 -NoBuild      # reuse .pio/build/.../firmware.elf
@@ -38,23 +38,40 @@ timing assertions use the fake HAL virtual clock, never wall clock.
 
 # Manual steps:
 make -C test all
-make -C test check                      # host_tests_{bare,shield}
+make -C test check                      # host_tests_{bare,shield,bare_vcc,baud_custom}
 python -m unittest discover -s test/py -p "test_*.py" -v
 python -m unittest discover -s tools -p "test_*.py" -v
 python tools/gen_device_tables.py --check    # generated table up to date vs avrdude sources
 python tools/check_device_tables.py          # integrity/uniqueness/range/source-consistency gates
-python tools/check_size.py --build      # pio run -e shield -e bare_mega2560
+python tools/check_size.py --build      # pio run -e shield_stock -e shield_custom -e bare_mega2560_stock -e bare_mega2560_custom
 
 # Safe hardware smoke, in-memory self-tests, read-only PDI smoke, and the
-# manual-only avrdude preflight (not part of the automated suite):
+# manual-only avrdude preflight (not part of the automated suite).
+# Stock 16U2 uses baud 115200 (default); *_custom 1 Mbaud bridge uses 1000000.
+# Python tools open serial with DTR/RTS deasserted before open.
 python tools/serial_smoke.py --self-test
 python tools/serial_smoke.py --list
 python tools/serial_smoke.py --port COM5 --baud 115200
+python tools/serial_smoke.py --port COM5 --baud 1000000
 python tools/xprog_pdi_smoke.py --self-test
 python tools/xprog_pdi_smoke.py --port COM5 --allow-pdi-read
+python tools/xprog_pdi_smoke.py --port COM5 --baud 1000000 --allow-pdi-read
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/avrdude_preflight.ps1 -Port COM5
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/avrdude_preflight.ps1 -Port COM5 -Execute
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/avrdude_preflight.ps1 -Port COM5 -Baud 1000000 -Execute
 ```
+
+**USB-serial (16U2) stock vs custom:** `*_stock` envs
+(`shield_stock` default, `bare_mega2560_stock`) target stock 16U2 firmware at
+115200; `*_custom` envs (`shield_custom`, `bare_mega2560_custom`) pass
+`-DATMEGAPROG_BAUDRATE=1000000UL` for the custom 1 Mbaud full-duplex 16U2
+bridge (fixed 1,000,000 8N1, host line coding ignored, 1 Mbaud non-whitelisted
+so it stays in probe mode; current custom USB identity shows an MSP430Prog
+bridge string). Unsupported rates including 2 Mbaud fail compile with
+`#error`. Bootloader uploads stay 115200 + DTR through PlatformIO or
+`avrdude -c wiring -b 115200` (`upload_speed = 115200` in every env); normal
+host tools keep DTR/RTS low before open and use `--baud 115200` or
+`--baud 1000000` (`-Baud 1000000` for the preflight helper). Both profiles
+are host-tested only; the 1 Mbaud link needs bench validation.
 
 `tools/serial_smoke.py` is strictly read-only protocol smoke: SIGN_ON,
 GET_PARAMETER identity/params, SET_PARAMETER (writes back the current
@@ -77,11 +94,18 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **357 tests, 0 failed**; shield **353 tests, 0
+- **C++ host tests:** bare **358 tests, 0 failed**; shield **354 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`); plus **3 tests, 0 failed**
   in the focused `host_tests_bare_vcc` binary compiled with
   `-DATMEGAPROG_BARE_VCC_SWITCH=1` (optional D3/PE5 VCC load switch and
-  HVPP/HVSP `toggleVtg`). Bare/shield run all ISP, TPI, PDI, UPDI, JTAG,
+  HVPP/HVSP `toggleVtg`) and **1 test, 0 failed** in the focused
+  `host_tests_baud_custom` binary compiled with
+  `-DATMEGAPROG_BAUDRATE=1000000UL` (custom 1 Mbaud profile selection, the
+  `BAUDRATE` alias and `halSerialBegin(BAUDRATE)` propagation). The added
+  per-frontend test `config_baud_profile_selection_and_alias` checks the
+  default stock 115200 profile, the alias and `halSerialBegin(BAUDRATE)`;
+  unsupported values such as `2000000` are rejected by the `#error` guard in
+  `src/config.h` (compile-tested). Bare/shield run all ISP, TPI, PDI, UPDI, JTAG,
   debugWIRE, XPROG-wrapper and HVSP memory/poll/validation suites on their
   real frontend pin maps, plus bare-specific pin/ISP/HVSP and ATtiny15L tests.
   The oscillator/clock-out additions add one dedicated general-command test
@@ -124,11 +148,14 @@ erase/write/program commands exist in the tool).
   replay and AVR068 7.3728 MHz clock conversion; the GDB stub cases live in
   the tools tests); the hardware audit adds 2 shield-only tests (Rev2
   IDC06/KEY_OK/debugWIRE pin map and VTG/PF0 during/after shield IDC06 ISP)
-  = 357 bare / 353 shield.
+  = 358 bare / 354 shield.
 - **Python simulator/golden-vector tests:** **31 tests, 0 failed** (26 in
   `test/py/test_sim_integration.py` + 5 in `test/py/test_golden_vectors.py`).
-- **Tools unit tests:** **51 tests, 0 failed** (8 `test_serial_smoke.py` +
-  9 `test_xprog_pdi_smoke.py` + 14 `test_avr_dw_gdbstub.py` + 14
+- **Tools unit tests:** **56 tests, 0 failed** (8 `test_serial_smoke.py` +
+  5 `test_serial_transport.py` for the shared `SerialTransport` DTR/RTS
+  deassert-before-open ordering, optional control-line state, baud/timeout
+  propagation (115200 stock / 1,000,000 custom), byte forwarding and failed-open
+  cleanup + 9 `test_xprog_pdi_smoke.py` + 14 `test_avr_dw_gdbstub.py` + 14
   `test_avr_jtag_gdbstub.py` for the debugWIRE and classic AVR JTAG GDB RSP
   stub/XPROG clients over fake targets and pseudo firmware + 6
   `test_device_tables.py` for the table generator/checker/snapshot: offline
@@ -150,16 +177,24 @@ erase/write/program commands exist in the tool).
   `PARAM_SW_MAJOR_PERIPHERY2`, returning OK + SWMAJOR=2; 0xCF still returns
   FAILED). Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** shield **109,264 B flash / 2,445 B RAM**
-  (baseline 109,264 / 2,445, limit 114,727 / 2,567; 108,846 text + 418 data +
-  2,027 bss); bare **89,624 B flash / 1,180 B RAM** (baseline 89,624 / 1,180,
-  limit 94,105 / 1,239; 89,496 text + 128 data + 1,052 bss). Over the
-  integration/complete combined baseline (81,354/2,428 and 61,800/1,165) this
-  is +27,910/+17 shield and +27,824/+15 bare; over the hardware-audit shield
-  baseline (108,574/2,429) it is +690/+16, and over per-device-tables
-  (108,538/2,429 and 88,940/1,166) it is +726/+16 shield and +684/+14 bare
-  (explicit combined baseline update in `tools/check_size.py`; bare still has
-  no Timer2 symbols). The combined tree includes the
+- **Firmware size/symbol gate:** all four envs pass:
+  `shield_stock` **109,264 B flash / 2,445 B RAM** (baseline 109,264 / 2,445,
+  limit 114,727 / 2,567; 108,846 text + 418 data + 2,027 bss);
+  `shield_custom` **109,268 B flash / 2,445 B RAM** (baseline 109,268 / 2,445,
+  limit 114,731 / 2,567; 108,850 text + 418 data + 2,027 bss; +4 B flash for
+  the 1,000,000 constant); `bare_mega2560_stock` **89,624 B flash / 1,180 B
+  RAM** (baseline 89,624 / 1,180, limit 94,105 / 1,239; 89,496 text + 128 data
+  + 1,052 bss); `bare_mega2560_custom` **89,628 B flash / 1,180 B RAM**
+  (baseline 89,628 / 1,180, limit 94,109 / 1,239; 89,500 text + 128 data +
+  1,052 bss). The `*_stock` sizes are unchanged from the previous
+  shield/bare baselines and the `*_custom` envs differ only in the
+  `ATMEGAPROG_BAUDRATE` constant (explicit baseline update for the four env
+  keys in `tools/check_size.py`; bare still has no Timer2 symbols). Over the
+  integration/complete combined baseline (81,354/2,428 and 61,800/1,165) the
+  stock sizes are +27,910/+17 shield and +27,824/+15 bare; over the
+  hardware-audit shield baseline (108,574/2,429) they are +690/+16, and over
+  per-device-tables (108,538/2,429 and 88,940/1,166) +726/+16 shield and
+  +684/+14 bare. The combined tree includes the
   STK500v2 general-command/entry-timing code, full debugWIRE debugger/OCD
   extension + GDB stub + >64 KiB/partial-page/EEPROM modes-ready support,
   classic AVR JTAG boundary scan + OCD debugger + GDB stub, optional TPI USART3
@@ -561,18 +596,26 @@ erase/write/program commands exist in the tool).
   rows/modes, init/disconnect extended pin safe states.
   `CMD_OSCCAL` coverage checks the fake HAL calibration start/stop port/mask;
   AVR builds use Timer4 for that clock and Timer1 OC1C for clock-out.
-- Size/symbol gate (`tools/check_size.py`): both PlatformIO envs build
+- `test_config_baud.cpp` (both frontends, plus focused
+  `host_tests_baud_custom`): verifies the default stock `ATMEGAPROG_BAUDRATE`
+  115200, the custom `1000000UL` profile, the `BAUDRATE` alias, the stock/custom
+  constant values and `halSerialBegin(BAUDRATE)` propagation; the `#error`
+  guard rejects 2 Mbaud and any other unsupported rate. PlatformIO env names
+  are `shield_stock`, `shield_custom`, `bare_mega2560_stock` and
+  `bare_mega2560_custom`; all keep `upload_speed = 115200`; custom envs use
+  `monitor_speed = 1000000` with `monitor_dtr = 0`/`monitor_rts = 0`.
+- Size/symbol gate (`tools/check_size.py`): all four PlatformIO envs build
   offline; bare ELF forbidden symbols exclude only truly absent UI/U8g2/
   Wire/signature-table/Timer2 symbols (all protocol engines including UPDI
   and debugWIRE are linked on bare, and clock-out uses Timer1 OC1C with no
   Timer2 fallback) while retaining `packageTable`/`HVxPpinsTable`; shield
   retains UI/signature/Timer2 symbols (Timer2 ISR remains the arbitrary-ZIF-pin
-  fallback); both flash/RAM baselines are updated explicitly per branch in
-  `BASELINE_HISTORY`; combined current sizes on
-  `fix/firmware-audit-findings` merged with `integration/complete` (`b9c3606`)
-  are 109,264 B flash / 2,445 B RAM shield and 89,624 B flash / 1,180 B RAM
-  bare (explicit combined baseline update documented in
-  `tools/check_size.py`; limits 114,727/2,567 and 94,105/1,239).
+  fallback); flash/RAM baselines are updated explicitly per branch in
+  `BASELINE_HISTORY` for all four env keys. Current sizes: `shield_stock`
+  109,264 B flash / 2,445 B RAM (limit 114,727 / 2,567), `shield_custom`
+  109,268 B / 2,445 B (114,731 / 2,567), `bare_mega2560_stock` 89,624 B /
+  1,180 B (94,105 / 1,239), `bare_mega2560_custom` 89,628 B / 1,180 B
+  (94,109 / 1,239).
 
 ### Built-in per-device tables (`test_prog_device_db.cpp`, `test_prog_device_auto.cpp`, tools)
 
@@ -731,6 +774,13 @@ frontends:
 
 ## Out-of-scope / intentionally not tested here
 
+- The USB-serial 16U2 link itself (stock 115200 and custom 1,000,000 baud
+  full-duplex bridge) and the Mega 2560 bootloader upload path are not
+  exercised by host tests: `SerialTransport` DTR/RTS/baud behavior is tested
+  with a fake `serial` module, baud-profile selection with the host fake HAL,
+  and the PlatformIO env config/sizes by the build gate. Bench validation of
+  the 1 Mbaud bridge link (and the current custom MSP430Prog USB identity) is
+  still pending; 2 Mbaud is unsupported and rejected at compile time.
 - JTAG, UPDI and debugWIRE are implemented and host-tested only; real-chip
   hardware validation, level-shifter behavior and fuse-disabled UPDI recovery
   need manual bench work / external HV equipment (native UPDI NVMCTRL has no

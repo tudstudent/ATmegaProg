@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Firmware size + symbol regression gate for the two PlatformIO environments.
+"""Firmware size + symbol regression gate for the four PlatformIO environments.
 
 Checks the existing build artifacts (.pio/build/<env>/firmware.elf) unless
---build is given, in which case `pio run -e shield -e bare_mega2560` is
-executed first. Offline, standard library only.
+--build is given, in which case
+`pio run -e shield_stock -e shield_custom -e bare_mega2560_stock -e bare_mega2560_custom`
+is executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         109,264 B flash / 2,445 B RAM (see BASELINE_HISTORY)
-    bare_mega2560  89,624 B flash / 1,180 B RAM (see BASELINE_HISTORY)
+    shield_stock           109,264 B flash / 2,445 B RAM
+    shield_custom          109,268 B flash / 2,445 B RAM
+    bare_mega2560_stock     89,624 B flash / 1,180 B RAM
+    bare_mega2560_custom    89,628 B flash / 1,180 B RAM
+(see BASELINE_HISTORY). The *_stock envs are the stock-16U2 115200 profile;
+the *_custom envs differ only in ATMEGAPROG_BAUDRATE=1000000UL (custom
+1 Mbaud full-duplex 16U2 bridge).
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -377,19 +383,47 @@ TOLERANCE_DEFAULT = 0.05
 #     89,624/1,180 (bare); new +5% limits int(109264*1.05)=114,727 B flash /
 #     int(2445*1.05)=2,567 B RAM (shield), int(89624*1.05)=94,105 B flash /
 #     int(1180*1.05)=1,239 B RAM (bare). Bare still has no Timer2 symbols.
+#
+#   feature/16u2-1mbaud (base 888231f): splits the two frontend envs into
+#     explicit stock-16U2 (115200) and custom-16U2 (1 Mbaud) serial profiles:
+#     shield_stock, shield_custom, bare_mega2560_stock, bare_mega2560_custom.
+#     Only src/config.h's ATMEGAPROG_BAUDRATE changes (115200 default legacy
+#     value vs 1000000UL custom): no protocol code changes. Exact measured
+#     sizes: shield_stock 109,264 B flash (108,846 text / 418 data / 2,027
+#     bss) / 2,445 B RAM; shield_custom 109,268 B flash (108,850 text / 418
+#     data / 2,027 bss) / 2,445 B RAM (+4 B flash for the 1,000,000 constant
+#     in Serial.begin setup); bare_mega2560_stock 89,624 B flash (89,496 text
+#     / 128 data / 1,052 bss) / 1,180 B RAM; bare_mega2560_custom 89,628 B
+#     flash (89,500 text / 128 data / 1,052 bss) / 1,180 B RAM (+4 B flash).
+#     Stock sizes are unchanged from the previous shield/bare baselines.
+#     Explicit baseline update for the new env keys: shield_stock
+#     109,264/2,445; shield_custom 109,268/2,445; bare_mega2560_stock
+#     89,624/1,180; bare_mega2560_custom 89,628/1,180; new +5% limits
+#     int(109264*1.05)=114,727 / 2,567 (shield_stock),
+#     int(109268*1.05)=114,731 / 2,567 (shield_custom),
+#     int(89624*1.05)=94,105 / 1,239 (bare_mega2560_stock),
+#     int(89628*1.05)=94,109 / 1,239 (bare_mega2560_custom).
 
 ENVS = {
-    "shield": {
-        "baseline_flash": 109264,  # fix/firmware-audit-findings merged integration/complete (see BASELINE_HISTORY)
-        "baseline_ram": 2445,  # fix/firmware-audit-findings merged integration/complete (see BASELINE_HISTORY)
+    "shield_stock": {
+        "baseline_flash": 109264,  # feature/16u2-1mbaud stock profile == previous shield baseline (see BASELINE_HISTORY)
+        "baseline_ram": 2445,  # feature/16u2-1mbaud stock profile == previous shield baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
-    "bare_mega2560": {
-        "baseline_flash": 89624,  # fix/firmware-audit-findings merged integration/complete (see BASELINE_HISTORY)
-        "baseline_ram": 1180,  # fix/firmware-audit-findings merged integration/complete (see BASELINE_HISTORY)
+    "shield_custom": {
+        "baseline_flash": 109268,  # feature/16u2-1mbaud custom 1 Mbaud profile (+4 B flash vs stock; see BASELINE_HISTORY)
+        "baseline_ram": 2445,  # feature/16u2-1mbaud custom 1 Mbaud profile (see BASELINE_HISTORY)
+        "max_flash": 253952,
+        "max_ram": 8192,
+        "forbidden_symbols": [],
+        "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
+    },
+    "bare_mega2560_stock": {
+        "baseline_flash": 89624,  # feature/16u2-1mbaud stock profile == previous bare baseline (see BASELINE_HISTORY)
+        "baseline_ram": 1180,  # feature/16u2-1mbaud stock profile == previous bare baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [
@@ -398,6 +432,18 @@ ENVS = {
             # uses Timer4); all protocol engines
             # (ISP/HVPP/HVSP/TPI/PDI/UPDI/JTAG/XPROG) are now linked on bare
             # and are therefore NOT forbidden.
+            "u8g2", "U8G2", "u8x8", r"\bdisplay\b", r"\bWire\b", "TwoWire", r"\btwi_",
+            "signatureTable", "TIMER2_COMPA_vect", "__vector_39", r"\bfindDevice\b",
+            r"\bdetectMCUsize\b",
+        ],
+        "required_symbols": ["packageTable", "HVxPpinsTable"],
+    },
+    "bare_mega2560_custom": {
+        "baseline_flash": 89628,  # feature/16u2-1mbaud custom 1 Mbaud profile (+4 B flash vs stock; see BASELINE_HISTORY)
+        "baseline_ram": 1180,  # feature/16u2-1mbaud custom 1 Mbaud profile (see BASELINE_HISTORY)
+        "max_flash": 253952,
+        "max_ram": 8192,
+        "forbidden_symbols": [
             "u8g2", "U8G2", "u8x8", r"\bdisplay\b", r"\bWire\b", "TwoWire", r"\btwi_",
             "signatureTable", "TIMER2_COMPA_vect", "__vector_39", r"\bfindDevice\b",
             r"\bdetectMCUsize\b",
@@ -438,7 +484,8 @@ def run_pio_build() -> bool:
     if not pio:
         print("ERROR: PlatformIO CLI not found in PATH (set PIO or run without --build)", file=sys.stderr)
         return False
-    cmd = [pio, "run", "-e", "shield", "-e", "bare_mega2560"]
+    cmd = [pio, "run", "-e", "shield_stock", "-e", "shield_custom",
+           "-e", "bare_mega2560_stock", "-e", "bare_mega2560_custom"]
     print("Building firmware: " + " ".join(cmd))
     proc = run(cmd, cwd=ROOT, capture=True)
     if proc.returncode != 0:
@@ -495,7 +542,8 @@ def check_symbols(names: list[str], forbidden: list[str], required: list[str]) -
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--build", action="store_true",
-                    help="run `pio run -e shield -e bare_mega2560` before checking")
+                    help="run `pio run -e shield_stock -e shield_custom "
+                         "-e bare_mega2560_stock -e bare_mega2560_custom` before checking")
     ap.add_argument("--tolerance", type=float, default=TOLERANCE_DEFAULT,
                     help=f"allowed growth over baseline (default {TOLERANCE_DEFAULT:.0%})")
     args = ap.parse_args()
@@ -513,7 +561,7 @@ def main() -> int:
 
     failures: list[str] = []
     print(f"Firmware size gate (baseline b12558f, tolerance +{args.tolerance:.1%})")
-    header = (f"{'env':<15} {'text':>6} {'data':>5} {'bss':>5} | {'flash':>7} {'limit':>7} "
+    header = (f"{'env':<22} {'text':>6} {'data':>5} {'bss':>5} | {'flash':>7} {'limit':>7} "
               f"{'delta':>7} | {'ram':>6} {'limit':>6} {'delta':>6} | status")
     print(header)
     print("-" * len(header))
@@ -545,7 +593,7 @@ def main() -> int:
         failures.extend(f"{env}: {p}" for p in env_problems)
 
         status = "PASS" if not env_problems else "FAIL"
-        print(f"{env:<15} {text:>6} {data:>5} {bss:>5} | {flash:>7} {flash_limit:>7} "
+        print(f"{env:<22} {text:>6} {data:>5} {bss:>5} | {flash:>7} {flash_limit:>7} "
               f"{flash - cfg['baseline_flash']:>+7} | {ram:>6} {ram_limit:>6} "
               f"{ram - cfg['baseline_ram']:>+6} | {status}")
 
@@ -554,7 +602,7 @@ def main() -> int:
         for f in failures:
             print("  - " + f)
         return 1
-    print("\nSize/symbol gate PASSED (symbols OK for both envs).")
+    print("\nSize/symbol gate PASSED (symbols OK for all four envs).")
     return 0
 
 

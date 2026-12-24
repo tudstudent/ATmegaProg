@@ -113,6 +113,9 @@ class XprogPdiSmokeTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertIn("Read-only XPROG/PDI smoke", proc.stdout)
+        self.assertIn("115200", proc.stdout)
+        self.assertIn("1000000", proc.stdout)
+        self.assertIn("DTR/RTS", proc.stdout)
 
 
 if __name__ == "__main__":

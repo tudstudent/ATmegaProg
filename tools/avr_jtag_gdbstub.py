@@ -15,7 +15,9 @@ GDB RSP packets to the firmware protocol.
 Wire protocol details and primary references are in docs/protocol-reference.md.
 This tool is host-side only; it never accesses firmware internals.  Hardware
 use requires an explicit --allow-debug flag because debugging can write flash
-(breakpoint opcodes) and control target execution.
+(breakpoint opcodes) and control target execution. Serial opens keep DTR/RTS
+deasserted before open; --baud defaults to 115200 for stock 16U2 firmware,
+or pass --baud 1000000 for the custom 1 Mbaud full-duplex 16U2 bridge.
 
 Examples:
   python tools/avr_jtag_gdbstub.py --self-test
@@ -1278,7 +1280,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--self-test", action="store_true",
                         help="run the in-memory fake-target GDB stub test")
     parser.add_argument("--port", help="serial port (COMx / /dev/ttyUSBx)")
-    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument("--baud", type=int, default=115200,
+                        help="serial baud rate: 115200 stock 16U2 (default) "
+                             "or 1000000 custom 1 Mbaud 16U2 bridge; serial "
+                             "opens keep DTR/RTS deasserted")
     parser.add_argument("--tcp", type=int, default=3333,
                         help="GDB TCP listen port (default 3333)")
     parser.add_argument("--allow-debug", action="store_true",

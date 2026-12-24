@@ -7,16 +7,20 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke,
 read-only XPROG/PDI smoke and debugWIRE/JTAG GDB stub tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **357** C++ tests in `host_tests_bare`,
-**353** in `host_tests_shield`, and **3** in the focused
-`host_tests_bare_vcc` build (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), all 0 failed;
+Current host results: **358** C++ tests in `host_tests_bare`,
+**354** in `host_tests_shield`, **3** in the focused
+`host_tests_bare_vcc` build (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), and **1** in
+the focused `host_tests_baud_custom` build
+(`-DATMEGAPROG_BAUDRATE=1000000UL`), all 0 failed;
 **31** Python tests in `test/py` (including the golden vector suite and XPROG
-SETMODE simulator checks, 0 skipped); **51** tools tests in `tools/`
-(8 serial smoke + 9 XPROG/PDI smoke + 14 debugWIRE GDB stub/XPROG client +
-14 classic AVR JTAG GDB stub/XPROG client + 6 device-table generator/checker/
-snapshot suite; no dedicated UPDI smoke helper yet); all PlatformIO
-size/symbol checks pass (shield 109,264 B flash / 2,445 B RAM; bare
-89,624 B flash / 1,180 B RAM; see current sizes in
+SETMODE simulator checks, 0 skipped); **56** tools tests in `tools/`
+(8 serial smoke + 5 serial transport DTR/RTS/baud + 9 XPROG/PDI smoke +
+14 debugWIRE GDB stub/XPROG client + 14 classic AVR JTAG GDB stub/XPROG
+client + 6 device-table generator/checker/snapshot suite; no dedicated UPDI
+smoke helper yet); all four PlatformIO size/symbol checks pass (stock 16U2
+115200 / custom 16U2 1 Mbaud envs: `shield_stock` 109,264 B flash / 2,445 B
+RAM; `shield_custom` 109,268 B / 2,445 B; `bare_mega2560_stock` 89,624 B /
+1,180 B; `bare_mega2560_custom` 89,628 B / 1,180 B; see current sizes in
 `docs/test-plan.md` / `docs/architecture.md`).
 The bare frontend enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
 JTAG/debugWIRE/XPROG), so the protocol suites run on both frontends. See
@@ -40,9 +44,13 @@ are excluded from the host build and replaced by `test/host/host_hal.cpp` and
 
 The wrapper builds the host binaries, runs all C++ test suites, runs the
 Python `unittest` simulator/golden-vector tests (`test/py`) and the tools
-unit tests (`tools`: serial smoke + XPROG/PDI read-only smoke + GDB stub +
-device-table checker tests), and runs `tools/check_size.py --build`
-(PlatformIO `pio run -e shield -e bare_mega2560`, offline via cached deps).
+unit tests (`tools`: serial smoke + serial transport DTR/RTS/baud + XPROG/PDI
+read-only smoke + GDB stub + device-table checker tests), and runs
+`tools/check_size.py --build` (PlatformIO `pio run -e shield_stock -e
+shield_custom -e bare_mega2560_stock -e bare_mega2560_custom`, offline via
+cached deps). `*_stock` envs are the stock-16U2 115200 profile and `*_custom`
+envs are the custom 1 Mbaud full-duplex 16U2 bridge (`ATMEGAPROG_BAUDRATE=1000000UL`);
+all envs keep `upload_speed = 115200` for bootloader uploads.
 
 Prerequisites: MinGW `g++` (tested 16.2.0), GNU `make`, Python 3 (stdlib
 only, tested 3.13), PlatformIO CLI only for the size gate. No network is
@@ -55,7 +63,7 @@ in `platformio.ini` (`atmelavr@5.3.0`, `framework-arduino-avr@5.4.0`,
 ### Manual steps
 
 ```powershell
-make -C test all            # build host_tests_{bare,shield,bare_vcc} + sim_main_{bare,shield}
+make -C test all            # build host_tests_{bare,shield,bare_vcc,baud_custom} + sim_main_{bare,shield}
 make -C test check          # run all C++ test binaries (or filter: .\test\build\host_tests_bare.exe parser)
 python -m unittest discover -s test/py -p "test_*.py" -v
 python -m unittest discover -s tools -p "test_*.py" -v
@@ -66,7 +74,7 @@ python tools/xprog_pdi_smoke.py --self-test   # read-only PDI smoke over in-memo
 python tools/avr_dw_gdbstub.py --self-test    # debugWIRE GDB stub over fake target
 python tools/avr_jtag_gdbstub.py --self-test  # classic AVR JTAG GDB stub over fake target
 python tools/check_size.py            # check existing .pio/build/*/firmware.elf
-python tools/check_size.py --build    # run `pio run -e shield -e bare_mega2560` first
+python tools/check_size.py --build    # run all four stock/custom envs first
 ```
 
 Build outputs go to `test/build/` (git-ignored).
@@ -75,7 +83,7 @@ Build outputs go to `test/build/` (git-ignored).
 
 ```
 test/
-├── Makefile                  host g++ builds: host_tests_{bare,shield,bare_vcc}, sim_main_{bare,shield}
+├── Makefile                  host g++ builds: host_tests_{bare,shield,bare_vcc,baud_custom}, sim_main_{bare,shield}
 ├── run_host_tests.ps1        one-command wrapper (make + C++ + Python/tools tests + size gate)
 ├── host/
 │   ├── host_hal.h/.cpp       fake HAL: virtual/wall time + delay log, port bank
@@ -92,6 +100,7 @@ test/
 │   ├── test_frame.cpp        frame codec, checksum, sequence wrap
 │   ├── test_parser.cpp       hardened parser spec (275-byte limit, error responses, resync, timeout, fuzz)
 │   ├── test_session_defaults.cpp  Session defaults + type layout invariants
+│   ├── test_config_baud.cpp  ATMEGAPROG_BAUDRATE stock/custom profile, BAUDRATE alias, halSerialBegin(BAUDRATE) propagation (also built as host_tests_baud_custom with -DATMEGAPROG_BAUDRATE=1000000UL)
 │   ├── test_device_db.cpp    signature lookup (ATmega64A 1E 96 02, clones, unknown)
 │   ├── test_prog_device_db.cpp   built-in PROGMEM table counts/names, signature+JTAG uniqueness, page powers of two, ranges, known rows (incl. classic JTAG extended SPMCSR/FDBR/no-BSDL/>64K-word), apply override precedence (10 tests)
 │   ├── test_prog_device_auto.cpp per-device auto-config at ENTER for XMEGA PDI/JTAG, UPDI, debugWIRE and classic AVR JTAG: zero SET_PARAM, GET_DEVICE kind 1..4, ops/CRC/erase, host overrides, unknown/SIB-mismatch fallback, ATtiny2313/A DWDR probe, EEARH-absent EEPROM, all-entry classic OCD+boundary-scan auto-config, extended SPMCSR/EEPROM/programming page modes (20 tests)
@@ -207,7 +216,10 @@ test/
 Hardware-facing tooling lives in `../tools/`: `serial_smoke.py` (safe
 read-only STK500v2 serial smoke + `--self-test`), `test_serial_smoke.py`
 (8 unit tests using `test/py/stk500v2.py` and an in-memory transport),
-`xprog_pdi_smoke.py` (explicit `--allow-pdi-read` read-only XMEGA PDI
+`test_serial_transport.py` (5 unit tests for `SerialTransport`
+DTR/RTS-deasserted-before-open ordering, optional control lines, baud/timeout
+propagation for stock 115200 and custom 1,000,000, forwarding and failed-open
+cleanup), `xprog_pdi_smoke.py` (explicit `--allow-pdi-read` read-only XMEGA PDI
 ENTER/READ_MEM/LEAVE smoke + `--self-test`; no erase/write commands),
 `test_xprog_pdi_smoke.py` (9 unit tests), `avr_dw_gdbstub.py` (debugWIRE GDB
 RSP stub + XPROG mode-4 debug client + `--self-test`; hardware requires
@@ -236,6 +248,8 @@ test binary / simulator twice:
 |---|---|---|
 | `bare` | `-DATMEGAPROG_FRONTEND=2` | `frontend_bare` (all protocols: target-independent fixed-signal HVPP fixture D22-D40 + reset driver, ISP D50-D53, XPROG D41-D43, JTAG D4-D7, debugWIRE D2/PE4, HVSP D44-D49/A8 wiring presets 12/13, clock-out D13/PB7) |
 | `shield` | `-DATMEGAPROG_FRONTEND=1` | `frontend_shield` (ZIF40/4053, IDC06, D13/PB7 Timer1 OC1C clock-out + Timer2 ISR fallback for arbitrary ZIF pins, fake UI sink) |
+| `bare_vcc` | `-DATMEGAPROG_FRONTEND=2 -DATMEGAPROG_BARE_VCC_SWITCH=1` | focused optional bare D3/PE5 VCC load-switch tests |
+| `baud_custom` | `-DATMEGAPROG_FRONTEND=2 -DATMEGAPROG_BAUDRATE=1000000UL -DATMEGAPROG_TEST_BAUD_CUSTOM=1` | focused custom 1 Mbaud baud-profile selection test (normal host binaries also cover the default 115200 profile) |
 
 Common sources compiled into every host binary: `programmer/session.cpp`,
 `protocol/{frame,parser,commands,cmd_general,cmd_xprog,cmd_isp,cmd_hvpp,cmd_hvsp}.cpp`,
@@ -1206,32 +1220,35 @@ the repository; a missing file fails the test):
 
 ## Firmware size / symbol gate
 
-`tools/check_size.py` reads `.pio/build/<env>/firmware.elf` (or builds both
-envs with `--build`) and enforces per-env budgets relative to the accepted
-refactor baseline `b12558f` with a +5% tolerance (override with
-`--tolerance`). Per-branch baseline updates are explicit and recorded in
+`tools/check_size.py` reads `.pio/build/<env>/firmware.elf` (or builds all
+four stock/custom envs with `--build`) and enforces per-env budgets relative
+to the accepted refactor baseline `b12558f` with a +5% tolerance (override
+with `--tolerance`). Per-branch baseline updates are explicit and recorded in
 `BASELINE_HISTORY` in the script:
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 109,264 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) | 2,445 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) |
-| `bare_mega2560` | 89,624 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) | 1,180 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) |
+| `shield_stock` | 109,264 B (`feature/16u2-1mbaud` stock profile == previous shield baseline; see `BASELINE_HISTORY`) | 2,445 B (same; see `BASELINE_HISTORY`) |
+| `shield_custom` | 109,268 B (`feature/16u2-1mbaud` custom 1 Mbaud profile, +4 B flash; see `BASELINE_HISTORY`) | 2,445 B (see `BASELINE_HISTORY`) |
+| `bare_mega2560_stock` | 89,624 B (`feature/16u2-1mbaud` stock profile == previous bare baseline; see `BASELINE_HISTORY`) | 1,180 B (same; see `BASELINE_HISTORY`) |
+| `bare_mega2560_custom` | 89,628 B (`feature/16u2-1mbaud` custom 1 Mbaud profile, +4 B flash; see `BASELINE_HISTORY`) | 1,180 B (see `BASELINE_HISTORY`) |
 
-Current sizes on `fix/firmware-audit-findings` merged with
-`integration/complete` (`b9c3606`; explicit baseline update documented in
-`tools/check_size.py`):
+Current sizes (explicit four-env baseline update on `feature/16u2-1mbaud`
+documented in `tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 109,264 B (limit 114,727; baseline 109,264; 108,846 text + 418 data + 2,027 bss) | 2,445 B (limit 2,567; baseline 2,445) |
-| `bare_mega2560` | 89,624 B (limit 94,105; baseline 89,624; 89,496 text + 128 data + 1,052 bss) | 1,180 B (limit 1,239; baseline 1,180) |
+| `shield_stock` | 109,264 B (limit 114,727; baseline 109,264; 108,846 text + 418 data + 2,027 bss) | 2,445 B (limit 2,567; baseline 2,445) |
+| `shield_custom` | 109,268 B (limit 114,731; baseline 109,268; 108,850 text + 418 data + 2,027 bss) | 2,445 B (limit 2,567; baseline 2,445) |
+| `bare_mega2560_stock` | 89,624 B (limit 94,105; baseline 89,624; 89,496 text + 128 data + 1,052 bss) | 1,180 B (limit 1,239; baseline 1,180) |
+| `bare_mega2560_custom` | 89,628 B (limit 94,109; baseline 89,628; 89,500 text + 128 data + 1,052 bss) | 1,180 B (limit 1,239; baseline 1,180) |
 
-Symbol assertions: `bare_mega2560` must contain none of the truly absent
+Symbol assertions: the `bare_mega2560_*` ELFs must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
 symbols and must keep `packageTable`/`HVxPpinsTable`; all protocol engines
 are now expected on bare (they are no longer forbidden), and bare clock-out
-uses Timer1 OC1C plus Timer4 for `CMD_OSCCAL` (no Timer2). `shield` must keep
-`signatureTable`, `display`, `u8g2_font_lubB14_tr` and the Timer2 ISR
+uses Timer1 OC1C plus Timer4 for `CMD_OSCCAL` (no Timer2). The `shield_*`
+ELFs must keep `signatureTable`, `display`, `u8g2_font_lubB14_tr` and the Timer2 ISR
 (`__vector_39`, arbitrary-ZIF-pin clock-out fallback). Uses PlatformIO's
 `toolchain-atmelavr` `avr-size`/`avr-nm`
 (found automatically) or `AVR_SIZE`/`AVR_NM` env vars / `PATH`.
@@ -1247,6 +1264,10 @@ uses Timer1 OC1C plus Timer4 for `CMD_OSCCAL` (no Timer2). `shield` must keep
   simulation; real 12 V switching, dead time and HVPP entry timings still
   need scope verification on hardware (see
   [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
+* `SerialTransport` DTR/RTS-before-open ordering and baud propagation are
+  tested with a fake `serial` module, and the baud profile test uses the host
+  fake HAL; the real stock 16U2 115200 link, custom 1 Mbaud 16U2 bridge link
+  and Mega 2560 bootloader upload path still need bench validation.
 * The AVR app layer (`src/app/app_shield.cpp`, `src/ATmegaProg.ino`), `ui_u8g2.cpp` and `hal_avr.*` are intentionally not built for
   the host, so OLED drawing, Timer1 OC1C / Timer2 ISR / Timer4 register setup
   and `appInit/appPoll` are covered only by AVR builds + the fake

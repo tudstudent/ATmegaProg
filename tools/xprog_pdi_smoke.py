@@ -18,9 +18,17 @@ Safety:
     must go through a level-safe adapter (see docs/hardware/bare_all_protocols_wiring.md).
   * Use a spare target only; run tools/serial_smoke.py first.
 
+Serial port opens keep DTR and RTS deasserted before open (no accidental
+Mega 2560 reset/bootloader entry). Stock 16U2 firmware uses 115200
+(default); the custom 1 Mbaud full-duplex 16U2 bridge build uses
+--baud 1000000 (fixed 1,000,000 8N1; host line coding ignored). Bootloader
+uploads stay at 115200 + DTR via PlatformIO or avrdude -c wiring. 2 Mbaud
+is not supported.
+
 Examples:
   python tools/xprog_pdi_smoke.py --self-test
   python tools/xprog_pdi_smoke.py --port COM5 --allow-pdi-read
+  python tools/xprog_pdi_smoke.py --port COM5 --baud 1000000 --allow-pdi-read
   python tools/xprog_pdi_smoke.py --port COM5 --allow-pdi-read \
       --address 0x00800000 --length 16
 """
@@ -305,7 +313,9 @@ def main(argv: list[str] | None = None) -> int:
                     "--allow-pdi-read required for hardware; no erase/write).")
     parser.add_argument("--port", help="serial port, e.g. COM5 or /dev/ttyACM0")
     parser.add_argument("--baud", type=int, default=115200,
-                        help="serial baud rate (default 115200)")
+                        help="serial baud rate: 115200 stock 16U2 (default) "
+                             "or 1000000 custom 1 Mbaud 16U2 bridge; "
+                             "DTR/RTS are deasserted before open")
     parser.add_argument("--timeout", type=float, default=2.0,
                         help="response timeout in seconds (default 2.0)")
     parser.add_argument("--address", default="0x00800000",
