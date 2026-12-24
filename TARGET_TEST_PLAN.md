@@ -1,0 +1,253 @@
+# ATmegaProg Target Hardware Test Path — Bare Mega 2560 (ATmega64A + XMEGA)
+
+**Authority:** owner/orchestrator bench-validation brief for `feature/16u2-1mbaud`, plus the existing hardware references:
+- [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md) — bench safety, commands, checklist
+- [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md) — pin map, adapters, supplies
+- [`docs/hardware/bare_reset_driver.md`](docs/hardware/bare_reset_driver.md) and [`docs/hardware/jtag_adapter.md`](docs/hardware/jtag_adapter.md)
+- [`FRONTENDS.md`](FRONTENDS.md) and [`docs/test-plan.md`](docs/test-plan.md)
+
+**Scope:** persistent plan for the first target-chip hardware validation on the **bare Arduino Mega 2560 (no shield)** using only the two available spares: **ATmega64A** and **XMEGA** (assumed ATxmega128A1/A1U; confirm in slice 2.0). Docs-only: no code, test, tool, firmware or sibling-repo changes, and no hardware access while writing this plan. No target-level result is claimed here.
+
+**Locked constraints:**
+- **2 Mbaud is unsupported** (only 115200 stock and 1,000,000 custom profiles exist).
+- **USART3 fast path is not available on headers:** XCK3/PJ2 is ATmega2560 TQFP-100 pin 65, not on Arduino headers. Use the default **bit-bang** PDI/TPI path only; do not enable `XPROG_PARAM_PDI_USART`/`TPI_USART`.
+- **Do not modify the sibling ATmega16U2 bridge firmware**; its neutral default identity is `ATmega16U2` / `ATmega16U2 USB Bridge`, VID/PID `2341:0042` (same as stock 16U2, so never identify the bridge by USB ID alone).
+- **XMEGA is 3.3 V class:** level-safe wiring on PDI and JTAG is mandatory; never apply 5 V to XMEGA pins or 12 V to any logic pin.
+- **The bare Mega never drives target VCC:** target VDD always comes from an external current-limited supply; common ground; spare/sacrificial chips only.
+
+**Current status (2026-12-24/25):**
+- Repo `C:\Users\jschl\dev\atmegaprog\readme-overhaul`, branch `feature/16u2-1mbaud` at baseline commit `603fd38` (this plan adds one docs-only commit on top); `integration/complete` untouched; untracked `STATUS.md` left untouched.
+- Bench board: bare Arduino Mega 2560 R3, **no shield**, with the installed **custom fixed-1 Mbaud 16U2 bridge** (neutral USB identity `ATmega16U2` / `ATmega16U2 USB Bridge`, `2341:0042`, currently COM13).
+- [x] Flashed `bare_mega2560_custom` (89,628 B flash / 1,180 B RAM; written and read-back verified via 115200 bootloader upload, twice; fuses read-only `E:FD H:D8 L:FF`).
+- [x] Custom 1 Mbaud link + 115200 bootloader upload + safe serial smoke bench-validated with **no target chip connected**: `tools\serial_smoke.py --port COM13 --baud 1000000` passed **3/3 runs, 8/8 checks each**.
+- [ ] Stock 16U2 hardware test — planned separately (Stage 3); stock path is `bare_mega2560_stock` at **115200**.
+- [ ] ATmega64A target validation — **pending** (all slices below unchecked).
+- [ ] XMEGA target validation — **pending** (exact part/package confirmation and all slices unchecked).
+- [ ] Shield hardware/bench, temperature behavior, second board — pending (out of scope here).
+- **No target chip has been connected; no target-level protocol validation is claimed.** Host-side tests/simulators are not hardware evidence.
+
+---
+
+## Execution Rules
+
+1. **One stage/slice at a time, sequential:** do not batch slices; finish and record a read-only slice before any write/erase slice.
+2. **Read-only first:** identity/read checks (signature, IDCODE, fuse/lock read, PDI read) precede any erase/program/write; **write/erase only on spare chips** and only after the preceding read-only slice passes.
+3. **Record everything:** exact candidate (git commit, env, hex SHA-256), tool versions (PlatformIO, Python, avrdude), COM port, 16U2 profile/baud, every command, full output/exit code, DMM/scope readings, target marking/package, supply limits and timestamps. Keep raw transcripts and scope captures in a dated bench evidence folder; later add only proven summaries to docs.
+4. **Stop on mismatch or fault:** apply the stop rules below; never "retry until it works".
+5. **Status discipline:** change `[ ] PENDING` to `[x] PASS`/`[x] FAIL` only with evidence; leave untested boxes pending; never claim a protocol/target passed without a recorded run.
+6. **No unrelated edits:** code/tests/tools/firmware/sibling repo are off-limits; doc updates happen only in Stage 4 (docs-only) and only for proven claims.
+7. **No merge/push assumptions:** the owner decides commit/push/merge; `STATUS.md` stays untracked.
+
+---
+
+## Test Environment Setup
+
+| Profile | Mega env | Normal-session BAUD | Use |
+|---|---|---:|---|
+| Custom fixed-1 Mbaud 16U2 bridge | `bare_mega2560_custom` | `1000000` | Current bench board (COM13); `-b 1000000`, `--baud 1000000`, `-Baud 1000000` |
+| Stock Mega 2560 16U2 | `bare_mega2560_stock` | `115200` | Stock fallback check (Stage 3); `-b 115200`, `--baud 115200`, `-Baud 115200` |
+
+- **Bootloader uploads are always 115200 + DTR**, even for `bare_mega2560_custom`: `pio run -e bare_mega2560_custom -t upload --upload-port COMx`; stock reflash uses `-e bare_mega2560_stock`. Do not try to upload at 1 Mbaud.
+- **Port discovery:** `pio device list` (currently COM13; COM can change after re-enumeration). Do not select by VID/PID (`2341:0042` shared). Host serial tools deassert DTR/RTS before open so normal sessions do not reset the Mega.
+- **Link/smoke pre-check (no target):** `python tools\serial_smoke.py --self-test`; `python tools\serial_smoke.py --port COMx --baud 1000000`; `python tools\xprog_pdi_smoke.py --self-test`; `python tools\avr_jtag_gdbstub.py --self-test`.
+- **External supplies:** target VDD supply set to **5.00 V** (ATmega64A / classic JTAG) or **3.30 V** (XMEGA); current limit start **0.10 A**. External **+12.00 V reset-driver supply** for HVPP only, current limit start **0.10 A**; it feeds only the all-MOSFET reset driver (`HVPP_Reset`), never a Mega GPIO or target pin directly. Common ground, 100 nF decoupling near target VCC/AVCC. Turn supplies on only with the correct wiring verified; rails off before rewiring or changing fixtures.
+- **One target at a time:** connect only the spare/fixture under test; keep all other headers disconnected/unpowered. The HVPP fixture and HVSP header share `HVPP_Reset`; only one reset-driver target at a time. HVSP, TPI, UPDI and debugWIRE are **not applicable** to the two target chips in this plan (ATmega64A/XMEGA); do not wire them.
+
+---
+
+## Protocol Matrix
+
+| Target (spare) | Interface | Bare Mega pins | Supply / level safety | Host path | Status |
+|---|---|---|---|---|---|
+| ATmega64A (64-pin TQFP/MLF, avrdude `m64a`) | **ISP** | D50 MISO, D51 MOSI, D52 SCK, D53 RESET | External 5.00 V to VCC/AVCC; common GND | avrdude `-c stk500v2 -p m64a -P COMx -b <BAUD>` | [ ] PENDING |
+| ATmega64A | **HVPP** | Fixed fixture D22–D40 + reset driver D39/D40 + 64-pin passive adapter | External 5.00 V target VDD + external +12 V reset-driver supply | `tools\avrdude_preflight.ps1` / avrdude `-c stk500pp -p m64a -b <BAUD>` | [ ] PENDING |
+| ATmega64A | **Classic AVR JTAG** | D4 TCK, D5 TMS, D6 TDI, D7 TDO | External 5.00 V; optional 33–100 Ω series | Custom STK500v2/XPROG client (`SETMODE JTAG(1)`, `JTAG_VARIANT=1`); no stock-avrdude serial-XPROG path | [ ] PENDING |
+| ATmega64A | TPI / UPDI / PDI / HVSP / debugWIRE | — | — | **Not applicable** (not supported by this part/package) | N/A |
+| XMEGA (assume ATxmega128A1/A1U) | **PDI** | D41 PDI_CLK, D42 PDI_DATA, GND; **D43 unused** | **External 3.30 V + level-safe adapter mandatory** (CLK unidirectional 3.3 V; DATA bidirectional shifter) | `python tools\xprog_pdi_smoke.py --port COMx --baud <BAUD> --allow-pdi-read` (read-only) | [ ] PENDING |
+| XMEGA (JTAG-capable part) | **XMEGA JTAG** | D4 TCK, D5 TMS, D6 TDI, D7 TDO | **External 3.30 V + level-safe adapter on TCK/TMS/TDI** (TDO level-safe); JTAGEN programmed / `MCUCR.JTAGD` clear | Custom STK500v2/XPROG client (`SETMODE JTAG(1)`, default variant 2 / PDICOM); no stock-avrdude serial-XPROG path | [ ] PENDING |
+| XMEGA | ISP / HVPP / HVSP / TPI / UPDI / debugWIRE | — | — | **Not applicable** | N/A |
+
+---
+
+## Stage 0 — Bench Preconditions — [ ] PENDING
+
+- [ ] Record session metadata: UTC/local date/time, operator, `git rev-parse HEAD`, `git status --short`, Mega env (`bare_mega2560_custom`), hex SHA-256, tool versions (`pio`, `python`, `avrdude`).
+- [ ] Confirm the Mega still runs `bare_mega2560_custom` (89,628 B, read-back verified previously) and the bridge still enumerates as `ATmega16U2` / `ATmega16U2 USB Bridge` on COM13/COMx (`pio device list`); if reflashed, record signature `0x1e9801`, bytes, fuses read-only.
+- [ ] Run `python tools\serial_smoke.py --port COMx --baud 1000000`: expect exit 0, **8/8 checks PASS** (`sign_on: "STK500_2"`, build/hw/sw/vtarget/SCK parameters, benign SET_PARAMETER/LOAD_ADDRESS, malformed-frame recovery). Record output and run count.
+- [ ] Run the three offline self-tests listed above (`serial_smoke.py`, `xprog_pdi_smoke.py`, `avr_jtag_gdbstub.py`): each exits 0 without hardware. Record results.
+- [ ] Configure external target VDD supply **off** with the correct voltage (5.00 V for ATmega64A; 3.30 V for XMEGA) and 0.10 A current limit. For HVPP, configure the separate +12.00 V reset-driver supply **off** at 0.10 A; verify polarity and common ground. No target connected yet.
+- [ ] Verify Mega safe idle: +12 V off, D39 = 0 V, D40 ≈ 5 V (reset-low sink on), `HVPP_Reset` ≤ ~0.2 V; D4–D7, D41–D53 inputs/low; no heat/odour. Optional VCC-switch build is not used (`D3` untouched).
+- [ ] Confirm only the spare target/fixture to be tested is wired; all other headers disconnected or unpowered; bench log open for evidence.
+- **Acceptance:** metadata and link smoke recorded (8/8 PASS), supplies configured off/current-limited, safe idle verified. Target rows remain pending.
+
+---
+
+## Stage 1 — ATmega64A Target Path — [ ] PENDING
+
+**Target reference:** spare ATmega64A (optionally ATmega64; same signature/row), 64-pin TQFP/MLF, avrdude `-p m64a`, signature **`1e9602`** (`1E 96 02`). No DIP ZIF profile: use external passive wiring/adapters. **Never assume fuse/lock values** — record actual lfuse/hfuse/efuse/lock; docs cite spare expected hfuse `97` and lock `FC`, which must be verified and flagged if different. Mega never drives target VCC.
+
+### 1.0 Pin Mapping Reference & Verification (target unpowered) — [ ] PENDING
+
+- [ ] Confirm chip marking/package (ATmega64A vs ATmega64, TQFP64/MLF64/VQFN64) and read pin numbers against the exact datasheet (DS8160); do not rely on memory. Record marking and package.
+- [ ] **ISP wiring (one target only):** D50 → target MISO (PB3), D51 → target MOSI (PB2), D52 → target SCK (PB1), D53 → target RESET; per repo adapter table PB0..PB7 are 64-lead pins 10..17 (so PB1/PB2/PB3 = pins 11/12/13) and RESET = pin 20 — **verify against datasheet before wiring**. External 5.00 V to VCC pins 21, 52 and AVCC pin 64; GND pins 22, 53, 63; 100 nF decoupling; optional 100–330 Ω series resistors and 10 kΩ RESET pull-up. Leave other target pins unconnected for ISP.
+- [ ] **HVPP wiring (fixed-signal fixture, passive 64-pin adapter):** D22–D29 → DATA0..DATA7 → target pins 10–17; D36 → PAGEL → pin 32; D35 → XA1 → pin 31; D34 → XA0 → pin 30; D33 → BS1 → pin 29; D37 → BS2 → pin 51; D31 → OE → pin 27; D32 → WR → pin 28; D30 (input) → RDY/BSY → pin 26; D38 → XTAL1 → pin 24; target RESET pin 20 → **`HVPP_Reset` reset-driver node only** (never D39/D40 or +12 V directly); external 5.00 V to pins 21/52 and AVCC 64; GND 22/53/63; leave PEN pin 1; 100 nF decoupling. Add optional 100–330 Ω series resistors on data/control lines. Confirm against [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md) §1.1 and datasheet.
+- [ ] **Classic JTAG wiring:** D4 → target TCK (PF4), D5 → TMS (PF5), D6 → TDI (PF7), D7 (input) → TDO (PF6); confirm exact 64-lead pin numbers and signal names from the datasheet; external 5.00 V + common GND; optional 33–100 Ω series on TCK/TMS/TDI. No 12 V on JTAG pins; no target VCC from Mega.
+- [ ] **Unpowered DMM checks:** no short between target VDD/GND; no target pin wired to D39/D40/+12 V; reset-driver output reaches only target RESET; all supplies off. Record continuity/voltage checks.
+- **Acceptance:** mapping verified against datasheet and recorded; DMM checks clean; supplies still off until the relevant slice.
+
+### 1.1 ISP Read-Only (D50–D53 + external 5 V) — [ ] PENDING
+
+- Wire ISP per 1.0 (only this target connected), enable external 5.00 V at 0.10 A limit; confirm ~5.00 V at VCC/AVCC and normal quiescent current, no heat.
+- Command (custom profile; replace `COMx` and use `-b 115200` only for stock):
+  `avrdude -c stk500v2 -p m64a -P COMx -b 1000000 -v -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h`
+- Expected: exit 0; "AVR device initialized and ready to accept instructions"; signature **`1e9602`**; all fuse/lock bytes recorded as read. Docs cite spare expected hfuse `97` and lock `FC` — **verify and flag** any difference, do not assume; record lfuse/efuse too. **No erase/write/fuse writes** are sent by this command.
+- Optional scope: D53/D52/D51/D50 levels 0–5 V, clean SCK within requested rate; no 5 V overshoot beyond target rating.
+- **Acceptance:** exit 0, signature matches, fuses/lock recorded with evidence, no anomaly. Only after PASS proceed to 1.2.
+
+### 1.2 ISP Erase / Program / Verify / EEPROM (spare only) — [ ] PENDING
+
+- Prepare a small known host test image (`test_m64a.hex`, record SHA-256) and EEPROM pattern (`test_m64a.eep`); same wiring/supplies as 1.1.
+- Commands (custom `-b 1000000`; stock `-b 115200`):
+  `avrdude -c stk500v2 -p m64a -P COMx -b 1000000 -e`; `avrdude -c stk500v2 -p m64a -P COMx -b 1000000 -U flash:w:test_m64a.hex:i -U flash:v:test_m64a.hex:i`; `avrdude -c stk500v2 -p m64a -P COMx -b 1000000 -U flash:r:readback_m64a.hex:i`; `avrdude -c stk500v2 -p m64a -P COMx -b 1000000 -U eeprom:w:test_m64a.eep:i -U eeprom:v:test_m64a.eep:i`.
+- Expected: chip erase ok; flash program/verify ok; readback byte-identical to `test_m64a.hex` (compare with `fc /b` or Python); EEPROM program/verify/readback identical; signature and fuses/lock unchanged from 1.1 (no fuse/lock writes here).
+- **Acceptance:** all commands exit 0, readback/verification byte-identical, no anomalies; power down target and disconnect ISP fixture before HVPP wiring.
+
+### 1.3 HVPP Read-Only Dry-Run + Preflight (D22–D40 + reset driver + 5 V + 12 V + 64-pin adapter) — [ ] PENDING
+
+- Wire HVPP per 1.0 §1.1; connect external 5.00 V target VDD and +12.00 V reset-driver supply, both 0.10 A limited. Verify reset-driver static idle before entry: D39 ≈ 0 V, D40 ≈ 5 V, `HVPP_Reset` ≤ ~0.2 V (after rails on, per [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md) §2 and [`docs/hardware/bare_reset_driver.md`](docs/hardware/bare_reset_driver.md)); stop if Q1/Q2/Q3 or rails are abnormal.
+- Dry-run (prints exact command/warnings; no hardware): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Baud 1000000` — expected exit 0; echoes `signature 1e9602, hfuse 97, lock FC` + dry-run message.
+- Execute read-only preflight (manual helper; requires `avrdude` on PATH; spare only): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Baud 1000000 -Execute`
+- Raw equivalent: `avrdude -c stk500pp -p m64a -P COMx -b 1000000 -v -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h`
+- Expected: exit 0; signature **`1e9602`**; record lfuse/hfuse/efuse/lock (docs spare expected hfuse `97`, lock `FC` — verify/flag, never assume); **no erase/program/fuse writes**.
+- Scope/observe (recommended): D39 and D40 never both high; dead time ~2 µs; `HVPP_Reset` ≈ 11.8–11.9 V only during entry; RDY/BSY rises when ready; WR pulse; supply currents stay within limits; no heating/odour.
+- **Acceptance:** exit 0, signature matches, safe waveform/idle checks, 12 V off and D39 = 0 / D40 high (reset-low sink on) at end; evidence recorded. Only after PASS proceed to 1.4.
+
+### 1.4 HVPP Blank / Erase / Program / Verify / EEPROM (spare only) — [ ] PENDING
+
+- Keep HVPP wiring/supplies from 1.3; prepare `test_m64a.hex`/`.eep`; commands (custom `-b 1000000`; stock `-b 115200`):
+  `avrdude -c stk500pp -p m64a -P COMx -b 1000000 -e`; `avrdude -c stk500pp -p m64a -P COMx -b 1000000 -U flash:r:blank_m64a.hex:i` (confirm blank `0xFF`); `avrdude -c stk500pp -p m64a -P COMx -b 1000000 -U flash:w:test_m64a.hex:i -U flash:v:test_m64a.hex:i`; `avrdude -c stk500pp -p m64a -P COMx -b 1000000 -U flash:r:readback_m64a.hex:i`; `avrdude -c stk500pp -p m64a -P COMx -b 1000000 -U eeprom:w:test_m64a.eep:i -U eeprom:v:test_m64a.eep:i`.
+- Expected: chip erase ok; blank flash reads `0xFF` (65,536 bytes = 64 KiB); program/verify ok; readback byte-identical; EEPROM write/verify/readback identical; fuses/lock unchanged from 1.3.
+- **Acceptance:** all commands exit 0, byte-identical verification, no current/thermal anomaly, safe idle restored (12 V off, D39 = 0, D40 high); power down before changing wiring.
+
+### 1.5 Optional Fuse Mapping / Lock Tests (last, spare only) — [ ] PENDING (DEFERRED/OPTIONAL)
+
+- Only after 1.1–1.4 pass, and only on a spare with recorded original fuse/lock bytes and a known recovery path (ISP/HVPP). Use avrdude `-c stk500pp`/`-c stk500v2` fuse writes to exercise mapping per datasheet/`docs/hardware/bringup_checklist.md` §3.1, read back after each write, then **restore the recorded originals and verify**. Lock-bit writes are last and may make the part unreadable until chip erase/High-Voltage recovery — do not touch lock bits unless prepared to sacrifice the spare. Record every write/readback and restoration; never run on an original/production chip. **Acceptance:** restored values verified or spare disposition documented.
+
+### 1.6 Classic AVR JTAG Read-Only (D4–D7 + external 5 V) — [ ] PENDING
+
+- Wire D4 → TCK, D5 → TMS, D6 → TDI, D7 → TDO per 1.0; external 5.00 V (0.10 A), common GND; target JTAGEN programmed and JTD clear (record fuse state; pulse RESET per datasheet only as specified). Verify D4–D7 are inputs/LOW before starting; no 12 V on JTAG.
+- Stock avrdude cannot select XPROG over this firmware's serial `STK500_2` identity (upstream avrdudes/avrdude PR #2260 pending, not merged). Use a **custom/generic STK500v2/XPROG client** (e.g. built on `test/py/stk500v2.py`; record client script and SHA-256) — no edits to repo tools/tests as part of this bench run.
+- Host sequence (XPROG commands): `SETMODE JTAG` (mode `1`), `SET_PARAM JTAG_VARIANT=1`, `ENTER_PROGMODE`, `GET_IDCODE` (`0x50 0x10`), read-only memory reads, `LEAVE_PROGMODE`.
+- Expected IDCODE: **`0x?960203F`** — revision nibble `?` varies; Atmel manufacturer `0x01F` in bits 11:1, LSB = 1, part bits 27:12 = **`0x9602`**. Auto-identified row: page mode **1** (256-byte flash pages), IR length **4**, BSR length **205**, extended-data SPMCSR **`0x68`** (written via `STS`). **OCDR uncertainty:** the brief lists `0x31`; repo generated table `src/targets/prog_device_db.cpp` and vendored `avrdude.conf.in` record `idr = 0x22` for ATmega64/64A, while one docs line says `0x31` for ATmega16/32/64 — flag this discrepancy, verify against datasheet/avrdude, and rely on firmware auto-apply (no per-device `SET_PARAM` needed); record what the session uses.
+- Read-only checks: flash/EEPROM/fuse reads succeed; signature via `FACTORY_CALIBRATION` bytes 0..2 expected `1E 96 02`; optional `GET_DEVICE` reports the classic JTAG row; `LEAVE_PROGMODE` releases D4–D7 to inputs/low. **Acceptance:** IDCODE matches `0x?960203F`, reads return sane data, clean leave, evidence recorded.
+
+### 1.7 Optional Classic JTAG Write / Verify (spare only) — [ ] PENDING (OPTIONAL)
+
+- After 1.6 passes: using the same custom XPROG client, chip-erase or page-program a small known image and EEPROM pattern via the classic JTAG `PROG_COMMANDS` mapping (`APPL`/`EEPROM`, page mode 1), then read back/compare byte-for-byte; leave cleanly and verify pins idle. No fuse/lock writes in this slice. **Acceptance:** verify/readback identical, no anomalies, evidence recorded.
+
+### 1.8 Classic AVR Boundary Scan Read-Only (spare; after 1.6) — [ ] PENDING
+
+- No programming session active: `SETMODE JTAG(1)`, `SET_PARAM JTAG_VARIANT=1`, `BS_ENTER` (`0x50 0x30`). Auto table from IDCODE resolves ATmega64A: **BSR 205 bits, IR 4 bits**, public opcodes (EXTEST=0, IDCODE=1, SAMPLE/PRELOAD=2, AVR_RESET=0xC, BYPASS=0xF).
+- Read-only checks: `BS_LOAD_IR` class 1 (IDCODE) + `BS_SCAN_DR` 32 bits → expect `0x?960203F`; `BS_LOAD_IR` class 2 (SAMPLE/PRELOAD) + `BS_SCAN_DR` 205 bits → captured boundary data, record raw bits. **Do not load EXTEST** (pin-drive consequences) unless known-safe pull-ups/loads are prepared; **BS_LEAVE** (`0x50 0x34`) resets TAP and releases pins.
+- **Acceptance:** IDCODE and 205-bit SAMPLE scan complete, D4–D7 return to inputs/low, target VCC never driven, no unexpected pin drive; evidence recorded.
+
+### 1.9 Optional Classic JTAG OCD GDB Stub (last, spare only; recoverability caveat) — [ ] PENDING (OPTIONAL)
+
+- **Preconditions:** **OCDEN fuse programmed and lock bits clear** (otherwise Force Break/OCD is disabled); JTAGEN enabled and JTD clear; external 5.00 V; D4–D7 wired. Changing OCDEN/lock state is a deliberate fuse/lock operation: record originals, confirm ISP/HVPP recovery path first, and stop if lock bits are not clear. Never use a part whose fuse/lock state is unknown.
+- Offline: `python tools\avr_jtag_gdbstub.py --self-test` (exit 0). Hardware:
+  `python tools\avr_jtag_gdbstub.py --port COMx --baud 1000000 --allow-debug --flash-size 65536`
+  (`--allow-debug` is required because debugging can write flash breakpoints and control the target; stock uses `--baud 115200`.)
+- Expected: attach (`OCD_ENTER`) returns status and PC read; firmware auto-applies the IDCODE-selected classic table (page mode 1, IR 4, BSR 205, ext SPMCSR 0x68; **OCDR discrepancy 0x22 vs 0x31 as in 1.6** — verify, do not hardcode an override); GDB connects (default TCP 3333), basic halt/status/step/continue work; `OCD_LEAVE`/`LEAVE_PROGMODE` resumes target cleanly and releases D4–D7. Recovery caveat: if attach/debug fails, stop output, power-cycle/reset target and recover via ISP/HVPP; never leave the target stuck in debug.
+- **Acceptance:** attach, status/PC, halt/step/continue and clean leave recorded; fuse/lock originals documented; no fuse/lock programming attempted during debug.
+
+---
+
+## Stage 2 — XMEGA Target Path — [ ] PENDING
+
+**Assumption:** spare **ATxmega128A1/A1U** (shared device-table row: signature **`1E 97 4C`**, JTAG part **`0x974C`**, app flash 128 KiB at `0x00800000`, 512-byte flash pages, boot 8 KiB at `0x00820000`, EEPROM 2 KiB at `0x008C0000`, signature region `0x01000090`). RevD engineering-sample alternate: signature `1E 97 41`, JTAG part `0x9741`. **Confirm exact part in 2.0 before any wiring/host expectation**; if it is a different XMEGA/package, stop, record marking, derive signature/part/pins/flags from the exact datasheet and `src/targets/prog_device_db.cpp`, and update this plan's expected values.
+
+### 2.0 Pre-Slice: Exact Part, Package, JTAG Support, Voltage Safety — [ ] PENDING
+
+- [ ] Inspect chip marking with magnification; record exact part number, revision and package. Confirm ATxmega128A1 or A1U (or identify the actual part) and whether it is JTAG-capable (table flag `PROG_XMEGA_FLAG_JTAG`; 16 rows / 21 avrdude parts; PDI is available on all XMEGA parts). Confirm expected signature `1E 97 4C` (or `1E 97 41` revD); otherwise substitute table values/pins before proceeding.
+- [ ] Identify exact package pin numbers for PDI_CLK/RESET, PDI_DATA, VCC/AVCC, GND (and JTAG TCK/TMS/TDI/TDO if used) from the exact part datasheet; record them.
+- [ ] **Level/voltage checks (before inserting spare):** external target VDD set **3.30 V**, 0.10 A limit, common GND; verify with DMM that the Mega never sources target VCC (logical VCC placeholder 19 is a no-op) and that no Mega pin drives the target side without a 3.3 V-safe adapter. Level shifter powered from target 3.30 V rail; target-side signal maximum **3.3 V (never > 3.6 V)**. No 12 V anywhere. No +12 V supply connected for XMEGA slices.
+- [ ] Confirm **default bit-bang only**: XCK3 pin 65 is not on headers; leave D14/D15 unused, do not enable USART3 fast path; D43 unused for PDI.
+- **Acceptance:** marking/package/part-specific signatures+pins recorded; level-safe adapter continuity/voltage verified before powering/inserting the spare.
+
+### 2.1 PDI Read-Only Smoke (D41 CLK, D42 DATA, GND, external 3.3 V, level-safe adapter) — [ ] PENDING
+
+- Wiring: D41 PDI_CLK → **unidirectional 3.3 V level shifter** (e.g. 74LVC1T45 powered from 3.3 V, or 1 kΩ/2 kΩ divider + Schottky clamp) → target PDI_CLK/RESET pin; D42 PDI_DATA → **bidirectional BSS138-style shifter** with 10 kΩ pull-ups to 3.3 V and 5 V → target PDI_DATA; target VCC/AVCC from external **3.30 V** supply with 100 nF decoupling; common GND; **D43 not connected**. Never connect Mega D41/D42 directly to XMEGA.
+- Offline first: `python tools\xprog_pdi_smoke.py --self-test` (exit 0). Hardware command (custom profile; stock uses `--baud 115200`):
+  `python tools\xprog_pdi_smoke.py --port COMx --baud 1000000 --allow-pdi-read`
+  Optional signature region read: add `--address 0x01000090 --length 3` (or keep default 16 bytes at `0x00800000` and record hex data; compare with known spare content/blank `FF`).
+- Expected successful output: exit 0; `[PASS] sign_on: identity "STK500_2"`, `[PASS] setmode_pdi: XPRG_MODE_PDI selected`, `[PASS] enter_pdi: entered PDI programming mode`, `[PASS] read_mem: ...` (16 bytes reported; signature read should be `1e974c` for A1/A1U or `1e9741` revD — record exact byte order), `[PASS] leave_pdi: programming mode released`, `Read-only PDI smoke passed (no erase/write/program commands sent).`, `Read 16 bytes at 0x00800000: <hex>`, `XPROG/PDI read-only smoke OK; no erase/write commands were sent.`
+- Scope (before/while running): probe Mega-side D41/D42 (0–5 V) and target-side PDI_CLK/PDI_DATA (must stay 0–3.3 V, never >3.6 V); check clean edges at default bit-bang ~500 kHz (1 µs half-bit), no excessive ringing; verify target VCC 3.30 V and current within limit, no heating. Note: tool is strictly read-only (only SIGN_ON, SETMODE PDI, ENTER, READ_MEM, LEAVE; refuses without `--allow-pdi-read`).
+- **Acceptance:** exit 0, all PASS lines, read bytes/signature recorded, scope levels/edges acceptable, no anomaly, LEAVE passed. Only after PASS may 2.2 or JTAG be attempted.
+
+### 2.2 Optional PDI Write / Erase / CRC (spare only; explicit custom test, later) — [ ] PENDING (OPTIONAL)
+
+- **Do not add erase/write to `tools/xprog_pdi_smoke.py`** (default smoke tool is read-only). Only after 2.1 passes, on a spare with 3.3 V-safe wiring, use a separate custom script or a local **AVRDUDE PR #2260** build if available (`avrdude -c stk600 -p atxmega128a1 -P COMx -b 1000000 ...`) — verify the binary actually supports STK600/XPROG over serial `STK500_2` framing before relying on it; otherwise drive the documented XPROG PDI commands with a generic STK500v2/XPROG client.
+- Suggested sequence: enter PDI (auto-identity signature), read/record pre-state, chip or section erase, read blank/confirm, program a small known page-aligned test image (512-byte app flash pages at `0x00800000`), read back/compare, CRC read-back (optional), EEPROM/fuse read only unless separately approved; LEAVE. Record exact script/avrdude version, commands and outputs.
+- **Acceptance:** erase/program/verify/CRC results recorded honest pass/fail; no fuse/lock surprises; clean LEAVE; evidence retained. Any failure stops the slice.
+
+### 2.3 XMEGA JTAG Read-Only (D4–D7 + external 3.3 V + level-safe adapter; if supported) — [ ] PENDING
+
+- Prerequisites: 2.0 confirms JTAG-capable part; Fuse Byte 4 **JTAGEN programmed** and `MCUCR.JTAGD` clear (factory default; if disabled, use PDI — changing JTAGEN is a spare-only fuse write with restore plan, do not do casually); external 3.30 V, common GND; D4 → TCK, D5 → TMS, D6 → TDI, D7 ← TDO through **level-safe adapter on TCK/TMS/TDI** (3.3 V buffer/divider/shifter; TDO level-safe or 3.3 V-tolerant TTL input); short leads; no 12 V. Verify D4–D7 idle inputs/LOW before ENTER.
+- No ready-made XMEGA JTAG host script is shipped; use a custom STK500v2/XPROG client (or separately authorized host-side script work) — record script SHA-256. Sequence: `SETMODE JTAG` (mode `1`; **variant default 2**, do not send variant 1), `ENTER_PROGMODE`, `GET_IDCODE` (`0x50 0x10`), read-only `READ_MEM` (e.g. application flash bytes at `0x00800000`), `LEAVE_PROGMODE`.
+- Expected: Atmel IDCODE **`0x?974C03F`** for ATxmega128A1/A1U (revision nibble `?` varies; part bits 27:12 = `0x974C`, manufacturer `0x01F`, LSB 1; revD part `0x9741`); auto-identity populates `NVMBASE`/`EEPPAGESIZE`/`FLPAGESIZE`; read bytes are sane/recorded; `LEAVE_PROGMODE` releases D4–D7 as inputs/low. If IDCODE/ENTER fails/times out: stop, remove target power, recheck level adapter/pinout/JTAGEN/JTAGD — do not retry blindly.
+- **Acceptance:** IDCODE matches, read data recorded, scope/DMM confirms target-side signals ≤3.3 V/3.6 V, clean LEAVE, evidence saved.
+
+### 2.4 Optional XMEGA JTAG Write / Verify (spare only) — [ ] PENDING (OPTIONAL)
+
+- Only after 2.3 passes and level safety is confirmed: with the custom client (or PR #2260 build if it supports XMEGA JTAG over serial STK500_2), program a small known test image to app flash using auto-identified 512-byte pages, read back/verify byte-for-byte, optionally CRC, LEAVE; no fuse/lock writes. **Acceptance:** verify/readback identical, clean leave, evidence recorded.
+
+---
+
+## Stage 3 — Stock 16U2 Hardware Check (planned separately) — [ ] PENDING
+
+- [ ] User restores/installs **stock 16U2 firmware** on the Mega-2560 (user handles this; do not edit sibling bridge firmware; original stock backup/restore path is outside this repo).
+- [ ] Flash stock-profile firmware: `pio run -e bare_mega2560_stock -t upload --upload-port COMx` (bootloader upload remains 115200 + DTR). Record read-back/verification, expected size **89,624 B** flash / 1,180 B RAM, signature `0x1e9801`, read-only fuses.
+- [ ] Confirm enumeration and port (`pio device list`; VID/PID still `2341:0042` — identify by connection, record COMx identity). Set **BAUD = 115200** for all normal sessions.
+- [ ] `python tools\serial_smoke.py --port COMx --baud 115200`: expect exit 0, **8/8 checks PASS**; record.
+- [ ] Minimal stock-fallback read-only reruns on spare target(s) with wiring re-verified:
+  ATmega64A ISP: `avrdude -c stk500v2 -p m64a -P COMx -b 115200 -v -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h` → `1e9602`.
+  ATmega64A HVPP: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Baud 115200 -Execute` (or raw `avrdude -c stk500pp -p m64a -P COMx -b 115200 -v ...`) → `1e9602`.
+  XMEGA PDI: `python tools\xprog_pdi_smoke.py --port COMx --baud 115200 --allow-pdi-read` → all PASS lines + 16 bytes at `0x00800000`.
+- [ ] Record results; mark each box only when actually run. Stock fallback is not proven until this stage passes; no write/erase needed for this stock check.
+
+---
+
+## Stage 4 — Evidence Closeout — [ ] PENDING
+
+- [ ] Summarize pass/fail per slice (table: slice, target, interface, candidate/env/baud, command/script hash, result, evidence path, limitations/stop events).
+- [ ] Update ATmegaProg docs **only with proven claims** (what ran, on which board/target/tool/candidate, exact observed values) and explicitly list still-pending limitations (unrun protocols, stock 16U2 until Stage 3, shield/bench, second board, temperature, scope items).
+- [ ] Record open discrepancies/uncertainties for follow-up: exact XMEGA part/package vs assumption; ATmega64A OCDR `0x31` brief/docs wording vs generated table/avrdude `0x22`; actual fuse/lock values vs cited expected `97`/`FC`; any PR #2260 build/serial-XPROG validation caveat.
+- [ ] Check `git status --short` and `git diff --check`; ensure only intended docs changed, `STATUS.md` remains untracked, code/tests/tools/firmware/sibling untouched; owner reviews and decides commit/push/merge separately.
+
+---
+
+## Stop Rules and Safety Stop Levels
+
+- **S — Stop slice:** stop the current step, return the fixture to safe idle (12 V off, target VDD off or held safe, no further commands), record exactly what failed and why; do not advance until reviewed.
+- **S\* — Stop all:** immediately switch off/remove target VDD and +12 V reset-driver rails (and disconnect USB if needed); disconnect the spare only after rails are off. Trigger on: signature/IDCODE mismatch or unexpected identity; overcurrent/tripped supply; heating/smoke/odour; target or Mega brownout/reset; **any target-side overvoltage** (XMEGA signal >3.6 V or any 5 V exposure, or 12 V on any logic pin); **HVPP 12 V anomaly** (D39 = D40 = 1, `HVPP_Reset` outside expected range, 12 V on a Mega GPIO/target logic pin); timeout or ambiguous/locked/wrong COM port; excessive retries (no brute-force — at most one clean re-check after verifying wiring/port/rail, otherwise stop); any doubt about adapter/target orientation.
+- **A — Abort campaign:** escalate for investigation on hardware damage risk, bench/mains hazard, risk to a non-spare chip, or ambiguous safety result; do not resume until root cause is fixed. Never connect an original/production chip; never bypass current limits; never leave 12 V enabled while rewiring.
+
+---
+
+## Deferred / Decision-Only Items
+
+- **USART3 PDI/TPI fast path:** requires XCK3/PJ2 (ATmega2560 TQFP-100 pin 65), not present on Arduino headers; deferred. Default bit-bang PDI ~500 kHz only; do not enable fast-path params.
+- **Stock 16U2 hardware check:** Stage 3 pending; user handles stock 16U2 restore/install and no sibling firmware changes are allowed here.
+- **Shield hardware/bench:** unavailable/not in scope; this plan is bare Mega 2560 only.
+- **Second board, temperature/clock-tolerance, signal-integrity/scope formal campaign:** deferred; current evidence is one board; record scope observations opportunistically but do not claim full characterization.
+- **XMEGA exact part/package:** assumption ATxmega128A1/A1U; must be confirmed in 2.0 (alternate revD `1E 97 41` / `0x9741`; other XMEGA parts need substituted signature/JTAG part/pins from the device table/datasheet).
+- **Optional fuse/lock mapping and classic JTAG OCD:** last, spare-only, with backups/restore and recoverability plan; do not touch lock/OCDEN casually.
+- **XMEGA PDI write/erase/CRC and JTAG write/verify:** deferred until read-only passes; custom script or local AVRDUDE PR #2260 build only; do not add erase/write to `xprog_pdi_smoke.py`.
+- **Host client for classic/XMEGA JTAG:** stock avrdude has no serial-XPROG path (PR #2260 pending); a custom/generic STK500v2/XPROG client is needed. No code/tool edits while executing this docs-only plan.
+- **2 Mbaud:** unsupported and not a test option; **no sibling firmware edits**; no merge/push unless the owner decides.
+
+---
+
+## Suggested Next Action
+
+At the bench, start with **Stage 0** (port/bridge/firmware/link smoke + supply/safe-idle checks), then **Stage 1.0–1.1** (ATmega64A pin verification and ISP read-only signature/fuse/lock). Do not begin write/erase until Stage 1.1 is recorded as PASS; keep all unchecked boxes pending until real evidence exists. Stage 2 (XMEGA) starts with 2.0 exact-part/voltage verification, and Stage 3 (stock 16U2) waits until the user restores stock 16U2 firmware.
