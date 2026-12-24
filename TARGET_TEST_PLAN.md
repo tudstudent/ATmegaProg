@@ -8,6 +8,8 @@
 
 **Scope:** persistent plan for the first target-chip hardware validation on the **bare Arduino Mega 2560 (no shield)** using only the two available spares: **ATmega64A** and **XMEGA** (assumed ATxmega128A1/A1U; confirm in slice 2.0). Docs-only: no code, test, tool, firmware or sibling-repo changes, and no hardware access while writing this plan. No target-level result is claimed here.
 
+**Companion checklist:** [`PROGRAMMER_QUALIFICATION_CHECKLIST.md`](PROGRAMMER_QUALIFICATION_CHECKLIST.md) maps every programmer/host path (P1–P14) to target chips, gates Q0–Q5, mandatory/optional/external status and acceptance/evidence fields.
+
 **Locked constraints:**
 - **2 Mbaud is unsupported** (only 115200 stock and 1,000,000 custom profiles exist).
 - **USART3 fast path is not available on headers:** XCK3/PJ2 is ATmega2560 TQFP-100 pin 65, not on Arduino headers. Use the default **bit-bang** PDI/TPI path only; do not enable `XPROG_PARAM_PDI_USART`/`TPI_USART`.
