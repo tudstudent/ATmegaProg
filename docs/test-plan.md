@@ -3,7 +3,10 @@
 This is the condensed, current test plan for the fork. All code-level
 branches are implemented (parser/general hardening, HVPP, ISP, HVSP,
 XPROG/TPI, PDI-XMEGA, UPDI, debugWIRE, frontends, bare all-protocols enablement, size gate).
-Hardware bring-up is still pending; see
+Target-chip hardware bring-up and stock 16U2/shield hardware validation are
+still pending. One bare Mega 2560 R3 with the installed custom 1 Mbaud 16U2
+bridge has been bench-tested for the fixed 1 Mbaud STK500v2 link and the 115200
+bootloader upload path only (no target chip connected); see
 [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md) and
 [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
 
@@ -22,7 +25,7 @@ host harness documentation in [`../test/README.md`](../test/README.md).
 | **SIM** | `sim_main_{bare,shield}` driven over stdin/stdout pipes by `stk500v2.py` | `test/py/test_sim_integration.py` |
 | **TOOLS** | Safe serial smoke, serial-transport DTR/RTS/baud tests, read-only XPROG/PDI smoke against in-memory pseudo firmware (no hardware), debugWIRE and classic AVR JTAG GDB helpers, and per-device table checker/generator consistency (offline vendored avrdude snapshot) | `tools/test_serial_smoke.py`, `tools/test_serial_transport.py`, `tools/test_xprog_pdi_smoke.py`, `tools/test_avr_dw_gdbstub.py`, `tools/test_avr_jtag_gdbstub.py`, `tools/test_device_tables.py`, `tools/check_device_tables.py` |
 | **SIZE** | PlatformIO AVR builds for all four envs (`shield_stock`, `shield_custom`, `bare_mega2560_stock`, `bare_mega2560_custom`), `avr-size` budgets and `avr-nm` symbol isolation | `tools/check_size.py` |
-| **HW** | Scope/rig/avrdude/Python validation on spare hardware (manual; not yet run) | `docs/hardware/bringup_checklist.md`, `tools/` |
+| **HW** | Scope/rig/avrdude/Python validation on spare hardware (manual; only the custom-bridge fixed 1 Mbaud serial link and 115200 bootloader upload on one bare Mega 2560 R3 have been run; target-chip/protocol validation not yet run) | `docs/hardware/bringup_checklist.md`, `tools/` |
 
 Everything in PY/UNIT/SIM/TOOLS/SIZE is deterministic and offline. Unit
 timing assertions use the fake HAL virtual clock, never wall clock.
@@ -75,7 +78,13 @@ uploads stay 115200 + DTR through PlatformIO or
 `avrdude -c wiring -b 115200` (`upload_speed = 115200` in every env); normal
 host tools keep DTR/RTS low before open and use `--baud 115200` or
 `--baud 1000000` (`-Baud 1000000` for the preflight helper). Both profiles
-are host-tested only; the 1 Mbaud link needs bench validation.
+are host-tested; on the bench, one bare Mega 2560 R3 with the installed custom
+1 Mbaud bridge validated the fixed 1 Mbaud link (`serial_smoke.py --baud
+1000000`, 3/3 runs, 8/8 checks each) and the 115200 bootloader upload path
+(`bare_mega2560_custom`, two uploads, m2560 signature `0x1e9801`, 89,628 bytes
+written + read-back verified, fuses read-only `E:FD H:D8 L:FF`, no fuse/EEPROM
+writes). Stock 16U2 hardware, shield hardware/bench, a second board and all
+target-chip/protocol validation remain pending.
 
 `tools/serial_smoke.py` is strictly read-only protocol smoke: SIGN_ON,
 GET_PARAMETER identity/params, SET_PARAMETER (writes back the current
@@ -782,9 +791,17 @@ frontends:
   full-duplex bridge) and the Mega 2560 bootloader upload path are not
   exercised by host tests: `SerialTransport` DTR/RTS/baud behavior is tested
   with a fake `serial` module, baud-profile selection with the host fake HAL,
-  and the PlatformIO env config/sizes by the build gate. Bench validation of
-  the 1 Mbaud bridge link is still pending; 2 Mbaud is unsupported and rejected
-  at compile time.
+  and the PlatformIO env config/sizes by the build gate. One bare Mega 2560 R3
+  with the installed custom 1 Mbaud bridge has been bench-validated for the
+  fixed 1 Mbaud STK500v2 link (`serial_smoke.py --port COM13 --baud 1000000`,
+  DTR/RTS deasserted, 3/3 runs, 8/8 checks each) and the 115200 bootloader
+  upload path (`bare_mega2560_custom`, two uploads, m2560 signature `0x1e9801`,
+  89,628 bytes written + read-back verified, fuses read-only `E:FD H:D8 L:FF`,
+  no fuse/EEPROM writes); `bare_mega2560_custom` config verified
+  `monitor_speed=1000000`, `monitor_dtr=0`, `monitor_rts=0`,
+  `upload_speed=115200`. Stock 16U2 hardware is untested (planned next); shield
+  hardware/bench, a second board and all target-chip/protocol validation
+  remain pending; 2 Mbaud is unsupported and rejected at compile time.
 - JTAG, UPDI and debugWIRE are implemented and host-tested only; real-chip
   hardware validation, level-shifter behavior and fuse-disabled UPDI recovery
   need manual bench work / external HV equipment (native UPDI NVMCTRL has no

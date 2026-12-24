@@ -1266,8 +1266,15 @@ ELFs must keep `signatureTable`, `display`, `u8g2_font_lubB14_tr` and the Timer2
   [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
 * `SerialTransport` DTR/RTS-before-open ordering and baud propagation are
   tested with a fake `serial` module, and the baud profile test uses the host
-  fake HAL; the real stock 16U2 115200 link, custom 1 Mbaud 16U2 bridge link
-  and Mega 2560 bootloader upload path still need bench validation.
+  fake HAL. Bench validation so far is limited to one bare Mega 2560 R3 with
+  the installed custom 1 Mbaud 16U2 bridge: fixed 1 Mbaud
+  `tools/serial_smoke.py --port COM13 --baud 1000000` passed 3/3 runs (8/8
+  checks each) and `bare_mega2560_custom` uploaded twice through the 115200
+  Mega 2560 bootloader (m2560 signature `0x1e9801`, 89,628 bytes written +
+  read-back verified, fuses read-only `E:FD H:D8 L:FF`, no fuse/EEPROM writes).
+  The stock 16U2 115200 link, shield hardware/bench, a second board and all
+  target-chip/protocol programming (no chip connected) still need bench
+  validation.
 * The AVR app layer (`src/app/app_shield.cpp`, `src/ATmegaProg.ino`), `ui_u8g2.cpp` and `hal_avr.*` are intentionally not built for
   the host, so OLED drawing, Timer1 OC1C / Timer2 ISR / Timer4 register setup
   and `appInit/appPoll` are covered only by AVR builds + the fake

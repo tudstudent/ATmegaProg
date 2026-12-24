@@ -1,12 +1,16 @@
 # Hardware bring-up and battle-test checklist
 
-**Status: NO hardware has been tested yet in this fork.** All automated tests
-are host-side (fake HAL/targets/simulator). This checklist is the manual
-hardware validation plan for the **bare Mega 2560 direct-wired setup**
-(`bare_mega2560` frontend, no ZIF shield) covering every protocol engine on
-real spare chips. Run it first on **spare sacrifice targets only**; never on
-an original/production chip. Stop at the first unexpected value or physical
-symptom.
+**Status: limited bench validation only.** One bare Arduino Mega 2560 R3 with
+the installed custom fixed-1 Mbaud 16U2 bridge has validated the fixed 1 Mbaud
+STK500v2 link and the 115200 bootloader upload path (see Current bench status
+below). No target chip has been tested: all target/protocol hardware validation
+remains pending, as do stock 16U2 firmware hardware, shield hardware/bench,
+temperature behavior and a second board. All automated tests are host-side
+(fake HAL/targets/simulator). This checklist is the manual hardware validation
+plan for the **bare Mega 2560 direct-wired setup** (`bare_mega2560` frontend,
+no ZIF shield) covering every protocol engine on real spare chips. Run it first
+on **spare sacrifice targets only**; never on an original/production chip. Stop
+at the first unexpected value or physical symptom.
 
 **USB-serial (ATmega16U2) profile:** flash the bare Mega with
 `bare_mega2560_stock` for stock Arduino 16U2 firmware (115200 baud, default)
@@ -20,8 +24,28 @@ and custom, so do not distinguish them by USB ID. Bootloader uploads always
 use 115200 + DTR (`upload_speed = 115200`); normal host tools open with
 DTR/RTS deasserted and use `--baud 115200` (stock) or `--baud 1000000`
 (custom; `-Baud 1000000` for `avrdude_preflight.ps1`). 2 Mbaud is
-unsupported. Both profiles are host-tested only; 1 Mbaud bench validation is
-still pending.
+unsupported. Both profiles are host-tested; bench validation so far covers only
+the fixed 1 Mbaud link and the 115200 bootloader upload on one bare Mega 2560
+R3 with the custom bridge. Stock 16U2 firmware hardware is still pending.
+
+**Current bench status (limited):** one bare Arduino Mega 2560 R3 with the
+installed custom fixed-1 Mbaud 16U2 bridge (neutral USB identity
+`ATmega16U2 USB Bridge`, COM13):
+
+- `pio run -e bare_mega2560_custom -t upload` via the stock Mega wiring
+  bootloader at 115200 succeeded twice: m2560 signature `0x1e9801`, 89,628
+  bytes written + read-back verified, fuses read-only `E:FD H:D8 L:FF`; no
+  fuse/EEPROM writes.
+- Safe read-only `tools/serial_smoke.py --port COM13 --baud 1000000` (DTR/RTS
+  deasserted) passed 3/3 runs, 8/8 checks each: `STK500_2` sign-on, expected
+  build/hw/sw/vtarget/SCK parameters, benign SET_PARAMETER/LOAD_ADDRESS and
+  malformed-frame recovery checks.
+- `bare_mega2560_custom` config verified `monitor_speed=1000000`,
+  `monitor_dtr=0`, `monitor_rts=0`, `upload_speed=115200`.
+- **Not tested / still pending:** no target chip was connected, so no
+  ISP/HVPP/HVSP/TPI/PDI/UPDI/JTAG/debugWIRE target validation; stock 16U2
+  firmware hardware (planned next); shield hardware/bench; temperature
+  behavior; a second board. All target steps below remain unchecked.
 
 Related hardware docs:
 
@@ -130,17 +154,25 @@ pio run -e bare_mega2560_custom -t upload --upload-port COMx  # custom 1 Mbaud 1
 # untouched and VCC permanently external.
 ```
 
-- [ ] Confirm the Mega runs the intended image with the matching 16U2 profile:
+- [x] Upload `bare_mega2560_custom` through the stock Mega wiring bootloader at
+      115200 (`pio run -e bare_mega2560_custom -t upload`): performed twice on
+      the bench board (m2560 signature `0x1e9801`, 89,628 bytes written +
+      read-back verified, fuses read-only `E:FD H:D8 L:FF`; no fuse/EEPROM
+      writes). Stock 16U2 upload remains untested.
+- [x] Confirm the Mega runs the intended image with the matching 16U2 profile:
       stock 16U2 `python tools\serial_smoke.py --port COMx --baud 115200` or
       custom bridge `python tools\serial_smoke.py --port COMx --baud 1000000`
       (SIGN_ON returns `"STK500_2"`, safe read-only checks pass; no programming
       commands sent). The Python tool deasserts DTR/RTS before open, so a
-      normal session does not reset the Mega into the bootloader.
-- [ ] On the custom 1 Mbaud bridge, confirm the enumerated USB identity matches
+      normal session does not reset the Mega into the bootloader. *Performed
+      for the custom bridge on the bench board (COM13): 3/3 runs, 8/8 checks
+      each; stock 16U2 smoke still pending.*
+- [x] On the custom 1 Mbaud bridge, confirm the enumerated USB identity matches
       the built profile (neutral default `ATmega16U2` / `ATmega16U2 USB Bridge`,
       or a build-time profile such as `USB_PROFILE=atmegaprog` → `ATmegaProg` /
       `ATmegaProg USB Bridge`) and select the port by connection, not by USB
-      VID/PID (`2341:0042` is shared with stock 16U2).
+      VID/PID (`2341:0042` is shared with stock 16U2). *Confirmed on the bench
+      board: neutral `ATmega16U2 USB Bridge` identity (COM13).*
 - [ ] Confirm `bare_mega2560` boot safe state: 12 V OFF, RESET-low sink ON
       (D39=0, D40=1), D4-D7 (JTAG) and D41-D53/A8/A9 all inputs low, no
       heat/odour. Default build: D3/PE5 remains input/low. If built with the
@@ -513,8 +545,10 @@ target part/package/signature, rail voltages/current limits, scope captures
 (reset dead time, RDY/WR, ISP edges, PDI/TPI levels, HVSP timing),
 `serial_smoke.py` result, `xprog_pdi_smoke.py` result/data if PDI, avrdude
 preflight values, erase/program/readback result, and any stop/abort events.
-Until all applicable items above are checked on real hardware, the project
-remains **host-verified only**.
+Until all target-chip/protocol items above are checked on real hardware,
+target/protocol behavior remains **unvalidated**: current evidence is the host
+test suite plus the limited custom-bridge serial-link and bootloader-upload
+bench run on one bare Mega 2560 R3 (see Current bench status).
 
 ## Appendix: original shield smoke order (reference only, not part of bare-only validation)
 

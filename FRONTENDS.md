@@ -7,9 +7,14 @@ portable STK500v2 core, HAL and protocol engines. See
 [`docs/architecture.md`](docs/architecture.md) for the module layout and
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for attribution.
 
-**Status:** all automated verification is host-side (unit tests, fake
-targets, simulator, size/symbol gate). No hardware bring-up has been performed
-yet; the manual validation plan is
+**Status:** automated verification is host-side (unit tests, fake targets,
+simulator, size/symbol gate) plus one limited bench run on a bare Mega 2560 R3
+with the installed custom 1 Mbaud 16U2 bridge: the fixed 1 Mbaud STK500v2 link
+(read-only `serial_smoke.py`, 3/3 runs) and the 115200 bootloader upload path
+(`bare_mega2560_custom`, two uploads) passed. No target chip was connected:
+ISP/HVPP/HVSP/TPI/PDI/UPDI/JTAG/debugWIRE target programming, stock 16U2
+hardware, shield hardware/bench and other boards remain unvalidated. The manual
+validation plan is
 [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
 Circuits and netlists for the bare all-protocols setup are in
 [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
@@ -209,8 +214,11 @@ changes only the host link rate (protocol behavior is unchanged).
 PlatformIO/`avrdude -c wiring -b 115200` through the 16U2 DTR pass-through.
 Normal Python host tools open with DTR/RTS deasserted before open and default
 to 115200; pass `--baud 1000000` (or `-Baud 1000000` to the preflight helper)
-for `*_custom` builds. Both profiles are host-tested only; the 1 Mbaud link
-itself has no target-level hardware validation yet.
+for `*_custom` builds. Automated tests cover both profiles host-side; on the
+bench, one bare Mega 2560 R3 with the custom 1 Mbaud bridge validated the fixed
+1 Mbaud link (three read-only smoke runs) and the 115200 bootloader upload path
+(two uploads). Stock 16U2 firmware hardware is still untested (planned next);
+no target chip was connected, so target-chip/protocol validation is pending.
 
 ```powershell
 # full host suite: C++ + Python sim/golden + tools tests + size/symbol gate
@@ -516,7 +524,14 @@ For normal avrdude sessions use `-b 115200` with `*_stock` firmware or
   focused custom-1 Mbaud baud-profile test, 31 Python tests, 56 tools tests.
   Firmware sizes: `shield_stock` 109,264 B flash / 2,445 B RAM;
   `shield_custom` 109,268 B / 2,445 B; `bare_mega2560_stock` 89,624 B / 1,180 B;
-  `bare_mega2560_custom` 89,628 B / 1,180 B.
+  `bare_mega2560_custom` 89,628 B / 1,180 B. Bench validation so far is
+  limited to one bare Mega 2560 R3 with the installed custom 1 Mbaud 16U2
+  bridge: fixed 1 Mbaud `serial_smoke.py` passed 3/3 runs (8/8 checks each)
+  and the 115200 bootloader upload succeeded twice (m2560 signature
+  `0x1e9801`, 89,628 bytes written + read-back verified, fuses read-only
+  `E:FD H:D8 L:FF`, no fuse/EEPROM writes). No target chip was connected;
+  target protocols, stock 16U2 hardware, shield hardware/bench and a second
+  board remain unvalidated/pending.
 - **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/JTAG/debugWIRE over the
   serial STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to
   `PGMTYPE_STK500`; `stk500v2_use_xprog()` only enables XPROG for

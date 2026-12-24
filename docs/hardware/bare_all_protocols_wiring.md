@@ -1,7 +1,11 @@
 # Bare Mega 2560 all-protocol direct-wire wiring and circuits
 
-**Status: reference design only — no hardware bring-up has been performed
-yet.** This document defines and logs the circuits for using the **bare Mega
+**Status: reference design only — the target wiring circuits below have not
+been bench-validated.** One bare Mega 2560 R3 with the installed custom 1 Mbaud
+16U2 bridge has been bench-tested for the fixed 1 Mbaud STK500v2 link and the
+115200 bootloader upload path only (no target chip connected; see
+[`bringup_checklist.md`](bringup_checklist.md) Current bench status). This
+document defines and logs the circuits for using the **bare Mega
 2560** (`bare_mega2560` frontend) without the stock ZIF/4053 shield to
 validate **every protocol engine on real chips**. Build it as
 `bare_mega2560_stock` for stock 16U2 firmware (115200) or
@@ -816,5 +820,5 @@ driver document and bring-up checklist.
   [`bringup_checklist.md`](bringup_checklist.md): stop the step (S), stop
   all and remove power (S*) on unexpected identity/current/heat/HV fault,
   and abort/escalate (A) for any safety hazard or risk to the original chip.
-- Hardware testing is still pending; record all scope/avrdude/serial results
+- Target-chip hardware testing is still pending; record all scope/avrdude/serial results
   on the checklist sign-off table.
