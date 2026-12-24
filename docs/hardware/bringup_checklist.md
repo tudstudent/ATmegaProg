@@ -12,8 +12,11 @@ symptom.
 `bare_mega2560_stock` for stock Arduino 16U2 firmware (115200 baud, default)
 or `bare_mega2560_custom` for the custom 1 Mbaud full-duplex 16U2 bridge
 (fixed 1,000,000 8N1, host virtual line coding ignored; 1 Mbaud is
-non-whitelisted so the bridge stays in probe mode; the external 16U2 firmware
-currently shows an MSP430Prog bridge USB identity). Bootloader uploads always
+non-whitelisted so the bridge stays in probe mode). The external 16U2 firmware
+is maintained separately and defaults to neutral USB identity `ATmega16U2` /
+`ATmega16U2 USB Bridge`; build-time profile `USB_PROFILE=atmegaprog` selects
+`ATmegaProg` / `ATmegaProg USB Bridge`. VID/PID is `2341:0042` for both stock
+and custom, so do not distinguish them by USB ID. Bootloader uploads always
 use 115200 + DTR (`upload_speed = 115200`); normal host tools open with
 DTR/RTS deasserted and use `--baud 115200` (stock) or `--baud 1000000`
 (custom; `-Baud 1000000` for `avrdude_preflight.ps1`). 2 Mbaud is
@@ -133,8 +136,11 @@ pio run -e bare_mega2560_custom -t upload --upload-port COMx  # custom 1 Mbaud 1
       (SIGN_ON returns `"STK500_2"`, safe read-only checks pass; no programming
       commands sent). The Python tool deasserts DTR/RTS before open, so a
       normal session does not reset the Mega into the bootloader.
-- [ ] On the custom 1 Mbaud bridge, confirm the enumerated USB identity
-      currently shows the MSP430Prog bridge string and select that port.
+- [ ] On the custom 1 Mbaud bridge, confirm the enumerated USB identity matches
+      the built profile (neutral default `ATmega16U2` / `ATmega16U2 USB Bridge`,
+      or a build-time profile such as `USB_PROFILE=atmegaprog` → `ATmegaProg` /
+      `ATmegaProg USB Bridge`) and select the port by connection, not by USB
+      VID/PID (`2341:0042` is shared with stock 16U2).
 - [ ] Confirm `bare_mega2560` boot safe state: 12 V OFF, RESET-low sink ON
       (D39=0, D40=1), D4-D7 (JTAG) and D41-D53/A8/A9 all inputs low, no
       heat/odour. Default build: D3/PE5 remains input/low. If built with the

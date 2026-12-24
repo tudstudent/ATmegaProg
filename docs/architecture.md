@@ -277,10 +277,13 @@ the size/symbol baselines.
 `ATMEGAPROG_BAUDRATE` in `src/config.h` defaults to 115200; the `*_custom`
 envs add `-DATMEGAPROG_BAUDRATE=1000000UL` (fixed 1,000,000 8N1 full-duplex
 custom 16U2 bridge, which ignores host virtual line coding; 1 Mbaud is
-non-whitelisted so the bridge stays in probe mode, and its USB identity
-currently shows an MSP430Prog bridge string from the separately maintained
-16U2 firmware). The compile-time guard rejects 2 Mbaud and any unsupported
-rate with `#error`. All envs keep `upload_speed = 115200` for the Mega 2560
+non-whitelisted so the bridge stays in probe mode). That 16U2 firmware is
+maintained separately outside this repository; its neutral default USB
+identity is `ATmega16U2` / `ATmega16U2 USB Bridge`, and build-time profiles
+include `USB_PROFILE=atmegaprog` → `ATmegaProg` / `ATmegaProg USB Bridge`
+(build-time only). VID/PID remains `2341:0042`, so the host cannot distinguish
+stock vs custom 16U2 from USB ID. The compile-time guard rejects 2 Mbaud and
+any unsupported rate with `#error`. All envs keep `upload_speed = 115200` for the Mega 2560
 bootloader through the 16U2 DTR pass-through; custom envs set
 `monitor_speed = 1000000`, `monitor_dtr = 0` and `monitor_rts = 0`. Normal
 Python host tools open with DTR/RTS deasserted and default to 115200; custom

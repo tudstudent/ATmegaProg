@@ -199,7 +199,7 @@ Outputs are in `.pio/build/<env>/firmware.hex` / `firmware.elf`.
 | 16U2 firmware | Envs | Normal host baud | Notes |
 |---|---|---|---|
 | Stock Mega 2560 16U2 | `shield_stock`, `bare_mega2560_stock` | 115200 | Default; `upload_speed = 115200`, monitor 115200. |
-| Custom 1 Mbaud full-duplex 16U2 bridge | `shield_custom`, `bare_mega2560_custom` | 1,000,000 | Fixed 1,000,000 8N1 full duplex; ignores host virtual line coding; 1 Mbaud is non-whitelisted so the bridge stays in probe mode. Monitor 1,000,000 with `monitor_dtr = 0`/`monitor_rts = 0`. Custom 16U2 firmware is maintained outside this repository and currently shows an MSP430Prog bridge USB identity. |
+| Custom 1 Mbaud full-duplex 16U2 bridge | `shield_custom`, `bare_mega2560_custom` | 1,000,000 | Fixed 1,000,000 8N1 full duplex; ignores host virtual line coding; 1 Mbaud is non-whitelisted so the bridge stays in probe mode. Monitor 1,000,000 with `monitor_dtr = 0`/`monitor_rts = 0`. Custom 16U2 firmware is maintained outside this repository; its neutral default USB identity is `ATmega16U2` / `ATmega16U2 USB Bridge`, with build-time profiles such as `USB_PROFILE=atmegaprog` → `ATmegaProg` / `ATmegaProg USB Bridge` (no runtime selection). VID/PID remains `2341:0042`, so the host cannot distinguish stock vs custom from USB ID. |
 
 `ATMEGAPROG_BAUDRATE` in `src/config.h` defaults to 115200; custom envs pass
 `-DATMEGAPROG_BAUDRATE=1000000UL`. Only 115200 and 1000000 are accepted;

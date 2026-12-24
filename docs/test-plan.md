@@ -65,9 +65,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/avrdude_preflight.ps1 
 115200; `*_custom` envs (`shield_custom`, `bare_mega2560_custom`) pass
 `-DATMEGAPROG_BAUDRATE=1000000UL` for the custom 1 Mbaud full-duplex 16U2
 bridge (fixed 1,000,000 8N1, host line coding ignored, 1 Mbaud non-whitelisted
-so it stays in probe mode; current custom USB identity shows an MSP430Prog
-bridge string). Unsupported rates including 2 Mbaud fail compile with
-`#error`. Bootloader uploads stay 115200 + DTR through PlatformIO or
+so it stays in probe mode). The separately maintained 16U2 firmware uses a
+neutral default USB identity `ATmega16U2` / `ATmega16U2 USB Bridge`; build-time
+profiles include `USB_PROFILE=atmegaprog` → `ATmegaProg` /
+`ATmegaProg USB Bridge` (build-time only). VID/PID remains `2341:0042` for
+both, so the host must not rely on USB ID to distinguish stock vs custom.
+Unsupported rates including 2 Mbaud fail compile with `#error`. Bootloader
+uploads stay 115200 + DTR through PlatformIO or
 `avrdude -c wiring -b 115200` (`upload_speed = 115200` in every env); normal
 host tools keep DTR/RTS low before open and use `--baud 115200` or
 `--baud 1000000` (`-Baud 1000000` for the preflight helper). Both profiles
@@ -779,8 +783,8 @@ frontends:
   exercised by host tests: `SerialTransport` DTR/RTS/baud behavior is tested
   with a fake `serial` module, baud-profile selection with the host fake HAL,
   and the PlatformIO env config/sizes by the build gate. Bench validation of
-  the 1 Mbaud bridge link (and the current custom MSP430Prog USB identity) is
-  still pending; 2 Mbaud is unsupported and rejected at compile time.
+  the 1 Mbaud bridge link is still pending; 2 Mbaud is unsupported and rejected
+  at compile time.
 - JTAG, UPDI and debugWIRE are implemented and host-tested only; real-chip
   hardware validation, level-shifter behavior and fuse-disabled UPDI recovery
   need manual bench work / external HV equipment (native UPDI NVMCTRL has no
