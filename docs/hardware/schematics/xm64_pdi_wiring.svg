@@ -2,8 +2,8 @@
 <style>text{font-family:Arial,Helvetica,sans-serif}</style>
 <rect x="0" y="0" width="1600" height="1180" rx="6" fill="#ffffff" stroke="#335" stroke-width="1.6"/>
 <rect x="14" y="14" width="1572" height="1152" rx="10" fill="none" stroke="#333333" stroke-width="2"/>
-<text x="36" y="52" font-size="22" font-weight="bold" text-anchor="start" fill="#111111">XM64 PDI wiring — Barion XM64 (ATxmega128A3U) SV1 2x3 header</text>
-<text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">Bare Mega 2560 XPROG header D41=PDI_CLK, D42=PDI_DATA, GND + mandatory 3.3 V level-safe adapter + XM64 3.3 V rail</text>
+<text x="36" y="52" font-size="22" font-weight="bold" text-anchor="start" fill="#111111">XM64 PDI wiring — Barion XM64 (ATxmega128A3U) SV1 2x3 via TXS0108E</text>
+<text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">Bare Mega 2560 XPROG header D41=PDI_CLK, D42=PDI_DATA, GND + TXS0108E level shifter (VCCA=XM64 3.3 V, VCCB=Mega 5 V, auto-direction) + XM64 3.3 V rail</text>
 <line x1="36" y1="94" x2="1564" y2="94" stroke="#999999" stroke-width="1" stroke-linecap="round"/>
 <rect x="45" y="140" width="520" height="205" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
 <rect x="45" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
@@ -16,12 +16,12 @@
 <line x1="336.2" y1="176" x2="336.2" y2="344" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
 <text x="53" y="221" font-size="10.559732664995824" font-weight="normal" text-anchor="start" fill="#111111">D41 (PG0, logical 21)</text>
 <text x="193.4" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PDI_CLK (5 V output)</text>
-<text x="344.2" y="221" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">1 kΩ series + 2 kΩ to GND or 3.3 V buffer → SV1.5</text>
+<text x="344.2" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">B1 in; A1 → SV1.5 (RESET/PDI_CLK)</text>
 <line x1="46" y1="229" x2="564" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
 <rect x="46" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
 <text x="53" y="248" font-size="10.559732664995824" font-weight="normal" text-anchor="start" fill="#111111">D42 (PL7, logical 22)</text>
 <text x="193.4" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PDI_DATA (5 V bidir)</text>
-<text x="344.2" y="248" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">BSS138 pass-MOSFET bidirectional shifter → SV1.1</text>
+<text x="344.2" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">B2 ↔; A2 ↔ SV1.1 (PDI_DATA)</text>
 <line x1="46" y1="256" x2="564" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
 <text x="53" y="275" font-size="10.559732664995824" font-weight="normal" text-anchor="start" fill="#111111">D43 (PL6, logical 23)</text>
 <text x="193.4" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">unused</text>
@@ -30,11 +30,11 @@
 <rect x="46" y="283" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
 <text x="53" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
 <text x="193.4" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
-<text x="344.2" y="302" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">Mega GND, adapter GND, XM64 GND (JP7.6-8 / SV1.2)</text>
+<text x="344.2" y="302" font-size="10.184921763869133" font-weight="normal" text-anchor="start" fill="#111111">Mega/shifter/XM64 GND (JP7.6-8/SV1.2)</text>
 <line x1="46" y1="310" x2="564" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
 <text x="53" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">Mega 5V pin</text>
 <text x="193.4" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">5 V reference</text>
-<text x="344.2" y="329" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">adapter Mega-side pull-ups only; NOT XM64 VCC</text>
+<text x="344.2" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">TXS0108E VCCB only (not XM64)</text>
 <line x1="46" y1="337" x2="564" y2="337" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
 <rect x="1035" y="140" width="520" height="232" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
 <rect x="1035" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
@@ -47,7 +47,7 @@
 <line x1="1326.1999999999998" y1="176" x2="1326.1999999999998" y2="371" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
 <text x="1043" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">SV1 pin 1</text>
 <text x="1136.6" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PDI_DATA → ATxmega pin 56</text>
-<text x="1334.1999999999998" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">3.3 V side of bidirectional shifter</text>
+<text x="1334.1999999999998" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">A2 of TXS0108E (3.3 V side)</text>
 <line x1="1036" y1="229" x2="1554" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
 <rect x="1036" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
 <text x="1043" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">SV1 pin 2</text>
@@ -65,110 +65,123 @@
 <line x1="1036" y1="310" x2="1554" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
 <text x="1043" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">SV1 pin 5</text>
 <text x="1136.6" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">RESET/PDI_CLK → pin 57</text>
-<text x="1334.1999999999998" y="329" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">10 kΩ R2 pull-up + RESET switch S1 on net</text>
+<text x="1334.1999999999998" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">R2 10 kΩ pull-up + S1 RESET; A1</text>
 <line x1="1036" y1="337" x2="1554" y2="337" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
 <rect x="1036" y="337" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
 <text x="1043" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">SV1 pin 6</text>
 <text x="1136.6" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VCC 3.3 V rail</text>
-<text x="1334.1999999999998" y="356" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">reference/measure only; Mega never drives it</text>
+<text x="1334.1999999999998" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">VCCA/OE ref; Mega never drives it</text>
 <line x1="1036" y1="364" x2="1554" y2="364" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
-<rect x="610" y="140" width="380" height="175" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
-<text x="622" y="163" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">MANDATORY 3.3 V LEVEL-SAFE ADAPTER</text>
-<text x="622" y="184" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">PDI_CLK: D41 5 V → 1 kΩ series + 2 kΩ to GND</text>
-<text x="622" y="203" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  (≈3.3 V) or 3.3 V buffer (74LVC1T45/74LVC125,</text>
-<text x="622" y="222" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  5 V-tolerant inputs, powered from XM64 3.3 V).</text>
-<text x="622" y="241" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">PDI_DATA: D42 ↔ BSS138 pass-MOSFET shifter (gate</text>
-<text x="622" y="260" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  to 3.3 V; 10 kΩ pull-ups to Mega 5 V and XM64</text>
-<text x="622" y="279" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  3.3 V) or TXS0108E / 74LVC1T45 equivalent.</text>
-<text x="622" y="298" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Never connect 5 V Mega pins directly to XM64; no 12 V.</text>
-<rect x="610" y="330" width="380" height="156" rx="6" fill="#f5f5ff" stroke="#444488" stroke-width="2.0"/>
-<text x="622" y="353" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">SV1 PHYSICAL ORIENTATION + DMM CHECK</text>
-<text x="622" y="374" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Left col top→bottom: 6 = 3V3, 4 = NC, 2 = GND</text>
-<text x="622" y="393" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Right col top→bottom: 5 = RESET/CLK, 3 = NC, 1 = DATA</text>
-<text x="622" y="412" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">DMM check (unpowered): pin 2 ↔ JP7 GND/USB shell;</text>
-<text x="622" y="431" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">pin 6 = 3.3 V rail (JP7.3-5); pin 5 ↔ S1 RESET;</text>
-<text x="622" y="450" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">pin 1 = remaining connected PDI_DATA (MCU pin 56).</text>
-<text x="622" y="469" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Old XM64/docs/XM64_pinmap.md swaps pin 2/6 — do not use.</text>
-<rect x="620" y="550" width="146" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
-<text x="628" y="566" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">D41 PDI_CLK (5V)</text>
-<line x1="774" y1="565" x2="790" y2="565" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
-<line x1="790" y1="565" x2="805" y2="565" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
-<polyline points="805,565 810.8333333333334,573 822.5,557 834.1666666666666,573 845.8333333333334,557 857.5,573 869.1666666666666,557 875,565" fill="none" stroke="#8a3b12" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
-<line x1="875" y1="565" x2="890" y2="565" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
-<text x="840" y="545" font-size="11.5" font-weight="normal" text-anchor="middle" fill="#8a3b12">1 kΩ series</text>
-<line x1="890" y1="565" x2="915" y2="565" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
-<circle cx="915" cy="565" r="3.5" fill="#111111" stroke="#111111" stroke-width="1"/>
-<rect x="925" y="550" width="106" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
-<text x="933" y="566" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">PDI_CLK_TGT</text>
-<line x1="915" y1="565" x2="915" y2="597" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
-<polyline points="915,597 924,602.8333333333334 906,614.5 924,626.1666666666666 906,637.8333333333334 924,649.5 906,661.1666666666666 915,667" fill="none" stroke="#8a3b12" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
-<line x1="915" y1="667" x2="915" y2="700" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
-<text x="931" y="630" font-size="11.5" font-weight="normal" text-anchor="start" fill="#8a3b12">2 kΩ to GND</text>
-<text x="931" y="646" font-size="10.5" font-weight="normal" text-anchor="start" fill="#555555">1/4 W</text>
-<line x1="915" y1="700" x2="915" y2="718" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
-<line x1="899" y1="718" x2="931" y2="718" stroke="#111111" stroke-width="2.4" stroke-linecap="round"/>
-<line x1="905" y1="725" x2="925" y2="725" stroke="#111111" stroke-width="2.2" stroke-linecap="round"/>
-<line x1="911" y1="732" x2="919" y2="732" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
-<text x="937" y="726" font-size="11.5" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
-<text x="620" y="610" font-size="11.3" font-weight="bold" text-anchor="start" fill="#1d4e89">PDI_CLK_TGT → SV1 pin 5 / ATxmega pin 57</text>
-<rect x="620" y="730" width="154" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
-<text x="628" y="746" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">D42 PDI_DATA (5V)</text>
-<text x="792" y="749" font-size="11.3" font-weight="bold" text-anchor="start" fill="#1d4e89">→ BSS138 low side (Mega 5 V) ↔ high side (XM64 3.3 V) → SV1 pin 1</text>
-<text x="620" y="780" font-size="11.3" font-weight="normal" text-anchor="start" fill="#3b3412">10 kΩ pull-ups to Mega 5 V (low) and XM64 3.3 V (high); gate to XM64 3.3 V rail; common GND.</text>
-<rect x="45" y="365" width="520" height="222" rx="6" fill="#fff7f0" stroke="#8a4a1a" stroke-width="2.0"/>
-<text x="57" y="388" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">SV1 DMM CONTINUITY VERIFICATION (board unpowered)</text>
-<text x="57" y="409" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">1. Board unpowered; DMM in continuity / buzzer mode.</text>
-<text x="57" y="427" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">2. SV1 pin 2 ↔ JP7 GND (pins 6-8) / USB shell: continuity.</text>
-<text x="57" y="445" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">3. SV1 pin 6 ↔ JP7 pins 3-5 (VCC 3.3 V rail) / JP8.2.</text>
-<text x="57" y="463" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">4. SV1 pin 5 ↔ RESET button S1 / 10 kΩ R2 / MCU pin 57.</text>
-<text x="57" y="481" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">5. SV1 pin 1 = remaining connected pin (PDI_DATA, MCU pin 56).</text>
-<text x="57" y="499" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">6. SV1 pins 3 and 4 = NC (no continuity to anything).</text>
-<text x="57" y="517" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">7. Old XM64/docs/XM64_pinmap.md swaps pin 2 / pin 6: ignore it.</text>
-<text x="57" y="535" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">8. Vendor PDF 2x3 orientation: left col top→bottom = 6 (3V3),</text>
-<text x="57" y="553" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">   4 (NC), 2 (GND); right col top→bottom = 5 (RESET/PDI_CLK),</text>
-<text x="57" y="571" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">   3 (NC), 1 (PDI_DATA). Orientation is easy to misread — verify!</text>
-<rect x="45" y="615" width="520" height="132" rx="6" fill="#f5f5ff" stroke="#444488" stroke-width="2.0"/>
-<text x="57" y="638" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">TEST ORDER / STOP RULES (docs/hardware/xm64_wiring.md)</text>
-<text x="57" y="659" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">1. PDI read-only smoke first; back up firmware before any write.</text>
-<text x="57" y="677" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">2. Optional full PDI write/erase/CRC only on spare with recovery.</text>
-<text x="57" y="695" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">3. Then JTAG IDCODE/read-only; only one interface at a time.</text>
-<text x="57" y="713" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">4. Keep leads short; common GND; no fuse/lock writes without recovery.</text>
-<text x="57" y="731" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">5. Stop on overcurrent, heat, signal &gt;3.6 V or identity mismatch.</text>
-<rect x="1035" y="390" width="520" height="156" rx="6" fill="#fff7f0" stroke="#8a4a1a" stroke-width="2.0"/>
-<text x="1047" y="413" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">XM64 POWER / GROUND — JP7 (8-pin) / JP8 (2-pin)</text>
-<text x="1047" y="434" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">JP7.1-2 = +5 V (USB VBUS/1117 in); JP7.3-5 = VCC 3.3 V rail</text>
-<text x="1047" y="453" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">JP7.6-8 = GND (common); JP8.1 = 1117 out → JP8.2 = VCC rail</text>
-<text x="1047" y="472" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Recommended: XM64 Mini-USB power (5 V → onboard 1117 → 3.3 V),</text>
-<text x="1047" y="491" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">keep JP8 fitted. OR external current-limited 3.3 V on JP7.3-5/GND</text>
-<text x="1047" y="510" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">with JP8 removed (no backfeed). Never connect USB 5 V and</text>
-<text x="1047" y="529" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">external 3.3 V together; never connect Mega 5 V/VCC to XM64.</text>
-<rect x="1035" y="565" width="520" height="118" rx="6" fill="#fff8ec" stroke="#8a5a00" stroke-width="2.0"/>
-<text x="1047" y="586" font-size="14" font-weight="bold" text-anchor="start" fill="#7a4d00">EXTERNAL SUPPLY  +3.3 V (XM64 VCC rail)</text>
-<text x="1047" y="604" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">XM64 Mini-USB power (5 V → onboard 1117 LDO → 3.3 V, JP8 fitted) or external</text>
-<text x="1047" y="618" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">current-limited 3.3 V on JP7 pins 3-5/GND with JP8 removed. Common GND.</text>
-<circle cx="1059" cy="668" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
-<text x="1071" y="673" font-size="11.2" font-weight="bold" text-anchor="start" fill="#111111">VDD / VCC</text>
-<circle cx="1191" cy="668" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
-<text x="1203" y="673" font-size="11.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<rect x="610" y="140" width="380" height="212" rx="6" fill="#eef5ff" stroke="#334466" stroke-width="2.0"/>
+<text x="622" y="163" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d2f4d">TXS0108E — SUPPLY / REFERENCE / OE</text>
+<text x="622" y="184" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">VCCA (A-side) = XM64 3.3 V rail (JP7.3-5 / SV1.6);</text>
+<text x="622" y="201" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">  never Mega 5 V. VCCB (B-side) = Mega 5V pin only</text>
+<text x="622" y="218" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">  (not XM64). A side must be ≤ B side (3.3 V ≤ 5 V).</text>
+<text x="622" y="235" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">OE → VCCA 3.3 V via 10 kΩ pull-up or module pull-up;</text>
+<text x="622" y="252" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">  hold low until both rails stable if power sequencing.</text>
+<text x="622" y="269" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">GND common: Mega GND ↔ XM64 GND (JP7.6-8 / SV1.2).</text>
+<text x="622" y="286" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">100 nF at VCCA + 100 nF at VCCB (if bare chip/module).</text>
+<text x="622" y="303" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">Auto-direction (no DIR pin). Labels A1..A8 / B1..B8 /</text>
+<text x="622" y="320" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">VCCA / VCCB / OE / GND on the module are authoritative;</text>
+<text x="622" y="337" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">chip pin numbers vary by package.</text>
+<rect x="610" y="364" width="380" height="161" rx="6" fill="#eef5ff" stroke="#334466" stroke-width="2.0"/>
+<text x="622" y="387" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d2f4d">TXS0108E — PDI CHANNEL MAP</text>
+<text x="622" y="408" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">Ch1: B1 ↔ Mega D41 (XPROG_CLK 5 V) → A1 →</text>
+<text x="622" y="425" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">  XM64 SV1 pin 5 (RESET/PDI_CLK, MCU pin 57).</text>
+<text x="622" y="442" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">Ch2: B2 ↔ Mega D42 (XPROG_DATA 5 V) → A2 →</text>
+<text x="622" y="459" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">  XM64 SV1 pin 1 (PDI_DATA, MCU pin 56).</text>
+<text x="622" y="476" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">SV1 pin 2 = GND; SV1 pin 6 = 3.3 V rail ref only;</text>
+<text x="622" y="493" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">SV1 pins 3/4 = NC; D43 unused. Never connect Mega 5 V</text>
+<text x="622" y="510" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">directly to XM64 pins.</text>
+<rect x="610" y="537" width="380" height="127" rx="6" fill="#f5f5ff" stroke="#444488" stroke-width="2.0"/>
+<text x="622" y="560" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">FALLBACK ONLY — DISCRETE SHIFTERS</text>
+<text x="622" y="581" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">PDI_CLK: 1 kΩ series + 2 kΩ to GND (≈3.3 V), or</text>
+<text x="622" y="598" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  74LVC1T45 / 74LVC125 powered from XM64 3.3 V.</text>
+<text x="622" y="615" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">PDI_DATA: BSS138 pass-MOSFET + 10 kΩ pull-ups to</text>
+<text x="622" y="632" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  Mega 5 V and XM64 3.3 V (gate to XM64 3.3 V).</text>
+<text x="622" y="649" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Valid fallback only; TXS0108E above is recommended.</text>
+<rect x="710" y="676" width="190" height="104" rx="6" fill="#eef5ff" stroke="#334466" stroke-width="2.0"/>
+<rect x="710" y="676" width="190" height="32" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.0"/>
+<text x="805.0" y="697" font-size="13.5" font-weight="bold" text-anchor="middle" fill="#1d2f4d">TXS0108E</text>
+<text x="892" y="697" font-size="10.2" font-weight="normal" text-anchor="end" fill="#445577">auto-dir</text>
+<rect x="630" y="705.0" width="66" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="638" y="721.0" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">D41 5V</text>
+<line x1="696" y1="720.0" x2="710" y2="720.0" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<line x1="900" y1="720.0" x2="914" y2="720.0" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<rect x="914" y="705.0" width="98" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="922" y="721.0" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">SV1.5 3.3V</text>
+<text x="719" y="724.0" font-size="11.5" font-weight="bold" text-anchor="start" fill="#223355">B1</text>
+<text x="805.0" y="724.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#1d4e89">→</text>
+<text x="891" y="724.0" font-size="11.5" font-weight="bold" text-anchor="end" fill="#223355">A1</text>
+<rect x="630" y="729.0" width="66" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="638" y="745.0" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">D42 5V</text>
+<line x1="696" y1="744.0" x2="710" y2="744.0" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<line x1="900" y1="744.0" x2="914" y2="744.0" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<rect x="914" y="729.0" width="98" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="922" y="745.0" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">SV1.1 3.3V</text>
+<text x="719" y="748.0" font-size="11.5" font-weight="bold" text-anchor="start" fill="#223355">B2</text>
+<text x="805.0" y="748.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#1d4e89">↔</text>
+<text x="891" y="748.0" font-size="11.5" font-weight="bold" text-anchor="end" fill="#223355">A2</text>
+<text x="805.0" y="769" font-size="10.4" font-weight="normal" text-anchor="middle" fill="#3b3412">Ch3-Ch8 spare (JTAG: Ch3-Ch6)</text>
+<rect x="45" y="360" width="520" height="258" rx="6" fill="#fff7f0" stroke="#8a4a1a" stroke-width="2.0"/>
+<text x="57" y="383" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">SV1 DMM CONTINUITY VERIFICATION (board unpowered)</text>
+<text x="57" y="404" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">1. Board unpowered; DMM in continuity / buzzer mode.</text>
+<text x="57" y="422" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">2. SV1 pin 2 ↔ JP7 GND (pins 6-8) / USB shell: continuity.</text>
+<text x="57" y="440" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">3. SV1 pin 6 ↔ JP7 pins 3-5 (VCC 3.3 V rail) / JP8.2.</text>
+<text x="57" y="458" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">4. SV1 pin 5 ↔ RESET button S1 / 10 kΩ R2 / MCU pin 57.</text>
+<text x="57" y="476" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">5. SV1 pin 1 = remaining connected pin (PDI_DATA, MCU pin 56).</text>
+<text x="57" y="494" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">6. SV1 pins 3 and 4 = NC (no continuity to anything).</text>
+<text x="57" y="512" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">7. Old XM64/docs/XM64_pinmap.md swaps pin 2 / pin 6: ignore it.</text>
+<text x="57" y="530" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">8. Vendor PDF 2x3 orientation: left col top→bottom = 6 (3V3),</text>
+<text x="57" y="548" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">   4 (NC), 2 (GND); right col top→bottom = 5 (RESET/PDI_CLK),</text>
+<text x="57" y="566" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">   3 (NC), 1 (PDI_DATA). Orientation is easy to misread — verify!</text>
+<text x="57" y="584" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">9. TXS0108E: VCCA pin ↔ SV1.6 / JP7.3-5 (3.3 V rail only);</text>
+<text x="57" y="602" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">10. VCCB pin ↔ Mega 5V pin; OE ↔ VCCA; GND ↔ SV1.2.</text>
+<rect x="45" y="630" width="520" height="132" rx="6" fill="#f5f5ff" stroke="#444488" stroke-width="2.0"/>
+<text x="57" y="653" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">TEST ORDER / STOP RULES (docs/hardware/xm64_wiring.md)</text>
+<text x="57" y="674" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">1. PDI read-only smoke first; back up firmware before any write.</text>
+<text x="57" y="692" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">2. Optional full PDI write/erase/CRC only on spare with recovery.</text>
+<text x="57" y="710" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">3. Then JTAG IDCODE/read-only; only one interface at a time.</text>
+<text x="57" y="728" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">4. Keep leads short; common GND; no fuse/lock writes without recovery.</text>
+<text x="57" y="746" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">5. Stop on overcurrent, heat, signal &gt;3.6 V or identity mismatch.</text>
+<rect x="1035" y="386" width="520" height="156" rx="6" fill="#fff7f0" stroke="#8a4a1a" stroke-width="2.0"/>
+<text x="1047" y="409" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">XM64 POWER / GROUND — JP7 (8-pin) / JP8 (2-pin)</text>
+<text x="1047" y="430" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">JP7.1-2 = +5 V (USB VBUS/1117 in); JP7.3-5 = VCC 3.3 V rail</text>
+<text x="1047" y="449" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">JP7.6-8 = GND (common); JP8.1 = 1117 out → JP8.2 = VCC rail</text>
+<text x="1047" y="468" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Recommended: XM64 Mini-USB power (5 V → onboard 1117 → 3.3 V),</text>
+<text x="1047" y="487" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">keep JP8 fitted. OR external current-limited 3.3 V on JP7.3-5/GND</text>
+<text x="1047" y="506" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">with JP8 removed (no backfeed). Never connect USB 5 V and</text>
+<text x="1047" y="525" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">external 3.3 V together; never connect Mega 5 V/VCC to XM64.</text>
+<rect x="1035" y="556" width="520" height="118" rx="6" fill="#fff8ec" stroke="#8a5a00" stroke-width="2.0"/>
+<text x="1047" y="577" font-size="14" font-weight="bold" text-anchor="start" fill="#7a4d00">EXTERNAL SUPPLY  +3.3 V (XM64 VCC rail)</text>
+<text x="1047" y="595" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">XM64 Mini-USB power (5 V → onboard 1117 LDO → 3.3 V, JP8 fitted) or external</text>
+<text x="1047" y="609" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">current-limited 3.3 V on JP7 pins 3-5/GND with JP8 removed. Feeds TXS0108E VCCA/OE;</text>
+<text x="1047" y="623" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">common GND; never Mega 5 V on VCCA.</text>
+<circle cx="1059" cy="659" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="1071" y="664" font-size="11.2" font-weight="bold" text-anchor="start" fill="#111111">VDD / VCC</text>
+<circle cx="1191" cy="659" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="1203" y="664" font-size="11.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
 <rect x="40" y="815" width="1520" height="300" rx="6" fill="#fffdf5" stroke="#8a7a33" stroke-width="1.8"/>
 <text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
 <text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Target: Barion XM64, ATxmega128A3U (TQFP-64, 3.3 V, 16 MHz, 3.3 V via USB VBUS + 1117 LDO). IDs: signature 1E 97 42, avrdude -p x128a3u, JTAG part</text>
-<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">0x9742 (IDCODE 0x?974203F). PDI + XMEGA JTAG only; no ISP/HVPP/HVSP/TPI/UPDI/debugWIRE, no classic OCD/boundary scan.</text>
+<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Target: Barion XM64, ATxmega128A3U (TQFP-64, 3.3 V, 16 MHz, 1117 LDO). IDs: signature 1E 97 42, avrdude -p x128a3u, JTAG part 0x9742 (IDCODE</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">0x?974203F). PDI + XMEGA JTAG only; no ISP/HVPP/HVSP/TPI/UPDI/debugWIRE, no classic OCD/boundary scan; no target-level validation claimed yet.</text>
 <text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">SV1 (2x3) from vendor PDF + KiCad netlist: 1=PDI_DATA→MCU pin 56; 2=GND; 3/4=NC; 5=RESET/PDI_CLK→MCU pin 57 (10 kΩ R2 pull-up + S1 RESET); 6=VCC 3.3 V</text>
-<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">rail. Old XM64/docs/XM64_pinmap.md swaps pins 2/6 — verify with DMM continuity.</text>
+<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">TXS0108E (primary): VCCA = XM64 3.3 V rail (JP7.3-5 / SV1.6); VCCB = Mega 5V pin only; OE → VCCA 3.3 V (10 kΩ/module pull-up; low until rails stable</text>
+<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">if sequencing); GND common; 100 nF at VCCA + VCCB; labels A1..A8/B1..B8/VCCA/VCCB/OE/GND authoritative (chip pin numbers vary by package).</text>
 <text x="58" y="943" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">SV1 physical orientation: left column top→bottom = pin 6 (3V3), pin 4 (NC), pin 2 (GND); right column top→bottom = pin 5 (RESET/PDI_CLK), pin 3 (NC),</text>
-<text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">pin 1 (PDI_DATA). Mate the 2x3 plug on the unpowered board first.</text>
+<text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">PDI channels: Ch1 B1↔D41 (XPROG_CLK) / A1↔SV1.5 (RESET/PDI_CLK, MCU 57); Ch2 B2↔D42 (XPROG_DATA) / A2↔SV1.1 (PDI_DATA, MCU 56). SV1.2=GND, SV1.6=3.3 V</text>
+<text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">rail ref only, SV1.3/4=NC, D43 unused. Never connect Mega 5 V directly to XM64 pins.</text>
 <text x="58" y="983" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">USART3 PDI fast path unavailable (XCK3 pin 65 not on headers): default bit-bang ~500 kHz only. Read-only smoke first: `python tools\xprog_pdi_smoke.py</text>
-<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">--port COMx --baud &lt;BAUD&gt; --allow-pdi-read` (stock 16U2 COM7 @ 115200; custom @ 1000000) → PASS lines + 16 bytes at 0x00800000; optional signature</text>
-<text x="74" y="1019" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">`--address 0x01000090 --length 3` expects 1e9742.</text>
-<text x="58" y="1041" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Back up existing firmware before any write/erase; optional full write/erase/CRC only on a spare with recovery; no fuse/lock writes. Keep leads short;</text>
-<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">one interface at a time (PDI first, then JTAG); never 12 V. Reference: docs/hardware/xm64_wiring.md, bringup_checklist.md, xprog_adapter.md. No</text>
-<text x="74" y="1077" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">target-level validation claimed yet.</text>
+<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">SV1 (2x3): 1=PDI_DATA→MCU 56, 2=GND, 3/4=NC, 5=RESET/PDI_CLK→MCU 57 (10 kΩ R2 + S1), 6=VCC 3.3 V rail; old XM64_pinmap.md swaps 2/6 — verify by DMM.</text>
+<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Orientation: left col top→bottom = 6 (3V3), 4 (NC), 2 (GND); right col = 5 (RESET/PDI_CLK), 3 (NC), 1 (PDI_DATA).</text>
+<text x="58" y="1023" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">USART3 PDI fast path unavailable: bit-bang ~500 kHz. Read-only smoke first: `python tools\xprog_pdi_smoke.py --port COMx --baud &lt;BAUD&gt;</text>
+<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">--allow-pdi-read` (COM7 @ 115200 stock; custom @ 1000000) → PASS + 16 bytes at 0x00800000; signature `--address 0x01000090 --length 3` = 1e9742.</text>
+<text x="58" y="1063" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1063" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Back up firmware before writes; erase/CRC on spare with recovery only; no fuse/lock writes; never 12 V; short leads; common GND. One TXS0108E serves</text>
+<text x="74" y="1081" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">PDI+JTAG: 6/8 channels used (Ch1-2 + Ch3-6), 2 spare; both headers may stay wired, one protocol at a time. Discrete divider/BSS138/74LVC = fallback</text>
+<text x="74" y="1099" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">only. Ref: docs/hardware/xm64_wiring.md.</text>
 <text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/xm64_pdi_wiring.svg</text>
 <text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
 </svg>

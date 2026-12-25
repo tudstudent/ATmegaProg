@@ -392,16 +392,21 @@ avrdude -c stk500v2 -p m644 -P COMx -b 115200 -v `
 ### 3.3 XMEGA128 PDI (D41/D42 + external 3.3 V + level-safe adapter)
 
 **Never connect Mega D41/D42 directly to an XMEGA and never apply 5 V to
-XMEGA VCC.** Build the bidirectional BSS138 MOSFET level shifter for PDI_DATA
-and the 3.3 V buffer/divider for PDI_CLK described in
-[`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md) section 3.
-Power target VCC/AVCC from the external 3.3 V target VDD supply, common GND. Confirm with a
-DMM that logical VCC placeholder/pin is never driven by the Mega before
-inserting the spare.
+XMEGA VCC.** Use a 3.3 V-safe level shifter: for the XM64, **TXS0108E is the
+recommended option** (VCCA = XM64 3.3 V rail, VCCB = Mega 5 V header, OE tied
+high to VCCA, GND common, 100 nF at VCCA + VCCB; Ch1 B1↔D41/A1↔SV1.5,
+Ch2 B2↔D42/A2↔SV1.1) as detailed in [`xm64_wiring.md`](xm64_wiring.md) §5.
+Generic 3.3 V targets can still use the BSS138 pass-MOSFET for PDI_DATA and
+the 3.3 V buffer/divider for PDI_CLK described in
+[`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md) section 3
+(discrete fallback for XM64). Power target VCC/AVCC from the external 3.3 V
+target VDD supply, common GND. Confirm with a DMM that logical VCC
+placeholder/pin is never driven by the Mega before inserting the spare.
 
 **Barion XM64 board (ATxmega128A3U, signature `1E 97 42`):** exact SV1 2x3
-pinout, physical orientation, JP7/JP8 power rules and the level-shifter BOM
-are in [`xm64_wiring.md`](xm64_wiring.md): SV1 pin 1 = `PDI_DATA` (MCU pin
+pinout, physical orientation, JP7/JP8 power rules and the TXS0108E
+level-shifter wiring (+ fallback BOM) are in
+[`xm64_wiring.md`](xm64_wiring.md): SV1 pin 1 = `PDI_DATA` (MCU pin
 56), pin 2 = GND, pins 3/4 = NC, pin 5 = `RESET/PDI_CLK` (MCU pin 57, 10 kΩ
 R2 + RESET switch S1), pin 6 = `VCC` 3.3 V rail (reference/measure only). The
 old `XM64/docs/XM64_pinmap.md` swaps SV1 pin 2 and pin 6 — **do not use it**;
@@ -528,12 +533,15 @@ Wire per [`jtag_adapter.md`](jtag_adapter.md) and
 [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md) section 3a:
 D4 TCK, D5 TMS, D6 TDI, D7 TDO, common GND; target VCC from the external
 supply at 5 V (classic AVR) or 3.3 V (XMEGA). **XMEGA requires a level-safe
-3.3 V adapter on TCK/TMS/TDI** because Mega I/O is 5 V; never connect 12 V to
-JTAG pins and never drive target VCC from the Mega. **Barion XM64 board:**
-exact wiring is in [`xm64_wiring.md`](xm64_wiring.md) — D4/D5/D6/D7 →
-3.3 V-safe adapter → JP3 pins 7/5/6/8 (PB6/PB4/PB5/PB7 = ATxmega pins
-12/10/11/13; JP3 pins 1–4 unused; JP3 is the bottom-edge rightmost 8-pin
-header, silkscreen 0 left → 7 right = PB0..PB7 = pins 1..8). Expected JTAG
+3.3 V adapter on TCK/TMS/TDI (and TDO level-safe)** because Mega I/O is 5 V;
+never connect 12 V to JTAG pins and never drive target VCC from the Mega.
+**Barion XM64 board:** exact wiring is in [`xm64_wiring.md`](xm64_wiring.md)
+— **TXS0108E primary** (VCCA = XM64 3.3 V rail, VCCB = Mega 5 V header, OE →
+VCCA, GND common, 100 nF at VCCA + VCCB; one part can also cover PDI on
+Ch1–2): D4/D5/D6/D7 → Ch3/Ch4/Ch5/Ch6 → JP3 pins 7/5/6/8 (PB6/PB4/PB5/PB7 =
+ATxmega pins 12/10/11/13; JP3 pins 1–4 unused; JP3 is the bottom-edge
+rightmost 8-pin header, silkscreen 0 left → 7 right = PB0..PB7 = pins 1..8);
+discrete 74LVC/74AHCT fallback only. Expected JTAG
 IDCODE `0x?974203F` (part `0x9742`); requires Fuse Byte 4 `JTAGEN`
 programmed and `MCUCR.JTAGD` clear (factory default; otherwise use PDI).
 
