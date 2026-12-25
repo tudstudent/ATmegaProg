@@ -897,7 +897,22 @@ class SerialTransport(Transport):
     with PlatformIO / ``avrdude -c wiring -b 115200`` (115200 + DTR). The
     default 115200 baud targets stock 16U2 firmware; pass ``baudrate=1000000``
     for the custom 1 Mbaud full-duplex 16U2 bridge.
+
+    The serial port is opened with a fixed non-blocking read timeout (0 s)
+    and ``recv_bytes()`` never assigns ``timeout`` (or any other port state)
+    after ``open()``. pyserial's timeout setter calls ``_reconfigure_port()``
+    (``SetCommState`` on Windows), and doing that on every receive while a
+    reply frame is arriving can corrupt or truncate bytes (bad tokens /
+    spurious timeout frames), especially at 115200 baud on stock 16U2
+    firmware. Per-call ``timeout_ms`` is therefore implemented in
+    ``recv_bytes()`` with a monotonic deadline polling ``in_waiting`` and
+    non-blocking reads. ``timeout_s`` is retained in the constructor for
+    API compatibility but no longer controls the per-read port timeout.
     """
+
+    # Polling slice while waiting for bytes; short enough for low latency at
+    # 1 Mbaud, long enough to avoid a busy spin during a 1 s timeout.
+    _POLL_INTERVAL_S = 0.001
 
     def __init__(self, port: str, baudrate: int = 115200, timeout_s: float = 1.0,
                  dtr: bool = False, rts: bool = False) -> None:
@@ -908,10 +923,13 @@ class SerialTransport(Transport):
                 "SerialTransport requires pyserial (pip install pyserial); "
                 "tests should use MemoryTransport or PipeTransport"
             ) from exc
+        self.timeout_s = timeout_s
         # Construct closed (port=None) so DTR/RTS state is latched before
         # open(): pyserial applies the requested control-line state during
         # the initial port configuration instead of asserting DTR/RTS on open.
-        ser = serial.Serial(port=None, baudrate=baudrate, timeout=timeout_s)
+        # timeout=0 fixes non-blocking reads at open time; recv_bytes() must
+        # never touch ser.timeout afterwards (see class docstring).
+        ser = serial.Serial(port=None, baudrate=baudrate, timeout=0)
         try:
             ser.dtr = bool(dtr)
             ser.rts = bool(rts)
@@ -930,9 +948,28 @@ class SerialTransport(Transport):
         self._serial.flush()
 
     def recv_bytes(self, max_bytes: int = 4096, timeout_ms: int = 1000) -> bytes:
-        self._serial.timeout = max(0.001, timeout_ms / 1000.0)
-        waiting = getattr(self._serial, "in_waiting", 0) or 1
-        return self._serial.read(min(max_bytes, waiting))
+        if max_bytes <= 0:
+            return b""
+        ser = self._serial
+        deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
+        while True:
+            # in_waiting may race with data arriving/being consumed and is not
+            # guaranteed to be present on simple fakes; treat missing/bad
+            # values as "nothing known yet" and keep polling until deadline.
+            try:
+                waiting = int(getattr(ser, "in_waiting", 0) or 0)
+            except (TypeError, ValueError):
+                waiting = 0
+            if waiting > 0:
+                chunk = ser.read(min(max_bytes, waiting))
+                if chunk:
+                    return chunk
+                # Stale in_waiting report (or EOF-like empty read): fall
+                # through to the deadline check / poll sleep below.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return b""
+            time.sleep(min(self._POLL_INTERVAL_S, remaining))
 
     def close(self) -> None:
         try:

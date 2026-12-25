@@ -521,7 +521,7 @@ For normal avrdude sessions use `-b 115200` with `*_stock` firmware or
   [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
   / [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
 - **Test counts:** 358 C++ tests bare / 354 shield / 3 bare VCC switch / 1
-  focused custom-1 Mbaud baud-profile test, 31 Python tests, 56 tools tests.
+  focused custom-1 Mbaud baud-profile test, 31 Python tests, 62 tools tests.
   Firmware sizes: `shield_stock` 109,264 B flash / 2,445 B RAM;
   `shield_custom` 109,268 B / 2,445 B; `bare_mega2560_stock` 89,624 B / 1,180 B;
   `bare_mega2560_custom` 89,628 B / 1,180 B. Bench validation so far is

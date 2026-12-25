@@ -412,7 +412,7 @@ tests (`test_hvpp_program_sequences.cpp`): write fuse Low BS2=0/BS1=0, High
   integration tests over pipes (`sim_main`), and golden vector schema/
   re-encode + hardened replay against the bare simulator.
 - `test/run_host_tests.ps1` builds, runs C++ + Python tests + tools tests
-  (serial smoke, SerialTransport DTR/RTS/baud tests, XPROG/PDI read-only smoke
+  (serial smoke, SerialTransport DTR/RTS/baud/fixed-at-open-timeout tests, XPROG/PDI read-only smoke
   and device-table checker tests in `tools/test_device_tables.py`), and runs
   `tools/check_size.py --build` (PlatformIO all four stock/custom envs).
   `tools/gen_device_tables.py` regenerates

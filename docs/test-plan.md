@@ -23,7 +23,7 @@ host harness documentation in [`../test/README.md`](../test/README.md).
 | **PY** | STK500v2 codec/client, golden vector schema/re-encode and hardened replay against the bare simulator, shared protocol helpers | `test/py/` |
 | **UNIT** | Portable firmware core compiled with host `g++ -std=c++11` against a fake HAL and fake UI; virtual time and pin/port event traces; both frontends (all protocol suites run on shield and bare) | `test/host/` |
 | **SIM** | `sim_main_{bare,shield}` driven over stdin/stdout pipes by `stk500v2.py` | `test/py/test_sim_integration.py` |
-| **TOOLS** | Safe serial smoke, serial-transport DTR/RTS/baud tests, read-only XPROG/PDI smoke against in-memory pseudo firmware (no hardware), debugWIRE and classic AVR JTAG GDB helpers, and per-device table checker/generator consistency (offline vendored avrdude snapshot) | `tools/test_serial_smoke.py`, `tools/test_serial_transport.py`, `tools/test_xprog_pdi_smoke.py`, `tools/test_avr_dw_gdbstub.py`, `tools/test_avr_jtag_gdbstub.py`, `tools/test_device_tables.py`, `tools/check_device_tables.py` |
+| **TOOLS** | Safe serial smoke, serial-transport DTR/RTS/baud/fixed-at-open-timeout tests, read-only XPROG/PDI smoke against in-memory pseudo firmware (no hardware), debugWIRE and classic AVR JTAG GDB helpers, and per-device table checker/generator consistency (offline vendored avrdude snapshot) | `tools/test_serial_smoke.py`, `tools/test_serial_transport.py`, `tools/test_xprog_pdi_smoke.py`, `tools/test_avr_dw_gdbstub.py`, `tools/test_avr_jtag_gdbstub.py`, `tools/test_device_tables.py`, `tools/check_device_tables.py` |
 | **SIZE** | PlatformIO AVR builds for all four envs (`shield_stock`, `shield_custom`, `bare_mega2560_stock`, `bare_mega2560_custom`), `avr-size` budgets and `avr-nm` symbol isolation | `tools/check_size.py` |
 | **HW** | Scope/rig/avrdude/Python validation on spare hardware (manual; only the custom-bridge fixed 1 Mbaud serial link and 115200 bootloader upload on one bare Mega 2560 R3 have been run; target-chip/protocol validation not yet run) | `docs/hardware/bringup_checklist.md`, `tools/` |
 
@@ -164,10 +164,14 @@ erase/write/program commands exist in the tool).
   = 358 bare / 354 shield.
 - **Python simulator/golden-vector tests:** **31 tests, 0 failed** (26 in
   `test/py/test_sim_integration.py` + 5 in `test/py/test_golden_vectors.py`).
-- **Tools unit tests:** **56 tests, 0 failed** (8 `test_serial_smoke.py` +
-  5 `test_serial_transport.py` for the shared `SerialTransport` DTR/RTS
-  deassert-before-open ordering, optional control-line state, baud/timeout
-  propagation (115200 stock / 1,000,000 custom), byte forwarding and failed-open
+- **Tools unit tests:** **62 tests, 0 failed** (8 `test_serial_smoke.py` +
+  11 `test_serial_transport.py` for the shared `SerialTransport` DTR/RTS
+  deassert-before-open ordering, optional control-line state, baud propagation
+  (115200 stock / 1,000,000 custom) with the read timeout fixed at open and
+  never reassigned after open (Windows/pyserial `SetCommState` regression),
+  per-call receive timeout semantics (immediate data, mid-wait arrival,
+  deadline timeout, zero timeout, `max_bytes` cap, repeated calls, stale
+  `in_waiting` race), byte forwarding and failed-open
   cleanup + 9 `test_xprog_pdi_smoke.py` + 14 `test_avr_dw_gdbstub.py` + 14
   `test_avr_jtag_gdbstub.py` for the debugWIRE and classic AVR JTAG GDB RSP
   stub/XPROG clients over fake targets and pseudo firmware + 6
@@ -789,8 +793,9 @@ frontends:
 
 - The USB-serial 16U2 link itself (stock 115200 and custom 1,000,000 baud
   full-duplex bridge) and the Mega 2560 bootloader upload path are not
-  exercised by host tests: `SerialTransport` DTR/RTS/baud behavior is tested
-  with a fake `serial` module, baud-profile selection with the host fake HAL,
+  exercised by host tests: `SerialTransport` DTR/RTS/baud behavior and its
+  fixed-at-open timeout (no timeout/port reconfiguration during receive) are
+  tested with a fake `serial` module, baud-profile selection with the host fake HAL,
   and the PlatformIO env config/sizes by the build gate. One bare Mega 2560 R3
   with the installed custom 1 Mbaud bridge has been bench-validated for the
   fixed 1 Mbaud STK500v2 link (`serial_smoke.py --port COM13 --baud 1000000`,

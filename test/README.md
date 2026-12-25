@@ -13,8 +13,9 @@ Current host results: **358** C++ tests in `host_tests_bare`,
 the focused `host_tests_baud_custom` build
 (`-DATMEGAPROG_BAUDRATE=1000000UL`), all 0 failed;
 **31** Python tests in `test/py` (including the golden vector suite and XPROG
-SETMODE simulator checks, 0 skipped); **56** tools tests in `tools/`
-(8 serial smoke + 5 serial transport DTR/RTS/baud + 9 XPROG/PDI smoke +
+SETMODE simulator checks, 0 skipped); **62** tools tests in `tools/`
+(8 serial smoke + 11 serial transport DTR/RTS/baud/fixed-at-open-timeout and
+per-call receive-timeout + 9 XPROG/PDI smoke +
 14 debugWIRE GDB stub/XPROG client + 14 classic AVR JTAG GDB stub/XPROG
 client + 6 device-table generator/checker/snapshot suite; no dedicated UPDI
 smoke helper yet); all four PlatformIO size/symbol checks pass (stock 16U2
@@ -216,10 +217,11 @@ test/
 Hardware-facing tooling lives in `../tools/`: `serial_smoke.py` (safe
 read-only STK500v2 serial smoke + `--self-test`), `test_serial_smoke.py`
 (8 unit tests using `test/py/stk500v2.py` and an in-memory transport),
-`test_serial_transport.py` (5 unit tests for `SerialTransport`
-DTR/RTS-deasserted-before-open ordering, optional control lines, baud/timeout
-propagation for stock 115200 and custom 1,000,000, forwarding and failed-open
-cleanup), `xprog_pdi_smoke.py` (explicit `--allow-pdi-read` read-only XMEGA PDI
+`test_serial_transport.py` (11 unit tests for `SerialTransport`
+DTR/RTS-deasserted-before-open ordering, optional control lines, baud
+propagation for stock 115200 and custom 1,000,000 with the read timeout fixed
+at open and never reassigned during receive, per-call receive timeout
+semantics, forwarding and failed-open cleanup), `xprog_pdi_smoke.py` (explicit `--allow-pdi-read` read-only XMEGA PDI
 ENTER/READ_MEM/LEAVE smoke + `--self-test`; no erase/write commands),
 `test_xprog_pdi_smoke.py` (9 unit tests), `avr_dw_gdbstub.py` (debugWIRE GDB
 RSP stub + XPROG mode-4 debug client + `--self-test`; hardware requires
@@ -1264,8 +1266,9 @@ ELFs must keep `signatureTable`, `display`, `u8g2_font_lubB14_tr` and the Timer2
   simulation; real 12 V switching, dead time and HVPP entry timings still
   need scope verification on hardware (see
   [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
-* `SerialTransport` DTR/RTS-before-open ordering and baud propagation are
-  tested with a fake `serial` module, and the baud profile test uses the host
+* `SerialTransport` DTR/RTS-before-open ordering, baud propagation and the
+  fixed-at-open timeout (no post-open timeout/port reconfiguration during
+  receive) are tested with a fake `serial` module, and the baud profile test uses the host
   fake HAL. Bench validation so far is limited to one bare Mega 2560 R3 with
   the installed custom 1 Mbaud 16U2 bridge: fixed 1 Mbaud
   `tools/serial_smoke.py --port COM13 --baud 1000000` passed 3/3 runs (8/8
