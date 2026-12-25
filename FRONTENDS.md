@@ -8,13 +8,17 @@ portable STK500v2 core, HAL and protocol engines. See
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for attribution.
 
 **Status:** automated verification is host-side (unit tests, fake targets,
-simulator, size/symbol gate) plus one limited bench run on a bare Mega 2560 R3
-with the installed custom 1 Mbaud 16U2 bridge: the fixed 1 Mbaud STK500v2 link
-(read-only `serial_smoke.py`, 3/3 runs) and the 115200 bootloader upload path
-(`bare_mega2560_custom`, two uploads) passed. No target chip was connected:
-ISP/HVPP/HVSP/TPI/PDI/UPDI/JTAG/debugWIRE target programming, stock 16U2
-hardware, shield hardware/bench and other boards remain unvalidated. The manual
-validation plan is
+simulator, size/symbol gate) plus limited bench runs on one bare Mega 2560 R3
+(no target chip connected): with the installed custom 1 Mbaud 16U2 bridge
+(prior state, COM13) the fixed 1 Mbaud STK500v2 link (read-only
+`serial_smoke.py`, 3/3 runs) and the 115200 bootloader upload path
+(`bare_mega2560_custom`, two uploads) passed; after restoring stock 16U2
+firmware (current state, COM7) the stock 115200 link (`serial_smoke.py`, 4/4
+runs after host transport fix `33df757`) and stock upload path
+(`bare_mega2560_stock`, two uploads) passed. ISP/HVPP/HVSP/TPI/PDI/UPDI/JTAG/
+debugWIRE target programming, shield hardware/bench and other boards remain
+unvalidated, and the custom 1 Mbaud smoke should be rerun after the transport
+fix when the custom bridge is restored. The manual validation plan is
 [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
 Circuits and netlists for the bare all-protocols setup are in
 [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
@@ -215,10 +219,14 @@ PlatformIO/`avrdude -c wiring -b 115200` through the 16U2 DTR pass-through.
 Normal Python host tools open with DTR/RTS deasserted before open and default
 to 115200; pass `--baud 1000000` (or `-Baud 1000000` to the preflight helper)
 for `*_custom` builds. Automated tests cover both profiles host-side; on the
-bench, one bare Mega 2560 R3 with the custom 1 Mbaud bridge validated the fixed
-1 Mbaud link (three read-only smoke runs) and the 115200 bootloader upload path
-(two uploads). Stock 16U2 firmware hardware is still untested (planned next);
-no target chip was connected, so target-chip/protocol validation is pending.
+bench, one bare Mega 2560 R3 with the custom 1 Mbaud bridge (prior state, COM13)
+validated the fixed 1 Mbaud link (three read-only smoke runs) and the 115200
+bootloader upload path (two uploads); after restoring stock 16U2 firmware
+(current state, COM7) it validated the stock 115200 link (four smoke runs after
+host transport fix `33df757`) and stock upload path (two uploads). No target
+chip was connected, so target-chip/protocol validation is pending, and the
+custom 1 Mbaud smoke should be rerun with the fixed host transport when the
+custom bridge is restored.
 
 ```powershell
 # full host suite: C++ + Python sim/golden + tools tests + size/symbol gate
@@ -525,13 +533,17 @@ For normal avrdude sessions use `-b 115200` with `*_stock` firmware or
   Firmware sizes: `shield_stock` 109,264 B flash / 2,445 B RAM;
   `shield_custom` 109,268 B / 2,445 B; `bare_mega2560_stock` 89,624 B / 1,180 B;
   `bare_mega2560_custom` 89,628 B / 1,180 B. Bench validation so far is
-  limited to one bare Mega 2560 R3 with the installed custom 1 Mbaud 16U2
-  bridge: fixed 1 Mbaud `serial_smoke.py` passed 3/3 runs (8/8 checks each)
-  and the 115200 bootloader upload succeeded twice (m2560 signature
-  `0x1e9801`, 89,628 bytes written + read-back verified, fuses read-only
-  `E:FD H:D8 L:FF`, no fuse/EEPROM writes). No target chip was connected;
-  target protocols, stock 16U2 hardware, shield hardware/bench and a second
-  board remain unvalidated/pending.
+  limited to one bare Mega 2560 R3 (no target chip connected): with the
+  installed custom 1 Mbaud 16U2 bridge (prior, COM13) fixed 1 Mbaud
+  `serial_smoke.py` passed 3/3 runs (8/8 checks each) and the 115200 bootloader
+  upload succeeded twice (m2560 signature `0x1e9801`, 89,628 bytes written +
+  read-back verified, fuses read-only `E:FD H:D8 L:FF`, no fuse/EEPROM writes);
+  after restoring stock 16U2 firmware (current, COM7) `bare_mega2560_stock`
+  uploaded twice (89,624 bytes written + read-back verified) and unmodified
+  `serial_smoke.py --port COM7 --baud 115200` passed 4/4 runs (8/8 checks each)
+  after host transport fix `33df757`. Target protocols, shield hardware/bench
+  and a second board remain unvalidated/pending; the custom 1 Mbaud smoke
+  rerun after the fix is pending when the custom bridge is restored.
 - **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/JTAG/debugWIRE over the
   serial STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to
   `PGMTYPE_STK500`; `stk500v2_use_xprog()` only enables XPROG for

@@ -17,12 +17,13 @@
 - **XMEGA is 3.3 V class:** level-safe wiring on PDI and JTAG is mandatory; never apply 5 V to XMEGA pins or 12 V to any logic pin.
 - **The bare Mega never drives target VCC:** target VDD always comes from an external current-limited supply; common ground; spare/sacrificial chips only.
 
-**Current status (2026-12-24/25):**
-- Repo `C:\Users\jschl\dev\atmegaprog\readme-overhaul`, branch `feature/16u2-1mbaud` at baseline commit `603fd38` (this plan adds one docs-only commit on top); `integration/complete` untouched; untracked `STATUS.md` left untouched.
-- Bench board: bare Arduino Mega 2560 R3, **no shield**, with the installed **custom fixed-1 Mbaud 16U2 bridge** (neutral USB identity `ATmega16U2` / `ATmega16U2 USB Bridge`, `2341:0042`, currently COM13).
-- [x] Flashed `bare_mega2560_custom` (89,628 B flash / 1,180 B RAM; written and read-back verified via 115200 bootloader upload, twice; fuses read-only `E:FD H:D8 L:FF`).
-- [x] Custom 1 Mbaud link + 115200 bootloader upload + safe serial smoke bench-validated with **no target chip connected**: `tools\serial_smoke.py --port COM13 --baud 1000000` passed **3/3 runs, 8/8 checks each**.
-- [ ] Stock 16U2 hardware test — planned separately (Stage 3); stock path is `bare_mega2560_stock` at **115200**.
+**Current status (2026-12-25):**
+- Repo `C:\Users\jschl\dev\atmegaprog\readme-overhaul`, branch `feature/16u2-1mbaud` at candidate HEAD **`33df757`** (`fix(host): avoid reconfiguring serial timeout during receive`), parent `ea78e19`; earlier plan/bench commits `603fd38`, `dfc0473`, `ea78e19`; this update adds one docs-only commit on top. `integration/complete` untouched; untracked `STATUS.md` left untouched.
+- Bench board: bare Arduino Mega 2560 R3, **no shield**. **Current state (after tests):** stock 16U2 restored (bootloader preserved), Mega running `bare_mega2560_stock` at **COM7** (`USB VID:PID=2341:0042 SER=5583834323335101B030`); no target chip connected. **Prior custom state:** custom fixed-1 Mbaud 16U2 bridge (neutral identity `ATmega16U2` / `ATmega16U2 USB Bridge`, COM13) with `bare_mega2560_custom`.
+- [x] **Stock 16U2 restore/backup (JTAGICE mkII, read-only probe + raw restore):** probe verified ATmega16U2 signature `1E 94 89`, fuses `FF/D9/F4/FF`, backup `backups\16u2-backup-20261224-143702` hashes/integrity verified. Raw JTAGICE restore (`-c jtag2isp -B 125kHz -P usb`, chip erase + flash + EEPROM) succeeded after a >6 s settle between JTAGICE avrdude invocations; full 16 KiB flash and 512 B EEPROM read-back matched the backup byte-for-byte, bootloader preserved (`e441d3c0…`), fuses/lock `FF/D9/F4/FF`, user power-cycled. First attempt failed before any write because back-to-back JTAGICE sessions lose USB re-open; chip stayed intact on custom firmware, and the settle delay resolved it. Host/JTAGICE operational evidence only; no sibling updater edits.
+- [x] **Stock 16U2 bench path PASS (candidate `33df757`):** flashed `bare_mega2560_stock` twice via `pio run -e bare_mega2560_stock -t upload --upload-port COM7` (m2560 signature `0x1e9801`, 89,624 B written+verified, fuses read-only `E:FD H:D8 L:FF`, `upload_speed` 115200/wiring). After the host transport fix `33df757`, unmodified `tools\serial_smoke.py --port COM7 --baud 115200` passed **4/4 runs, 8/8 checks each**. Before the fix, unmodified smoke failed at 115200 on Windows/pyserial 3.5 because `SerialTransport.recv_bytes()` assigned `serial.timeout` per call (`SetCommState` during receive corrupted frames); diagnostic fixed-timeout in-memory smoke passed 8/8, and `33df757` fixed it via a fixed nonblocking open timeout + monotonic/`in_waiting` polling.
+- [x] **Custom 1 Mbaud prior bench (before transport fix):** flashed `bare_mega2560_custom` (89,628 B flash / 1,180 B RAM) twice via 115200 bootloader, read-back verified, fuses read-only `E:FD H:D8 L:FF`; `tools\serial_smoke.py --port COM13 --baud 1000000` passed **3/3 runs, 8/8 checks each**. Valid link evidence, but rerun the unmodified 1 Mbaud smoke with the fixed host transport when the custom bridge is restored.
+- [ ] Minimal stock/custom read-only target reruns and custom post-fix 1 Mbaud smoke rerun — **pending** (no target chip connected; custom bridge not installed currently).
 - [ ] ATmega64A target validation — **pending** (all slices below unchecked).
 - [ ] XMEGA target validation — **pending** (exact part/package confirmation and all slices unchecked).
 - [ ] Shield hardware/bench, temperature behavior, second board — pending (out of scope here).
@@ -46,12 +47,12 @@
 
 | Profile | Mega env | Normal-session BAUD | Use |
 |---|---|---:|---|
-| Custom fixed-1 Mbaud 16U2 bridge | `bare_mega2560_custom` | `1000000` | Current bench board (COM13); `-b 1000000`, `--baud 1000000`, `-Baud 1000000` |
-| Stock Mega 2560 16U2 | `bare_mega2560_stock` | `115200` | Stock fallback check (Stage 3); `-b 115200`, `--baud 115200`, `-Baud 115200` |
+| Custom fixed-1 Mbaud 16U2 bridge | `bare_mega2560_custom` | `1000000` | Prior bench profile, COM13 when custom bridge is restored; `-b 1000000`, `--baud 1000000`, `-Baud 1000000` |
+| Stock Mega 2560 16U2 | `bare_mega2560_stock` | `115200` | Current bench board (stock restored, COM7); `-b 115200`, `--baud 115200`, `-Baud 115200` |
 
 - **Bootloader uploads are always 115200 + DTR**, even for `bare_mega2560_custom`: `pio run -e bare_mega2560_custom -t upload --upload-port COMx`; stock reflash uses `-e bare_mega2560_stock`. Do not try to upload at 1 Mbaud.
-- **Port discovery:** `pio device list` (currently COM13; COM can change after re-enumeration). Do not select by VID/PID (`2341:0042` shared). Host serial tools deassert DTR/RTS before open so normal sessions do not reset the Mega.
-- **Link/smoke pre-check (no target):** `python tools\serial_smoke.py --self-test`; `python tools\serial_smoke.py --port COMx --baud 1000000`; `python tools\xprog_pdi_smoke.py --self-test`; `python tools\avr_jtag_gdbstub.py --self-test`.
+- **Port discovery:** `pio device list` (currently **COM7** with stock 16U2; **COM13** only when the custom bridge is restored; COM can change after re-enumeration). Do not select by VID/PID (`2341:0042` shared). Host serial tools deassert DTR/RTS before open so normal sessions do not reset the Mega.
+- **Link/smoke pre-check (no target):** `python tools\serial_smoke.py --self-test`; stock `python tools\serial_smoke.py --port COM7 --baud 115200` (passed 4/4 runs after fix `33df757`); custom `python tools\serial_smoke.py --port COM13 --baud 1000000` (prior 3/3 runs before fix; rerun pending when custom bridge restored); `python tools\xprog_pdi_smoke.py --self-test`; `python tools\avr_jtag_gdbstub.py --self-test`.
 - **External supplies:** target VDD supply set to **5.00 V** (ATmega64A / classic JTAG) or **3.30 V** (XMEGA); current limit start **0.10 A**. External **+12.00 V reset-driver supply** for HVPP only, current limit start **0.10 A**; it feeds only the all-MOSFET reset driver (`HVPP_Reset`), never a Mega GPIO or target pin directly. Common ground, 100 nF decoupling near target VCC/AVCC. Turn supplies on only with the correct wiring verified; rails off before rewiring or changing fixtures.
 - **One target at a time:** connect only the spare/fixture under test; keep all other headers disconnected/unpowered. The HVPP fixture and HVSP header share `HVPP_Reset`; only one reset-driver target at a time. HVSP, TPI, UPDI and debugWIRE are **not applicable** to the two target chips in this plan (ATmega64A/XMEGA); do not wire them.
 
@@ -73,9 +74,9 @@
 
 ## Stage 0 — Bench Preconditions — [ ] PENDING
 
-- [ ] Record session metadata: UTC/local date/time, operator, `git rev-parse HEAD`, `git status --short`, Mega env (`bare_mega2560_custom`), hex SHA-256, tool versions (`pio`, `python`, `avrdude`).
-- [ ] Confirm the Mega still runs `bare_mega2560_custom` (89,628 B, read-back verified previously) and the bridge still enumerates as `ATmega16U2` / `ATmega16U2 USB Bridge` on COM13/COMx (`pio device list`); if reflashed, record signature `0x1e9801`, bytes, fuses read-only.
-- [ ] Run `python tools\serial_smoke.py --port COMx --baud 1000000`: expect exit 0, **8/8 checks PASS** (`sign_on: "STK500_2"`, build/hw/sw/vtarget/SCK parameters, benign SET_PARAMETER/LOAD_ADDRESS, malformed-frame recovery). Record output and run count.
+- [ ] Record session metadata: UTC/local date/time, operator, `git rev-parse HEAD`, `git status --short`, Mega env (currently `bare_mega2560_stock` at COM7; `bare_mega2560_custom` at COM13 when the custom bridge is restored), hex SHA-256, tool versions (`pio`, `python`, `avrdude`).
+- [ ] Confirm the Mega still runs the image matching the installed 16U2 (currently `bare_mega2560_stock`, 89,624 B, COM7; previously `bare_mega2560_custom`, 89,628 B, COM13) and the bridge enumerates as `ATmega16U2` / `ATmega16U2 USB Bridge` (`pio device list`); if reflashed, record signature `0x1e9801`, bytes, fuses read-only.
+- [ ] Run `python tools\serial_smoke.py --port COMx --baud 115200` (stock, currently COM7; custom uses `--baud 1000000` when running `bare_mega2560_custom`): expect exit 0, **8/8 checks PASS** (`sign_on: "STK500_2"`, build/hw/sw/vtarget/SCK parameters, benign SET_PARAMETER/LOAD_ADDRESS, malformed-frame recovery). Record output and run count.
 - [ ] Run the three offline self-tests listed above (`serial_smoke.py`, `xprog_pdi_smoke.py`, `avr_jtag_gdbstub.py`): each exits 0 without hardware. Record results.
 - [ ] Configure external target VDD supply **off** with the correct voltage (5.00 V for ATmega64A; 3.30 V for XMEGA) and 0.10 A current limit. For HVPP, configure the separate +12.00 V reset-driver supply **off** at 0.10 A; verify polarity and common ground. No target connected yet.
 - [ ] Verify Mega safe idle: +12 V off, D39 = 0 V, D40 ≈ 5 V (reset-low sink on), `HVPP_Reset` ≤ ~0.2 V; D4–D7, D41–D53 inputs/low; no heat/odour. Optional VCC-switch build is not used (`D3` untouched).
@@ -205,24 +206,24 @@
 
 ---
 
-## Stage 3 — Stock 16U2 Hardware Check (planned separately) — [ ] PENDING
+## Stage 3 — Stock 16U2 Hardware Check — [x] PASS restore/flash/115200 link smoke (COM7, `33df757`); [ ] PENDING minimal target read-only reruns
 
-- [ ] User restores/installs **stock 16U2 firmware** on the Mega-2560 (user handles this; do not edit sibling bridge firmware; original stock backup/restore path is outside this repo).
-- [ ] Flash stock-profile firmware: `pio run -e bare_mega2560_stock -t upload --upload-port COMx` (bootloader upload remains 115200 + DTR). Record read-back/verification, expected size **89,624 B** flash / 1,180 B RAM, signature `0x1e9801`, read-only fuses.
-- [ ] Confirm enumeration and port (`pio device list`; VID/PID still `2341:0042` — identify by connection, record COMx identity). Set **BAUD = 115200** for all normal sessions.
-- [ ] `python tools\serial_smoke.py --port COMx --baud 115200`: expect exit 0, **8/8 checks PASS**; record.
-- [ ] Minimal stock-fallback read-only reruns on spare target(s) with wiring re-verified:
-  ATmega64A ISP: `avrdude -c stk500v2 -p m64a -P COMx -b 115200 -v -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h` → `1e9602`.
-  ATmega64A HVPP: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Baud 115200 -Execute` (or raw `avrdude -c stk500pp -p m64a -P COMx -b 115200 -v ...`) → `1e9602`.
-  XMEGA PDI: `python tools\xprog_pdi_smoke.py --port COMx --baud 115200 --allow-pdi-read` → all PASS lines + 16 bytes at `0x00800000`.
-- [ ] Record results; mark each box only when actually run. Stock fallback is not proven until this stage passes; no write/erase needed for this stock check.
+- [x] User restored/installed **stock 16U2 firmware** on the Mega-2560 (user handled backup/restore; no sibling bridge firmware edits). Evidence: JTAGICE mkII read-only probe verified ATmega16U2 signature `1E 94 89`, fuses `FF/D9/F4/FF`; backup `backups\16u2-backup-20261224-143702` all hashes/integrity verified. Raw JTAGICE restore (`-c jtag2isp -B 125kHz -P usb`, chip erase + flash + EEPROM) succeeded after a >6 s settle between JTAGICE avrdude invocations; full 16 KiB flash and 512 B EEPROM read-back matched the backup byte-for-byte, bootloader preserved (`e441d3c0…`), fuses/lock `FF/D9/F4/FF`, user power-cycled. Note: first restore attempt failed before any write because back-to-back JTAGICE avrdude sessions lose USB re-open; the chip stayed intact on custom firmware and the settle delay resolved it. Host/JTAGICE operational evidence only.
+- [x] Flashed stock-profile firmware: `pio run -e bare_mega2560_stock -t upload --upload-port COM7` (bootloader upload 115200 + DTR) succeeded **twice**: m2560 signature `0x1e9801`, **89,624 B** flash / 1,180 B RAM written+verified, fuses read-only `E:FD H:D8 L:FF`, `upload_speed` 115200/wiring.
+- [x] Confirmed enumeration and port: stock firmware enumerates as **COM7** (`USB VID:PID=2341:0042 SER=5583834323335101B030`; VID/PID is shared with custom, identify by connection). **BAUD = 115200** for all normal stock sessions.
+- [x] `python tools\serial_smoke.py --port COM7 --baud 115200`: after host transport fix `33df757`, unmodified tool passed **4/4 runs, 8/8 checks each** (`STK500_2`, params, benign commands, malformed-frame recovery). Before the fix, unmodified smoke failed at 115200 on Windows/pyserial 3.5 because `SerialTransport.recv_bytes()` assigned `serial.timeout` per call (`SetCommState` during receive corrupted frames); diagnostic fixed-timeout in-memory smoke passed 8/8, confirming the firmware/app path; `33df757` fixed it (fixed nonblocking open timeout + monotonic/`in_waiting` polling, no post-open timeout/port writes). Custom 1 Mbaud smoke rerun after the fix remains pending until the custom bridge is restored.
+- [ ] Minimal stock-fallback read-only reruns on spare target(s) with wiring re-verified (**PENDING — no target chip connected; supplies/wiring not yet set up**):
+  ATmega64A ISP: `avrdude -c stk500v2 -p m64a -P COM7 -b 115200 -v -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h` → `1e9602`.
+  ATmega64A HVPP: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COM7 -Baud 115200 -Execute` (or raw `avrdude -c stk500pp -p m64a -P COM7 -b 115200 -v ...`) → `1e9602`.
+  XMEGA PDI: `python tools\xprog_pdi_smoke.py --port COM7 --baud 115200 --allow-pdi-read` → all PASS lines + 16 bytes at `0x00800000`.
+- **Status:** stock restore, stock-profile upload/read-back and 115200 link smoke are **PASS** (above). Stock target fallback is not proven until the minimal read-only target reruns pass; no write/erase needed for this stock check.
 
 ---
 
 ## Stage 4 — Evidence Closeout — [ ] PENDING
 
 - [ ] Summarize pass/fail per slice (table: slice, target, interface, candidate/env/baud, command/script hash, result, evidence path, limitations/stop events).
-- [ ] Update ATmegaProg docs **only with proven claims** (what ran, on which board/target/tool/candidate, exact observed values) and explicitly list still-pending limitations (unrun protocols, stock 16U2 until Stage 3, shield/bench, second board, temperature, scope items).
+- [ ] Update ATmegaProg docs **only with proven claims** (what ran, on which board/target/tool/candidate, exact observed values) and explicitly list still-pending limitations (unrun target protocols, stock/custom minimal target read-only reruns, custom 1 Mbaud smoke rerun after host transport fix, shield/bench, second board, temperature, scope items).
 - [ ] Record open discrepancies/uncertainties for follow-up: exact XMEGA part/package vs assumption; ATmega64A OCDR `0x31` brief/docs wording vs generated table/avrdude `0x22`; actual fuse/lock values vs cited expected `97`/`FC`; any PR #2260 build/serial-XPROG validation caveat.
 - [ ] Check `git status --short` and `git diff --check`; ensure only intended docs changed, `STATUS.md` remains untracked, code/tests/tools/firmware/sibling untouched; owner reviews and decides commit/push/merge separately.
 
@@ -239,7 +240,7 @@
 ## Deferred / Decision-Only Items
 
 - **USART3 PDI/TPI fast path:** requires XCK3/PJ2 (ATmega2560 TQFP-100 pin 65), not present on Arduino headers; deferred. Default bit-bang PDI ~500 kHz only; do not enable fast-path params.
-- **Stock 16U2 hardware check:** Stage 3 pending; user handles stock 16U2 restore/install and no sibling firmware changes are allowed here.
+- **Stock 16U2 hardware check:** Stage 3 restore/flash/115200 link smoke PASS at COM7 on `33df757`; minimal target read-only reruns pending. Custom 1 Mbaud smoke rerun after the host transport fix pending when the custom bridge is restored. User handles stock restore/install and no sibling firmware changes are allowed here.
 - **Shield hardware/bench:** unavailable/not in scope; this plan is bare Mega 2560 only.
 - **Second board, temperature/clock-tolerance, signal-integrity/scope formal campaign:** deferred; current evidence is one board; record scope observations opportunistically but do not claim full characterization.
 - **XMEGA exact part/package:** assumption ATxmega128A1/A1U; must be confirmed in 2.0 (alternate revD `1E 97 41` / `0x9741`; other XMEGA parts need substituted signature/JTAG part/pins from the device table/datasheet).
@@ -252,4 +253,4 @@
 
 ## Suggested Next Action
 
-At the bench, start with **Stage 0** (port/bridge/firmware/link smoke + supply/safe-idle checks), then **Stage 1.0–1.1** (ATmega64A pin verification and ISP read-only signature/fuse/lock). Do not begin write/erase until Stage 1.1 is recorded as PASS; keep all unchecked boxes pending until real evidence exists. Stage 2 (XMEGA) starts with 2.0 exact-part/voltage verification, and Stage 3 (stock 16U2) waits until the user restores stock 16U2 firmware.
+Current board state: stock 16U2 restored, Mega running `bare_mega2560_stock` at COM7, no target chip connected. At the bench, start with **Stage 0** (record session metadata, confirm port/firmware, run a smoke check, configure supplies off/current-limited and verify safe idle), then **Stage 1.0–1.1** (ATmega64A pin verification and ISP read-only signature/fuse/lock, stock `-b 115200`). Do not begin write/erase until Stage 1.1 is recorded as PASS; keep all unchecked boxes pending until real evidence exists. Stage 2 (XMEGA) starts with 2.0 exact-part/voltage verification. Stage 3 stock restore/flash/link smoke is already PASS; its minimal target read-only reruns remain pending, and the custom 1 Mbaud smoke should be rerun after the host transport fix (`33df757`) when the custom bridge is restored.

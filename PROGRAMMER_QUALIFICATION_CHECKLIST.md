@@ -9,12 +9,13 @@
 **Scope:** step-by-step qualification plan for **every programmer/host path (P1–P14)** and **which target chip** each must be validated on: the two available spare targets **ATmega64A** and **XMEGA** (assumed ATxmega128A1/A1U; confirm in Q3.0), plus the **ATmega2560 bootloader path** and **external physical USB programmers**. Docs-only: no code/test/tool/firmware/sibling-repo changes and no hardware/COM access while authoring. Wiring/safety detail lives in `TARGET_TEST_PLAN.md` slices and is referenced rather than duplicated; enough commands are repeated here to execute each case. **Where this checklist and `TARGET_TEST_PLAN.md` overlap, the stricter safety rule applies.**
 
 **Current candidate & status (2026-12-25; evidence is recorded, not re-run by this docs-only edit):**
-- Repo `C:\Users\jschl\dev\atmegaprog\readme-overhaul`, branch `feature/16u2-1mbaud`; base commits `8c0723e` (split stock/custom profiles), `f556e76` (USB identity profiles), `603fd38` (limited 1 Mbaud bench record), `dfc0473` (ATmega64A/XMEGA bench plan); this checklist is one docs-only commit on top. `integration/complete` untouched; untracked `STATUS.md` left untouched.
-- Bench board: bare Arduino Mega 2560 R3, **no shield**, installed **custom fixed-1 Mbaud 16U2 bridge** (neutral identity `ATmega16U2` / `ATmega16U2 USB Bridge`, VID/PID `2341:0042`, currently COM13). Firmware `bare_mega2560_custom` (89,628 B flash; 1,180 B RAM); fuses read-only `E:FD H:D8 L:FF`; m2560 signature `0x1e9801`.
-- [x] **PASS (custom bridge link/upload):** `tools\serial_smoke.py --port COM13 --baud 1000000` passed **3/3 runs, 8/8 checks each**; two 115200 bootloader uploads of `bare_mega2560_custom` written and read-back verified. **No target chip has been connected; no target-level protocol result is claimed.**
-- Host gate recorded green on this candidate line: C++ **358** bare / **354** shield / **3** bare VCC-switch / **1** custom-1M; Python **31**; tools **62**; all four envs size/symbol PASS — `shield_stock` 109,264 B flash / 2,445 B RAM; `shield_custom` 109,268 / 2,445; `bare_mega2560_stock` 89,624 / 1,180; `bare_mega2560_custom` 89,628 / 1,180 (see `docs/test-plan.md`).
+- Repo `C:\Users\jschl\dev\atmegaprog\readme-overhaul`, branch `feature/16u2-1mbaud`; candidate HEAD **`33df757`** (`fix(host): avoid reconfiguring serial timeout during receive`), parent `ea78e19`; earlier commits `8c0723e` (split stock/custom profiles), `f556e76` (USB identity profiles), `603fd38` (limited 1 Mbaud bench record), `dfc0473` (ATmega64A/XMEGA bench plan); this docs update is one docs-only commit on top. `integration/complete` untouched; untracked `STATUS.md` left untouched.
+- Bench board: bare Arduino Mega 2560 R3, **no shield**. **Current state (after tests):** stock 16U2 restored (bootloader preserved), Mega running `bare_mega2560_stock` (89,624 B flash / 1,180 B RAM; fuses read-only `E:FD H:D8 L:FF`; m2560 signature `0x1e9801`) at **COM7** (`USB VID:PID=2341:0042 SER=5583834323335101B030`). **Prior custom state:** custom fixed-1 Mbaud 16U2 bridge (neutral identity `ATmega16U2` / `ATmega16U2 USB Bridge`, COM13) with `bare_mega2560_custom` (89,628 B / 1,180 B).
+- [x] **PASS (stock 16U2 bench path, candidate `33df757`):** stock 16U2 was restored via raw JTAGICE (`-c jtag2isp -B 125kHz -P usb`, chip erase + flash + EEPROM) after a >6 s settle between JTAGICE avrdude invocations; full 16 KiB flash and 512 B EEPROM read-back matched `backups\16u2-backup-20261224-143702` byte-for-byte, bootloader preserved (`e441d3c0…`), fuses/lock `FF/D9/F4/FF`, user power-cycled. Stock firmware enumerates as COM7; `pio run -e bare_mega2560_stock -t upload --upload-port COM7` succeeded twice (m2560 signature `0x1e9801`, 89,624 B written+verified, fuses read-only `E:FD H:D8 L:FF`, `upload_speed` 115200/wiring). After host transport fix `33df757`, unmodified `tools\serial_smoke.py --port COM7 --baud 115200` passed **4/4 runs, 8/8 checks each** (`STK500_2`, params, benign commands, malformed-frame recovery). **No target chip has been connected; no target-level protocol result is claimed.**
+- [x] **PASS (custom 1 Mbaud prior link/upload, before transport fix):** `tools\serial_smoke.py --port COM13 --baud 1000000` passed **3/3 runs, 8/8 checks each**; two 115200 bootloader uploads of `bare_mega2560_custom` written and read-back verified. Valid link evidence, but the custom 1 Mbaud smoke must be rerun with the fixed host transport after the custom bridge is restored.
+- Host gate recorded green on **`33df757`** (after the transport fix): C++ **358** bare / **354** shield / **3** bare VCC-switch / **1** custom-1M; Python **31**; tools **62** (up from 56; `test_serial_transport.py` 11 tests); offline helper self-tests pass; all four envs size/symbol PASS — `shield_stock` 109,264 B flash / 2,445 B RAM; `shield_custom` 109,268 / 2,445; `bare_mega2560_stock` 89,624 / 1,180; `bare_mega2560_custom` 89,628 / 1,180 (see `docs/test-plan.md`).
 - AVRDUDE PR #2260: local fork `C:\Users\jschl\dev\avrdude`, branch `feature/stk600-serial-xprog` @ **`2ba63556`** (PR commits `38edd4e2` + `2ba63556`; pre-PR upstream baseline `cd9a696b`); existing fork artifact `build\src\avrdude.exe` (18,167,899 B) is **not provenance-verified** and baseline/PR binaries must be built/verified in Q0.3. Stock AVRDUDE 8.3 is on PATH; offline check shows it has **no `stk600jtag` programmer id**.
-- [ ] **PENDING:** P2 stock 16U2 hardware (user restores firmware); all ATmega64A target slices; all XMEGA target slices (exact part); P12 physical USB STK600 (external); P13 physical USB AVRISP mkII (optional external); P6/P7 conditional AVRDUDE programmer types; P10 bench-only XPROG client; optional writes/OCD/fuse tests.
+- [ ] **PENDING:** all ATmega64A target slices; all XMEGA target slices (exact part); minimal stock/custom read-only target checks; custom 1 Mbaud smoke rerun with the fixed host transport (when the custom bridge is restored); P12 physical USB STK600 (external); P13 physical USB AVRISP mkII (optional external); P6/P7 conditional AVRDUDE programmer types; P10 bench-only XPROG client; optional writes/OCD/fuse tests.
 - PR #2260 context: upstream PR is pending/not merged; historical CI/comment status is not re-queried here; nit reply posted on the PR; stefan's request for a **real target example** is pending the Q3.2 with-PR vs baseline transcript. No PR posting/contact is performed by this checklist.
 
 ---
@@ -33,7 +34,7 @@
 5. **Status discipline:** `[ ] PENDING` → `[x] PASS` or `[x] FAIL` only with evidence; `[~] N/A` only with a stated reason; `[~] BLOCKED-EXTERNAL` for P12/P13 or missing hardware; `[!] STOPPED` after a stop rule. Leave untested boxes pending; never claim unrun target tests.
 6. **Stop on mismatch/fault:** apply the stop rules below; at most one clean re-check after verifying wiring/port/rail; no retry-until-it-works. No push/merge/commit outside owner direction; `STATUS.md` stays untracked.
 
-**Status legend:** `[ ] PENDING` · `[x] PASS` · `[x] FAIL` · `[~] N/A` · `[~] BLOCKED-EXTERNAL` · `[!] STOPPED`. **AVRDUDE aliases used below:** `COMx` = actual port (`COM13` currently); `<BAUD>` = `1000000` for P1 custom / `115200` for P2 stock; `avrdude` = stock 8.3; `avrdude-baseline` = pre-PR `cd9a696b`; `avrdude-pr2260` = PR `2ba63556` build (record actual paths/SHA-256 in Q0.3).
+**Status legend:** `[ ] PENDING` · `[x] PASS` · `[x] FAIL` · `[~] N/A` · `[~] BLOCKED-EXTERNAL` · `[!] STOPPED`. **AVRDUDE aliases used below:** `COMx` = actual port (`COM7` currently for stock; `COM13` when the custom bridge is restored); `<BAUD>` = `1000000` for P1 custom / `115200` for P2 stock; `avrdude` = stock 8.3; `avrdude-baseline` = pre-PR `cd9a696b`; `avrdude-pr2260` = PR `2ba63556` build (record actual paths/SHA-256 in Q0.3).
 
 ---
 
@@ -41,8 +42,8 @@
 
 | ID | Programmer / host path | Transport / firmware | Target chip(s) / interface | Mandatory? | Current status | Reference cases |
 |---|---|---|---|---|---|---|
-| **P1** | ATmegaProg firmware on bare Mega 2560 + **custom fixed-1 Mbaud 16U2 bridge** (`bare_mega2560_custom`, 1,000,000, COM13) | Serial `STK500_2` over 16U2 USB-CDC, 1,000,000 8N1 | ATmega64A ISP/HVPP/classic JTAG; XMEGA PDI/JTAG | **Yes — primary bench programmer** | Link/upload **PASS**; all targets **PENDING** | Q1.1, Q1.2, Q2.*, Q3.* |
-| **P2** | ATmegaProg firmware on bare Mega 2560 + **stock 16U2** (`bare_mega2560_stock`, 115200) | Serial `STK500_2` over stock 16U2, 115200 8N1 | ATmega64A ISP/HVPP (+classic ISP under `stk600`); XMEGA PDI | **Yes — stock fallback** (user swaps/restores 16U2) | **PENDING** (hardware restore by user) | Q1.3, reruns of Q2.1/Q2.3/Q3.1 |
+| **P1** | ATmegaProg firmware on bare Mega 2560 + **custom fixed-1 Mbaud 16U2 bridge** (`bare_mega2560_custom`, 1,000,000, COM13) | Serial `STK500_2` over 16U2 USB-CDC, 1,000,000 8N1 | ATmega64A ISP/HVPP/classic JTAG; XMEGA PDI/JTAG | **Yes — primary bench programmer** | Link/upload **PASS** (prior, before transport fix); all targets **PENDING**; smoke rerun after fix **PENDING** (bridge restored to stock currently) | Q1.1, Q1.2, Q2.*, Q3.* |
+| **P2** | ATmegaProg firmware on bare Mega 2560 + **stock 16U2** (`bare_mega2560_stock`, 115200) | Serial `STK500_2` over stock 16U2, 115200 8N1 | ATmega64A ISP/HVPP (+classic ISP under `stk600`); XMEGA PDI | **Yes — stock fallback** (16U2 restored on bench) | Restore/flash/115200 smoke **PASS** (COM7, candidate `33df757`); minimal target read-only reruns **PENDING** | Q1.3, reruns of Q2.1/Q2.3/Q3.1 |
 | **P3** | **AVRDUDE 8.3 `-c stk500v2`** against P1/P2 | Serial STK500v2 | **ATmega64A classic ISP** | **Yes** | PENDING | Q2.1, Q2.2 |
 | **P4** | **AVRDUDE 8.3 `-c stk500pp`** against P1/P2 + `tools\avrdude_preflight.ps1` | Serial STK500v2 HVPP | **ATmega64A HVPP** | **Yes** | PENDING | Q2.3, Q2.4, Q2.5 |
 | **P5** | **AVRDUDE PR #2260 serial STK600 dialect `-c stk600`** vs baseline non-PR build, against P1/P2 | Serial STK500v2 framing, STK600 dialect | **XMEGA PDI** (`x128a1`/confirmed part); **ATmega64A classic ISP** regression | **Yes — PR regression + target example for stefan** | PENDING | Q2.6, Q3.2, Q4.1 |
@@ -51,18 +52,20 @@
 | **P8** | **Python read-only PDI smoke** `tools\xprog_pdi_smoke.py --allow-pdi-read` against P1/P2 | Serial STK500v2 + XPROG PDI (read-only; no erase/write in tool) | **XMEGA PDI** | **Yes** | PENDING | Q3.1, Q1.3 |
 | **P9** | **Python classic JTAG GDB stub** `tools\avr_jtag_gdbstub.py --allow-debug` against P1/P2 | Serial STK500v2 + XPROG classic JTAG OCD | **ATmega64A classic JTAG OCD** (OCDEN programmed, lock clear) | **Optional** | PENDING | Q2.9 |
 | **P10** | **Bench-only generic STK500v2/XPROG client** (not shipped; record script SHA-256) against P1/P2 | Serial STK500v2 + XPROG JTAG | **ATmega64A classic JTAG** IDCODE/read/boundary scan; **XMEGA JTAG** IDCODE/read where P6 unavailable | **Mandatory fallback** if P6 cannot cover read-only JTAG checks | PENDING (script to be identified/hashed) | Q2.7, Q2.8, Q3.4 fallback |
-| **P11** | **Bootloader upload path** PlatformIO / `avrdude -c wiring -p m2560 -b 115200` through 16U2 pass-through | USB-CDC + Mega 2560 bootloader (115200 + DTR) | **ATmega2560 itself** (not target chip) | **Yes** | Custom bridge PlatformIO uploads **PASS** (2×); explicit `-c wiring` **PENDING**; stock **PENDING** | Q1.1, Q1.2, Q1.3 |
+| **P11** | **Bootloader upload path** PlatformIO / `avrdude -c wiring -p m2560 -b 115200` through 16U2 pass-through | USB-CDC + Mega 2560 bootloader (115200 + DTR) | **ATmega2560 itself** (not target chip) | **Yes** | PlatformIO uploads **PASS** for custom (2×, prior) and stock (2×, COM7); explicit `-c wiring` **PENDING** | Q1.1, Q1.2, Q1.3 |
 | **P12** | **Physical USB STK600 hardware** (external owner; e.g. MCUdude/upstream context) | Raw USB bulk framing (`-P usb`), baseline vs PR build | Owner's target/routing+socket card; optional `stk600jtag`/`stk600pp` if setup allows | **External — required before upstream qualification claim** | **BLOCKED-EXTERNAL** (not our bench) | Q4.2 |
 | **P13** | **Physical USB AVRISP mkII** (optional external regression) | Raw USB bulk framing (`usb_frame` mkII path touched by PR) | Same part with baseline vs PR build | **Optional external** | **BLOCKED-EXTERNAL** | Q4.3 |
 | **P14** | Other/not-applicable programmer paths (HVSP no chip, TPI/UPDI/debugWIRE, shield hardware, serial-over-USB framing, Atmel software) | — | Explicit N/A entries | N/A or optional | N/A | P14 table |
 
 ---
 
-## Q0 — Build & Host Qualification Gate — `[ ] PENDING`
+## Q0 — Build & Host Qualification Gate — `[ ] PENDING` (Q0.1 host gate PASS on `33df757`; Q0.2 self-tests PASS; Q0.3 AVRDUDE builds PENDING)
 
 **Exit gate:** Q0.1–Q0.3 PASS with recorded evidence; all four environments build and pass host/size/device-table gates; baseline and PR AVRDUDE binaries exist, are hashed/versioned, and their programmer/part availability (especially `stk600jtag`) is recorded. No target/hardware result is needed for Q0.
 
-### Q0.1 — Candidate snapshot, full host suite, size gate, device tables, diff/links — `[ ] PENDING`
+### Q0.1 — Candidate snapshot, full host suite, size gate, device tables, diff/links — `[x] PASS` (recorded on `33df757`, after the transport fix)
+
+**Recorded evidence (2026-12-25, candidate `33df757`):** full wrapper green: C++ **358** bare / **354** shield / **3** bare VCC-switch / **1** custom-1M (all 0 failed), Python **31** OK, tools **62** OK (up from 56; `test_serial_transport.py` 11 tests covering fixed-at-open timeout and per-call receive timeout semantics), all four size/symbol checks PASS with sizes unchanged from the list below; device tables up to date/consistent; self-tests pass. Recorded, not re-run by this docs-only edit.
 - **Prereqs:** clean checkout on `feature/16u2-1mbaud` (record whether docs-only checklist commit is included); MinGW `g++`/`make`, Python 3, PlatformIO CLI; no hardware needed.
 - **Commands (PowerShell, repo root):**
   ```powershell
@@ -76,7 +79,7 @@
 - **Expected/pass criteria:** `run_host_tests.ps1` ends “All host tests and checks passed.” C++ **358** bare / **354** shield / **3** bare VCC / **1** custom-1M (all 0 failed); Python **31** OK; tools **62** OK; all four size/symbol checks PASS with actuals `shield_stock` 109,264 B flash / 2,445 B RAM, `shield_custom` 109,268 / 2,445, `bare_mega2560_stock` 89,624 / 1,180, `bare_mega2560_custom` 89,628 / 1,180; `gen_device_tables.py --check` → UP TO DATE (XMEGA 38, UPDI 131, debugWIRE 54, classic JTAG 55); `check_device_tables.py` → OK (38/50 XMEGA, 131/140 UPDI, 54/87 debugWIRE, 55/81 classic JTAG); `git diff --check` exit 0; all relative markdown links in changed/root docs resolve to existing files (`Test-Path` each target), `STATUS.md` still untracked and untouched.
 - **Evidence:** full wrapper transcript, size/table outputs, link/diff check result, git status/commit; **stop** if any build/test/size/table/link/diff check fails.
 
-### Q0.2 — Offline helper self-tests & preflight dry-run (no hardware) — `[ ] PENDING`
+### Q0.2 — Offline helper self-tests & preflight dry-run (no hardware) — `[x] PASS` offline helper self-tests (recorded on `33df757`); `[ ] PENDING` preflight dry-run
 - **Commands:**
   ```powershell
   python tools\serial_smoke.py --self-test
@@ -108,12 +111,12 @@
 
 ---
 
-## Q1 — Link / Bridge Qualification Gate — `[ ] PENDING`
+## Q1 — Link / Bridge Qualification Gate — `[ ] PENDING` (stock restore/flash/115200 smoke and custom+stock PlatformIO uploads PASS; explicit `-c wiring` upload and minimal target read-only checks PENDING)
 
-**Exit gate:** P1 custom 1 Mbaud link+smoke and bootloader uploads verified; explicit `-c wiring` upload recorded; P2 stock 16U2 restored/flashed/115200 link+upload and minimal read-only target checks verified (or honestly left pending until user restores stock 16U2).
+**Exit gate:** P1 custom 1 Mbaud link+smoke and bootloader uploads verified; explicit `-c wiring` upload recorded; P2 stock 16U2 restored/flashed/115200 link+upload and minimal read-only target checks verified. Current state: stock restore/flash/115200 smoke PASS (COM7, candidate `33df757`); custom 1 Mbaud smoke rerun with fixed host transport PENDING (custom bridge not installed currently); explicit `-c wiring` upload PENDING; minimal stock/custom read-only target checks PENDING (no target chip connected).
 
-### Q1.1 — P1 custom 1 Mbaud link smoke, identity, firmware & upload re-check — `[x] PASS` (recorded; re-check if reflashed/port changed)
-- **Recorded evidence (2026-12-24/25):** `bare_mega2560_custom` flashed twice via 115200 bootloader, read-back verified, 89,628 B flash / 1,180 B RAM, sig `0x1e9801`, fuses read-only `E:FD H:D8 L:FF`; bridge enumerates `ATmega16U2` / `ATmega16U2 USB Bridge`, COM13, `2341:0042`; `python tools\serial_smoke.py --port COM13 --baud 1000000` → exit 0, **3/3 runs, 8/8 checks each**.
+### Q1.1 — P1 custom 1 Mbaud link smoke, identity, firmware & upload re-check — `[x] PASS` (recorded 2026-12-24/25, before host transport fix `33df757`; rerun unmodified 1 Mbaud smoke after fix when custom bridge is restored)
+- **Recorded evidence (2026-12-24/25):** `bare_mega2560_custom` flashed twice via 115200 bootloader, read-back verified, 89,628 B flash / 1,180 B RAM, sig `0x1e9801`, fuses read-only `E:FD H:D8 L:FF`; bridge enumerates `ATmega16U2` / `ATmega16U2 USB Bridge`, COM13, `2341:0042`; `python tools\serial_smoke.py --port COM13 --baud 1000000` → exit 0, **3/3 runs, 8/8 checks each**. This is valid custom-link evidence, but it predates the `SerialTransport` timeout-reconfiguration fix `33df757`; rerun the unmodified smoke with the fixed host transport when the custom bridge is restored.
 - **Re-check commands (no target connected):**
   ```powershell
   pio device list
@@ -124,7 +127,8 @@
 - **Expected/pass:** port is `ATmega16U2`/`ATmega16U2 USB Bridge` (never select by VID/PID alone), smoke exits 0 with **8/8 checks PASS** (`sign_on: "STK500_2"`, build/hw/sw/vtarget/SCK parameters, benign SET_PARAMETER/LOAD_ADDRESS, malformed-frame recovery); DTR/RTS remain deasserted before open; no target entry/erase/write commands.
 - **Evidence:** env, hex SHA-256, port/identity, smoke transcript, run count; **stop** on identity/timeout/checksum mismatch or ambiguous port (at most one clean re-check after verifying port/baud).
 
-### Q1.2 — P11 bootloader upload path (custom bridge; PlatformIO + explicit `avrdude -c wiring`) — `[x] PASS` PlatformIO (2× recorded); `[ ] PENDING` explicit `-c wiring`
+### Q1.2 — P11 bootloader upload path (custom and stock; PlatformIO + explicit `avrdude -c wiring`) — `[x] PASS` PlatformIO (custom 2× prior, stock 2× COM7); `[ ] PENDING` explicit `-c wiring`
+- **Recorded evidence:** custom bridge: `bare_mega2560_custom` uploaded twice at 115200, 89,628 B written+verified, sig `0x1e9801`, fuses read-only `E:FD H:D8 L:FF`. Stock bridge: `bare_mega2560_stock` uploaded twice via `pio run -e bare_mega2560_stock -t upload --upload-port COM7`, 89,624 B written+verified, sig `0x1e9801`, fuses read-only `E:FD H:D8 L:FF`, `upload_speed` 115200/wiring. Explicit `avrdude -c wiring` upload not yet run (PENDING).
 - **Commands (bootloader always 115200 + DTR, never 1 Mbaud):**
   ```powershell
   pio run -e bare_mega2560_custom -t upload --upload-port COMx
@@ -134,18 +138,23 @@
 - **Expected/pass:** upload writes/verifies 89,628 B flash (record hex SHA-256; read-back/verification OK); Mega resets into application, custom 1 Mbaud smoke still 8/8; `avrdude -c wiring` exits 0 (“avrdude done. Thank you.” or equivalent) and leaves application running; no fuse/EEPROM writes. Both custom and stock paths use the **same 115200 + DTR bootloader upload**; only the normal-session BAUD differs.
 - **Evidence:** `pio`/avrdude transcripts, hex hash, read-back/verify, signature/fuses read-only; **stop** on DTR/upload failure, wrong signature or port switch.
 
-### Q1.3 — P2 Stock 16U2 stage (user restores stock firmware) — `[~] BLOCKED-EXTERNAL` / `[ ] PENDING`
-- **Owner/prereqs:** user restores/installs stock 16U2 firmware on the Mega 2560 (user handles backup/restore; do **not** edit sibling bridge firmware or assume stock USB ID distinguishes it — still `2341:0042`). No target write/erase is needed for this stock check; use spare targets and re-verify wiring.
-- **Steps/commands (record each):**
-  - [ ] `pio device list` / `python tools\serial_smoke.py --list`: record new COMx identity and stock bridge enumeration.
-  - [ ] Flash stock profile: `pio run -e bare_mega2560_stock -t upload --upload-port COMx` (115200 + DTR). Expected/record: **89,624 B flash / 1,180 B RAM**, signature `0x1e9801`, read-only fuses, read-back/verify, hex SHA-256. Explicit P11 alternative: `avrdude -c wiring -p m2560 -P COMx -b 115200 -U flash:w:.pio\build\bare_mega2560_stock\firmware.hex:i` → exit 0.
-  - [ ] Link smoke at stock BAUD: `python tools\serial_smoke.py --port COMx --baud 115200` → exit 0, **8/8 checks PASS**. Set `<BAUD> = 115200` for all P2 sessions (`-b 115200`, `--baud 115200`, `-Baud 115200`).
+### Q1.3 — P2 Stock 16U2 stage (user restores stock firmware) — `[x] PASS` restore/flash/115200 link smoke (COM7, candidate `33df757`); `[ ] PENDING` minimal target read-only reruns
+- **Recorded evidence (2026-12-25; candidate `33df757`):**
+  - **JTAGICE mkII read-only probe:** ATmega16U2 signature `1E 94 89`, fuses `FF/D9/F4/FF`; backup `backups\16u2-backup-20261224-143702` all hashes/integrity verified.
+  - **Stock restore:** raw JTAGICE restore (`-c jtag2isp -B 125kHz -P usb`, chip erase + flash + EEPROM) succeeded after a **>6 s settle** between JTAGICE avrdude invocations; full 16 KiB flash and 512 B EEPROM read-back matched the backup byte-for-byte, bootloader preserved (`e441d3c0…`), fuses/lock `FF/D9/F4/FF`, user power-cycled. Note: the first restore attempt failed before any write because back-to-back JTAGICE avrdude sessions lose USB re-open; the chip stayed intact on custom firmware, and with the settle delay the restore succeeded. This is host/JTAGICE operational evidence only; no sibling updater edits.
+  - [x] **Enumeration:** stock firmware enumerates as **COM7** (`USB VID:PID=2341:0042 SER=5583834323335101B030`).
+  - [x] **Stock firmware flash:** `pio run -e bare_mega2560_stock -t upload --upload-port COM7` succeeded **twice** (115200 + DTR, wiring bootloader; m2560 signature `0x1e9801`, **89,624 B** written+verified, fuses read-only `E:FD H:D8 L:FF`, `upload_speed` 115200/wiring).
+  - [x] **Stock 115200 link smoke:** before the fix, unmodified `tools\serial_smoke.py` failed at 115200 on Windows/pyserial 3.5 because `SerialTransport.recv_bytes()` assigned `serial.timeout` per call (`SetCommState` during receive corrupted frames); a diagnostic fixed-timeout in-memory smoke passed 8/8, confirming the firmware/app path. Fixed in `33df757` (fixed nonblocking open timeout + monotonic/`in_waiting` polling; no post-open timeout/port writes). After the fix, unmodified `python tools\serial_smoke.py --port COM7 --baud 115200` passed **4/4 runs, 8/8 checks each** (`STK500_2`, params, benign commands, malformed-frame recovery).
+  - [ ] **Minimal stock-fallback read-only reruns on spare targets: PENDING** (no target chip connected yet; wiring not yet verified; supplies not yet configured). `COMx` = COM7 while stock is installed; set `<BAUD> = 115200` for all P2 sessions (`-b 115200`, `--baud 115200`, `-Baud 115200`).
+- **Owner/prereqs:** stock 16U2 firmware is now restored/installed on the Mega 2560 by the user (user handles backup/restore; do **not** edit sibling bridge firmware or assume stock USB ID distinguishes it — still `2341:0042`). No target write/erase is needed for the remaining stock read-only checks; use spare targets and re-verify wiring.
+- **Remaining steps/commands (record each):**
   - [ ] Minimal stock-fallback read-only reruns on spare targets (after wiring re-verified and supplies configured):
-    - ATmega64A ISP: `avrdude -c stk500v2 -p m64a -P COMx -b 115200 -v -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h` → exit 0, signature `1e9602`, fuses/lock recorded.
-    - ATmega64A HVPP: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Baud 115200 -Execute` (or raw `avrdude -c stk500pp -p m64a -P COMx -b 115200 -v ...`) → exit 0, signature `1e9602`, safe reset-driver idle restored.
-    - XMEGA PDI: `python tools\xprog_pdi_smoke.py --port COMx --baud 115200 --allow-pdi-read` → exit 0, all PASS lines + 16 bytes at `0x00800000` (signature region read optional; 3.30 V + level-safe adapter mandatory).
-  - [ ] Optional stock-stage P5 read-only: `avrdude-pr2260 -c stk600 -p x128a1 -P COMx -b 115200 -v -U signature:r:-:h` (record; P1 is primary P5 target) — only after Q0.3 confirms PR binary.
-- **Acceptance:** stock upload/read-back, serial smoke 8/8, and minimal ATmega64A ISP/HVPP + XMEGA PDI read-only PASS with evidence; stock fallback is not proven until these run. Record limitations if a target/test is deferred. **Stop** on wrong signature, overcurrent, heating/odour, or unsafe idle.
+    - ATmega64A ISP: `avrdude -c stk500v2 -p m64a -P COM7 -b 115200 -v -U signature:r:-:h -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h -U lock:r:-:h` → exit 0, signature `1e9602`, fuses/lock recorded.
+    - ATmega64A HVPP: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COM7 -Baud 115200 -Execute` (or raw `avrdude -c stk500pp -p m64a -P COM7 -b 115200 -v ...`) → exit 0, signature `1e9602`, safe reset-driver idle restored.
+    - XMEGA PDI: `python tools\xprog_pdi_smoke.py --port COM7 --baud 115200 --allow-pdi-read` → exit 0, all PASS lines + 16 bytes at `0x00800000` (signature region read optional; 3.30 V + level-safe adapter mandatory).
+  - [ ] Optional stock-stage P5 read-only: `avrdude-pr2260 -c stk600 -p x128a1 -P COM7 -b 115200 -v -U signature:r:-:h` (record; P1 is primary P5 target) — only after Q0.3 confirms PR binary.
+  - [ ] Explicit P11 alternative (if desired): `avrdude -c wiring -p m2560 -P COM7 -b 115200 -U flash:w:.pio\build\bare_mega2560_stock\firmware.hex:i` → exit 0 (remains PENDING in Q1.2).
+- **Acceptance:** restore/flash/read-back and 115200 serial smoke 8/8 are **PASS** with evidence (above). Stock fallback is not fully proven until minimal ATmega64A ISP/HVPP + XMEGA PDI read-only checks also PASS; keep those pending. Record limitations if a target/test is deferred. **Stop** on wrong signature, overcurrent, heating/odour, or unsafe idle.
 
 ---
 
@@ -361,10 +370,10 @@
 ## Q5 — Evidence Closeout & Final Qualification Matrix — `[ ] PENDING`
 
 - [ ] Consolidate every case Q0.1–Q4.3 + P14 into a final matrix (case ID, gate, programmer ID, target chip/interface, P1/P2/baseline/PR/external, env/BAUD, binary/tool/hash, result PASS/FAIL/N/A/BLOCKED, evidence path, limitations/stop events). Attach/retain raw transcripts, scope/DMM captures, supply settings, photos of marking/package, and binary/hex hashes in the dated bench evidence folder.
-- [ ] Update ATmegaProg docs **only with proven claims** (what ran, which board/target/tool/binary, exact observed values/signatures/hashes); keep unrun items explicitly pending and list limitations: stock 16U2 P2, physical USB STK600 P12/mkII P13, shield unavailable, second board/temperature/scope formal items, exact XMEGA part, optional fuse/lock/OCD/writes, any PR #2260 build/serial caveat.
+- [ ] Update ATmegaProg docs **only with proven claims** (what ran, which board/target/tool/binary, exact observed values/signatures/hashes); keep unrun items explicitly pending and list limitations: minimal stock/custom read-only target checks, custom 1 Mbaud smoke rerun after host transport fix, physical USB STK600 P12/mkII P13, shield unavailable, second board/temperature/scope formal items, exact XMEGA part, optional fuse/lock/OCD/writes, any PR #2260 build/serial caveat.
 - [ ] Record open discrepancies/uncertainties: exact XMEGA part/package vs assumption; ATmega64A OCDR `0x31` brief/docs vs `0x22` table/conf; actual fuse/lock vs cited expected `97`/`FC`; PR #2260 baseline/build/`stk600jtag` availability; P7 `stk600hvsp` no-chip N/A; external P12/P13 unclaimed.
 - [ ] Final checks: `git status --short` shows only intended docs (plus untouched untracked `STATUS.md`); `git diff --check` clean; relative links verify; no code/tests/tools/firmware/sibling changes; no 2 Mbaud/fast-path/sibling edits; owner decides commit/push/merge (no push/merge from checklist execution).
-- [ ] Sign-off: operator/date, reviewer/date, final candidate commit, qualification decision (e.g. **serial bench qualified: P1/P3/P4/P8/P11-custom (+P5 PR when Q3.2 PASS); stock P2 pending; P12/P13 external pending**) — never mark unrun rows PASS.
+- [ ] Sign-off: operator/date, reviewer/date, final candidate commit, qualification decision (e.g. **link/upload qualified: P1 prior custom link + P11 PlatformIO custom/stock; P2 stock restore/flash/115200 link smoke PASS (COM7, `33df757`); target protocol rows and explicit `-c wiring` pending; P12/P13 external pending**) — never mark unrun rows PASS.
 
 ---
 
@@ -379,7 +388,7 @@
 
 ## Deferred / Decision-Only Items
 
-- **P2 stock 16U2 hardware stage:** pending user restores/installs stock firmware; user handles backup/restore; no sibling bridge firmware edits. Both stock and custom upload use 115200 + DTR.
+- **P2 stock 16U2 hardware stage:** stock 16U2 restored (backup/integrity verified, JTAGICE restore read-back byte-identical, bootloader preserved), `bare_mega2560_stock` flashed twice and 115200 serial smoke passed 4/4 runs at COM7 on `33df757`; remaining minimal target read-only reruns pending. Custom 1 Mbaud smoke rerun after the host transport fix pending when the custom bridge is restored. User handles backup/restore; no sibling bridge firmware edits. Both stock and custom upload use 115200 + DTR.
 - **P12 physical USB STK600 / P13 physical USB AVRISP mkII:** pending external owners; not our bench; never claim until external evidence exists. PR #2260 upstream is pending/not merged; historical CI/comment context not re-queried; MCUdude contact context exists but no posting/contact is performed; nit reply posted; stefan target-example reply waits on Q3.2 transcript.
 - **Shield hardware/bench:** unavailable/out of scope; build/size/host tests only.
 - **Second board, temperature/clock tolerance, formal signal-integrity/scope campaign:** deferred; one board only; record scope readings opportunistically without claiming full characterization.
@@ -393,8 +402,8 @@
 
 ## Suggested Next Action (today/tomorrow order)
 
-1. **Q0:** Re-run the full host/size/table/link gate on the exact checklist commit (or record that the docs-only commit did not change code/tests), then build and verify baseline (`cd9a696b`) and PR #2260 (`2ba63556`) AVRDUDE binaries in Q0.3 — record hashes/versions and whether `stk600jtag` exists; decide P6 available vs P10 fallback.
-2. **Q1:** Custom bridge P1 is already PASS (link smoke 3/3 + two uploads); optionally record explicit `avrdude -c wiring -p m2560 -b 115200` upload (Q1.2). When the user restores stock 16U2, execute **Stage Q1.3/P2** in full: flash `bare_mega2560_stock` at 115200, smoke 8/8, explicit bootloader upload, then minimal ATmega64A ISP/HVPP and XMEGA PDI read-only reruns.
+1. **Q0:** Host gate Q0.1 is recorded PASS on `33df757` (re-run on the final docs commit only if code/tests change); self-tests PASS, preflight dry-run still to record. Build and verify baseline (`cd9a696b`) and PR #2260 (`2ba63556`) AVRDUDE binaries in Q0.3 — record hashes/versions and whether `stk600jtag` exists; decide P6 available vs P10 fallback.
+2. **Q1:** Stock path P2/Q1.3 restore/flash/115200 smoke is PASS at COM7 (`33df757`); remaining are minimal ATmega64A ISP/HVPP and XMEGA PDI read-only reruns (no target chip connected yet) and explicit `avrdude -c wiring -p m2560 -b 115200` upload (Q1.2). Custom P1 link/upload PASS is prior to the fix; rerun unmodified 1 Mbaud smoke with fixed host transport when the custom bridge is restored.
 3. **Q2 (ATmega64A, primary P1):** Q2.0 marking/wiring/DMM → Q2.1 ISP read-only (`1e9602`) → Q2.2 ISP erase/program/verify/EEPROM → Q2.3 HVPP dry-run/preflight → Q2.4 HVPP erase/program/verify/EEPROM; then Q2.6 P5 `-c stk600` PR-vs-baseline read-only; Q2.7 P10 classic JTAG/BS read-only; optional fuse/lock, JTAG write, Q2.9 OCD and Q2.10 `stk600pp` last.
 4. **Q3 (XMEGA, primary P1):** Q3.0 exact part/package + 3.3 V level-safe safety → Q3.1 P8 PDI read-only smoke (`1e974c`/`1e9741`) → Q3.2 P5 `-c stk600` PR read-only PASS + **same command baseline FAIL/no XPROG transcript for stefan** → optional Q3.3 PDI write/erase/CRC and Q3.4/Q3.5 JTAG read/write only if safe/available.
-5. **Q4/Q5:** Send/record the external P12 physical USB STK600 checklist result (and optional P13 mkII); consolidate Q4.1 baseline-vs-PR table and close Q5 evidence/sign-off with honest pending rows. Keep all target boxes pending until real evidence is recorded.
+5. **Q4/Q5:** Send/record the external P12 physical USB STK600 checklist result (and optional P13 mkII); consolidate Q4.1 baseline-vs-PR table and close Q5 evidence/sign-off with honest pending rows. Keep all target boxes pending until real evidence is recorded. Also record the `33df757` host/JTAGICE operational notes (fixed serial timeout polling; >6 s settle between JTAGICE avrdude sessions) in the evidence bundle; the stock restore was done outside this repo (no sibling edits).

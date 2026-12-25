@@ -1269,15 +1269,21 @@ ELFs must keep `signatureTable`, `display`, `u8g2_font_lubB14_tr` and the Timer2
 * `SerialTransport` DTR/RTS-before-open ordering, baud propagation and the
   fixed-at-open timeout (no post-open timeout/port reconfiguration during
   receive) are tested with a fake `serial` module, and the baud profile test uses the host
-  fake HAL. Bench validation so far is limited to one bare Mega 2560 R3 with
-  the installed custom 1 Mbaud 16U2 bridge: fixed 1 Mbaud
-  `tools/serial_smoke.py --port COM13 --baud 1000000` passed 3/3 runs (8/8
-  checks each) and `bare_mega2560_custom` uploaded twice through the 115200
+  fake HAL. Bench validation so far is limited to one bare Mega 2560 R3 (no
+  target chip connected): with the installed custom 1 Mbaud 16U2 bridge (prior,
+  COM13) `tools/serial_smoke.py --port COM13 --baud 1000000` passed 3/3 runs
+  (8/8 checks each) and `bare_mega2560_custom` uploaded twice through the 115200
   Mega 2560 bootloader (m2560 signature `0x1e9801`, 89,628 bytes written +
-  read-back verified, fuses read-only `E:FD H:D8 L:FF`, no fuse/EEPROM writes).
-  The stock 16U2 115200 link, shield hardware/bench, a second board and all
-  target-chip/protocol programming (no chip connected) still need bench
-  validation.
+  read-back verified, fuses read-only `E:FD H:D8 L:FF`, no fuse/EEPROM writes);
+  after restoring stock 16U2 firmware (current, COM7) `bare_mega2560_stock`
+  uploaded twice (89,624 bytes written + read-back verified, fuses read-only
+  `E:FD H:D8 L:FF`) and unmodified `tools/serial_smoke.py --port COM7 --baud
+  115200` passed 4/4 runs (8/8 checks each) after host transport fix `33df757`
+  (fixed nonblocking open timeout + monotonic/`in_waiting` polling; no
+  post-open timeout/port writes). The custom 1 Mbaud smoke rerun after the fix
+  is pending when the custom bridge is restored; shield hardware/bench, a
+  second board and all target-chip/protocol programming (no chip connected)
+  still need bench validation.
 * The AVR app layer (`src/app/app_shield.cpp`, `src/ATmegaProg.ino`), `ui_u8g2.cpp` and `hal_avr.*` are intentionally not built for
   the host, so OLED drawing, Timer1 OC1C / Timer2 ISR / Timer4 register setup
   and `appInit/appPoll` are covered only by AVR builds + the fake

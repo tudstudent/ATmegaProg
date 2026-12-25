@@ -5,7 +5,7 @@ This repository is a maintained fork of
 the stock Mega 2560 shield firmware and adds a bare Mega 2560 direct-wired
 all-protocol frontend (target-independent fixed-signal HVPP fixture plus ISP/XPROG/HVSP headers),
 protocol hardening, a portable HAL, full host-side tests, XPROG/TPI,
-XPROG/PDI-XMEGA, XPROG/UPDI, XPROG/JTAG (classic AVR + XMEGA) and classic-AVR debugWIRE support on both frontends. Automated verification is host-side; one bare Mega 2560 R3 with the installed custom 1 Mbaud 16U2 bridge has additionally been bench-tested for the fixed 1 Mbaud STK500v2 link and the 115200 bootloader upload path only. Target-chip/protocol hardware bring-up, stock 16U2 hardware, shield hardware/bench and other boards remain pending (see
+XPROG/PDI-XMEGA, XPROG/UPDI, XPROG/JTAG (classic AVR + XMEGA) and classic-AVR debugWIRE support on both frontends. Automated verification is host-side; one bare Mega 2560 R3 has additionally been bench-tested for the custom-bridge fixed 1 Mbaud STK500v2 link and 115200 bootloader upload, and after restoring stock 16U2 firmware for the stock 115200 link and upload only. Target-chip/protocol hardware bring-up, shield hardware/bench and other boards remain pending (see
 [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md)).
 
 ## Source layout
@@ -419,9 +419,9 @@ tests (`test_hvpp_program_sequences.cpp`): write fuse Low BS2=0/BS1=0, High
   `src/targets/prog_device_db.cpp` from the avrdude primary sources;
   `tools/check_device_tables.py` verifies integrity and source consistency.
 - Hardware validation is not automated; so far it is limited to one bare
-  Mega 2560 R3 with the installed custom 1 Mbaud 16U2 bridge (fixed 1 Mbaud
-  `serial_smoke.py` link and 115200 bootloader upload), with no target chip
-  connected: see
+  Mega 2560 R3 (custom-bridge fixed 1 Mbaud `serial_smoke.py` link and 115200
+  bootloader upload; restored-stock 115200 link and upload after host transport
+  fix `33df757`), with no target chip connected: see
   [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md) and
   [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md);
   safe serial smoke (`tools/serial_smoke.py`), read-only avrdude preflight

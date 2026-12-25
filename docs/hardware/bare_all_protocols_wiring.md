@@ -1,10 +1,11 @@
 # Bare Mega 2560 all-protocol direct-wire wiring and circuits
 
 **Status: reference design only — the target wiring circuits below have not
-been bench-validated.** One bare Mega 2560 R3 with the installed custom 1 Mbaud
-16U2 bridge has been bench-tested for the fixed 1 Mbaud STK500v2 link and the
-115200 bootloader upload path only (no target chip connected; see
-[`bringup_checklist.md`](bringup_checklist.md) Current bench status). This
+been bench-validated.** One bare Mega 2560 R3 has been bench-tested for the
+custom-bridge fixed 1 Mbaud STK500v2 link and 115200 bootloader upload, and
+after restoring stock 16U2 firmware for the stock 115200 link and upload only
+(no target chip connected; see [`bringup_checklist.md`](bringup_checklist.md)
+Current bench status). This
 document defines and logs the circuits for using the **bare Mega
 2560** (`bare_mega2560` frontend) without the stock ZIF/4053 shield to
 validate **every protocol engine on real chips**. Build it as

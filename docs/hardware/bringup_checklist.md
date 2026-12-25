@@ -1,16 +1,18 @@
 # Hardware bring-up and battle-test checklist
 
-**Status: limited bench validation only.** One bare Arduino Mega 2560 R3 with
-the installed custom fixed-1 Mbaud 16U2 bridge has validated the fixed 1 Mbaud
-STK500v2 link and the 115200 bootloader upload path (see Current bench status
-below). No target chip has been tested: all target/protocol hardware validation
-remains pending, as do stock 16U2 firmware hardware, shield hardware/bench,
-temperature behavior and a second board. All automated tests are host-side
-(fake HAL/targets/simulator). This checklist is the manual hardware validation
-plan for the **bare Mega 2560 direct-wired setup** (`bare_mega2560` frontend,
-no ZIF shield) covering every protocol engine on real spare chips. Run it first
-on **spare sacrifice targets only**; never on an original/production chip. Stop
-at the first unexpected value or physical symptom.
+**Status: limited bench validation only.** One bare Arduino Mega 2560 R3 has
+validated the custom-bridge fixed 1 Mbaud STK500v2 link and 115200 bootloader
+upload, and (after restoring stock 16U2 firmware and fixing the host serial
+transport in `33df757`) the stock 115200 link (COM7) and stock bootloader upload
+(see Current bench status below). No target chip has been tested: all
+target/protocol hardware validation remains pending, as do shield
+hardware/bench, temperature behavior and a second board. All automated tests
+are host-side (fake HAL/targets/simulator). This checklist is the manual
+hardware validation plan for the **bare Mega 2560 direct-wired setup**
+(`bare_mega2560` frontend, no ZIF shield) covering every protocol engine on real
+spare chips. Run it first on **spare sacrifice targets only**; never on an
+original/production chip. Stop at the first unexpected value or physical
+symptom.
 
 **USB-serial (ATmega16U2) profile:** flash the bare Mega with
 `bare_mega2560_stock` for stock Arduino 16U2 firmware (115200 baud, default)
@@ -24,28 +26,54 @@ and custom, so do not distinguish them by USB ID. Bootloader uploads always
 use 115200 + DTR (`upload_speed = 115200`); normal host tools open with
 DTR/RTS deasserted and use `--baud 115200` (stock) or `--baud 1000000`
 (custom; `-Baud 1000000` for `avrdude_preflight.ps1`). 2 Mbaud is
-unsupported. Both profiles are host-tested; bench validation so far covers only
-the fixed 1 Mbaud link and the 115200 bootloader upload on one bare Mega 2560
-R3 with the custom bridge. Stock 16U2 firmware hardware is still pending.
+unsupported. Both profiles are host-tested; bench validation so far covers the
+fixed 1 Mbaud link and 115200 bootloader upload with the custom bridge, and the
+stock 115200 link and upload after restoring stock 16U2 firmware (COM7; the
+custom 1 Mbaud smoke rerun after the host transport fix is pending when the
+custom bridge is restored).
 
-**Current bench status (limited):** one bare Arduino Mega 2560 R3 with the
-installed custom fixed-1 Mbaud 16U2 bridge (neutral USB identity
-`ATmega16U2 USB Bridge`, COM13):
+**Current bench status (limited; 2026-12-25, candidate `33df757`):** one bare
+Arduino Mega 2560 R3, no target chip connected.
 
-- `pio run -e bare_mega2560_custom -t upload` via the stock Mega wiring
-  bootloader at 115200 succeeded twice: m2560 signature `0x1e9801`, 89,628
-  bytes written + read-back verified, fuses read-only `E:FD H:D8 L:FF`; no
-  fuse/EEPROM writes.
-- Safe read-only `tools/serial_smoke.py --port COM13 --baud 1000000` (DTR/RTS
-  deasserted) passed 3/3 runs, 8/8 checks each: `STK500_2` sign-on, expected
-  build/hw/sw/vtarget/SCK parameters, benign SET_PARAMETER/LOAD_ADDRESS and
-  malformed-frame recovery checks.
-- `bare_mega2560_custom` config verified `monitor_speed=1000000`,
-  `monitor_dtr=0`, `monitor_rts=0`, `upload_speed=115200`.
+- **Stock 16U2 (current state, COM7, `USB VID:PID=2341:0042 SER=5583834323335101B030`):**
+  firmware restored from backup `backups\16u2-backup-20261224-143702` via raw
+  JTAGICE mkII (`-c jtag2isp -B 125kHz -P usb`, chip erase + flash + EEPROM)
+  after a >6 s settle between JTAGICE avrdude invocations. Read-only probe
+  verified ATmega16U2 signature `1E 94 89`, fuses `FF/D9/F4/FF`; backup
+  hashes/integrity verified; full 16 KiB flash + 512 B EEPROM read-back matched
+  the backup byte-for-byte, bootloader preserved (`e441d3c0…`), fuses/lock
+  `FF/D9/F4/FF`, user power-cycled. (First restore attempt failed before any
+  write: back-to-back JTAGICE sessions lose USB re-open; chip stayed intact on
+  custom firmware; no sibling updater edits.) `pio run -e bare_mega2560_stock
+  -t upload --upload-port COM7` succeeded twice: m2560 signature `0x1e9801`,
+  89,624 bytes written + read-back verified, fuses read-only `E:FD H:D8 L:FF`,
+  `upload_speed` 115200/wiring. After host transport fix `33df757`, unmodified
+  `tools\serial_smoke.py --port COM7 --baud 115200` (DTR/RTS deasserted) passed
+  4/4 runs, 8/8 checks each (`STK500_2` sign-on, parameters, benign
+  SET_PARAMETER/LOAD_ADDRESS, malformed-frame recovery).
+- **Custom 1 Mbaud bridge (prior state, COM13, neutral USB identity
+  `ATmega16U2 USB Bridge`):** `pio run -e bare_mega2560_custom -t upload` via
+  the stock Mega wiring bootloader at 115200 succeeded twice: m2560 signature
+  `0x1e9801`, 89,628 bytes written + read-back verified, fuses read-only
+  `E:FD H:D8 L:FF`; no fuse/EEPROM writes. Safe read-only
+  `tools\serial_smoke.py --port COM13 --baud 1000000` (DTR/RTS deasserted)
+  passed 3/3 runs, 8/8 checks each. `bare_mega2560_custom` config verified
+  `monitor_speed=1000000`, `monitor_dtr=0`, `monitor_rts=0`,
+  `upload_speed=115200`. This link evidence predates the host transport fix;
+  rerun the unmodified 1 Mbaud smoke after `33df757` when the custom bridge is
+  restored.
+- **Bench finding fixed in `33df757`:** on Windows/pyserial 3.5, unmodified
+  `serial_smoke.py` failed at 115200 because `SerialTransport.recv_bytes()`
+  assigned `serial.timeout` per call (`SetCommState` during receive corrupted
+  frames); a diagnostic fixed-timeout in-memory smoke passed 8/8, confirming
+  the firmware/app path. `33df757` opens with a fixed nonblocking timeout and
+  uses monotonic/`in_waiting` polling, never writing timeout/port state after
+  open.
 - **Not tested / still pending:** no target chip was connected, so no
-  ISP/HVPP/HVSP/TPI/PDI/UPDI/JTAG/debugWIRE target validation; stock 16U2
-  firmware hardware (planned next); shield hardware/bench; temperature
-  behavior; a second board. All target steps below remain unchecked.
+  ISP/HVPP/HVSP/TPI/PDI/UPDI/JTAG/debugWIRE target validation, including
+  minimal stock/custom read-only target reruns; custom 1 Mbaud smoke rerun
+  after the host transport fix; shield hardware/bench; temperature behavior; a
+  second board. All target steps below remain unchecked.
 
 Related hardware docs:
 
@@ -154,25 +182,37 @@ pio run -e bare_mega2560_custom -t upload --upload-port COMx  # custom 1 Mbaud 1
 # untouched and VCC permanently external.
 ```
 
-- [x] Upload `bare_mega2560_custom` through the stock Mega wiring bootloader at
-      115200 (`pio run -e bare_mega2560_custom -t upload`): performed twice on
-      the bench board (m2560 signature `0x1e9801`, 89,628 bytes written +
-      read-back verified, fuses read-only `E:FD H:D8 L:FF`; no fuse/EEPROM
-      writes). Stock 16U2 upload remains untested.
+- [x] Upload `bare_mega2560_custom` / `bare_mega2560_stock` through the stock
+      Mega wiring bootloader at 115200 (`pio run -e <env> -t upload`): custom
+      performed twice on the bench board (m2560 signature `0x1e9801`, 89,628
+      bytes written + read-back verified, fuses read-only `E:FD H:D8 L:FF`; no
+      fuse/EEPROM writes); stock performed twice after stock 16U2 restore via
+      `pio run -e bare_mega2560_stock -t upload --upload-port COM7` (m2560
+      signature `0x1e9801`, 89,624 bytes written + verified, fuses read-only
+      `E:FD H:D8 L:FF`, `upload_speed` 115200/wiring).
 - [x] Confirm the Mega runs the intended image with the matching 16U2 profile:
       stock 16U2 `python tools\serial_smoke.py --port COMx --baud 115200` or
       custom bridge `python tools\serial_smoke.py --port COMx --baud 1000000`
       (SIGN_ON returns `"STK500_2"`, safe read-only checks pass; no programming
       commands sent). The Python tool deasserts DTR/RTS before open, so a
-      normal session does not reset the Mega into the bootloader. *Performed
-      for the custom bridge on the bench board (COM13): 3/3 runs, 8/8 checks
-      each; stock 16U2 smoke still pending.*
+      normal session does not reset the Mega into the bootloader. *Performed for
+      the custom bridge on the bench board (COM13): 3/3 runs, 8/8 checks each
+      (prior to host transport fix `33df757`); performed for stock 16U2
+      (COM7) after the fix: unmodified `serial_smoke.py --port COM7 --baud
+      115200` passed 4/4 runs, 8/8 checks each. Before the fix, unmodified
+      smoke failed at 115200 on Windows/pyserial 3.5 because
+      `SerialTransport.recv_bytes()` assigned `serial.timeout` per call
+      (`SetCommState` during receive corrupted frames); `33df757` fixed it with
+      a fixed nonblocking open timeout + monotonic/`in_waiting` polling (no
+      post-open timeout/port writes).*
 - [x] On the custom 1 Mbaud bridge, confirm the enumerated USB identity matches
       the built profile (neutral default `ATmega16U2` / `ATmega16U2 USB Bridge`,
       or a build-time profile such as `USB_PROFILE=atmegaprog` → `ATmegaProg` /
       `ATmegaProg USB Bridge`) and select the port by connection, not by USB
       VID/PID (`2341:0042` is shared with stock 16U2). *Confirmed on the bench
-      board: neutral `ATmega16U2 USB Bridge` identity (COM13).*
+      board: neutral `ATmega16U2 USB Bridge` identity (COM13). Stock 16U2
+      currently enumerates as COM7 (`USB VID:PID=2341:0042
+      SER=5583834323335101B030`).*
 - [ ] Confirm `bare_mega2560` boot safe state: 12 V OFF, RESET-low sink ON
       (D39=0, D40=1), D4-D7 (JTAG) and D41-D53/A8/A9 all inputs low, no
       heat/odour. Default build: D3/PE5 remains input/low. If built with the
@@ -547,8 +587,9 @@ target part/package/signature, rail voltages/current limits, scope captures
 preflight values, erase/program/readback result, and any stop/abort events.
 Until all target-chip/protocol items above are checked on real hardware,
 target/protocol behavior remains **unvalidated**: current evidence is the host
-test suite plus the limited custom-bridge serial-link and bootloader-upload
-bench run on one bare Mega 2560 R3 (see Current bench status).
+test suite plus the limited bench runs on one bare Mega 2560 R3 (custom-bridge
+fixed 1 Mbaud link + 115200 bootloader upload; restored-stock 115200 link +
+upload after host transport fix `33df757`) — see Current bench status.
 
 ## Appendix: original shield smoke order (reference only, not part of bare-only validation)
 
