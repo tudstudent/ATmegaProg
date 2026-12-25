@@ -380,6 +380,74 @@ TEST_CASE(isp_program_eeprom_traces_and_poll_modes) {
   CHECK_EQ(s.STKP_address, (uint32_t)0x31);
 }
 
+TEST_CASE(isp_program_eeprom_nonpaged_terminates_each_byte) {
+  // Non-paged EEPROM (mode bit0=0): each cmd1 byte write is a complete
+  // programming cycle, so value polling must happen after every byte at that
+  // byte's address, not once after the whole block (ATmega64A avrdude 0x84).
+  Session s = preparedIsp();
+  loadAddr(s, 0x00000020u);
+  hosthal::setSpiFixedResponse(0x00);
+  hosthal::clearEvents();
+  std::vector<uint8_t> out = testutil::send(
+      s, 0x94,
+      {CMD_PROGRAM_EEPROM_ISP, 0x00, 0x02, 0x04, 7, 0xC0, 0xC2, 0xA0,
+       0xFF, 0xFF, 0x11, 0x22});
+  expectBody(out, 0x94, {CMD_PROGRAM_EEPROM_ISP, STATUS_CMD_OK});
+  const std::vector<uint8_t> m1 = {
+      0xC0, 0x00, 0x20, 0x11, 0xA0, 0x00, 0x20, 0x00,
+      0xC0, 0x00, 0x21, 0x22, 0xA0, 0x00, 0x21, 0x00};
+  CHECK_BYTES_EQ(spiMosi(), m1);
+  CHECK_EQ(s.STKP_address, (uint32_t)0x22);
+  CHECK_EQ(countDelayMs(), 0);
+
+  // Byte equal to poll value falls back to cmdDelay per byte, without
+  // polling that byte; remaining bytes still poll at their own addresses.
+  s = preparedIsp();
+  loadAddr(s, 0x00000030u);
+  hosthal::setSpiFixedResponse(0x00);
+  hosthal::clearEvents();
+  out = testutil::send(
+      s, 0x95,
+      {CMD_PROGRAM_EEPROM_ISP, 0x00, 0x02, 0x04, 6, 0xC0, 0xC2, 0xA0,
+       0xFF, 0xFF, 0xFF, 0x44});
+  expectBody(out, 0x95, {CMD_PROGRAM_EEPROM_ISP, STATUS_CMD_OK});
+  const std::vector<uint8_t> m2 = {
+      0xC0, 0x00, 0x30, 0xFF, 0xC0, 0x00, 0x31, 0x44,
+      0xA0, 0x00, 0x31, 0x00};
+  CHECK_BYTES_EQ(spiMosi(), m2);
+  CHECK_EQ(countDelayMs(), 1);
+  const int delayIdx = findDelayMs(6);
+  int write0Last = -1, write1First = -1, spiSeen = 0;
+  for (size_t i = 0; i < hosthal::events().size(); i++) {
+    if (hosthal::events()[i].type == hosthal::EventType::SpiTransfer) {
+      if (spiSeen == 3) write0Last = (int)i;
+      if (spiSeen == 4) write1First = (int)i;
+      spiSeen++;
+    }
+  }
+  CHECK(delayIdx > write0Last);
+  CHECK(delayIdx < write1First);
+  CHECK_EQ(s.STKP_address, (uint32_t)0x32);
+
+  // Timeout on the first byte's poll aborts before writing the second byte.
+  s = preparedIsp(1);
+  loadAddr(s, 0x00000040u);
+  hosthal::setSpiFixedResponse(0xFF);
+  hosthal::clearEvents();
+  uint64_t t0 = hosthal::nowUs();
+  out = testutil::send(
+      s, 0x96,
+      {CMD_PROGRAM_EEPROM_ISP, 0x00, 0x02, 0x04, 0, 0xC0, 0xC2, 0xA0,
+       0xFF, 0xFF, 0x11, 0x22});
+  uint64_t elapsed = hosthal::nowUs() - t0;
+  expectSimpleResponse(out, 0x96, CMD_PROGRAM_EEPROM_ISP, STATUS_RDY_BSY_TOUT);
+  CHECK_EQ((int)s.STKError, CMD_PROGRAM_EEPROM_ISP);
+  expectTimeoutWindow(elapsed, 1);
+  CHECK_EQ(countTxWithCommand(0xA0), (int)(elapsed / 10) + 1);
+  CHECK_EQ(countSpiTransfers(), (1 + (int)(elapsed / 10) + 1) * 4);
+  CHECK_EQ(s.STKP_address, (uint32_t)0x41);
+}
+
 TEST_CASE(isp_read_memory_bounds_and_order) {
   // Flash read: low/high byte transfers at same address, captured at the
   // 4th transfer of each transaction, address increments per word.
