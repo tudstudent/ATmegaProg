@@ -88,12 +88,12 @@
 <line x1="1036" y1="418" x2="1554" y2="418" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
 <rect x="610" y="140" width="380" height="212" rx="6" fill="#eef5ff" stroke="#334466" stroke-width="2.0"/>
 <text x="622" y="163" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d2f4d">TXS0108E — SUPPLY / REFERENCE / OE</text>
-<text x="622" y="184" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">VCCA (A-side) = XM64 3.3 V rail (JP7.3-5 / SV1.6);</text>
+<text x="622" y="184" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">VCCA (A-side) = XM64 3.3 V rail (JP7.3-5 / SV1.2);</text>
 <text x="622" y="201" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">  never Mega 5 V. VCCB (B-side) = Mega 5V pin only</text>
 <text x="622" y="218" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">  (not XM64). A side must be ≤ B side (3.3 V ≤ 5 V).</text>
 <text x="622" y="235" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">OE → VCCA 3.3 V via 10 kΩ pull-up or module pull-up;</text>
 <text x="622" y="252" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">  hold low until both rails stable if power sequencing.</text>
-<text x="622" y="269" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">GND common: Mega GND ↔ XM64 GND (JP7.6-8 / SV1.2).</text>
+<text x="622" y="269" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">GND common: Mega GND ↔ XM64 GND (JP7.6-8 / SV1.6).</text>
 <text x="622" y="286" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">100 nF at VCCA + 100 nF at VCCB (if bare chip/module).</text>
 <text x="622" y="303" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">Auto-direction (no DIR pin). Labels A1..A8 / B1..B8 /</text>
 <text x="622" y="320" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">VCCA / VCCB / OE / GND on the module are authoritative;</text>
@@ -194,8 +194,8 @@
 <text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Target: Barion XM64, ATxmega128A3U (TQFP-64, 3.3 V, 16 MHz, 1117 LDO). IDs: signature 1E 97 42, avrdude -p x128a3u, XMEGA JTAG part 0x9742, IDCODE</text>
 <text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">0x?974203F. XMEGA JTAG programming/read + IDCODE only; no classic OCD/boundary scan, no ISP/HVPP/HVSP/TPI/UPDI/debugWIRE; no validation claimed yet.</text>
 <text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">TXS0108E (primary): VCCA = XM64 3.3 V rail (JP7.3-5 / SV1.6); VCCB = Mega 5V pin only; OE → VCCA 3.3 V (10 kΩ/module pull-up; low until rails stable</text>
-<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">if sequencing); GND common; 100 nF at VCCA + VCCB; labels A1..A8/B1..B8/VCCA/VCCB/OE/GND authoritative (chip pin numbers vary by package).</text>
+<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">TXS0108E (primary): VCCA = XM64 3.3 V rail (JP7.3-5 / SV1.2); VCCB = Mega 5V pin only; OE → VCCA 3.3 V (10 kΩ/module pull-up; low until rails stable);</text>
+<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">GND common (JP7.6-8 / SV1.6); 100 nF at VCCA + VCCB; labels A1..A8/B1..B8/VCCA/VCCB/OE/GND authoritative (chip pin numbers vary by package).</text>
 <text x="58" y="943" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">JTAG channels: Ch3 B3↔D4 (TCK)/A3↔JP3.7 PB6 (MCU 12); Ch4 B4↔D5 (TMS)/A4↔JP3.5 PB4 (MCU 10); Ch5 B5↔D6 (TDI)/A5↔JP3.6 PB5 (MCU 11); Ch6 A6↔JP3.8 PB7</text>
 <text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">(TDO, MCU 13, 3.3 V out)/B6↔D7 (TDO in, 5 V). JP3 pins 1-4 (PB0-PB3) unused.</text>

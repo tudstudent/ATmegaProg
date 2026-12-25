@@ -740,12 +740,12 @@ def draw_jtag():
 
 
 TXS0108E_SUPPLY_LINES = [
-    "VCCA (A-side) = XM64 3.3 V rail (JP7.3-5 / SV1.6);",
+    "VCCA (A-side) = XM64 3.3 V rail (JP7.3-5 / SV1.2);",
     "  never Mega 5 V. VCCB (B-side) = Mega 5V pin only",
     "  (not XM64). A side must be \u2264 B side (3.3 V \u2264 5 V).",
     "OE \u2192 VCCA 3.3 V via 10 k\u03a9 pull-up or module pull-up;",
     "  hold low until both rails stable if power sequencing.",
-    "GND common: Mega GND \u2194 XM64 GND (JP7.6-8 / SV1.2).",
+    "GND common: Mega GND \u2194 XM64 GND (JP7.6-8 / SV1.6).",
     "100 nF at VCCA + 100 nF at VCCB (if bare chip/module).",
     "Auto-direction (no DIR pin). Labels A1..A8 / B1..B8 /",
     "VCCA / VCCB / OE / GND on the module are authoritative;",
@@ -790,16 +790,16 @@ def draw_xm64_pdi():
         ("D41 (PG0, logical 21)", "PDI_CLK (5 V output)", "B1 in; A1 \u2192 SV1.5 (RESET/PDI_CLK)"),
         ("D42 (PL7, logical 22)", "PDI_DATA (5 V bidir)", "B2 \u2194; A2 \u2194 SV1.1 (PDI_DATA)"),
         ("D43 (PL6, logical 23)", "unused", "leave unconnected"),
-        ("GND", "GND (common)", "Mega/shifter/XM64 GND (JP7.6-8/SV1.2)"),
+        ("GND", "GND (common)", "Mega/shifter/XM64 GND (JP7.6-8/SV1.6)"),
         ("Mega 5V pin", "5 V reference", "TXS0108E VCCB only (not XM64)"),
     ], [0.27, 0.29, 0.44])
     connector(svg, 1035, 140, 520, "BARION XM64 \u2014 SV1 PDI HEADER (2x3)", ["SV1 pin", "Net / target", "XM64 / notes"], [
         ("SV1 pin 1", "PDI_DATA \u2192 ATxmega pin 56", "A2 of TXS0108E (3.3 V side)"),
-        ("SV1 pin 2", "GND (common)", "continuity to JP7 GND (6-8) / USB shell"),
+        ("SV1 pin 2", "VCC 3.3 V rail", "VCCA/OE ref; Mega never drives it"),
         ("SV1 pin 3", "NC", "no connection"),
         ("SV1 pin 4", "NC", "no connection"),
         ("SV1 pin 5", "RESET/PDI_CLK \u2192 pin 57", "R2 10 k\u03a9 pull-up + S1 RESET; A1"),
-        ("SV1 pin 6", "VCC 3.3 V rail", "VCCA/OE ref; Mega never drives it"),
+        ("SV1 pin 6", "GND (common)", "continuity to JP7 GND (6-8) / USB shell"),
     ], [0.18, 0.38, 0.44])
     block(svg, 610, 140, 380, "TXS0108E \u2014 SUPPLY / REFERENCE / OE",
           TXS0108E_SUPPLY_LINES, fill="#eef5ff", stroke="#334466", line_h=17,
@@ -809,7 +809,7 @@ def draw_xm64_pdi():
         "  XM64 SV1 pin 5 (RESET/PDI_CLK, MCU pin 57).",
         "Ch2: B2 \u2194 Mega D42 (XPROG_DATA 5 V) \u2192 A2 \u2192",
         "  XM64 SV1 pin 1 (PDI_DATA, MCU pin 56).",
-        "SV1 pin 2 = GND; SV1 pin 6 = 3.3 V rail ref only;",
+        "SV1 pin 2 = 3.3 V rail ref only; SV1 pin 6 = GND;",
         "SV1 pins 3/4 = NC; D43 unused. Never connect Mega 5 V",
         "directly to XM64 pins.",
     ], fill="#eef5ff", stroke="#334466", line_h=17, title_fill="#1d2f4d",
@@ -827,19 +827,21 @@ def draw_xm64_pdi():
     ], ["Ch3-Ch8 spare (JTAG: Ch3-Ch6)"])
     block(svg, 45, 360, 520, "SV1 DMM CONTINUITY VERIFICATION (board unpowered)", [
         "1. Board unpowered; DMM in continuity / buzzer mode.",
-        "2. SV1 pin 2 \u2194 JP7 GND (pins 6-8) / USB shell: continuity.",
-        "3. SV1 pin 6 \u2194 JP7 pins 3-5 (VCC 3.3 V rail) / JP8.2.",
+        "2. SV1 pin 6 \u2194 JP7 GND (pins 6-8) / USB shell: continuity.",
+        "3. SV1 pin 2 \u2194 JP7 pins 3-5 (VCC 3.3 V rail) / JP8.2.",
         "4. SV1 pin 5 \u2194 RESET button S1 / 10 k\u03a9 R2 / MCU pin 57.",
         "5. SV1 pin 1 = remaining connected pin (PDI_DATA, MCU pin 56).",
         "6. SV1 pins 3 and 4 = NC (no continuity to anything).",
-        "7. Old XM64/docs/XM64_pinmap.md swaps pin 2 / pin 6: ignore it.",
-        "8. Vendor PDF 2x3 orientation: left col top\u2192bottom = 6 (3V3),",
-        "   4 (NC), 2 (GND); right col top\u2192bottom = 5 (RESET/PDI_CLK),",
+        "7. Authority: vendor PDF/crop + XM64/docs/programming/README.md \u00a72.3;",
+        "   old XM64_pinmap.md was right. Local KiCad netlist (hardware_schematics/",
+        "   Barion_XM64) swaps SV1 pin 2/6 \u2014 do NOT use for physical wiring.",
+        "8. Vendor PDF 2x3 orientation: left col top\u2192bottom = 6 (GND),",
+        "   4 (NC), 2 (3V3 VCC); right col top\u2192bottom = 5 (RESET/PDI_CLK),",
         "   3 (NC), 1 (PDI_DATA). Orientation is easy to misread \u2014 verify!",
-        "9. TXS0108E: VCCA pin \u2194 SV1.6 / JP7.3-5 (3.3 V rail only);",
-        "10. VCCB pin \u2194 Mega 5V pin; OE \u2194 VCCA; GND \u2194 SV1.2.",
+        "9. TXS0108E: VCCA pin \u2194 SV1.2 / JP7.3-5 (3.3 V rail only);",
+        "10. VCCB pin \u2194 Mega 5V pin; OE \u2194 VCCA; GND \u2194 SV1.6.",
     ], fill="#fff7f0", stroke="#8a4a1a", line_h=18)
-    block(svg, 45, 630, 520, "TEST ORDER / STOP RULES (docs/hardware/xm64_wiring.md)", [
+    block(svg, 45, 666, 520, "TEST ORDER / STOP RULES (docs/hardware/xm64_wiring.md)", [
         "1. PDI read-only smoke first; back up firmware before any write.",
         "2. Optional full PDI write/erase/CRC only on spare with recovery.",
         "3. Then JTAG IDCODE/read-only; only one interface at a time.",
@@ -858,11 +860,11 @@ def draw_xm64_pdi():
            "XM64 Mini-USB power (5 V \u2192 onboard 1117 LDO \u2192 3.3 V, JP8 fitted) or external current-limited 3.3 V on JP7 pins 3-5/GND with JP8 removed. Feeds TXS0108E VCCA/OE; common GND; never Mega 5 V on VCCA.")
     finish("xm64_pdi_wiring", svg, "XM64 PDI", [
         "Target: Barion XM64, ATxmega128A3U (TQFP-64, 3.3 V, 16 MHz, 1117 LDO). IDs: signature 1E 97 42, avrdude -p x128a3u, JTAG part 0x9742 (IDCODE 0x?974203F). PDI + XMEGA JTAG only; no ISP/HVPP/HVSP/TPI/UPDI/debugWIRE, no classic OCD/boundary scan; no target-level validation claimed yet.",
-        "TXS0108E (primary): VCCA = XM64 3.3 V rail (JP7.3-5 / SV1.6); VCCB = Mega 5V pin only; OE \u2192 VCCA 3.3 V (10 k\u03a9/module pull-up; low until rails stable if sequencing); GND common; 100 nF at VCCA + VCCB; labels A1..A8/B1..B8/VCCA/VCCB/OE/GND authoritative (chip pin numbers vary by package).",
-        "PDI channels: Ch1 B1\u2194D41 (XPROG_CLK) / A1\u2194SV1.5 (RESET/PDI_CLK, MCU 57); Ch2 B2\u2194D42 (XPROG_DATA) / A2\u2194SV1.1 (PDI_DATA, MCU 56). SV1.2=GND, SV1.6=3.3 V rail ref only, SV1.3/4=NC, D43 unused. Never connect Mega 5 V directly to XM64 pins.",
-        "SV1 (2x3): 1=PDI_DATA\u2192MCU 56, 2=GND, 3/4=NC, 5=RESET/PDI_CLK\u2192MCU 57 (10 k\u03a9 R2 + S1), 6=VCC 3.3 V rail; old XM64_pinmap.md swaps 2/6 \u2014 verify by DMM. Orientation: left col top\u2192bottom = 6 (3V3), 4 (NC), 2 (GND); right col = 5 (RESET/PDI_CLK), 3 (NC), 1 (PDI_DATA).",
+        "TXS0108E (primary): VCCA = XM64 3.3 V rail (JP7.3-5 / SV1.2); VCCB = Mega 5V pin only; OE \u2192 VCCA 3.3 V (10 k\u03a9/module pull-up; low until rails stable if sequencing); GND common; 100 nF at VCCA + VCCB; labels A1..A8/B1..B8/VCCA/VCCB/OE/GND authoritative (chip pin numbers vary by package).",
+        "PDI channels: Ch1 B1\u2194D41 (XPROG_CLK) / A1\u2194SV1.5 (RESET/PDI_CLK, MCU 57); Ch2 B2\u2194D42 (XPROG_DATA) / A2\u2194SV1.1 (PDI_DATA, MCU 56). SV1.2=3.3 V rail ref only, SV1.6=GND, SV1.3/4=NC, D43 unused. Never connect Mega 5 V directly to XM64 pins.",
+        "SV1 (2x3) verified against vendor PDF/crop + XM64/docs/programming/README.md \u00a72.3 (old XM64_pinmap.md was right; local KiCad netlist hardware_schematics/Barion_XM64 swaps 2/6 \u2014 do not use for physical wiring): 1=PDI_DATA\u2192MCU 56, 2=VCC 3.3 V rail, 3/4=NC, 5=RESET/PDI_CLK\u2192MCU 57 (10 k\u03a9 R2 + S1), 6=GND. Orientation: left col top\u2192bottom = 6 (GND), 4 (NC), 2 (3V3 VCC); right col = 5 (RESET/PDI_CLK), 3 (NC), 1 (PDI_DATA).",
         "USART3 PDI fast path unavailable: bit-bang ~500 kHz. Read-only smoke first: `python tools\\xprog_pdi_smoke.py --port COMx --baud <BAUD> --allow-pdi-read` (COM7 @ 115200 stock; custom @ 1000000) \u2192 PASS + 16 bytes at 0x00800000; signature `--address 0x01000090 --length 3` = 1e9742.",
-        "Back up firmware before writes; erase/CRC on spare with recovery only; no fuse/lock writes; never 12 V; short leads; common GND. One TXS0108E serves PDI+JTAG: 6/8 channels used (Ch1-2 + Ch3-6), 2 spare; both headers may stay wired, one protocol at a time. Discrete divider/BSS138/74LVC = fallback only. Ref: docs/hardware/xm64_wiring.md.",
+        "Back up firmware before writes; erase/CRC on spare with recovery only; no fuse/lock writes; never 12 V; short leads; common GND. One TXS0108E serves PDI+JTAG (6/8 channels, 2 spare); headers may stay wired, one protocol at a time. Divider/BSS138/74LVC = fallback. Ref: docs/hardware/xm64_wiring.md.",
     ])
 
 
@@ -941,7 +943,7 @@ def draw_xm64_jtag():
            "XM64 Mini-USB power (5 V \u2192 onboard 1117 LDO \u2192 3.3 V, JP8 fitted) or external current-limited 3.3 V on JP7 pins 3-5/GND with JP8 removed. Feeds TXS0108E VCCA/OE; common GND; never Mega 5 V on VCCA.")
     finish("xm64_jtag_wiring", svg, "XM64 JTAG", [
         "Target: Barion XM64, ATxmega128A3U (TQFP-64, 3.3 V, 16 MHz, 1117 LDO). IDs: signature 1E 97 42, avrdude -p x128a3u, XMEGA JTAG part 0x9742, IDCODE 0x?974203F. XMEGA JTAG programming/read + IDCODE only; no classic OCD/boundary scan, no ISP/HVPP/HVSP/TPI/UPDI/debugWIRE; no validation claimed yet.",
-        "TXS0108E (primary): VCCA = XM64 3.3 V rail (JP7.3-5 / SV1.6); VCCB = Mega 5V pin only; OE \u2192 VCCA 3.3 V (10 k\u03a9/module pull-up; low until rails stable if sequencing); GND common; 100 nF at VCCA + VCCB; labels A1..A8/B1..B8/VCCA/VCCB/OE/GND authoritative (chip pin numbers vary by package).",
+        "TXS0108E (primary): VCCA = XM64 3.3 V rail (JP7.3-5 / SV1.2); VCCB = Mega 5V pin only; OE \u2192 VCCA 3.3 V (10 k\u03a9/module pull-up; low until rails stable); GND common (JP7.6-8 / SV1.6); 100 nF at VCCA + VCCB; labels A1..A8/B1..B8/VCCA/VCCB/OE/GND authoritative (chip pin numbers vary by package).",
         "JTAG channels: Ch3 B3\u2194D4 (TCK)/A3\u2194JP3.7 PB6 (MCU 12); Ch4 B4\u2194D5 (TMS)/A4\u2194JP3.5 PB4 (MCU 10); Ch5 B5\u2194D6 (TDI)/A5\u2194JP3.6 PB5 (MCU 11); Ch6 A6\u2194JP3.8 PB7 (TDO, MCU 13, 3.3 V out)/B6\u2194D7 (TDO in, 5 V). JP3 pins 1-4 (PB0-PB3) unused.",
         "JP3 = bottom-edge rightmost 8-pin header, silkscreen 0 left\u21927 right = PB0..PB7 = pins 1..8. Power: XM64 Mini-USB (JP8 fitted, 1117\u21923.3 V) OR external current-limited 3.3 V on JP7.3-5/GND with JP8 removed; never both; never Mega 5 V/VCC to XM64; never 12 V; common GND required.",
         "Enable: Fuse Byte 4 JTAGEN programmed + MCUCR.JTAGD clear (factory default; else use PDI). ~250 kHz default (2 us), variant 2 (PDICOM). Custom client (SETMODE JTAG(1), ENTER, GET_IDCODE 0x50 0x10, READ_MEM, LEAVE) or verified AVRDUDE PR #2260 `-c stk600jtag -p x128a3u`; back up firmware first; no fuse/lock writes without recovery.",

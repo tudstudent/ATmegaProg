@@ -95,8 +95,10 @@ Related hardware docs:
 - Barion XM64 target board (ATxmega128A3U, signature `1E 97 42`, avrdude
   `x128a3u`, JTAG part `0x9742`): exact SV1 PDI / JP3 JTAG / JP7-JP8 power
   wiring, level-shifter BOM and DMM checks:
-  [`xm64_wiring.md`](xm64_wiring.md) (note: the old
-  `XM64/docs/XM64_pinmap.md` has SV1 pin 2 / pin 6 swapped — verify with DMM)
+  [`xm64_wiring.md`](xm64_wiring.md) (verified against the vendor PDF/crop and
+  `XM64/docs/programming/README.md` §2.3: SV1 pin 2 = VCC 3.3 V, pin 6 = GND;
+  the modified local KiCad netlist under `hardware_schematics/Barion_XM64`
+  swaps pins 2/6 and must not be used for physical wiring — verify with DMM)
 - architecture/fuse mapping: [`../architecture.md`](../architecture.md)
 
 ## 0. Bench safety and equipment
@@ -407,12 +409,15 @@ placeholder/pin is never driven by the Mega before inserting the spare.
 pinout, physical orientation, JP7/JP8 power rules and the TXS0108E
 level-shifter wiring (+ fallback BOM) are in
 [`xm64_wiring.md`](xm64_wiring.md): SV1 pin 1 = `PDI_DATA` (MCU pin
-56), pin 2 = GND, pins 3/4 = NC, pin 5 = `RESET/PDI_CLK` (MCU pin 57, 10 kΩ
-R2 + RESET switch S1), pin 6 = `VCC` 3.3 V rail (reference/measure only). The
-old `XM64/docs/XM64_pinmap.md` swaps SV1 pin 2 and pin 6 — **do not use it**;
-verify with an unpowered DMM continuity check (GND = pin 2 ↔ JP7 GND/USB
-shell; 3.3 V = pin 6 ↔ JP7 pins 3–5; RESET = pin 5 ↔ S1; PDI_DATA = pin 1)
-before connecting the adapter.
+56), pin 2 = `VCC` 3.3 V rail (reference/measure only), pins 3/4 = NC,
+pin 5 = `RESET/PDI_CLK` (MCU pin 57, 10 kΩ R2 + RESET switch S1), pin 6 =
+GND. This is verified against the vendor schematic PDF/crop and the working
+mkII guide (`XM64/docs/programming/README.md` §2.3); the old
+`XM64/docs/XM64_pinmap.md` agrees and was right. The modified local KiCad
+netlist (`hardware_schematics/Barion_XM64`) swaps SV1 pins 2 and 6 — **do not
+use it** for physical wiring. Verify with an unpowered DMM continuity check
+(GND = pin 6 ↔ JP7 GND/USB shell; 3.3 V = pin 2 ↔ JP7 pins 3–5; RESET = pin 5
+↔ S1; PDI_DATA = pin 1) before connecting the adapter.
 
 **Stock avrdude 8.3 XPROG/PDI finding (host-tool limitation, not firmware):**
 stock avrdude cannot use XPROG over this firmware's STK500v2 serial framing;
