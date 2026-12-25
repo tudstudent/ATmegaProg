@@ -1,11 +1,14 @@
 # Bare Mega 2560 all-protocol direct-wire wiring and circuits
 
-**Status: reference design only — the target wiring circuits below have not
-been bench-validated.** One bare Mega 2560 R3 has been bench-tested for the
-custom-bridge fixed 1 Mbaud STK500v2 link and 115200 bootloader upload, and
-after restoring stock 16U2 firmware for the stock 115200 link and upload only
-(no target chip connected; see [`bringup_checklist.md`](bringup_checklist.md)
-Current bench status). This
+**Status: reference design — ATmega64A ISP wiring below is bench-validated
+(2026-12-25); other target wiring circuits are not yet bench-validated.** One
+bare Mega 2560 R3 has been bench-tested for the custom-bridge fixed 1 Mbaud
+STK500v2 link and 115200 bootloader upload, restored-stock 115200 link/upload,
+and full ATmega64A ISP validation (stock COM7, 115200, 64 KiB flash + 2 KiB
+EEPROM program/verify/raw readback exact, D13 ~8 MHz clock, ISP data on PE0
+pin 2/PE1 pin 3; evidence:
+[`atmega64a_isp_validation.md`](atmega64a_isp_validation.md)). See
+[`bringup_checklist.md`](bringup_checklist.md) Current bench status. This
 document defines and logs the circuits for using the **bare Mega
 2560** (`bare_mega2560` frontend) without the stock ZIF/4053 shield to
 validate **every protocol engine on real chips**. Build it as
@@ -468,6 +471,32 @@ Place a 100 nF ceramic decoupling capacitor close to pins 10 and 30 to GND.
 The target must be a spare; never connect a 3.3 V-only part to this 5 V
 header without checking its absolute maximum ratings.
 
+### ATmega64A/64 64-lead ISP target wiring (verified on hardware 2026-12-25)
+
+**Important:** ATmega64A/64 uses **PE0/PE1** for programming data, not the
+application SPI pins PB2/PB3 (DS8160 §31.9 / Table 31-13). Wiring D51/D50 to
+PB2/PB3 (64-lead pins 12/13) fails ISP entry (`initialization failed`), even
+with a valid clock. Connect:
+
+| ATmega64A 64-lead pin | Pin function | Connect to |
+|---:|---|---|
+| 2 | **PE0 / PDI** (programming data in) | D51 (ISP_MOSI) via optional 100–330 Ω series resistor |
+| 3 | **PE1 / PDO** (programming data out) | D50 (ISP_MISO) via optional 100–330 Ω series resistor |
+| 11 | PB1 / SCK | D52 (ISP_SCK) via optional 100–330 Ω series resistor |
+| 20 | RESET (active low) | D53 (ISP_RESET) via optional 100–330 Ω series resistor; optional 10 kΩ pull-up to target 5 V |
+| 21, 52 | VCC | External 5.00 V target VDD supply |
+| 64 | AVCC | External 5.00 V target VDD supply |
+| 22, 53, 63 | GND | Common GND |
+| 24 | XTAL1 | Mega D13/PB7 clock output when the fuse clock source needs an external clock (e.g. `CKSEL=1111` crystal mode with no crystal fitted); otherwise leave unconnected for internal RC |
+
+**Clock:** the bench spare has `lfuse = 0xBF` (`CKSEL3:0=1111`, external
+crystal/ceramic 3.0–8.0 MHz, no crystal fitted), so ISP requires an external
+clock on **XTAL1 pin 24**. Mega D13/PB7 clock output configured through
+`PARAM2_CLOCK_CONF = 0xD000` (readback `d000`) measured ~7.98 MHz on the OWON
+VDS1022 and supported full flash/EEPROM program/verify/readback at
+`-B 500kHz`; see [`atmega64a_isp_validation.md`](atmega64a_isp_validation.md).
+Leave PEN (pin 1) unconnected; 100 nF decoupling close to VCC/AVCC.
+
 ## 3. XPROG header (TPI, PDI/XMEGA and UPDI)
 
 ### Header/wiring table
@@ -531,7 +560,11 @@ maximum). Never connect Mega D41/D42 directly to an XMEGA.** Use an external
     BSS138 bidirectional shifter.
   This keeps the XMEGA data pin at <= 3.3 V when the Mega drives 5 V and
   lets the XMEGA pull the line low when it transmits, with the Mega input
-  threshold still valid.
+  threshold still valid. **Do not substitute an auto-direction TXS0108E on
+  XMEGA PDI_DATA**: its always-on ~4 kΩ smart pull-up (while OE is high) and
+  edge accelerators fight the XMEGA PDI_DATA bus keeper; on the Barion XM64
+  this failed (`RSP_FAILED`/timeout) while direct JTAGICE mkII PDI works —
+  see [`xm64_wiring.md`](xm64_wiring.md) §5/§7.
 - **PDI_CLK (D41, Mega output to target)**: use a unidirectional 3.3 V
   buffer/level translator such as a 74LVC1T45 powered from 3.3 V with
   VCCB/VCCA and DIR fixed host->target, or a resistor divider (e.g. 1 kohm

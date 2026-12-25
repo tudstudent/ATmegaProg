@@ -3,7 +3,7 @@
 <rect x="0" y="0" width="1600" height="1180" rx="6" fill="#ffffff" stroke="#335" stroke-width="1.6"/>
 <rect x="14" y="14" width="1572" height="1152" rx="10" fill="none" stroke="#333333" stroke-width="2"/>
 <text x="36" y="52" font-size="22" font-weight="bold" text-anchor="start" fill="#111111">XM64 JTAG wiring — Barion XM64 (ATxmega128A3U) JP3 Port B header via TXS0108E</text>
-<text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">Bare Mega 2560 JTAG header D4=TCK, D5=TMS, D6=TDI, D7=TDO + TXS0108E level shifter (VCCA=XM64 3.3 V, VCCB=Mega 5 V) + XM64 3.3 V rail</text>
+<text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">Bare Mega 2560 JTAG header D4=TCK, D5=TMS, D6=TDI, D7=TDO + TXS0108E level shifter for JTAG (VCCA=XM64 3.3 V, VCCB=Mega 5 V; NEVER PDI_DATA) + XM64 3.3 V rail</text>
 <line x1="36" y1="94" x2="1564" y2="94" stroke="#999999" stroke-width="1" stroke-linecap="round"/>
 <rect x="45" y="140" width="520" height="232" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
 <rect x="45" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
@@ -86,7 +86,7 @@
 <text x="1136.6" y="410" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PB7</text>
 <text x="1219.8" y="410" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">JTAG TDO (A6) → ATxmega pin 13</text>
 <line x1="1036" y1="418" x2="1554" y2="418" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
-<rect x="610" y="140" width="380" height="212" rx="6" fill="#eef5ff" stroke="#334466" stroke-width="2.0"/>
+<rect x="610" y="140" width="380" height="195" rx="6" fill="#eef5ff" stroke="#334466" stroke-width="2.0"/>
 <text x="622" y="163" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d2f4d">TXS0108E — SUPPLY / REFERENCE / OE</text>
 <text x="622" y="184" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">VCCA (A-side) = XM64 3.3 V rail (JP7.3-5 / SV1.2);</text>
 <text x="622" y="201" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">  never Mega 5 V. VCCB (B-side) = Mega 5V pin only</text>
@@ -95,9 +95,8 @@
 <text x="622" y="252" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">  hold low until both rails stable if power sequencing.</text>
 <text x="622" y="269" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">GND common: Mega GND ↔ XM64 GND (JP7.6-8 / SV1.6).</text>
 <text x="622" y="286" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">100 nF at VCCA + 100 nF at VCCB (if bare chip/module).</text>
-<text x="622" y="303" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">Auto-direction (no DIR pin). Labels A1..A8 / B1..B8 /</text>
-<text x="622" y="320" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">VCCA / VCCB / OE / GND on the module are authoritative;</text>
-<text x="622" y="337" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">chip pin numbers vary by package.</text>
+<text x="622" y="303" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">TXS0108E is for JTAG (and optional PDI_CLK Ch1) ONLY;</text>
+<text x="622" y="320" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">  NEVER use TXS0108E on PDI_DATA (use BSS138/2N7002).</text>
 <rect x="610" y="364" width="380" height="161" rx="6" fill="#eef5ff" stroke="#334466" stroke-width="2.0"/>
 <text x="622" y="387" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d2f4d">TXS0108E — JTAG CHANNEL MAP</text>
 <text x="622" y="408" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">Ch3: B3 ↔ Mega D4 (TCK 5 V) → A3 → JP3.7 PB6/MCU 12</text>
@@ -106,12 +105,13 @@
 <text x="622" y="459" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">Ch6: A6 ↔ JP3.8 PB7/TDO (MCU 13, 3.3 V out) ↔ B6</text>
 <text x="622" y="476" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">  ↔ Mega D7 (TDO input, shifted to 5 V).</text>
 <text x="622" y="493" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">JP3 pins 1-4 (PB0-PB3) unused; GND common.</text>
-<text x="622" y="510" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">VCCA/VCCB/OE/100 nF: see supply block above.</text>
-<rect x="610" y="537" width="380" height="93" rx="6" fill="#f5f5ff" stroke="#444488" stroke-width="2.0"/>
+<text x="622" y="510" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a3f">Ch1 optional PDI_CLK; Ch2 NEVER PDI_DATA (BSS138).</text>
+<rect x="610" y="537" width="380" height="110" rx="6" fill="#f5f5ff" stroke="#444488" stroke-width="2.0"/>
 <text x="622" y="560" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">FALLBACK ONLY — DISCRETE SHIFTERS</text>
 <text x="622" y="581" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">JTAG: 74LVC125/74LVC244 on XM64 3.3 V (5 V-tol.</text>
 <text x="622" y="598" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">inputs); TDO direct or 74AHCT125 (5 V); clamp alt.</text>
 <text x="622" y="615" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Valid fallback only; TXS0108E above is recommended.</text>
+<text x="622" y="632" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">PDI_DATA is separate: BSS138/2N7002 (see PDI sheet).</text>
 <rect x="710" y="642" width="190" height="152" rx="6" fill="#eef5ff" stroke="#334466" stroke-width="2.0"/>
 <rect x="710" y="642" width="190" height="32" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.0"/>
 <text x="805.0" y="663" font-size="13.5" font-weight="bold" text-anchor="middle" fill="#1d2f4d">TXS0108E</text>
@@ -152,14 +152,14 @@
 <text x="719" y="762.0" font-size="11.5" font-weight="bold" text-anchor="start" fill="#223355">B6</text>
 <text x="805.0" y="762.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#1d4e89">←</text>
 <text x="891" y="762.0" font-size="11.5" font-weight="bold" text-anchor="end" fill="#223355">A6</text>
-<text x="805.0" y="783" font-size="10.4" font-weight="normal" text-anchor="middle" fill="#3b3412">Ch1-2 = PDI; Ch7-8 spare</text>
+<text x="805.0" y="783" font-size="10.4" font-weight="normal" text-anchor="middle" fill="#3b3412">Ch1 optional PDI_CLK; Ch2 NEVER PDI_DATA; Ch7-8 spare</text>
 <rect x="45" y="386" width="520" height="175" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
 <text x="57" y="409" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">MEGA 2560 — JTAG ROLES / ENABLE CONDITION</text>
 <text x="57" y="430" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D4 (PG5) TCK output → B3 → A3 → JP3.7 / PB6 (ATxmega pin 12)</text>
 <text x="57" y="449" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D5 (PE3) TMS output → B4 → A4 → JP3.5 / PB4 (ATxmega pin 10)</text>
 <text x="57" y="468" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D6 (PH3) TDI output → B5 → A5 → JP3.6 / PB5 (ATxmega pin 11)</text>
 <text x="57" y="487" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D7 (PH4) TDO input  ← B6 ← A6 ← JP3.8 / PB7 (ATxmega pin 13)</text>
-<text x="57" y="506" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Mega I/O is 5 V; XM64 is 3.3 V → TXS0108E level shift mandatory.</text>
+<text x="57" y="506" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Mega I/O 5 V → XM64 3.3 V: TXS0108E for JTAG; NEVER PDI_DATA.</text>
 <text x="57" y="525" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">JTAGEN (Fuse Byte 4) programmed + MCUCR.JTAGD clear (factory default).</text>
 <text x="57" y="544" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">If JTAG is disabled use PDI; do not casually change fuses.</text>
 <rect x="45" y="575" width="520" height="175" rx="6" fill="#fff7f0" stroke="#8a4a1a" stroke-width="2.0"/>
@@ -182,8 +182,8 @@
 <rect x="1035" y="610" width="520" height="118" rx="6" fill="#fff8ec" stroke="#8a5a00" stroke-width="2.0"/>
 <text x="1047" y="631" font-size="14" font-weight="bold" text-anchor="start" fill="#7a4d00">EXTERNAL SUPPLY  +3.3 V (XM64 VCC rail)</text>
 <text x="1047" y="649" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">XM64 Mini-USB power (5 V → onboard 1117 LDO → 3.3 V, JP8 fitted) or external</text>
-<text x="1047" y="663" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">current-limited 3.3 V on JP7 pins 3-5/GND with JP8 removed. Feeds TXS0108E VCCA/OE;</text>
-<text x="1047" y="677" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">common GND; never Mega 5 V on VCCA.</text>
+<text x="1047" y="663" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">current-limited 3.3 V on JP7 pins 3-5/GND with JP8 removed. Feeds TXS0108E VCCA/OE (JTAG</text>
+<text x="1047" y="677" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">only); common GND; never Mega 5 V on VCCA.</text>
 <circle cx="1059" cy="713" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
 <text x="1071" y="718" font-size="11.2" font-weight="bold" text-anchor="start" fill="#111111">VDD / VCC</text>
 <circle cx="1191" cy="713" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
@@ -191,24 +191,21 @@
 <rect x="40" y="815" width="1520" height="300" rx="6" fill="#fffdf5" stroke="#8a7a33" stroke-width="1.8"/>
 <text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
 <text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Target: Barion XM64, ATxmega128A3U (TQFP-64, 3.3 V, 16 MHz, 1117 LDO). IDs: signature 1E 97 42, avrdude -p x128a3u, XMEGA JTAG part 0x9742, IDCODE</text>
-<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">0x?974203F. XMEGA JTAG programming/read + IDCODE only; no classic OCD/boundary scan, no ISP/HVPP/HVSP/TPI/UPDI/debugWIRE; no validation claimed yet.</text>
+<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Target: Barion XM64, ATxmega128A3U (3.3 V). IDs: sig 1E 97 42, avrdude -p x128a3u, JTAG part 0x9742, IDCODE 0x?974203F. XMEGA JTAG programming/read +</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">IDCODE only; no classic OCD/boundary scan; ATmegaProg target validation pending.</text>
 <text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">TXS0108E (primary): VCCA = XM64 3.3 V rail (JP7.3-5 / SV1.2); VCCB = Mega 5V pin only; OE → VCCA 3.3 V (10 kΩ/module pull-up; low until rails stable);</text>
-<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">GND common (JP7.6-8 / SV1.6); 100 nF at VCCA + VCCB; labels A1..A8/B1..B8/VCCA/VCCB/OE/GND authoritative (chip pin numbers vary by package).</text>
+<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">TXS0108E (JTAG / optional PDI_CLK ONLY): VCCA = XM64 3.3 V rail (JP7.3-5 / SV1.2); VCCB = Mega 5V pin only; OE → VCCA 3.3 V (10 kΩ pull-up); GND</text>
+<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">common; 100 nF at VCCA + VCCB; module labels authoritative. NEVER use TXS0108E on PDI_DATA; PDI_DATA uses BSS138/2N7002 (xm64_pdi_wiring).</text>
 <text x="58" y="943" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">JTAG channels: Ch3 B3↔D4 (TCK)/A3↔JP3.7 PB6 (MCU 12); Ch4 B4↔D5 (TMS)/A4↔JP3.5 PB4 (MCU 10); Ch5 B5↔D6 (TDI)/A5↔JP3.6 PB5 (MCU 11); Ch6 A6↔JP3.8 PB7</text>
-<text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">(TDO, MCU 13, 3.3 V out)/B6↔D7 (TDO in, 5 V). JP3 pins 1-4 (PB0-PB3) unused.</text>
+<text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">(TDO, MCU 13)/B6↔D7 (TDO in, 5 V). JP3 = bottom-edge rightmost 8-pin header, silkscreen 0→7 = PB0..PB7 = pins 1..8; pins 1-4 unused.</text>
 <text x="58" y="983" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">JP3 = bottom-edge rightmost 8-pin header, silkscreen 0 left→7 right = PB0..PB7 = pins 1..8. Power: XM64 Mini-USB (JP8 fitted, 1117→3.3 V) OR external</text>
-<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">current-limited 3.3 V on JP7.3-5/GND with JP8 removed; never both; never Mega 5 V/VCC to XM64; never 12 V; common GND required.</text>
+<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Power: XM64 Mini-USB (JP8 fitted, 1117→3.3 V) OR external current-limited 3.3 V on JP7.3-5/GND with JP8 removed; never both; never Mega 5 V/VCC to</text>
+<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">XM64; never 12 V; common GND. Enable: Fuse Byte 4 JTAGEN programmed + MCUCR.JTAGD clear (factory default; else use PDI).</text>
 <text x="58" y="1023" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Enable: Fuse Byte 4 JTAGEN programmed + MCUCR.JTAGD clear (factory default; else use PDI). ~250 kHz default (2 us), variant 2 (PDICOM). Custom client</text>
-<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">(SETMODE JTAG(1), ENTER, GET_IDCODE 0x50 0x10, READ_MEM, LEAVE) or verified AVRDUDE PR #2260 `-c stk600jtag -p x128a3u`; back up firmware first; no</text>
-<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">fuse/lock writes without recovery.</text>
-<text x="58" y="1081" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="1081" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">One TXS0108E serves PDI+JTAG: 6/8 channels used (Ch1-2 PDI, Ch3-6 JTAG), 2 spare; headers may stay wired; test PDI first then JTAG, one protocol at a</text>
-<text x="74" y="1099" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">time. Discrete 74LVC/74AHCT/divider+clamp = fallback only. Ref: docs/hardware/xm64_wiring.md.</text>
+<text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">~250 kHz default (2 us), variant 2 (PDICOM). Custom client (SETMODE JTAG(1), ENTER, GET_IDCODE 0x50 0x10, READ_MEM, LEAVE) or verified AVRDUDE PR</text>
+<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">#2260 -c stk600jtag -p x128a3u; back up first; no fuse/lock writes without recovery. TXS serves JTAG Ch3-6 + optional PDI_CLK Ch1 (5/8); Ch2 NEVER</text>
+<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">PDI_DATA; test PDI first, one protocol at a time. Ref: docs/hardware/xm64_wiring.md.</text>
 <text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/xm64_jtag_wiring.svg</text>
 <text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
 </svg>

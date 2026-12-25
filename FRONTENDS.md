@@ -8,17 +8,24 @@ portable STK500v2 core, HAL and protocol engines. See
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for attribution.
 
 **Status:** automated verification is host-side (unit tests, fake targets,
-simulator, size/symbol gate) plus limited bench runs on one bare Mega 2560 R3
-(no target chip connected): with the installed custom 1 Mbaud 16U2 bridge
-(prior state, COM13) the fixed 1 Mbaud STK500v2 link (read-only
-`serial_smoke.py`, 3/3 runs) and the 115200 bootloader upload path
-(`bare_mega2560_custom`, two uploads) passed; after restoring stock 16U2
-firmware (current state, COM7) the stock 115200 link (`serial_smoke.py`, 4/4
-runs after host transport fix `33df757`) and stock upload path
-(`bare_mega2560_stock`, two uploads) passed. ISP/HVPP/HVSP/TPI/PDI/UPDI/JTAG/
-debugWIRE target programming, shield hardware/bench and other boards remain
-unvalidated, and the custom 1 Mbaud smoke should be rerun after the transport
-fix when the custom bridge is restored. The manual validation plan is
+simulator, size/symbol gate) plus bench runs on one bare Mega 2560 R3.
+Stock 16U2 restored (COM7, 115200): link smoke 4/4 runs after host transport
+fix `33df757`, stock upload path passed, and **ATmega64A ISP target
+validation passed end-to-end on 2026-12-25** — signature `1E 96 02`, fuses
+`BF/97/FF`, lock `FC`→`FF`, chip erase, full 64 KiB flash and 2 KiB EEPROM
+program/verify/raw readback exact, same-value fuse writes, 8 MHz clock output
+on D13/PB7 → XTAL1 pin 24, with ISP data on **PE0 (pin 2)/PE1 (pin 3)**;
+details in [`docs/hardware/atmega64a_isp_validation.md`](docs/hardware/atmega64a_isp_validation.md).
+Prior custom fixed-1 Mbaud 16U2 bench (COM13): 1 Mbaud link smoke 3/3 runs
+and two 115200 bootloader uploads passed before the transport fix; the
+post-fix custom smoke rerun and custom-profile target checks remain pending
+when the custom bridge is restored. **HVPP, HVSP, TPI, XMEGA PDI/JTAG, UPDI,
+classic JTAG, debugWIRE target programming, shield hardware/bench and other
+boards remain unvalidated.** XM64: direct JTAGICE mkII PDI works (`Vtarget
+3.3 V`, signature `1E 97 42`); ATmegaProg-driven XM64 PDI is pending a
+BSS138/2N7002 PDI_DATA shifter (do not use TXS0108E on PDI_DATA — see
+[`docs/hardware/xm64_wiring.md`](docs/hardware/xm64_wiring.md)). The manual
+validation plan is
 [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
 Circuits and netlists for the bare all-protocols setup are in
 [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
@@ -278,7 +285,12 @@ for the host harness and test layers.
   divider <= requested (8 MHz..125 kHz) or GPIO software-SPI rounded-up quarter
   delays for lower rates; `SET_PARAMETER` during an active ISP session
   reconfigures the SCK path live. Legacy `CMD_SET_DEVICE_PARAMETERS` 0x04
-  fields act as fallbacks/gates/bounds when loaded (not stored-only).
+  fields act as fallbacks/gates/bounds when loaded (not stored-only). Note:
+  ATmega64A/64 ISP programming data uses **PE0/PDI (pin 2, MOSI)** and
+  **PE1/PDO (pin 3, MISO)**, not PB2/PB3 pins 12/13; non-paged EEPROM writes
+  (avrdude mode 0x84) apply AVR068 termination after **each byte** because
+  each byte starts an EEPROM programming cycle. Real ATmega64A ISP validation
+  is recorded in [`docs/hardware/atmega64a_isp_validation.md`](docs/hardware/atmega64a_isp_validation.md).
 - Shield VTG_PIN (A0) ADC target-voltage sense (`raw / 20` = volts x10, same
   as `uiShowVTarget()`) feeds `PARAM_STATUS_TGT_CONN`,
   `CMD_CHECK_TARGET_CONNECTION` and the `PARAM_STATUS` VTG-error bit.
@@ -528,22 +540,27 @@ For normal avrdude sessions use `-b 115200` with `*_stock` firmware or
   and the wiring notes in
   [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
   / [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
-- **Test counts:** 358 C++ tests bare / 354 shield / 3 bare VCC switch / 1
-  focused custom-1 Mbaud baud-profile test, 31 Python tests, 62 tools tests.
-  Firmware sizes: `shield_stock` 109,264 B flash / 2,445 B RAM;
-  `shield_custom` 109,268 B / 2,445 B; `bare_mega2560_stock` 89,624 B / 1,180 B;
-  `bare_mega2560_custom` 89,628 B / 1,180 B. Bench validation so far is
-  limited to one bare Mega 2560 R3 (no target chip connected): with the
-  installed custom 1 Mbaud 16U2 bridge (prior, COM13) fixed 1 Mbaud
-  `serial_smoke.py` passed 3/3 runs (8/8 checks each) and the 115200 bootloader
-  upload succeeded twice (m2560 signature `0x1e9801`, 89,628 bytes written +
-  read-back verified, fuses read-only `E:FD H:D8 L:FF`, no fuse/EEPROM writes);
-  after restoring stock 16U2 firmware (current, COM7) `bare_mega2560_stock`
-  uploaded twice (89,624 bytes written + read-back verified) and unmodified
-  `serial_smoke.py --port COM7 --baud 115200` passed 4/4 runs (8/8 checks each)
-  after host transport fix `33df757`. Target protocols, shield hardware/bench
-  and a second board remain unvalidated/pending; the custom 1 Mbaud smoke
-  rerun after the fix is pending when the custom bridge is restored.
+- **Test counts:** see `docs/test-plan.md` / `test/README.md` for the current
+  host test/size gate after the EEPROM per-byte fix (C++ bare/shield tests
+  including `isp_program_eeprom_nonpaged_terminates_each_byte`, 3 bare VCC
+  switch, 1 focused custom-1 Mbaud baud-profile test, 31 Python tests, 62
+  tools tests). Firmware sizes after the fix: `shield_stock` 109,654 B flash
+  / 2,445 B RAM; `shield_custom` 109,658 B / 2,445 B; `bare_mega2560_stock`
+  90,014 B / 1,180 B; `bare_mega2560_custom` 90,018 B / 1,180 B. Bench
+  validation is on one bare Mega 2560 R3: custom 1 Mbaud 16U2 (prior, COM13)
+  fixed 1 Mbaud `serial_smoke.py` passed 3/3 runs and two 115200 bootloader
+  uploads succeeded; stock 16U2 (current, COM7) `serial_smoke.py --port COM7
+  --baud 115200` passed 4/4 runs after host transport fix `33df757`, and the
+  **ATmega64A ISP target path passed full end-to-end validation on
+  2026-12-25** (signature `1E 96 02`, fuses `BF/97/FF`, erase + 64 KiB flash
+  and 2 KiB EEPROM program/verify/raw readback exact, D13 ~8 MHz clock on
+  XTAL1 pin 24, ISP data on PE0 pin 2/PE1 pin 3; see
+  [`docs/hardware/atmega64a_isp_validation.md`](docs/hardware/atmega64a_isp_validation.md)).
+  HVPP, classic JTAG, TPI/UPDI/HVSP/debugWIRE, XMEGA PDI/JTAG (blocked on a
+  BSS138/2N7002 PDI_DATA shifter for ATmegaProg; direct mkII PDI works),
+  shield hardware/bench and a second board remain unvalidated/pending; the
+  custom 1 Mbaud post-fix smoke rerun is pending when the custom bridge is
+  restored.
 - **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/JTAG/debugWIRE over the
   serial STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to
   `PGMTYPE_STK500`; `stk500v2_use_xprog()` only enables XPROG for

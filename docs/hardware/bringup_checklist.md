@@ -32,8 +32,16 @@ stock 115200 link and upload after restoring stock 16U2 firmware (COM7; the
 custom 1 Mbaud smoke rerun after the host transport fix is pending when the
 custom bridge is restored).
 
-**Current bench status (limited; 2026-12-25, candidate `33df757`):** one bare
-Arduino Mega 2560 R3, no target chip connected.
+**Current bench status (limited; 2026-12-25, EEPROM per-byte fix + docs update):** one bare
+Arduino Mega 2560 R3 with spare ATmega64A connected externally at 5.00 V.
+**ATmega64A ISP passed full end-to-end validation on 2026-12-25** (signature
+`1E 96 02`, fuses `BF/97/FF`, lock `FC`→`FF`, erase + 64 KiB flash and 2 KiB
+EEPROM write/verify/raw readback exact, D13 ~8 MHz external clock → XTAL1
+pin 24, ISP data on **PE0 pin 2 (MOSI)/PE1 pin 3 (MISO)**); evidence summary
+in [`atmega64a_isp_validation.md`](atmega64a_isp_validation.md). HVPP/JTAG/
+XMEGA paths remain pending; XM64 direct mkII PDI works (`Vtarget 3.3 V`,
+signature `1E 97 42`) while ATmegaProg PDI awaits a BSS138/2N7002 PDI_DATA
+shifter (TXS0108E on PDI_DATA failed).
 
 - **Stock 16U2 (current state, COM7, `USB VID:PID=2341:0042 SER=5583834323335101B030`):**
   firmware restored from backup `backups\16u2-backup-20261224-143702` via raw
@@ -45,8 +53,9 @@ Arduino Mega 2560 R3, no target chip connected.
   `FF/D9/F4/FF`, user power-cycled. (First restore attempt failed before any
   write: back-to-back JTAGICE sessions lose USB re-open; chip stayed intact on
   custom firmware; no sibling updater edits.) `pio run -e bare_mega2560_stock
-  -t upload --upload-port COM7` succeeded twice: m2560 signature `0x1e9801`,
-  89,624 bytes written + read-back verified, fuses read-only `E:FD H:D8 L:FF`,
+  -t upload --upload-port COM7` succeeded (latest image with EEPROM fix:
+  90,014 bytes written + read-back verified; earlier baseline 89,624 bytes):
+  m2560 signature `0x1e9801`, fuses read-only `E:FD H:D8 L:FF`,
   `upload_speed` 115200/wiring. After host transport fix `33df757`, unmodified
   `tools\serial_smoke.py --port COM7 --baud 115200` (DTR/RTS deasserted) passed
   4/4 runs, 8/8 checks each (`STK500_2` sign-on, parameters, benign
@@ -391,23 +400,62 @@ avrdude -c stk500v2 -p m644 -P COMx -b 115200 -v `
 - [ ] If `ENTER_PROGMODE_ISP` fails/times out, stop (S), verify wiring/VCC
       and target RESET/pin orientation before retrying.
 
+### 3.2a ATmega64A ISP (direct D50-D53 header + external 5 V + XTAL1 clock)
+
+**ATmega64A programming data pins are PE0/PE1, not PB2/PB3** (DS8160 §31.9 /
+Table 31-13). Verified on real hardware 2026-12-25 (see
+[`atmega64a_isp_validation.md`](atmega64a_isp_validation.md)):
+
+| Mega bare signal | ATmega64A signal | 64-lead pin |
+|---|---|---:|
+| D51 MOSI | **PE0 / PDI** | **2** |
+| D50 MISO | **PE1 / PDO** | **3** |
+| D52 SCK | PB1 / SCK | 11 |
+| D53 RESET | RESET | 20 |
+| D13 clock output | XTAL1 (external clock when CKSEL is not internal RC) | 24 |
+
+External 5.00 V to VCC pins 21/52 and AVCC 64; GND pins 22/53/63; common GND.
+With `lfuse = 0xBF` (`CKSEL3:0=1111`, no crystal fitted) the target needs an
+external clock on XTAL1 pin 24; Mega D13/PB7 clock output via
+`PARAM2_CLOCK_CONF=0xD000` (readback `d000`) measured ~7.98 MHz on the OWON
+VDS1022 and gave full EEPROM/flash program/verify/readback at `-B 500kHz`
+(see validation doc; `-B 125kHz` read path also checked). Wiring MOSI/MISO
+to pins 12/13 (PB2/PB3) fails ISP entry with `initialization failed (rc = -1)`.
+
+- [x] **Validation PASS (stock 16U2, 115200, 2026-12-25):** signature
+      `1E 96 02`; original fuses `BF/97/FF`, lock `FC`; chip erase + full
+      65,536 B flash write/verify/raw readback + 2,048 B EEPROM
+      write/verify/raw readback exact; second erase preserves EEPROM (EESAVE);
+      same-value fuse writes verified (`BF/97/FF` unchanged). Firmware EEPROM
+      per-byte termination defect found and fixed during this run (see
+      validation doc). Lock remains `0xFF` after erase (original `0xFC` not
+      restorable via ISP).
+
 ### 3.3 XMEGA128 PDI (D41/D42 + external 3.3 V + level-safe adapter)
 
 **Never connect Mega D41/D42 directly to an XMEGA and never apply 5 V to
-XMEGA VCC.** Use a 3.3 V-safe level shifter: for the XM64, **TXS0108E is the
-recommended option** (VCCA = XM64 3.3 V rail, VCCB = Mega 5 V header, OE tied
-high to VCCA, GND common, 100 nF at VCCA + VCCB; Ch1 B1↔D41/A1↔SV1.5,
-Ch2 B2↔D42/A2↔SV1.1) as detailed in [`xm64_wiring.md`](xm64_wiring.md) §5.
-Generic 3.3 V targets can still use the BSS138 pass-MOSFET for PDI_DATA and
-the 3.3 V buffer/divider for PDI_CLK described in
-[`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md) section 3
-(discrete fallback for XM64). Power target VCC/AVCC from the external 3.3 V
-target VDD supply, common GND. Confirm with a DMM that logical VCC
-placeholder/pin is never driven by the Mega before inserting the spare.
+XMEGA VCC.** Use 3.3 V-safe level shifters: **PDI_DATA (D42 ↔ SV1 pin 1)
+must use a BSS138/2N7002 pass-MOSFET shifter** (gate = XM64 3.3 V rail,
+source = SV1 pin 1 + 10 kΩ to 3.3 V rail, drain = Mega D42 + 10 kΩ to Mega
+5 V pin, common GND). **Do not use a TXS0108E on PDI_DATA**: its always-on
+~4 kΩ smart pull-up (while OE is high) and edge accelerators fight the XMEGA
+PDI_DATA bus keeper; hardware evidence on the XM64 shows direct JTAGICE mkII
+PDI works (`Vtarget 3.3 V`, signature `1E 97 42`) while an ATmegaProg PDI
+session with TXS0108E on PDI_DATA fails (`RSP_FAILED`/timeout) even at
+3.3 V/3.3 V and after OE/channel checks. PDI_CLK (D41 → SV1 pin 5) can use a
+1 kΩ series + 2 kΩ to GND divider (~3.3 V), a 74LVC125/74LVC1T45 powered from
+the XM64 3.3 V rail (5 V-tolerant input), or TXS0108E **Ch1 only**
+(VCCA = XM64 3.3 V rail, VCCB = Mega 5 V header, OE tied high to VCCA, GND
+common, 100 nF at VCCA + VCCB). See [`xm64_wiring.md`](xm64_wiring.md) §5/§7.
+Generic 3.3 V targets use the same BSS138 DATA + buffer/divider PDI_CLK
+options described in [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)
+section 3. Power target VCC/AVCC from the external 3.3 V target VDD supply,
+common GND. Confirm with a DMM that logical VCC placeholder/pin is never
+driven by the Mega before inserting the spare.
 
 **Barion XM64 board (ATxmega128A3U, signature `1E 97 42`):** exact SV1 2x3
-pinout, physical orientation, JP7/JP8 power rules and the TXS0108E
-level-shifter wiring (+ fallback BOM) are in
+pinout, physical orientation, JP7/JP8 power rules and the BSS138/2N7002
+PDI_DATA + PDI_CLK level-shifter wiring (+ fallback BOM) are in
 [`xm64_wiring.md`](xm64_wiring.md): SV1 pin 1 = `PDI_DATA` (MCU pin
 56), pin 2 = `VCC` 3.3 V rail (reference/measure only), pins 3/4 = NC,
 pin 5 = `RESET/PDI_CLK` (MCU pin 57, 10 kΩ R2 + RESET switch S1), pin 6 =
@@ -541,12 +589,14 @@ supply at 5 V (classic AVR) or 3.3 V (XMEGA). **XMEGA requires a level-safe
 3.3 V adapter on TCK/TMS/TDI (and TDO level-safe)** because Mega I/O is 5 V;
 never connect 12 V to JTAG pins and never drive target VCC from the Mega.
 **Barion XM64 board:** exact wiring is in [`xm64_wiring.md`](xm64_wiring.md)
-— **TXS0108E primary** (VCCA = XM64 3.3 V rail, VCCB = Mega 5 V header, OE →
-VCCA, GND common, 100 nF at VCCA + VCCB; one part can also cover PDI on
-Ch1–2): D4/D5/D6/D7 → Ch3/Ch4/Ch5/Ch6 → JP3 pins 7/5/6/8 (PB6/PB4/PB5/PB7 =
-ATxmega pins 12/10/11/13; JP3 pins 1–4 unused; JP3 is the bottom-edge
-rightmost 8-pin header, silkscreen 0 left → 7 right = PB0..PB7 = pins 1..8);
-discrete 74LVC/74AHCT fallback only. Expected JTAG
+— **TXS0108E for JTAG (and optional PDI_CLK Ch1) only** (VCCA = XM64 3.3 V
+rail, VCCB = Mega 5 V header, OE → VCCA, GND common, 100 nF at VCCA + VCCB;
+Ch1 optional PDI_CLK; Ch2 NEVER PDI_DATA; Ch7–Ch8 spare): D4/D5/D6/D7 →
+Ch3/Ch4/Ch5/Ch6 → JP3 pins 7/5/6/8 (PB6/PB4/PB5/PB7 = ATxmega pins
+12/10/11/13; JP3 pins 1–4 unused; JP3 is the bottom-edge rightmost 8-pin
+header, silkscreen 0 left → 7 right = PB0..PB7 = pins 1..8); discrete
+74LVC/74AHCT fallback only. **PDI_DATA is separate (BSS138/2N7002
+pass-MOSFET, never TXS0108E)** — see §3.3. Expected JTAG
 IDCODE `0x?974203F` (part `0x9742`); requires Fuse Byte 4 `JTAGEN`
 programmed and `MCUCR.JTAGD` clear (factory default; otherwise use PDI).
 

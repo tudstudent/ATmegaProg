@@ -3,11 +3,15 @@
 This is the condensed, current test plan for the fork. All code-level
 branches are implemented (parser/general hardening, HVPP, ISP, HVSP,
 XPROG/TPI, PDI-XMEGA, UPDI, debugWIRE, frontends, bare all-protocols enablement, size gate).
-Target-chip hardware bring-up and shield hardware validation are still pending.
-One bare Mega 2560 R3 has been bench-tested for the custom-bridge fixed 1 Mbaud
-STK500v2 link and 115200 bootloader upload, and after restoring stock 16U2
-firmware for the stock 115200 link and stock upload (no target chip connected);
-see [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md) and
+Shield hardware validation and most target-chip hardware bring-up are still
+pending. One bare Mega 2560 R3 has been bench-tested for the custom-bridge
+fixed 1 Mbaud STK500v2 link and 115200 bootloader upload, the restored-stock
+115200 link/upload, and **ATmega64A ISP full end-to-end validation
+(2026-12-25, stock COM7 115200, signature `1E 96 02`, fuses `BF/97/FF`,
+64 KiB flash + 2 KiB EEPROM program/verify/readback exact, D13 ~8 MHz clock,
+ISP data PE0 pin 2/PE1 pin 3)**; evidence:
+[`hardware/atmega64a_isp_validation.md`](hardware/atmega64a_isp_validation.md).
+See [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md) and
 [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md).
 
 Companion references: [`architecture.md`](architecture.md),
@@ -114,8 +118,10 @@ erase/write/program commands exist in the tool).
 
 ## Current automated results
 
-- **C++ host tests:** bare **358 tests, 0 failed**; shield **354 tests, 0
-  failed** (`host_tests_bare`, `host_tests_shield`); plus **3 tests, 0 failed**
+- **C++ host tests:** bare **359 tests, 0 failed**; shield **355 tests, 0
+  failed** (`host_tests_bare`, `host_tests_shield`, including
+  `isp_program_eeprom_nonpaged_terminates_each_byte` for per-byte non-paged
+  EEPROM termination); plus **3 tests, 0 failed**
   in the focused `host_tests_bare_vcc` binary compiled with
   `-DATMEGAPROG_BARE_VCC_SWITCH=1` (optional D3/PE5 VCC load switch and
   HVPP/HVSP `toggleVtg`) and **1 test, 0 failed** in the focused
@@ -168,7 +174,8 @@ erase/write/program commands exist in the tool).
   replay and AVR068 7.3728 MHz clock conversion; the GDB stub cases live in
   the tools tests); the hardware audit adds 2 shield-only tests (Rev2
   IDC06/KEY_OK/debugWIRE pin map and VTG/PF0 during/after shield IDC06 ISP)
-  = 358 bare / 354 shield.
+  = 358 bare / 354 shield before the EEPROM per-byte fix; +1 per frontend
+  (`isp_program_eeprom_nonpaged_terminates_each_byte`) = 359 bare / 355 shield.
 - **Python simulator/golden-vector tests:** **31 tests, 0 failed** (26 in
   `test/py/test_sim_integration.py` + 5 in `test/py/test_golden_vectors.py`).
 - **Tools unit tests:** **62 tests, 0 failed** (8 `test_serial_smoke.py` +
@@ -201,19 +208,20 @@ erase/write/program commands exist in the tool).
   `PARAM_SW_MAJOR_PERIPHERY2`, returning OK + SWMAJOR=2; 0xCF still returns
   FAILED). Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
-- **Firmware size/symbol gate:** all four envs pass:
-  `shield_stock` **109,264 B flash / 2,445 B RAM** (baseline 109,264 / 2,445,
-  limit 114,727 / 2,567; 108,846 text + 418 data + 2,027 bss);
-  `shield_custom` **109,268 B flash / 2,445 B RAM** (baseline 109,268 / 2,445,
-  limit 114,731 / 2,567; 108,850 text + 418 data + 2,027 bss; +4 B flash for
-  the 1,000,000 constant); `bare_mega2560_stock` **89,624 B flash / 1,180 B
-  RAM** (baseline 89,624 / 1,180, limit 94,105 / 1,239; 89,496 text + 128 data
-  + 1,052 bss); `bare_mega2560_custom` **89,628 B flash / 1,180 B RAM**
-  (baseline 89,628 / 1,180, limit 94,109 / 1,239; 89,500 text + 128 data +
-  1,052 bss). The `*_stock` sizes are unchanged from the previous
-  shield/bare baselines and the `*_custom` envs differ only in the
-  `ATMEGAPROG_BAUDRATE` constant (explicit baseline update for the four env
-  keys in `tools/check_size.py`; bare still has no Timer2 symbols). Over the
+- **Firmware size/symbol gate:** all four envs pass after the EEPROM per-byte
+  fix:
+  `shield_stock` **109,654 B flash / 2,445 B RAM** (baseline 109,264 / 2,445,
+  limit 114,727 / 2,567; 109,236 text + 418 data + 2,027 bss);
+  `shield_custom` **109,658 B flash / 2,445 B RAM** (baseline 109,268 / 2,445,
+  limit 114,731 / 2,567; 109,240 text + 418 data + 2,027 bss; +4 B flash for
+  the 1,000,000 constant); `bare_mega2560_stock` **90,014 B flash / 1,180 B
+  RAM** (baseline 89,624 / 1,180, limit 94,105 / 1,239; 89,886 text + 128 data
+  + 1,052 bss); `bare_mega2560_custom` **90,018 B flash / 1,180 B RAM**
+  (baseline 89,628 / 1,180, limit 94,109 / 1,239; 89,890 text + 128 data +
+  1,052 bss). The +390 B flash is the non-paged EEPROM per-byte termination
+  fix (`src/protocol/cmd_isp.cpp`); the `*_custom` envs differ from `*_stock`
+  only in the `ATMEGAPROG_BAUDRATE` constant (baselines in
+  `tools/check_size.py` unchanged; bare still has no Timer2 symbols). Over the
   integration/complete combined baseline (81,354/2,428 and 61,800/1,165) the
   stock sizes are +27,910/+17 shield and +27,824/+15 bare; over the
   hardware-audit shield baseline (108,574/2,429) they are +690/+16, and over
@@ -239,13 +247,18 @@ erase/write/program commands exist in the tool).
   Timer2 symbols; shield keeps its Timer2 ISR; tables are const/PROGMEM read
   through `pgm_read_*` and do not introduce the legacy `signatureTable`
   symbol on bare).
-- **Hardware:** manual bench validation so far is limited to one bare Mega 2560
-  R3 with no target chip connected: custom 1 Mbaud 16U2 link
-  (`serial_smoke.py` 3/3 runs) and `bare_mega2560_custom` bootloader upload (2×)
-  before the host transport fix, and after restoring stock 16U2 the stock
-  115200 link (`serial_smoke.py --port COM7 --baud 115200` 4/4 runs, candidate
-  `33df757`) and `bare_mega2560_stock` upload (2×). No target rig/scope/avrdude
-  target validation has been run yet.
+- **Hardware:** manual bench validation is on one bare Mega 2560 R3: custom
+  1 Mbaud 16U2 link (`serial_smoke.py` 3/3 runs) and `bare_mega2560_custom`
+  bootloader upload (2×) before the host transport fix; after restoring stock
+  16U2, the stock 115200 link (`serial_smoke.py --port COM7 --baud 115200`
+  4/4 runs, candidate `33df757`), `bare_mega2560_stock` upload, and
+  **ATmega64A ISP full end-to-end target validation** (2026-12-25: signature
+  `1E 96 02`, fuses `BF/97/FF`, lock `FC`→`FF`, chip erase, 64 KiB flash and
+  2 KiB EEPROM program/verify/raw readback exact, D13 ~8 MHz clock on XTAL1
+  pin 24, ISP data PE0 pin 2/PE1 pin 3, `-B 500kHz` + `-B 125kHz` read path;
+  evidence [`hardware/atmega64a_isp_validation.md`](hardware/atmega64a_isp_validation.md)).
+  Other target protocols (ATmega64A HVPP/classic JTAG, XMEGA PDI/JTAG, etc.)
+  have not been target-validated.
 
 ## Coverage map (implemented tests)
 
@@ -641,11 +654,11 @@ erase/write/program commands exist in the tool).
   Timer2 fallback) while retaining `packageTable`/`HVxPpinsTable`; shield
   retains UI/signature/Timer2 symbols (Timer2 ISR remains the arbitrary-ZIF-pin
   fallback); flash/RAM baselines are updated explicitly per branch in
-  `BASELINE_HISTORY` for all four env keys. Current sizes: `shield_stock`
-  109,264 B flash / 2,445 B RAM (limit 114,727 / 2,567), `shield_custom`
-  109,268 B / 2,445 B (114,731 / 2,567), `bare_mega2560_stock` 89,624 B /
-  1,180 B (94,105 / 1,239), `bare_mega2560_custom` 89,628 B / 1,180 B
-  (94,109 / 1,239).
+  `BASELINE_HISTORY` for all four env keys. Current sizes after the EEPROM
+  per-byte fix: `shield_stock` 109,654 B flash / 2,445 B RAM (limit
+  114,727 / 2,567), `shield_custom` 109,658 B / 2,445 B (114,731 / 2,567),
+  `bare_mega2560_stock` 90,014 B / 1,180 B (94,105 / 1,239),
+  `bare_mega2560_custom` 90,018 B / 1,180 B (94,109 / 1,239).
 
 ### Built-in per-device tables (`test_prog_device_db.cpp`, `test_prog_device_auto.cpp`, tools)
 
