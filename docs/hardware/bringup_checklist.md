@@ -92,6 +92,11 @@ Related hardware docs:
   [`xprog_adapter.md`](xprog_adapter.md)
 - JTAG header wiring and 3.3 V/5 V level safety:
   [`jtag_adapter.md`](jtag_adapter.md)
+- Barion XM64 target board (ATxmega128A3U, signature `1E 97 42`, avrdude
+  `x128a3u`, JTAG part `0x9742`): exact SV1 PDI / JP3 JTAG / JP7-JP8 power
+  wiring, level-shifter BOM and DMM checks:
+  [`xm64_wiring.md`](xm64_wiring.md) (note: the old
+  `XM64/docs/XM64_pinmap.md` has SV1 pin 2 / pin 6 swapped — verify with DMM)
 - architecture/fuse mapping: [`../architecture.md`](../architecture.md)
 
 ## 0. Bench safety and equipment
@@ -294,7 +299,7 @@ custom 1 Mbaud bridge (`bare_mega2560_custom`) substitute `-b 1000000` and
 |---:|---|---|---|---|---|
 | 1 | ATmega64A (or other spare HVPP part such as ATmega328P/ATtiny2313 with its own control stack) | HVPP fixed-signal D22-D40 via passive adapter (section 1.1) + D39/D40 | `tools/avrdude_preflight.ps1 -Port COMx -Execute` (`stk500pp m64a`) or `avrdude -c stk500pp -p <part>` | ATmega64A: signature `1e9602`, hfuse `97`, lock `FC`; ATmega328P: `1e950f` | erase/program/readback + optional fuses |
 | 2 | ATmega644 (5 V) | ISP D50-D53 (+ D53 reset), external 5 V | `avrdude -c stk500v2 -p m644 ...` signature/fuse read | signature `1e9609` (`m644p`/`m644pa`: `1e960a`); record fuses/lock | erase/program/readback + verify |
-| 3 | XMEGA128 (3.3 V) | PDI D41/D42 + level-safe adapter, external 3.3 V | `python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read` (read-only PDI) | SIGN_ON `STK500_2`, PDI enter, 16 bytes at `0x00800000`, leave | any write/erase is explicit custom test only |
+| 3 | XMEGA128 (3.3 V; available board: Barion XM64 ATxmega128A3U, sig `1E 97 42`) | PDI D41/D42 + level-safe adapter, external 3.3 V (XM64: SV1 2x3, see [`xm64_wiring.md`](xm64_wiring.md)) | `python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read` (read-only PDI) | SIGN_ON `STK500_2`, PDI enter, 16 bytes at `0x00800000`, leave; XM64 signature `1e9742` | any write/erase is explicit custom test only |
 | 4 | ATtiny85/45/25, ATtiny15L, or ATtiny84/44/24 (5 V) | HVSP D44-D49/A8 + `HVPP_Reset`; wiring preset 12/13 | `avrdude -c stk500hvsp -p t85` / `-p t15` / `-p t84` read signature/fuse/lock | `t85`: `1e930b`; `t15`: `1e9006`; `t84`: `1e930c` (record fuses/lock) | erase/program/readback + scope HVSP (ATtiny15L exercises 16-pulse SCI mode) |
 | 5 | Optional ATtiny4/5/9/10/20/40/102/104 (5 V) | TPI D41/D42/D43, external 5 V before ENTER | no stock avrdude path; use Python read-only XPROG note below | read-only TPI ENTER/READ_MEM/LEAVE | optional custom TPI test |
 | 6 | Optional UPDI part (5 V or 3.3 V per part; e.g. tinyAVR 0/1/2, megaAVR 0, AVR-Dx) | UPDI DATA D42 only + external target VDD + external DATA pull-up; level-safe wiring for 3.3 V parts (e.g. TXS0108E); optional 12 V HV-UPDI pulse via external protection adapter (see updi_hv_wiring) | no stock avrdude XPROG path and no dedicated UPDI helper yet; use a custom/generic STK500v2/XPROG client (host tests cover the protocol) | read-only UPDI ENTER/SIB or READ_MEM/LEAVE | optional custom UPDI test; hardware bring-up pending |
@@ -393,6 +398,16 @@ and the 3.3 V buffer/divider for PDI_CLK described in
 Power target VCC/AVCC from the external 3.3 V target VDD supply, common GND. Confirm with a
 DMM that logical VCC placeholder/pin is never driven by the Mega before
 inserting the spare.
+
+**Barion XM64 board (ATxmega128A3U, signature `1E 97 42`):** exact SV1 2x3
+pinout, physical orientation, JP7/JP8 power rules and the level-shifter BOM
+are in [`xm64_wiring.md`](xm64_wiring.md): SV1 pin 1 = `PDI_DATA` (MCU pin
+56), pin 2 = GND, pins 3/4 = NC, pin 5 = `RESET/PDI_CLK` (MCU pin 57, 10 kΩ
+R2 + RESET switch S1), pin 6 = `VCC` 3.3 V rail (reference/measure only). The
+old `XM64/docs/XM64_pinmap.md` swaps SV1 pin 2 and pin 6 — **do not use it**;
+verify with an unpowered DMM continuity check (GND = pin 2 ↔ JP7 GND/USB
+shell; 3.3 V = pin 6 ↔ JP7 pins 3–5; RESET = pin 5 ↔ S1; PDI_DATA = pin 1)
+before connecting the adapter.
 
 **Stock avrdude 8.3 XPROG/PDI finding (host-tool limitation, not firmware):**
 stock avrdude cannot use XPROG over this firmware's STK500v2 serial framing;
@@ -514,7 +529,13 @@ Wire per [`jtag_adapter.md`](jtag_adapter.md) and
 D4 TCK, D5 TMS, D6 TDI, D7 TDO, common GND; target VCC from the external
 supply at 5 V (classic AVR) or 3.3 V (XMEGA). **XMEGA requires a level-safe
 3.3 V adapter on TCK/TMS/TDI** because Mega I/O is 5 V; never connect 12 V to
-JTAG pins and never drive target VCC from the Mega.
+JTAG pins and never drive target VCC from the Mega. **Barion XM64 board:**
+exact wiring is in [`xm64_wiring.md`](xm64_wiring.md) — D4/D5/D6/D7 →
+3.3 V-safe adapter → JP3 pins 7/5/6/8 (PB6/PB4/PB5/PB7 = ATxmega pins
+12/10/11/13; JP3 pins 1–4 unused; JP3 is the bottom-edge rightmost 8-pin
+header, silkscreen 0 left → 7 right = PB0..PB7 = pins 1..8). Expected JTAG
+IDCODE `0x?974203F` (part `0x9742`); requires Fuse Byte 4 `JTAGEN`
+programmed and `MCUCR.JTAGD` clear (factory default; otherwise use PDI).
 
 - [ ] Verify with scope/DMM that D4-D7 idle as inputs/LOW before ENTER and
       that no D4-D7 signal exceeds the target rail (3.3 V for XMEGA).

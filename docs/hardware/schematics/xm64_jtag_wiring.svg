@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180">
+<style>text{font-family:Arial,Helvetica,sans-serif}</style>
+<rect x="0" y="0" width="1600" height="1180" rx="6" fill="#ffffff" stroke="#335" stroke-width="1.6"/>
+<rect x="14" y="14" width="1572" height="1152" rx="10" fill="none" stroke="#333333" stroke-width="2"/>
+<text x="36" y="52" font-size="22" font-weight="bold" text-anchor="start" fill="#111111">XM64 JTAG wiring — Barion XM64 (ATxmega128A3U) JP3 Port B header</text>
+<text x="36" y="78" font-size="13.5" font-weight="normal" text-anchor="start" fill="#555555">Bare Mega 2560 JTAG header D4=TCK, D5=TMS, D6=TDI, D7=TDO + mandatory 3.3 V-safe adapter + XM64 3.3 V rail</text>
+<line x1="36" y1="94" x2="1564" y2="94" stroke="#999999" stroke-width="1" stroke-linecap="round"/>
+<rect x="45" y="140" width="520" height="232" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="45" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="57" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">MEGA 2560 — BARE JTAG HEADER D4-D7</text>
+<rect x="46" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="53" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Mega pin</text>
+<text x="193.4" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Signal / net</text>
+<line x1="185.4" y1="176" x2="185.4" y2="371" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="333.8" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Notes</text>
+<line x1="325.8" y1="176" x2="325.8" y2="371" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D4 (PG5, logical 41)</text>
+<text x="193.4" y="221" font-size="10.559732664995824" font-weight="normal" text-anchor="start" fill="#111111">JTAG_TCK (5 V output)</text>
+<text x="333.8" y="221" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">3.3 V buffer → JP3.7 / PB6 / ATxmega pin 12</text>
+<line x1="46" y1="229" x2="564" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D5 (PE3, logical 42)</text>
+<text x="193.4" y="248" font-size="10.559732664995824" font-weight="normal" text-anchor="start" fill="#111111">JTAG_TMS (5 V output)</text>
+<text x="333.8" y="248" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">3.3 V buffer → JP3.5 / PB4 / ATxmega pin 10</text>
+<line x1="46" y1="256" x2="564" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D6 (PH3, logical 43)</text>
+<text x="193.4" y="275" font-size="10.559732664995824" font-weight="normal" text-anchor="start" fill="#111111">JTAG_TDI (5 V output)</text>
+<text x="333.8" y="275" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">3.3 V buffer → JP3.6 / PB5 / ATxmega pin 11</text>
+<line x1="46" y1="283" x2="564" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="283" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">D7 (PH4, logical 44)</text>
+<text x="193.4" y="302" font-size="10.559732664995824" font-weight="normal" text-anchor="start" fill="#111111">JTAG_TDO (Mega input)</text>
+<text x="333.8" y="302" font-size="9.2" font-weight="normal" text-anchor="start" fill="#111111">← JP3.8 / PB7 / ATxmega pin 13 (3.3 V output)</text>
+<line x1="46" y1="310" x2="564" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="53" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND</text>
+<text x="193.4" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<text x="333.8" y="329" font-size="9.636285836542578" font-weight="normal" text-anchor="start" fill="#111111">Mega GND, adapter GND, XM64 GND (JP7.6-8)</text>
+<line x1="46" y1="337" x2="564" y2="337" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="46" y="337" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="53" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">Mega 5V pin</text>
+<text x="193.4" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">5 V reference</text>
+<text x="333.8" y="356" font-size="9.636285836542578" font-weight="normal" text-anchor="start" fill="#111111">optional 74AHCT125 VCC only; NOT XM64 VCC</text>
+<line x1="46" y1="364" x2="564" y2="364" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1035" y="140" width="520" height="286" rx="6" fill="#f7f9ff" stroke="#334466" stroke-width="2.1"/>
+<rect x="1035" y="140" width="520" height="36" rx="6" fill="#dfe7fa" stroke="#334466" stroke-width="2.1"/>
+<text x="1047" y="164" font-size="15" font-weight="bold" text-anchor="start" fill="#111111">BARION XM64 — JP3 PORT B (bottom edge, rightmost 8-pin)</text>
+<rect x="1036" y="176" width="518" height="26" rx="6" fill="#eef2fc" stroke="#334466" stroke-width="1"/>
+<text x="1043" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">JP3 pin</text>
+<text x="1136.6" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">Port pin</text>
+<line x1="1128.6" y1="176" x2="1128.6" y2="425" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1219.8" y="194" font-size="12.5" font-weight="bold" text-anchor="start" fill="#223355">JTAG signal / ATxmega128A3U pin</text>
+<line x1="1211.8" y1="176" x2="1211.8" y2="425" stroke="#b6c2dd" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">JP3 pin 1</text>
+<text x="1136.6" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PB0</text>
+<text x="1219.8" y="221" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">not used for JTAG — leave unconnected</text>
+<line x1="1036" y1="229" x2="1554" y2="229" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="229" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">JP3 pin 2</text>
+<text x="1136.6" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PB1</text>
+<text x="1219.8" y="248" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">not used for JTAG — leave unconnected</text>
+<line x1="1036" y1="256" x2="1554" y2="256" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">JP3 pin 3</text>
+<text x="1136.6" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PB2</text>
+<text x="1219.8" y="275" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">not used for JTAG — leave unconnected</text>
+<line x1="1036" y1="283" x2="1554" y2="283" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="283" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">JP3 pin 4</text>
+<text x="1136.6" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PB3</text>
+<text x="1219.8" y="302" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">not used for JTAG — leave unconnected</text>
+<line x1="1036" y1="310" x2="1554" y2="310" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">JP3 pin 5</text>
+<text x="1136.6" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PB4</text>
+<text x="1219.8" y="329" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">JTAG TMS → ATxmega pin 10</text>
+<line x1="1036" y1="337" x2="1554" y2="337" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="337" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">JP3 pin 6</text>
+<text x="1136.6" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PB5</text>
+<text x="1219.8" y="356" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">JTAG TDI → ATxmega pin 11</text>
+<line x1="1036" y1="364" x2="1554" y2="364" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<text x="1043" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">JP3 pin 7</text>
+<text x="1136.6" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PB6</text>
+<text x="1219.8" y="383" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">JTAG TCK → ATxmega pin 12</text>
+<line x1="1036" y1="391" x2="1554" y2="391" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="1036" y="391" width="518" height="27" rx="6" fill="#fbfcff" stroke="none" stroke-width="0"/>
+<text x="1043" y="410" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">JP3 pin 8</text>
+<text x="1136.6" y="410" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">PB7</text>
+<text x="1219.8" y="410" font-size="12.2" font-weight="normal" text-anchor="start" fill="#111111">JTAG TDO → ATxmega pin 13</text>
+<line x1="1036" y1="418" x2="1554" y2="418" stroke="#d6def0" stroke-width="1" stroke-linecap="round"/>
+<rect x="610" y="140" width="380" height="175" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
+<text x="622" y="163" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">MANDATORY 3.3 V LEVEL-SAFE ADAPTER</text>
+<text x="622" y="184" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">TCK/TMS/TDI (D4/D5/D6 Mega 5 V outputs):</text>
+<text x="622" y="203" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">74LVC125 / 74LVC244 buffer powered from XM64</text>
+<text x="622" y="222" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">3.3 V rail; 5 V-tolerant inputs → 3.3 V outputs.</text>
+<text x="622" y="241" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Alt (less preferred): divider + Schottky clamp to 3.3 V.</text>
+<text x="622" y="260" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">TDO (XM64 3.3 V output → D7 Mega input): wire</text>
+<text x="622" y="279" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">direct (Mega VIH ≈ 0.6×5 V = 3.0 V) or optional</text>
+<text x="622" y="298" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">74AHCT125 powered 5 V for full margin.</text>
+<rect x="610" y="330" width="380" height="156" rx="6" fill="#f5f5ff" stroke="#444488" stroke-width="2.0"/>
+<text x="622" y="353" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">SIGNAL FLOW (Mega → adapter → JP3 / MCU)</text>
+<text x="622" y="374" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D4 TCK → 74LVC125 → JP3.7 / PB6 (MCU pin 12)</text>
+<text x="622" y="393" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D5 TMS → 74LVC125 → JP3.5 / PB4 (MCU pin 10)</text>
+<text x="622" y="412" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D6 TDI → 74LVC125 → JP3.6 / PB5 (MCU pin 11)</text>
+<text x="622" y="431" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D7 TDO ← direct / 74AHCT125 ← JP3.8 / PB7 (pin 13)</text>
+<text x="622" y="450" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Buffer VCC = XM64 3.3 V rail; GND common with Mega.</text>
+<text x="622" y="469" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Never drive 5 V directly into XM64 pins; never 12 V.</text>
+<rect x="620" y="530" width="146" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="628" y="546" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">TDO JP3.8 (3.3V)</text>
+<line x1="774" y1="545" x2="790" y2="545" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<line x1="790" y1="545" x2="810" y2="545" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<polyline points="810,545 815.8333333333334,553 827.5,537 839.1666666666666,553 850.8333333333334,537 862.5,553 874.1666666666666,537 880,545" fill="none" stroke="#8a3b12" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="880" y1="545" x2="900" y2="545" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<text x="845" y="525" font-size="11.5" font-weight="normal" text-anchor="middle" fill="#8a3b12">opt 74AHCT125</text>
+<line x1="900" y1="545" x2="925" y2="545" stroke="#111111" stroke-width="2" stroke-linecap="round"/>
+<circle cx="925" cy="545" r="3.5" fill="#ffffff" stroke="#111111" stroke-width="1.6"/>
+<rect x="935" y="530" width="82" height="22" rx="4" fill="#eef5ff" stroke="#1d4e89" stroke-width="1.3"/>
+<text x="943" y="546" font-size="11.5" font-weight="bold" text-anchor="start" fill="#1d4e89">D7 input</text>
+<text x="620" y="590" font-size="11.3" font-weight="normal" text-anchor="start" fill="#3b3412">Direct: XM64 TDO 3.3 V ≥ Mega VIH 3.0 V (0.6 × 5 V).</text>
+<rect x="45" y="390" width="520" height="175" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
+<text x="57" y="413" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">MEGA 2560 — JTAG ROLES / ENABLE CONDITION</text>
+<text x="57" y="434" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D4 (PG5) TCK output → JP3.7 / PB6 (ATxmega pin 12)</text>
+<text x="57" y="453" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D5 (PE3) TMS output → JP3.5 / PB4 (ATxmega pin 10)</text>
+<text x="57" y="472" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D6 (PH3) TDI output → JP3.6 / PB5 (ATxmega pin 11)</text>
+<text x="57" y="491" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">D7 (PH4) TDO input  ← JP3.8 / PB7 (ATxmega pin 13)</text>
+<text x="57" y="510" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Mega I/O is 5 V; XM64 is 3.3 V → level-safe adapter mandatory.</text>
+<text x="57" y="529" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">JTAGEN (Fuse Byte 4) programmed + MCUCR.JTAGD clear (factory default).</text>
+<text x="57" y="548" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">If JTAG is disabled use PDI; do not casually change fuses.</text>
+<rect x="45" y="580" width="520" height="175" rx="6" fill="#fff7f0" stroke="#8a4a1a" stroke-width="2.0"/>
+<text x="57" y="603" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">JP3 PHYSICAL ORIENTATION + CHECKS</text>
+<text x="57" y="624" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">JP3 = bottom edge, rightmost 8-pin header.</text>
+<text x="57" y="643" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Silkscreen 0 at left, 7 at right; left→right PB0..PB7 = JP3 pins 1..8.</text>
+<text x="57" y="662" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">JTAG uses pins 5-8 only (PB4=TMS, PB5=TDI, PB6=TCK, PB7=TDO).</text>
+<text x="57" y="681" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Pins 1-4 (PB0..PB3) unused for JTAG — leave unconnected.</text>
+<text x="57" y="700" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">DMM (unpowered): JP3.5-8 ↔ MCU pins 10-13 / PB4-PB7; JP7.3-5 =</text>
+<text x="57" y="719" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">3.3 V rail; JP7.6-8 = GND; verify orientation before plugging.</text>
+<text x="57" y="738" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Default JTAG half-period 2 us (~250 kHz); XMEGA variant 2 (PDICOM).</text>
+<rect x="1035" y="445" width="520" height="156" rx="6" fill="#fff7f0" stroke="#8a4a1a" stroke-width="2.0"/>
+<text x="1047" y="468" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">XM64 POWER / GROUND — JP7 (8-pin) / JP8 (2-pin)</text>
+<text x="1047" y="489" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">JP7.1-2 = +5 V (USB VBUS/1117 in); JP7.3-5 = VCC 3.3 V rail</text>
+<text x="1047" y="508" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">JP7.6-8 = GND (common); JP8.1 = 1117 out → JP8.2 = VCC rail</text>
+<text x="1047" y="527" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Recommended: XM64 Mini-USB power (5 V → onboard 1117 → 3.3 V),</text>
+<text x="1047" y="546" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">keep JP8 fitted. OR external current-limited 3.3 V on JP7.3-5/GND</text>
+<text x="1047" y="565" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">with JP8 removed (no backfeed). Never connect USB 5 V and</text>
+<text x="1047" y="584" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">external 3.3 V together; never connect Mega 5 V/VCC to XM64.</text>
+<rect x="1035" y="620" width="520" height="118" rx="6" fill="#fff8ec" stroke="#8a5a00" stroke-width="2.0"/>
+<text x="1047" y="641" font-size="14" font-weight="bold" text-anchor="start" fill="#7a4d00">EXTERNAL SUPPLY  +3.3 V (XM64 VCC rail)</text>
+<text x="1047" y="659" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">XM64 Mini-USB power (5 V → onboard 1117 LDO → 3.3 V, JP8 fitted) or external</text>
+<text x="1047" y="673" font-size="10.9" font-weight="normal" text-anchor="start" fill="#5a3d00">current-limited 3.3 V on JP7 pins 3-5/GND with JP8 removed. Common GND.</text>
+<circle cx="1059" cy="723" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="1071" y="728" font-size="11.2" font-weight="bold" text-anchor="start" fill="#111111">VDD / VCC</text>
+<circle cx="1191" cy="723" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
+<text x="1203" y="728" font-size="11.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
+<rect x="40" y="815" width="1520" height="300" rx="6" fill="#fffdf5" stroke="#8a7a33" stroke-width="1.8"/>
+<text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
+<text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Target: Barion XM64, ATxmega128A3U (TQFP-64, 3.3 V, 16 MHz, 3.3 V via USB VBUS + 1117 LDO). IDs: signature 1E 97 42, avrdude -p x128a3u, XMEGA JTAG</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">part 0x9742, IDCODE 0x?974203F. XMEGA JTAG: programming/read + IDCODE only; no classic AVR OCD/boundary scan, no ISP/HVPP/HVSP/TPI/UPDI/debugWIRE.</text>
+<text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Wiring: D4 TCK → 3.3 V buffer → JP3.7 / PB6 / MCU pin 12; D5 TMS → JP3.5 / PB4 / MCU pin 10; D6 TDI → JP3.6 / PB5 / MCU pin 11; D7 TDO ← JP3.8 / PB7 /</text>
+<text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">MCU pin 13 (direct or optional 74AHCT125 powered 5 V). JP3 = bottom-edge rightmost 8-pin header, silkscreen 0 left → 7 right = PB0..PB7 = pins 1..8;</text>
+<text x="74" y="939" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">pins 1-4 unused.</text>
+<text x="58" y="961" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">XM64 power: Mini-USB (5 V → onboard 1117 → 3.3 V, keep JP8 fitted) OR external current-limited 3.3 V on JP7.3-5/GND with JP8 removed. Never connect</text>
+<text x="74" y="979" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Mega 5 V/VCC to XM64; common GND required; never USB 5 V and external 3.3 V together; never 12 V.</text>
+<text x="58" y="1001" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Level shifters: 74LVC125/74LVC244 powered from XM64 3.3 V rail (5 V-tolerant inputs) for D4-D6; target-side ref = XM64 3.3 V rail, Mega-side ref =</text>
+<text x="74" y="1019" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Mega 5 V pin (not XM64). Short leads; one interface at a time (PDI first, then JTAG; not both initially).</text>
+<text x="58" y="1041" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
+<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Enable: Fuse Byte 4 JTAGEN programmed + MCUCR.JTAGD clear (factory default); if disabled use PDI; do not casually change fuses. JTAG default 2 us</text>
+<text x="74" y="1059" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">half-period (~250 kHz), variant 2 (PDICOM). Custom STK500v2/XPROG client (SETMODE JTAG(1), ENTER, GET_IDCODE 0x50 0x10, READ_MEM, LEAVE) or verified</text>
+<text x="74" y="1077" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">local AVRDUDE PR #2260 `-c stk600jtag -p x128a3u`. Back up firmware first; no fuse/lock writes without recovery.</text>
+<text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/xm64_jtag_wiring.svg</text>
+<text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
+</svg>
