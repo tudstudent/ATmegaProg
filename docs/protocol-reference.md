@@ -301,48 +301,69 @@ implements the complete debugger surface built on those instructions: attach,
 halt/run/single-step/reset, word PC read/write, the four hardware comparators
 (two program, two data/range) with change-of-flow/step/software-BREAK stop
 causes, raw OCD register access, one-word instruction execution, and data
-space/SRAM/CPU-register/flash/EEPROM memory access through AVR instructions
-plus OCDR. It is selected with `XPROG_MODE_JTAG` (mode 1) and
-`XPRG_PARAM_JTAG_VARIANT=1`; `XPRG_MODE_JTAG` variant `2` (XMEGA) returns
-`XPRG_ERR_FAILED`.
+space/SRAM/CPU-register/EEPROM memory access through AVR instructions plus
+OCDR, and direct IR `0x0A` flash-word reads. It is selected with
+`XPROG_MODE_JTAG` (mode 1) and `XPRG_PARAM_JTAG_VARIANT=1`;
+`XPRG_MODE_JTAG` variant `2` (XMEGA) returns `XPRG_ERR_FAILED`.
 
-**OCD register wire protocol (IR `0x0B`).** A write is one 21-bit DR scan
-LSB-first: bit 20 = RW `1`, bits 19..16 = register address, bits 15..0 =
-data. A read is a 5-bit DR scan latching the address (bit 4 = RW `0`, bits
-3..0 = address) followed by a 16-bit DR scan returning the register value.
-Register map: `0x0` PSB0 comparator, `0x1` PSB1 comparator, `0x2` PDMSB
-(X comparator / PDSB range mask), `0x3` PDSB (Y comparator), `0x8` BCR
-(Break Control Register), `0x9` BSR (Break Status Register), `0xC` OCDR
-(readback high byte of the last `out OCDR`), `0xD` Control/Status (bit 15
-`EN_OCDR`). The raw `READ_OCD_REG`/`WRITE_OCD_REG` commands expose this
-16-bit register interface directly (register address 0..0xF; other addresses
-are passed through untouched, for host experimentation).
+**OCD register wire protocol (IR `0x0B`, ATmega64A OCD revision 2).** The DR
+is 21 bits LSB-first: bit 20 = RW (`1` write, `0` read), bits 19..16 =
+register address, bits 15..0 = data. A write is one 21-bit scan with RW=1.
+A read is two 21-bit scans: the first sends the read command (register in
+bits 19..16, bit 20=0); each scan returns the result of the scan before it,
+so the second scan returns `register << 16 | data` in TDO. After reading
+register `0xC` (OCDR) the second scan uses register 0 so a pending OCDR read
+is not left armed. Register map: `0x0` PSB0 comparator, `0x1` PSB1
+comparator, `0x2` PDMSB (X comparator / PDSB range mask), `0x3` PDSB
+(Y comparator), `0x8` BCR (Break Control Register), `0x9` BSR (Break Status
+Register), `0xC` OCDR (readback high byte of the last `out OCDR`), `0xD`
+Control/Status (bit 15 `EN_OCDR`). OCD scans stay in Update-DR/Update-IR;
+avoiding Run-Test/Idle clocks prevents the stopped core's PC from moving.
+Raw `READ_OCD_REG`/`WRITE_OCD_REG` expose this 16-bit register interface
+directly (register address 0..0xF).
 
-**PC and instruction execution.** `readPcHardware` selects IR `0x0A` and
-performs a 32-bit DR scan with TDI `0xFFFF0000`; the low 16 TDO bits are the
-word program counter (FreeICE/Cornell measured sequence). A PC write is the
-2-word AVR `JMP` (`0x940C`, word address) executed via IR `0x0A` as a 32-bit
-DR scan, which reaches the full 16-bit word PC without changing any CPU
-register or flag. Single-word debug instructions use a 16-bit IR `0x0A`
-scan. The classic-JTAG OCD references cited in this repository document a
-16-bit word PC read path; AVR060 pp. 4–5 (repo-cited) states the JTAG ICE
-Program Counter is 16 bits wide (high byte ignored on write, 0x00 on read),
-and the FreeICE measured raw-OCD notes give IR `0x0A` SDR `0xFFFF0000`
-as the PC read. BCR bit 14 is recorded by FreeICE as a break PC-read
-increment selector (+4 vs +2); that is a repo-cited measurement, not
-independently re-verified in this audit, and the firmware does not implement
-a 24-bit PC/EIND extension. The ATmega2560 datasheet §27.6 (repo-cited)
-documents PRIVATE0..3 only as "Private JTAG instruction for accessing
-On-chip Debug system" (no register map or PC width); EIND is documented for
-EIJMP/EICALL, not as an OCD PC high byte. PyAvrOCD `jtag1backend.py`
-likewise limits `MKI_PARTS` to 16-bit-PC parts and excludes ATmega2560.
-Whether any undocumented 24-bit PC/EIND OCD mechanism exists on silicon is
-not verified here. Consequently parts with more than 64K words are outside
-this implemented 16-bit PC model; the vendor XPROG extension's PC/status
-fields are 16-bit (`uint16_t`), and the built-in table sets
-`JTAG_SPM_PC = 0` for >128 KiB parts so debug flash writes fail cleanly
-before pin activity. (The AVR `JMP` instruction itself encodes up to 22
-bits, but the raw JTAG OCD PC read path above has no documented high bits.)
+**PC and instruction execution (ATmega64A OCD revision 2).** IR `0x0A`
+selects a 16-bit instruction-execute DR. The core executes the queued opcode
+during Run-Test/Idle TCK cycles; the exact AVR cycle count matters: 1-cycle
+LDI/MOV/OUT/IN, 2-cycle LD/ST/ADIW/IJMP; extra RTI clocks advance the stopped
+PC by one word. The firmware supplies the exact cycle count and keeps all
+other scans in Update-xR. A PC write uses only one-word instructions:
+`LDI r31`, `LDI r30`, 2-cycle `IJMP` to `PC-2`, then `LDI r31/r30` to restore
+Z and land exactly at the requested 16-bit word PC. The 2-word AVR `JMP`
+execute path is not used.
+
+PC read selects IR `0x0A` and performs a 32-bit DR scan with TDI
+`0xFFFF0000`; the low 16 TDO bits are the word PC field. After a RUN,
+breakpoint, step or Force Break stop this field is architectural PC+1
+(FreeICE "PC+2 or PC+4 bytes"); the firmware tracks a one-word bias and
+returns the architectural PC to hosts/context save while debugger PC writes
+clear the bias. This was verified on ATmega64A hardware: single-step from
+word `0x100` reports `0x101`, then `0x102`, etc., with context reads not
+shifting PC.
+
+Injected `LPM`/`ELPM` cannot read flash on this OCD revision (it reads its
+own opcode bytes). Flash is read directly through 32-bit IR `0x0A` scans
+with high half `0x0000` and low half = word address: each scan returns the
+previous scan's flash word in TDO bits 31..16 and the PC field in bits
+15..0. `0xFFFF0000` remains reserved as the PC-read sentinel; for flash
+reads both halves must therefore be distinguished from that value. Flash
+page programming still uses injected AVR instructions (SPM/SPMCSR); on
+ATmega64/128-class devices the extended-data SPMCSR (`0x68`) is written via
+`LDI r27/r26` + 2-cycle `ST X,r16` instead of a 2-word STS.
+
+The classic-JTAG OCD references cited in this repository document a 16-bit
+word PC read path; AVR060 pp. 4–5 (repo-cited) states the JTAG ICE Program
+Counter is 16 bits wide (high byte ignored on write, 0x00 on read). BCR bit
+14 is recorded by FreeICE as a break PC-read increment selector (+4 vs +2);
+that is a repo-cited measurement, not independently re-verified here, and
+the firmware does not implement a 24-bit PC/EIND extension. The ATmega2560
+datasheet §27.6 (repo-cited) documents PRIVATE0..3 only as "Private JTAG
+instruction for accessing On-chip Debug system" (no register map or PC
+width); EIND is documented for EIJMP/EICALL, not as an OCD PC high byte.
+Consequently parts with more than 64K words are outside this implemented
+16-bit PC model; the vendor XPROG extension's PC/status fields are 16-bit
+(`uint16_t`), and the built-in table sets `JTAG_SPM_PC = 0` for >128 KiB
+parts so debug flash writes fail cleanly before pin activity.
 
 **Break Control Register (`0x8`) and Break Status Register (`0x9`).**
 

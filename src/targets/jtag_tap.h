@@ -46,10 +46,21 @@ void jtagIrScan(Session& s, uint8_t ir);
 // 4 and other devices receive 0xF); single-device scans accept any 1..32.
 uint32_t jtagIrScanBits(Session& s, uint32_t ir, uint8_t irBits);
 
+// Like jtagIrScanBits but optionally stops in Update-IR instead of returning
+// to Run-Test/Idle. Used by classic JTAG OCD so idle TCK cycles do not move
+// the stopped core's PC.
+uint32_t jtagIrScanBitsEnd(Session& s, uint32_t ir, uint8_t irBits,
+                           bool endIdle);
+
 // Shift `bits` (1..32) through the currently selected data register, LSB
 // first, returning the target's captured TDO value in *out when non-null.
 // In a chain of N devices, clocks bits + (N-1) bits (other devices BYPASS).
 void jtagDrScan(Session& s, uint32_t in, uint8_t bits, uint32_t* out);
+
+// Like jtagDrScan but optionally stops in Update-DR instead of returning to
+// Run-Test/Idle.
+void jtagDrScanEnd(Session& s, uint32_t in, uint8_t bits, uint32_t* out,
+                   bool endIdle);
 
 // Stream arbitrary-length target DR scan (used by boundary-scan BSR scans
 // and classic FDBR-style normal data registers). inBits supplies target TDI

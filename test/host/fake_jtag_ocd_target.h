@@ -203,11 +203,13 @@ class FakeJtagOcdTarget : public FakeJtagTap {
       bsr_ |= kBsnForce;
       running_ = false;
       pendingInstr_ = false;
+      pcBias_ = true;
     } else if (ir == runOpcode_) {
       runCount_++;
       bsr_ = 0;
       pendingDataBp_ = 0;
       running_ = !reset_;
+      pcBias_ = false;
     }
   }
 
@@ -233,14 +235,11 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     } else if (ir_ == avrResetOpcode_) {
       pushBits(outBits_, reset_ ? 1u : 0u, 1);
     } else if (ir_ == execOpcode_) {
-      pushBits(outBits_, pc_, 16);
-      for (int i = 0; i < 16; i++) outBits_.push_back(1);  // upper 0xFFFF
+      const uint16_t field = (uint16_t)(pc_ + (pcBias_ ? 1u : 0u));
+      pushBits(outBits_, field, 16);
+      pushBits(outBits_, flashReadResult_, 16);
     } else if (ir_ == ocdAccessOpcode_) {
-      uint16_t v = 0;
-      readOcdRegValue((uint8_t)(ocdLatchedAddr_ & 0x0F), v);
-      pushBits(outBits_, v, 16);
-      pushBits(outBits_, (uint32_t)(ocdLatchedAddr_ & 0x0F), 4);
-      outBits_.push_back(0);
+      pushBits(outBits_, ocdResult_, 21);
     } else {
       bypassMode_ = true;  // unknown instruction behaves as BYPASS
       bypassReg_ = false;
@@ -296,14 +295,14 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     } else if (ir_ == execOpcode_) {
       const uint32_t start = n > 32 ? n - 32 : 0;
       const uint32_t lo = bitsValue(inBits_, start, n < 32 ? n : 32);
-      if (n >= 32 && (lo & 0xFFFFu) == 0 && ((lo >> 16) & 0xFFFFu) == 0xFFFFu) {
-        // 0xFFFF0000 read-PC scan: no instruction executed.
-      } else if (n >= 32) {
-        const uint16_t w1 = (uint16_t)(lo & 0xFFFFu);
-        const uint16_t w2 = (uint16_t)((lo >> 16) & 0xFFFFu);
-        execTwoWord(w1, w2);
+      if (n >= 32) {
+        if (lo == 0xFFFF0000u) {
+          // 0xFFFF0000 read-PC scan: no instruction, no flash arm.
+        } else {
+          flashReadResult_ = flashWord((uint16_t)(lo & 0xFFFFu));
+        }
       } else if (n >= 16) {
-        execOne((uint16_t)(lo & 0xFFFFu), false);
+        execOne((uint16_t)(lo & 0xFFFFu), true);
       }
     } else if (ir_ == ocdAccessOpcode_) {
       if (n == 5u + extra) {
@@ -316,7 +315,15 @@ class FakeJtagOcdTarget : public FakeJtagTap {
         const bool rw = ((lo >> 20) & 1u) != 0;
         const uint8_t addr = (uint8_t)((lo >> 16) & 0x0F);
         const uint16_t data = (uint16_t)(lo & 0xFFFFu);
-        if (rw) writeOcdReg(addr, data);
+        if (rw) {
+          writeOcdReg(addr, data);
+          ocdResult_ = lo;
+        } else {
+          uint16_t v = 0;
+          readOcdRegValue(addr, v);
+          ocdLatchedAddr_ = addr;
+          ocdResult_ = ((uint32_t)addr << 16) | v;
+        }
       }
     }
   }
@@ -432,6 +439,9 @@ class FakeJtagOcdTarget : public FakeJtagTap {
   uint16_t ocdRegs_[16];
   uint16_t ctrlStatus_ = 0x000C;
   uint8_t ocdLatchedAddr_ = 0;
+  uint32_t ocdResult_ = 0;
+  uint16_t flashReadResult_ = 0;
+  bool pcBias_ = false;
   uint8_t ocdrData_ = 0;
   bool ocdrDirty_ = false;
   uint8_t io_[64];
@@ -707,6 +717,7 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     } else if (op == 0x9409u) {  // IJMP
       next = getZ();
       flow = true;
+      if (debugInjected) pcBias_ = false;
     } else if (op == 0x9509u || op == 0x9519u) {  // ICALL? not supported
       next = getZ();
       flow = true;
@@ -766,6 +777,7 @@ class FakeJtagOcdTarget : public FakeJtagTap {
         if (hit) {
           bsr_ |= hit;
           running_ = false;
+          pcBias_ = true;
           return;
         }
       }
@@ -773,6 +785,7 @@ class FakeJtagOcdTarget : public FakeJtagTap {
       if (op == 0x9598u) {  // AVR BREAK instruction
         bsr_ |= kBsnSoft;
         running_ = false;
+        pcBias_ = true;
         return;
       }
       if ((op & 0xFE0Eu) == 0x940Cu || (op & 0xFE0Eu) == 0x940Eu) {
@@ -786,16 +799,19 @@ class FakeJtagOcdTarget : public FakeJtagTap {
       if (pendingDataBp_) {
         bsr_ |= pendingDataBp_;
         running_ = false;
+        pcBias_ = true;
         return;
       }
       if (singleStep) {
         bsr_ |= kBsnStep;
         running_ = false;
+        pcBias_ = true;
         return;
       }
       if ((bcr_ & 0x1000u) && flowChanged_) {
         bsr_ |= kBsnFlow;
         running_ = false;
+        pcBias_ = true;
         return;
       }
     }

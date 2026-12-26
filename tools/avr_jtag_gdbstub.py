@@ -1298,8 +1298,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--flash-page", type=int, default=None,
                         help="override JTAG_PAGESIZE (default: firmware table)")
     parser.add_argument("--ocdr", type=lambda x: int(x, 0), default=None,
-                        help="override OCDR I/O address (table: ATmega128 "
-                             "0x22, ATmega16/32/64 0x31)")
+                        help="override OCDR I/O address (table: ATmega64/"
+                             "ATmega128 0x22, ATmega16/32 0x31)")
     parser.add_argument("--sreg", type=lambda x: int(x, 0), default=None,
                         help="override SREG data-space address (I/O 0x3F + "
                              "0x20; host default 0x5F)")

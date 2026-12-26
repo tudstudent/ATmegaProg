@@ -117,6 +117,7 @@ const uint16_t kOpElpmR0ZPlus = 0x9007;  // elpm r0, Z+ (RAMPZ:Z)
 const uint16_t kOpLdR16X = 0x910C;       // ld r16, X
 const uint16_t kOpStXR16 = 0x930C;       // st X, r16
 const uint16_t kOpJmp = 0x940C;          // jmp k (2-word)
+const uint16_t kOpIjmp = 0x9409;         // ijmp (1-word)
 const uint16_t kOpBreak = 0x9598;        // break
 
 // SPMCSR command bits (classic AVR datasheets; same as debugWIRE).
@@ -147,37 +148,70 @@ uint16_t opMov(uint8_t rd, uint8_t rr) {
 }
 
 // ---- low-level TAP / OCD register primitives ------------------------------
+// Keep TAP scans in Update-IR/Update-DR. Only an instruction-execute scan
+// ending in Run-Test/Idle queues an opcode; the next scan's first RTI TCK
+// executes it. This matches the classic AVR OCD timing and avoids unintended
+// PC movement from extra Run-Test/Idle cycles (ATmega64A OCD revision 2).
+void ocdIr(Session& s, uint8_t ir) {
+  (void)jtagIrScanBitsEnd(s, ir, 4, false);
+}
+
+void ocdDr(Session& s, uint32_t in, uint8_t bits, uint32_t* out,
+           bool endIdle) {
+  jtagDrScanEnd(s, in, bits, out, endIdle);
+}
+
+uint8_t readOcdrByte(Session& s, uint8_t& value);
+
 uint8_t ocdWriteReg(Session& s, uint8_t reg, uint16_t value) {
-  jtagIrScan(s, kIrOcdAccess);
+  ocdIr(s, kIrOcdAccess);
   uint32_t in = 0x100000u | ((uint32_t)(reg & 0x0Fu) << 16) | value;
-  jtagDrScan(s, in, 21, 0);
+  ocdDr(s, in, 21, 0, false);
   return XPRG_ERR_OK;
 }
 
 uint8_t ocdReadReg(Session& s, uint8_t reg, uint16_t& value) {
-  jtagIrScan(s, kIrOcdAccess);
-  // Freeice: read address must be pre-latched with a 5-bit DR scan
-  // (bit4=RW=0, bits3..0=address), then a 16-bit DR scan returns the data.
-  jtagDrScan(s, (uint32_t)(reg & 0x0Fu), 5, 0);
+  ocdIr(s, kIrOcdAccess);
+  // IR 0x0B selects a 21-bit DR: bit20=RW, bits19..16=register, bits15..0=data.
+  // A read is two 21-bit scans; each scan returns the result of the scan
+  // before it. After reading reg C (OCDR) the second scan must address reg 0
+  // so a pending OCDR read is not left armed.
+  const uint32_t cmd = (uint32_t)(reg & 0x0Fu) << 16;
   uint32_t r = 0;
-  jtagDrScan(s, 0, 16, &r);
+  ocdDr(s, cmd, 21, 0, false);
+  ocdDr(s, (reg == kOcdRegOcdr) ? 0u : cmd, 21, &r, false);
+  if (((r >> 16) & 0x1Fu) != (uint32_t)(reg & 0x0Fu)) {
+    return XPRG_ERR_FAILED;
+  }
   value = (uint16_t)(r & 0xFFFFu);
   return XPRG_ERR_OK;
 }
 
-uint8_t exec16(Session& s, uint16_t opcode) {
-  jtagIrScan(s, kIrExecInstr);
+// Queue one 16-bit AVR instruction and supply exactly `cycles` TCK cycles
+// in Run-Test/Idle. Classic AVR OCD revision 2 executes the injected
+// instruction cycle-by-cycle in Run-Test/Idle; each extra cycle after the
+// instruction completes moves the stopped PC by one word. The routine ends
+// in Update-IR with the instruction fully executed and no pending opcode.
+uint8_t execN(Session& s, uint16_t opcode, uint8_t cycles) {
+  if (cycles == 0) cycles = 1;
+  ocdIr(s, kIrExecInstr);
   uint32_t r = 0;
-  jtagDrScan(s, opcode, 16, &r);  // TDO low bits carry PC on real silicon
+  ocdDr(s, opcode, 16, &r, true);
+  for (uint8_t i = 1; i < cycles; i++) {
+    (void)jtagIrScanBitsEnd(s, kIrExecInstr, 4, true);
+  }
+  ocdIr(s, kIrExecInstr);
   return XPRG_ERR_OK;
 }
 
-uint8_t exec32(Session& s, uint16_t word1, uint16_t word2) {
-  jtagIrScan(s, kIrExecInstr);
-  uint32_t in = (uint32_t)word1 | ((uint32_t)word2 << 16);
-  uint32_t r = 0;
-  jtagDrScan(s, in, 32, &r);
-  return XPRG_ERR_OK;
+uint8_t exec16(Session& s, uint16_t opcode) {
+  return execN(s, opcode, 1);
+}
+
+uint8_t readRegRaw(Session& s, uint8_t reg, uint8_t& value) {
+  uint8_t err = exec16(s, opOut(s.jtagOcdOcdrAddr, reg));
+  if (err != XPRG_ERR_OK) return err;
+  return readOcdrByte(s, value);
 }
 
 bool spmcsrConfigured(const Session& s) {
@@ -192,8 +226,14 @@ uint8_t writeSpmcsr(Session& s, uint8_t value) {
   uint8_t err = exec16(s, opLdi(16, value));
   if (err != XPRG_ERR_OK) return err;
   if (s.jtagOcdSpmcsrData != 0) {
-    // STS k, r16: word1 1001 001r rrrr 0000, word2 = 16-bit data address.
-    return exec32(s, (uint16_t)(0x9200u | (16u << 4)), s.jtagOcdSpmcsrData);
+    // Extended-I/O SPMCSR (data address >= 0x60): use X pointer + one-word
+    // ST X,r16 instead of the 2-word STS, which OCD revision 2 cannot inject
+    // as a single one-word execute scan.
+    uint8_t err2 = exec16(s, opLdi(27, (uint8_t)(s.jtagOcdSpmcsrData >> 8)));
+    if (err2 != XPRG_ERR_OK) return err2;
+    err2 = exec16(s, opLdi(26, (uint8_t)(s.jtagOcdSpmcsrData & 0xFF)));
+    if (err2 != XPRG_ERR_OK) return err2;
+    return execN(s, kOpStXR16, 2);
   }
   if (s.jtagOcdSpmcsrAddr == 0 || s.jtagOcdSpmcsrAddr > 0x3F) {
     return XPRG_ERR_FAILED;
@@ -202,30 +242,73 @@ uint8_t writeSpmcsr(Session& s, uint8_t value) {
 }
 
 uint8_t readPcHardware(Session& s, uint16_t& pc) {
-  jtagIrScan(s, kIrExecInstr);
-  // Freeice/Cornell: IR 0x0A, 32-bit DR scan with TDI 0xFFFF0000; TDO
-  // bits 15:0 carry the 16-bit word program counter and bits 31:16 read
-  // 0xFFFF (high byte ignored on write / zero on read per AVR060 pp. 4-5).
+  ocdIr(s, kIrExecInstr);
+  // Rev2 PC field: 32-bit shift of 0xFFFF0000; captured low 16 TDO bits.
+  // After a RUN/break/step stop the field is architectural PC+1; after a
+  // debugger PC write (IJMP sequence) it is exact.
   uint32_t r = 0;
-  jtagDrScan(s, 0xFFFF0000u, 32, &r);
+  ocdDr(s, 0xFFFF0000u, 32, &r, false);
   pc = (uint16_t)(r & 0xFFFFu);
   return XPRG_ERR_OK;
 }
 
+uint8_t readPcActual(Session& s, uint16_t& pc) {
+  uint16_t raw = 0;
+  const uint8_t err = readPcHardware(s, raw);
+  if (err != XPRG_ERR_OK) return err;
+  pc = s.jtagOcdPcBias ? (uint16_t)(raw - 1u) : raw;
+  return XPRG_ERR_OK;
+}
+
+// Set the word PC using only one-word instructions. Loading Z with
+// target-2, IJMP, then reloading r31/r30 lands at target with both Z
+// registers restored.
+uint8_t writePcPreserveZ(Session& s, uint16_t wordPc, uint8_t r31v,
+                         uint8_t r30v) {
+  const uint16_t z = (uint16_t)(wordPc - 2u);
+  uint8_t err = exec16(s, opLdi(31, (uint8_t)(z >> 8)));
+  if (err != XPRG_ERR_OK) return err;
+  err = exec16(s, opLdi(30, (uint8_t)(z & 0xFF)));
+  if (err != XPRG_ERR_OK) return err;
+  err = execN(s, kOpIjmp, 2);
+  if (err != XPRG_ERR_OK) return err;
+  err = exec16(s, opLdi(31, r31v));
+  if (err != XPRG_ERR_OK) return err;
+  err = exec16(s, opLdi(30, r30v));
+  if (err == XPRG_ERR_OK) s.jtagOcdPcBias = 0;
+  return err;
+}
+
+// Set the word PC and leave Z holding the target address (caller restores
+// all CPU state afterwards).
+uint8_t writePcClobberZ(Session& s, uint16_t wordPc) {
+  uint8_t err = exec16(s, opLdi(31, (uint8_t)(wordPc >> 8)));
+  if (err != XPRG_ERR_OK) return err;
+  err = exec16(s, opLdi(30, (uint8_t)(wordPc & 0xFF)));
+  if (err != XPRG_ERR_OK) return err;
+  err = execN(s, kOpIjmp, 2);
+  if (err == XPRG_ERR_OK) s.jtagOcdPcBias = 0;
+  return err;
+}
+
 uint8_t writePcHardware(Session& s, uint16_t wordPc) {
-  // 2-word JMP (0x940C + word address) reaches every 16-bit word PC
-  // (the full raw JTAG OCD PC range; no verified 24-bit/EIND mechanism)
-  // and changes no CPU register or flag.
-  return exec32(s, kOpJmp, wordPc);
+  uint8_t r30 = 0, r31 = 0;
+  uint8_t err = readRegRaw(s, 30, r30);
+  if (err != XPRG_ERR_OK) return err;
+  err = readRegRaw(s, 31, r31);
+  if (err != XPRG_ERR_OK) return err;
+  return writePcPreserveZ(s, wordPc, r31, r30);
 }
 
 uint8_t forceBreak(Session& s) {
-  jtagIrScan(s, kIrForceBreak);
+  ocdIr(s, kIrForceBreak);
+  s.jtagOcdPcBias = 1;
   return XPRG_ERR_OK;
 }
 
 uint8_t runTarget(Session& s) {
-  jtagIrScan(s, kIrRun);
+  ocdIr(s, kIrRun);
+  s.jtagOcdPcBias = 1;
   return XPRG_ERR_OK;
 }
 
@@ -264,6 +347,19 @@ bool flashAddrFits(const Session& s, uint32_t addr, uint32_t len) {
   if (len > 0x1000000u - addr) return false;
   if (addr + len > 0x10000u && s.jtagOcdRampzAddr == 0) return false;
   return true;
+}
+
+uint8_t instructionCycles(uint16_t op) {
+  // Exact ATmega64A cycle counts for opcodes the debugger injects/accepts.
+  if (op == kOpIjmp || op == kOpAdiwR30Inc2 || op == kOpLdR16X ||
+      op == kOpStXR16) return 2;
+  if (op == 0x9409u || op == 0x9519u) return 2;      // ijmp/eijmp
+  if ((op & 0xFE0Eu) == 0x940Cu || (op & 0xFE0Eu) == 0x940Eu) return 3;
+  if ((op & 0xF000u) == 0xC000u) return 2;            // rjmp
+  if ((op & 0xFC00u) == 0x2C00u) return 1;            // mov
+  if ((op & 0xF800u) == 0xB800u || (op & 0xF800u) == 0xB000u) return 1;
+  if (op == kOpSpm) return 4;
+  return 1;
 }
 
 bool isTwoWordOpcode(uint16_t op) {
@@ -385,7 +481,7 @@ uint8_t saveCtx(Session& s, CpuCtx& c) {
   if (s.jtagOcdSplAddr == 0 || s.jtagOcdSplAddr > 0x3F) {
     return XPRG_ERR_FAILED;
   }
-  uint8_t err = readPcHardware(s, c.pc);
+  uint8_t err = readPcActual(s, c.pc);
   if (err != XPRG_ERR_OK) return err;
   for (uint8_t i = 0; i < 32; i++) {
     err = exec16(s, opOut(s.jtagOcdOcdrAddr, i));
@@ -444,7 +540,7 @@ uint8_t restoreCtx(Session& s, const CpuCtx& c) {
     err = exec16(s, opLdi(i, c.regs[i]));
     if (err != XPRG_ERR_OK) return err;
   }
-  return writePcHardware(s, c.pc);
+  return writePcPreserveZ(s, c.pc, c.regs[31], c.regs[30]);
 }
 
 void writeRampzRaw(Session& s, uint8_t value) {
@@ -490,7 +586,7 @@ uint8_t readDataRaw(Session& s, const CpuCtx& c, uint16_t addr,
       if (err != XPRG_ERR_OK) return err;
       err = exec16(s, opLdi(26, (uint8_t)(a & 0xFF)));
       if (err != XPRG_ERR_OK) return err;
-      err = exec16(s, kOpLdR16X);
+      err = execN(s, kOpLdR16X, 2);
       if (err != XPRG_ERR_OK) return err;
       err = exec16(s, opOut(s.jtagOcdOcdrAddr, 16));
       if (err != XPRG_ERR_OK) return err;
@@ -532,47 +628,35 @@ uint8_t writeDataRaw(Session& s, CpuCtx& c, uint16_t addr,
       if (err != XPRG_ERR_OK) return err;
       err = exec16(s, opLdi(16, v));
       if (err != XPRG_ERR_OK) return err;
-      err = exec16(s, kOpStXR16);
+      err = execN(s, kOpStXR16, 2);
       if (err != XPRG_ERR_OK) return err;
     }
   }
   return XPRG_ERR_OK;
 }
 
+uint16_t readFlashWordHardware(Session& s, uint16_t wordAddr) {
+  ocdIr(s, kIrExecInstr);
+  uint32_t r = 0;
+  // Flash read: 32-bit IR 0x0A scans with high half 0x0000 and low half
+  // word address return the previous scan's flash word in TDO bits 31..16
+  // and the PC field in bits 15..0 (ATmega64A OCD revision 2). 0xFFFF0000
+  // is reserved for the PC-read sentinel, so high half must be 0 here.
+  ocdDr(s, (uint32_t)wordAddr, 32, 0, false);
+  ocdDr(s, (uint32_t)wordAddr, 32, &r, false);
+  return (uint16_t)(r >> 16);
+}
+
 uint8_t readFlashRaw(Session& s, uint32_t address, uint8_t* out,
                      uint16_t len) {
   if (len == 0) return XPRG_ERR_OK;
   if (!flashAddrFits(s, address, len)) return XPRG_ERR_FAILED;
-  if (s.jtagOcdRampzAddr == 0 || address + (uint32_t)len <= 0x10000u) {
-    setZRaw(s, (uint16_t)address);
-    for (uint16_t i = 0; i < len; i++) {
-      uint8_t err = exec16(s, kOpLpmR0ZPlus);
-      if (err != XPRG_ERR_OK) return err;
-      err = exec16(s, opOut(s.jtagOcdOcdrAddr, 0));
-      if (err != XPRG_ERR_OK) return err;
-      err = readOcdrByte(s, out[i]);
-      if (err != XPRG_ERR_OK) return err;
-    }
-    return XPRG_ERR_OK;
-  }
-  uint16_t done = 0;
-  while (done < len) {
-    const uint32_t cur = address + done;
-    const uint16_t low = (uint16_t)(cur & 0xFFFFu);
-    const uint32_t maxChunk = 0x10000u - (uint32_t)low;
-    uint16_t n = (uint16_t)(len - done);
-    if ((uint32_t)n > maxChunk) n = (uint16_t)maxChunk;
-    setZRaw(s, low);
-    writeRampzRaw(s, (uint8_t)(cur >> 16));
-    for (uint16_t i = 0; i < n; i++) {
-      uint8_t err = exec16(s, kOpElpmR0ZPlus);
-      if (err != XPRG_ERR_OK) return err;
-      err = exec16(s, opOut(s.jtagOcdOcdrAddr, 0));
-      if (err != XPRG_ERR_OK) return err;
-      err = readOcdrByte(s, out[done + i]);
-      if (err != XPRG_ERR_OK) return err;
-    }
-    done = (uint16_t)(done + n);
+  uint16_t i = 0;
+  while (i < len) {
+    const uint32_t byteAddr = address + i;
+    const uint16_t word = readFlashWordHardware(s, (uint16_t)(byteAddr >> 1));
+    const bool high = (byteAddr & 1u) != 0;
+    out[i++] = high ? (uint8_t)(word >> 8) : (uint8_t)(word & 0xFF);
   }
   return XPRG_ERR_OK;
 }
@@ -609,14 +693,14 @@ uint8_t writeFlashPageRaw(Session& s, uint32_t address, const uint8_t* data,
   const bool useRampz = (s.jtagOcdRampzAddr != 0);
   // Move the debug PC into the host-configured boot/NRWW address while SPM
   // executes (the surrounding saveCtx/restoreCtx restores the real PC).
-  uint8_t err = writePcHardware(s, s.jtagOcdSpmPc);
+  uint8_t err = writePcClobberZ(s, s.jtagOcdSpmPc);
   if (err != XPRG_ERR_OK) return err;
 
   // 1. Page erase: SPMCSR = SPMEN|PGERS (0x03), SPM.
   setZRaw(s, addr16);
   if (useRampz) writeRampzRaw(s, rampz);
   (void)writeSpmcsr(s, kSpmcsrPgerS);
-  exec16(s, kOpSpm);
+  execN(s, kOpSpm, 4);
   if (s.jtagOcdSpmDelayMs) halDelayMs(s.jtagOcdSpmDelayMs);
 
   // 2. Fill the temporary page buffer: r1:r0 = word, SPMCSR=SPMEN, SPM,
@@ -629,20 +713,20 @@ uint8_t writeFlashPageRaw(Session& s, uint32_t address, const uint8_t* data,
     exec16(s, opLdi(16, pageData[i + 1]));
     exec16(s, opMov(1, 16));
     (void)writeSpmcsr(s, kSpmcsrSpen);
-    exec16(s, kOpSpm);
-    exec16(s, kOpAdiwR30Inc2);
+    execN(s, kOpSpm, 4);
+    execN(s, kOpAdiwR30Inc2, 2);
   }
 
   // 3. Page write: SPMCSR = SPMEN|PGWRT (0x05), SPM.
   setZRaw(s, addr16);
   if (useRampz) writeRampzRaw(s, rampz);
   (void)writeSpmcsr(s, kSpmcsrPgwrt);
-  exec16(s, kOpSpm);
+  execN(s, kOpSpm, 4);
   if (s.jtagOcdSpmDelayMs) halDelayMs(s.jtagOcdSpmDelayMs);
 
   // 4. Re-enable the RWW section: SPMCSR = SPMEN|RWWSRE (0x11), SPM.
   (void)writeSpmcsr(s, kSpmcsrRwwsre);
-  exec16(s, kOpSpm);
+  execN(s, kOpSpm, 4);
   if (s.jtagOcdSpmDelayMs) halDelayMs(s.jtagOcdSpmDelayMs);
   return XPRG_ERR_OK;
 }
@@ -682,6 +766,9 @@ uint8_t readEepromByteRaw(Session& s, uint16_t addr, uint8_t& value) {
   exec16(s, opOut(s.jtagOcdEepRegs[1], 16));
   exec16(s, opLdi(16, 0x01));  // EERE
   exec16(s, opOut(s.jtagOcdEepRegs[2], 16));
+  // EERE read latency is four AVR cycles; advance four NOP cycles before
+  // reading EEDR so debug instruction stepping does not sample stale data.
+  for (uint8_t i = 0; i < 4; i++) exec16(s, 0x0000u);
   err = exec16(s, opIn(16, s.jtagOcdEepRegs[3]));
   if (err != XPRG_ERR_OK) return err;
   err = exec16(s, opOut(s.jtagOcdOcdrAddr, 16));
@@ -734,7 +821,7 @@ uint8_t waitStop(Session& s, uint16_t waitMs, uint8_t out[4]) {
       s.jtagOcdState = XPRG_JTAG_STATE_STOPPED;
       s.jtagOcdCause = causeFromBsr(bsr, XPRG_JTAG_CAUSE_STOP);
       uint16_t pc = 0;
-      const uint8_t perr = readPcHardware(s, pc);
+      const uint8_t perr = readPcActual(s, pc);
       if (perr != XPRG_ERR_OK) return perr;
       s.jtagOcdPc = pc;
       buildStatus(s, out);
@@ -759,7 +846,7 @@ uint8_t haltTarget(Session& s) {
       s.jtagOcdState = XPRG_JTAG_STATE_STOPPED;
       s.jtagOcdCause = causeFromBsr(bsr, XPRG_JTAG_CAUSE_FORCE);
       uint16_t pc = 0;
-      err = readPcHardware(s, pc);
+      err = readPcActual(s, pc);
       if (err != XPRG_ERR_OK) return err;
       s.jtagOcdPc = pc;
       return XPRG_ERR_OK;
@@ -775,6 +862,7 @@ void clearOcdSession(Session& s) {
   s.jtagOcdState = XPRG_JTAG_STATE_STOPPED;
   s.jtagOcdCause = XPRG_JTAG_CAUSE_STOP;
   s.jtagOcdPc = 0;
+  s.jtagOcdPcBias = 0;
   for (uint8_t i = 0; i < 4; i++) {
     s.jtagOcdBpMode[i] = XPRG_JTAG_BP_MODE_OFF;
     s.jtagOcdBpAddr[i] = 0;
@@ -812,7 +900,7 @@ uint8_t jtagOcdEnter(Session& s) {
   uint16_t bsr = 0;
   if (err == XPRG_ERR_OK) err = ocdReadReg(s, kOcdRegBsr, bsr);
   uint16_t pc = 0;
-  if (err == XPRG_ERR_OK) err = readPcHardware(s, pc);
+  if (err == XPRG_ERR_OK) err = readPcActual(s, pc);
   if (err != XPRG_ERR_OK) {
     jtagPinsLeave();
     clearOcdSession(s);
@@ -822,6 +910,7 @@ uint8_t jtagOcdEnter(Session& s) {
   }
   clearOcdSession(s);
   s.jtagOcdActive = 1;
+  s.jtagOcdPcBias = 1;
   s.jtagOcdState = XPRG_JTAG_STATE_STOPPED;
   s.jtagOcdCause = causeFromBsr(bsr, XPRG_JTAG_CAUSE_STOP);
   s.jtagOcdPc = pc;
@@ -959,12 +1048,12 @@ uint8_t ocdDebugDispatch(Session& s, uint8_t subcmd, const uint8_t* req,
       // Assert AVR_RESET, arm PSB0=0, release reset and wait for the reset
       // vector breakpoint (AVR_RESET is IR 0x0C / 1-bit DR; reset-1 trace and
       // freeice JAM reset_avr procedure).
-      jtagIrScan(s, kIrAvrReset);
-      jtagDrScan(s, 1, 1, 0);
+      ocdIr(s, kIrAvrReset);
+      ocdDr(s, 1, 1, 0, false);
       ocdWriteReg(s, kOcdRegPsb0, 0);
       ocdWriteReg(s, kOcdRegBcr, kBcrEnPsb0);
-      jtagIrScan(s, kIrAvrReset);
-      jtagDrScan(s, 0, 1, 0);
+      ocdIr(s, kIrAvrReset);
+      ocdDr(s, 0, 1, 0, false);
       s.jtagOcdState = XPRG_JTAG_STATE_RUNNING;
       const uint32_t start = halMillis();
       uint8_t err = XPRG_ERR_OK;
@@ -981,8 +1070,9 @@ uint8_t ocdDebugDispatch(Session& s, uint8_t subcmd, const uint8_t* req,
       if (err == XPRG_ERR_OK) {
         s.jtagOcdState = XPRG_JTAG_STATE_STOPPED;
         s.jtagOcdCause = XPRG_JTAG_CAUSE_RESET;
+        s.jtagOcdPcBias = 1;
         uint16_t pc = 0;
-        err = readPcHardware(s, pc);
+        err = readPcActual(s, pc);
         if (err == XPRG_ERR_OK) s.jtagOcdPc = pc;
       }
       (void)programBreakpoints(s, 0, -1, 0);
@@ -996,7 +1086,7 @@ uint8_t ocdDebugDispatch(Session& s, uint8_t subcmd, const uint8_t* req,
       if (reqLen != 0) return XPRG_ERR_FAILED;
       if (s.jtagOcdState == XPRG_JTAG_STATE_RUNNING) return XPRG_ERR_FAILED;
       uint16_t pc = 0;
-      const uint8_t err = readPcHardware(s, pc);
+      const uint8_t err = readPcActual(s, pc);
       if (err != XPRG_ERR_OK) return err;
       s.jtagOcdPc = pc;
       out[0] = (uint8_t)(pc >> 8);
@@ -1154,9 +1244,9 @@ uint8_t ocdDebugDispatch(Session& s, uint8_t subcmd, const uint8_t* req,
       if (op == kOpBreak || isTwoWordOpcode(op)) {
         return XPRG_ERR_ILLEGAL_PARAM;
       }
-      exec16(s, op);
+      execN(s, op, instructionCycles(op));
       uint16_t pc = 0;
-      const uint8_t err = readPcHardware(s, pc);
+      const uint8_t err = readPcActual(s, pc);
       if (err != XPRG_ERR_OK) return err;
       s.jtagOcdPc = pc;
       s.jtagOcdState = XPRG_JTAG_STATE_STOPPED;
@@ -1210,7 +1300,7 @@ uint8_t jtagOcdReadMemory(Session& s, uint8_t memType, uint32_t address,
     case XPRG_MEM_TYPE_JTAG_REGS: {
       if (address > 31u || len > 32u - address) return XPRG_ERR_FAILED;
       uint16_t pc = 0;
-      uint8_t err = readPcHardware(s, pc);
+      uint8_t err = readPcActual(s, pc);
       if (err != XPRG_ERR_OK) return err;
       for (uint16_t i = 0; i < len; i++) {
         err = exec16(s, opOut(s.jtagOcdOcdrAddr, (uint8_t)(address + i)));
@@ -1218,7 +1308,24 @@ uint8_t jtagOcdReadMemory(Session& s, uint8_t memType, uint32_t address,
         err = readOcdrByte(s, out[i]);
         if (err != XPRG_ERR_OK) break;
       }
-      const uint8_t rerr = writePcHardware(s, pc);
+      uint8_t r30 = 0, r31 = 0;
+      if (err == XPRG_ERR_OK) {
+        if (address <= 30u && len > (uint16_t)(30u - address)) {
+          r30 = out[30u - address];
+        } else {
+          err = readRegRaw(s, 30, r30);
+        }
+      }
+      if (err == XPRG_ERR_OK) {
+        if (address <= 31u && len > (uint16_t)(31u - address)) {
+          r31 = out[31u - address];
+        } else {
+          err = readRegRaw(s, 31, r31);
+        }
+      }
+      const uint8_t rerr = (err == XPRG_ERR_OK)
+                               ? writePcPreserveZ(s, pc, r31, r30)
+                               : err;
       s.jtagOcdPc = pc;
       return (err != XPRG_ERR_OK) ? err : rerr;
     }

@@ -173,6 +173,7 @@ struct Session {
   uint16_t jtagOcdEepTimeoutMs;   // EEPE ready poll timeout ms (default 20)
   uint16_t jtagOcdSpmPc;          // word PC for SPM boot/NRWW execution
   uint16_t jtagOcdPc;             // cached architectural word PC
+  uint8_t jtagOcdPcBias;          // 1 after RUN stop: 0xFFFF0000 PC field is PC+1
   uint16_t jtagOcdBpAddr[4];      // comparator address (word PC or data address)
   uint16_t jtagOcdBpMask[4];      // stored range mask (slot 3 range modes)
   /* ---- XPROG/debugWIRE state ---- */
