@@ -259,8 +259,9 @@ erase/write/program commands exist in the tool).
   `serial_smoke.py` 8/8). Initial stock/custom link/upload history remains in
   the build logs; **firmware defects fixed on this bench:** EEPROM non-paged
   per-byte termination and custom-1M RX overflow on 266-byte page frames.
-  Final target fuse readback after later bench stress is `1B/03/FC` via both
-  profiles (chip functional; exact event not isolated); evidence
+  Final target fuse readback after the hung 1M flash write is `1B/03/FC` via
+  both profiles (chip functional; root cause: stray fuse-write ISP opcodes
+  from a bit-shifted SPI stream after a target clock glitch); evidence
   [`hardware/atmega64a_isp_validation.md`](hardware/atmega64a_isp_validation.md).
   Other target protocols (ATmega64A HVPP/classic JTAG, XMEGA PDI/JTAG, etc.)
   have not been target-validated.

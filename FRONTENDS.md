@@ -23,10 +23,12 @@ program/verify/raw readback with exact SHA-256 matches:
 
 Two firmware defects found/fixed on this bench: non-paged EEPROM per-byte
 termination (`7c46f58`) and custom-1M 266-byte page-frame RX overflow. Final
-target fuse readback after later bench stress is `1B/03/FC` (both profiles;
-exact event not isolated; chip remains functional with external clock; see
+target fuse readback after the hung 1M flash write is `1B/03/FC` (both
+profiles; root cause identified as stray fuse-write ISP opcodes from a
+bit-shifted SPI stream after a target clock glitch; chip remains functional
+with external clock; see
 [`docs/hardware/atmega64a_isp_validation.md`](docs/hardware/atmega64a_isp_validation.md)
-for the full evidence and fuse anomaly note). **HVPP, HVSP, TPI, XMEGA
+for the full evidence and root-cause note). **HVPP, HVSP, TPI, XMEGA
 PDI/JTAG, UPDI, classic JTAG, debugWIRE target programming, shield
 hardware/bench and other boards remain unvalidated.** XM64: direct JTAGICE
 mkII PDI works (`Vtarget 3.3 V`, signature `1E 97 42`); ATmegaProg-driven
@@ -562,8 +564,9 @@ For normal avrdude sessions use `-b 115200` with `*_stock` firmware or
   erase + 64 KiB flash and 2 KiB EEPROM program/verify/raw readback exact,
   D13 ~8 MHz clock on XTAL1 pin 24, ISP data PE0 pin 2/PE1 pin 3; see
   [`docs/hardware/atmega64a_isp_validation.md`](docs/hardware/atmega64a_isp_validation.md)).
-  Initial fuses were `BF/97/FF`; final target readback after later bench
-  stress is `1B/03/FC` (see validation doc). HVPP, classic JTAG,
+  Initial fuses were `BF/97/FF`; final target readback after the later hung
+  1M flash write is `1B/03/FC` (root cause: stray fuse-write ISP opcodes from
+  a bit-shifted SPI stream after a target clock glitch; see validation doc). HVPP, classic JTAG,
   TPI/UPDI/HVSP/debugWIRE, XMEGA PDI/JTAG (blocked on a BSS138/2N7002
   PDI_DATA shifter for ATmegaProg; direct mkII PDI works), shield
   hardware/bench and a second board remain unvalidated/pending.

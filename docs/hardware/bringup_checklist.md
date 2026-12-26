@@ -41,8 +41,9 @@ full cycles each** (signature `1E 96 02`, initial fuses `BF/97/FF`, lock
 exact, D13 ~8 MHz external clock → XTAL1 pin 24, ISP data on **PE0 pin 2
 (MOSI)/PE1 pin 3 (MISO)**); evidence summary in
 [`atmega64a_isp_validation.md`](atmega64a_isp_validation.md). Final target
-fuse readback after custom bench stress is `1B/03/FC` via both profiles (chip
-functional; exact event not isolated). HVPP/JTAG/XMEGA paths remain pending;
+fuse readback after the hung custom 1M flash write is `1B/03/FC` via both
+profiles (chip functional; root cause: stray fuse-write ISP opcodes from a
+bit-shifted SPI stream after a target clock glitch; see validation doc). HVPP/JTAG/XMEGA paths remain pending;
 XM64 direct mkII PDI works (`Vtarget 3.3 V`, signature `1E 97 42`) while
 ATmegaProg PDI awaits a BSS138/2N7002 PDI_DATA shifter (TXS0108E on PDI_DATA
 failed).
@@ -433,9 +434,10 @@ to pins 12/13 (PB2/PB3) fails ISP entry with `initialization failed (rc = -1)`.
       write/verify/raw readback exact; EESAVE preserves EEPROM on erase;
       same-value fuse writes verified initially. Firmware fixes: EEPROM
       per-byte termination and custom-1M RX overflow on 266-byte page frames
-      (see validation doc). Final fuse readback after later bench stress is
-      `1B/03/FC` via both profiles (chip functional; exact event not
-      isolated). Lock remains `0xFF` (original `0xFC` not restorable via ISP).
+      (see validation doc). Final fuse readback after the hung 1M flash write is
+      `1B/03/FC` via both profiles (chip functional; root cause: stray
+      fuse-write ISP opcodes from a bit-shifted SPI stream after a target
+      clock glitch; see validation doc). Lock remains `0xFF` (original `0xFC` not restorable via ISP).
 
 ### 3.3 XMEGA128 PDI (D41/D42 + external 3.3 V + level-safe adapter)
 

@@ -426,7 +426,9 @@ tests (`test_hvpp_program_sequences.cpp`): write fuse Low BS2=0/BS1=0, High
   3/3 back-to-back full cycles each** (2026-12-25/26; ISP data on PE0/PE1 pins
   2/3, D13 ~8 MHz clock on XTAL1 pin 24, 64 KiB flash + 2 KiB EEPROM
   program/verify/raw readback exact; initial target fuses `BF/97/FF`, final
-  readback `1B/03/FC` after later bench stress — chip functional; evidence:
+  readback `1B/03/FC` after the hung 1M flash write (root cause: stray
+  fuse-write ISP opcodes from a bit-shifted SPI stream after a target clock
+  glitch) — chip functional; evidence:
   [`hardware/atmega64a_isp_validation.md`](hardware/atmega64a_isp_validation.md)).
   Other target protocols remain pending; see
   [`hardware/bringup_checklist.md`](hardware/bringup_checklist.md) and

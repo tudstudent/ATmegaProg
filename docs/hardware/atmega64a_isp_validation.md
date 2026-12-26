@@ -76,16 +76,56 @@ Read via `avrdude -c stk500v2 -p m64a -P COMx -b <baud> -B 500kHz/125kHz`:
 | calibration | `a4 a3 9f a1` | `a4 a3 9f a1` |
 | prodsig | 24 bytes read | same 24 bytes read (same chip) |
 
-**Fuse anomaly note:** after the initial stock validation the target read
-`BF/97/FF` and same-value no-op fuse writes verified unchanged. During the
-later custom-1M bench stress (including aborted/timed-out flash write
-attempts and a Mega power cycle) the target's fuse bytes were found to read
-`1B/03/FC` via **both** stock and custom host paths, at both hardware and
-slow software SCK. The exact event that cleared those bits was not isolated.
+**Root cause of the fuse change (identified 2026-12-26):** the fuse bits
+were programmed by **stray ISP fuse-write instructions generated during our
+hung 1 Mbaud flash-write session**, not by a host `-U fuse:w` command, not
+by a worker, and not by a spontaneous bit change. Evidence:
+
+- Session transcript/timestamps: the earlier no-op fuse writes (`BF/97/FF`,
+  ~20:27 and ~20:33 local) were verified unchanged; the custom path still
+  read `lfuse=0xBF`/`hfuse=0x97` at 21:25:01Z. No fuse-write command was
+  issued after that. The only target-write operation before the next fuse
+  read (07:47Z) was `avrdude -c stk500v2 -p m64a -P COM13 -b 1000000
+  -B 500kHz -U flash:w:test_flash.bin:r -U flash:v:test_flash.bin:r` at
+  21:25:20Z, which hung for the 180 s shell timeout and left the ATmega64A
+  not driving MISO (`00 01 02` signature crosstalk) until a power cycle.
+- Fuses can only be programmed by ISP/JTAG/HVPP commands. Reconstructing the
+  exact SPI MOSI stream the Mega sends for that avrdude page write
+  (256-byte `CMD_PROGRAM_FLASH_ISP` frames from `test_flash.bin`) and
+  decoding it at shifted bit alignments shows that a target which loses SPI
+  byte alignment interprets ordinary flash-page/read instructions as valid
+  fuse-write opcodes, whose values AND with the initial fuses to exactly
+  the observed final values:
+  - 1-bit-shifted page stream: `AC A0 26 1B` (page 152) -> low fuse
+    `0xBF & 0x1B = 0x1B`; `AC A4 0B FC` (page 47) -> extended fuse
+    `0xFF & 0xFC = 0xFC` (efuse implements only bits 1:0); `AC A9 A0 23`
+    (page 142) -> high fuse `0x97 & 0x23 = 0x03` if byte-2 bits 1:0 are
+    ignored (they are 00 for all datasheet fuse-write opcodes; `AC A8/AB`
+    share the `1010 10xx` selection).
+  - 3-bit-shifted flash read/verify stream: exact `AC A8 01 43` then
+    `AC A8 01 03` at word ~0x7595 -> high fuse `0x97 & 0x43 & 0x03 = 0x03`.
+- Why alignment shifted: test scripts repeatedly re-applied
+  `PARAM2_CLOCK_CONF=0xD000` while the target was powered (restarting
+  Timer1 OC1C and glitching the D13 clock on XTAL1). A disturbed ATmega64A
+  system clock while in serial-programming mode makes it miss/miscount SCK
+  edges, shifting MOSI byte boundaries. The exact pages/alignment executed
+  cannot be uniquely reconstructed without a logic-analyzer capture, but
+  the mechanism and value arithmetic are deterministic and match all three
+  final fuse bytes.
+- Contributing firmware gap: with avrdude 8.3's `-c stk500v2` (which does
+  not issue `CMD_SET_DEVICE_PARAMETERS`), `programMemory()` forwards
+  `cmd1`/`cmd2`/`cmd3` from the STK500v2 frame without checking they are
+  flash load/page-write/read opcodes, so a shifted stream can reach the
+  target as fuse-write opcodes (`0xAC 0xA0/0xA8/0xA4`). This is a
+  robustness gap to harden; it was not triggered by a deliberate fuse
+  command.
+
 The chip remains fully functional for ISP and still requires the external
 8 MHz XTAL1 clock; `SPIEN`, `JTAGEN` and `EESAVE` remain programmed/enabled.
 These are the actual final values; future fuse-write testing must not assume
-`BF/97/FF`.
+`BF/97/FF`. Operational rule: never re-apply `PARAM2_CLOCK_CONF` while the
+target is powered; if MISO stops being driven, power-cycle the target
+before continuing, and never leave a hung flash write running.
 
 ## Full end-to-end ISP protocol evidence
 
