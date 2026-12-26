@@ -1,29 +1,49 @@
-# ATmega64A ISP bench validation (bare Mega 2560, stock 16U2, 2026-12-25)
+# ATmega64A ISP bench validation (bare Mega 2560, stock + custom 16U2, 2026-12-25/26)
 
-**Status: PASS** for the ATmega64A ISP path on the bare Mega 2560 with the
-stock 16U2 bridge at 115200 baud. This is real target-level evidence, not a
-host-simulator result. HVPP, classic AVR JTAG, TPI, UPDI, HVSP, debugWIRE and
-the XMEGA PDI/JTAG paths remain separately tracked (see
+**Status: PASS** for the ATmega64A ISP path on the bare Mega 2560 with **both**
+16U2 profiles:
+
+- **Stock 16U2** (`bare_mega2560_stock`, COM7, 115200): full read-only +
+  erase + 64 KiB flash / 2 KiB EEPROM write/verify/readback, repeated
+  **3/3 back-to-back cycles** with the final firmware.
+- **Custom fixed-1 Mbaud 16U2** (`bare_mega2560_custom`, COM13, 1,000,000):
+  1 Mbaud `serial_smoke.py` 8/8 PASS and full erase + 64 KiB flash / 2 KiB
+  EEPROM write/verify/readback **3/3 back-to-back cycles** with the final
+  firmware.
+
+Both profiles ran on the same spare ATmega64A at 5 V. This is real
+target-level evidence, not a host-simulator result. HVPP, classic AVR JTAG,
+TPI, UPDI, HVSP, debugWIRE and XMEGA PDI/JTAG remain separately tracked (see
 [`../../TARGET_TEST_PLAN.md`](../../TARGET_TEST_PLAN.md) and
 [`../../PROGRAMMER_QUALIFICATION_CHECKLIST.md`](../../PROGRAMMER_QUALIFICATION_CHECKLIST.md)).
 
 ## Bench setup
 
-- **Programmer:** bare Arduino Mega 2560 R3 (no shield), stock 16U2 firmware
-  restored, `bare_mega2560_stock` built from this branch (PIO upload at
-  115200 + DTR, m2560 signature `0x1e9801`, fuses read-only `E:FD H:D8 L:FF`).
-  Normal sessions on **COM7 at 115200**.
+- **Programmer:** bare Arduino Mega 2560 R3 (no shield).
+  - Stock profile: stock 16U2 firmware restored from verified backup
+    (`backups\16u2-backup-20261224-143702`, flash + EEPROM readback matched),
+    Mega running `bare_mega2560_stock`, **COM7 / 115200** (fuses Mega
+    `E:FD H:D8 L:FF`, m2560 signature `0x1e9801`).
+  - Custom profile: sibling custom 16U2 image
+    `atmega16u2-bridge\firmware\build\atmega16u2_bridge.hex` (SHA-256
+    `7248f3aa…`) flashed with the stock bootloader preserved
+    (`e441d3c0…`), EEPROM from the stock backup, fuses `FF/D9/F4` unchanged;
+    Mega running `bare_mega2560_custom`, **COM13 / 1,000,000**. After the
+    bench run the stock 16U2 image was restored and readback-verified again.
 - **Target:** spare ATmega64A, external **5.00 V** target VDD (pins 21 and 52
   VCC, pin 64 AVCC), common GND (pins 22, 53, 63), 100 nF decoupling.
-- **Clock:** ATmega64A `lfuse = 0xBF` (`CKSEL3:0 = 1111`, external
-  crystal/ceramic resonator 3.0–8.0 MHz; no crystal fitted on the socket).
-  The target therefore needs an external clock on **XTAL1 pin 24**.
-  Mega **D13/PB7** (Timer1 OC1C clock output, configured through
+- **Clock:** ATmega64A `lfuse` needs an external clock on **XTAL1 pin 24**
+  (initial `0xBF`: `CKSEL3:0=1111` external crystal/ceramic 3.0–8.0 MHz;
+  final state `0x1B`: `CKSEL3:0=1011`, same 3.0–8.0 MHz crystal/resonator
+  group, `CKOPT=0`; no crystal fitted on the socket). Mega **D13/PB7**
+  (Timer1 OC1C clock output, configured once per Mega boot through
   `PARAM2_CLOCK_CONF = 0xD000`, readback `d000`) was wired to pin 24.
-  OWON VDS1022 CH1 measurement (vendored driver copied to TEMP, ChipWhisperer
-  venv): clean square wave, median period ~125.25 ns = **~7.98 MHz** at
-  100 MS/s, 25 MS/s and triggered; 0–5.64 V p-p, ~2.57 V mean (~46 % duty).
-  8 MHz is sufficient for ISP at the tested SCK rates.
+  OWON VDS1022 CH1 measurement (vendored driver copied to TEMP,
+  ChipWhisperer venv): clean square wave, median period ~125.25 ns =
+  **~7.98 MHz** at 100 MS/s, 25 MS/s and triggered; ~5.5–5.6 V p-p.
+  Re-applying `PARAM2_CLOCK_CONF` while the target is powered/running
+  restarts Timer1 and can disturb the target; configure it **once after a
+  Mega reset** before target sessions (see "Bench lessons" below).
 
 ## ISP pin mapping correction (ATmega64A-specific)
 
@@ -44,64 +64,99 @@ the data wires to PE0/PE1 fixed ISP entry immediately.
 
 ## Read-only identity / fuse evidence
 
-`avrdude -c stk500v2 -p m64a -P COM7 -b 115200 -B 125kHz -v -U ...` (and
-`-B 125kHz` at `-B 500kHz` for the fast path):
+Read via `avrdude -c stk500v2 -p m64a -P COMx -b <baud> -B 500kHz/125kHz`:
 
-| Item | Value | Notes |
+| Item | Initial (before stress) | Final bench state |
 |---|---|---|
-| Signature | `1E 96 02` | `ATmega64, ATmega64A` |
-| lfuse | `0xBF` | `CKSEL3:0=1111` ext crystal/ceramic 3–8 MHz; BOD enabled |
-| hfuse | `0x97` | `SPIEN=0` (ISP enabled), `JTAGEN=0` (JTAG enabled), `EESAVE=0` (EEPROM preserved on chip erase), `CKOPT=1`, `OCDEN=1`, `BOOTRST=1` |
-| efuse | `0xFF` | |
-| lock (original) | `0xFC` | LB1/LB2 programmed (strongest code protection) |
-| calibration | `a4 a3 9f a1` | read-only |
-| prodsig | 24 bytes read | read-only |
+| Signature | `1E 96 02` | `1E 96 02` |
+| lfuse | `0xBF` (`CKSEL3:0=1111`, BOD enabled) | **`0x1B`** (`CKSEL3:0=1011` external crystal/ceramic 3–8 MHz, `SUT=01`, BOD enabled) |
+| hfuse | `0x97` (`SPIEN=0`, `JTAGEN=0`, `EESAVE=0`, `CKOPT=1`, `OCDEN=1`, `BOOTRST=1`) | **`0x03`** (`SPIEN=0` ISP still enabled, `JTAGEN=0`, `EESAVE=0`, `CKOPT=0`, `OCDEN=0`, `BOOTSZ=01`, `BOOTRST=1`) |
+| efuse | `0xFF` | **`0xFC`** |
+| lock | `0xFC` (original locked chip) | `0xFF` (cleared by the first chip erase; not restored) |
+| calibration | `a4 a3 9f a1` | `a4 a3 9f a1` |
+| prodsig | 24 bytes read | same 24 bytes read (same chip) |
+
+**Fuse anomaly note:** after the initial stock validation the target read
+`BF/97/FF` and same-value no-op fuse writes verified unchanged. During the
+later custom-1M bench stress (including aborted/timed-out flash write
+attempts and a Mega power cycle) the target's fuse bytes were found to read
+`1B/03/FC` via **both** stock and custom host paths, at both hardware and
+slow software SCK. The exact event that cleared those bits was not isolated.
+The chip remains fully functional for ISP and still requires the external
+8 MHz XTAL1 clock; `SPIEN`, `JTAGEN` and `EESAVE` remain programmed/enabled.
+These are the actual final values; future fuse-write testing must not assume
+`BF/97/FF`.
 
 ## Full end-to-end ISP protocol evidence
 
-Test images (deterministic, generated outside the repo; raw binary):
+Test images (deterministic, raw binary):
 - flash: 65,536 B, SHA-256 `421b7ebf5e693d0e103be8c22bfd8accb095b963fa961362329ca01581684214`
 - EEPROM: 2,048 B, SHA-256 `0b0921c6312137eb7f7f195930fac7de4e648f368ce6ddd22b09590078d3d748`
 
-| Step | Command summary | Result |
-|---|---|---|
-| Chip erase | `avrdude ... -e` (then read lock/flash/EEPROM) | exit 0; lock `0xFF`; flash reads empty (all `0xFF`); EEPROM preserved (EESAVE) |
-| Flash program/verify/readback | `-U flash:w:test_flash.bin:r -U flash:v:test_flash.bin:r`; raw readback compare | exit 0; avrdude wrote + verified 65,536 B twice (write 18.88 s, verify 17.82 s each); readback 65,536 B SHA-256 identical |
-| EEPROM program/verify/readback | `-U eeprom:w:test_eeprom.bin:r -U eeprom:v:test_eeprom.bin:r`; raw readback compare | exit 0; 2,048 B verified twice; readback 2,048 B SHA-256 identical |
-| Chip erase (second) | `-e`; read lock/flash/EEPROM | exit 0; lock `0xFF`; flash empty; EEPROM test pattern preserved |
-| Fuse no-op write | `-U lfuse:w:0xBF:m -U hfuse:w:0x97:m -U efuse:w:0xFF:m` | exit 0; each reported `1 byte written, 1 verified`; final readback unchanged `BF/97/FF`, lock `FF` |
-| Slow-path read | `-B 125kHz` read signature, fuses, lock, 2,048 B EEPROM | exit 0; values match, EEPROM readback identical (6.29 s read) |
+Each **back-to-back cycle** was: chip erase → 64 KiB flash write + verify
+(twice) → raw 64 KiB flash readback compare → 2 KiB EEPROM write + verify
+(twice) → raw 2 KiB EEPROM readback compare. The loop repeated 3 times per
+profile, each command in a separate avrdude invocation.
 
-Both `-B 500kHz` (hardware SPI path) and `-B 125kHz` (software SPI read path)
-were exercised on this target. `-B 500kHz` selects the hardware SPI divider
-path; avrdude reports 2.0 µs bit clock (firmware reported 2.2 µs / 250 kHz).
-The full 64 KiB flash program/verify/readback and 2 KiB EEPROM
-program/verify/readback were run at `-B 500kHz`; the `-B 125kHz` run covered
-read-only signature/fuses/lock and the full EEPROM read. No fuse values were
-changed (only same-value no-op writes), and no lock bits were written; the
-original lock `0xFC` was cleared by chip erase and is left at `0xFF` with the
-test images programmed for further bench use.
+| Profile | Cycles | Flash write+verify time | Flash readback | EEPROM write+verify | EEPROM readback | Result |
+|---|---:|---:|---:|---:|---:|---|
+| Stock 16U2 COM7, 115200, `-B 500kHz` | 3/3 | ~55.5 s | 18.6 s, 65,536 B exact | ~25.0 s | 2.9 s, 2,048 B exact | **PASS** |
+| Custom 16U2 COM13, 1,000,000, `-B 500kHz` | 3/3 | ~35.5 s | 11.9 s, 65,536 B exact | ~20.4 s | 1.4 s, 2,048 B exact | **PASS** |
 
-## Firmware defect found and fixed during this validation
+All cycles produced the exact flash/EEPROM SHA-256 values above. Earlier in
+the stock validation, chip erase was confirmed to clear lock to `0xFF`,
+empty flash (all `0xFF`), and preserve EEPROM (EESAVE programmed); same-value
+fuse no-op writes (`BF/97/FF`, current at that time) verified unchanged;
+`-B 125kHz` software-SPI read of signature/fuses/lock + full EEPROM passed.
+The custom profile was additionally checked with 1 Mbaud
+`tools\serial_smoke.py --port COM13 --baud 1000000` (8/8 PASS). The custom
+full cycles ran on the `-B 500kHz` hardware-SPI path; a `-B 125kHz`
+software-SPI enter on the custom path failed initialization and was not part
+of the custom PASS claim.
 
-The first EEPROM write attempt (2,048 B at `-B 500kHz`) failed verification:
-only the **first byte of each 8-byte avrdude EEPROM chunk** was programmed
-(255 bytes changed instead of 2,048). Root cause: avrdude uses non-paged
-EEPROM byte mode (`mode = 0x84`: value polling, bit0=0) with 8 data bytes per
-`CMD_PROGRAM_EEPROM_ISP`; each `cmd1` byte write starts a complete ATmega64A
-EEPROM programming cycle (tWD_EEPROM / data polling). The firmware sent all 8
-bytes back-to-back and polled only once after the last byte, so bytes written
-while EEPE was busy were ignored by the target.
+## Firmware defects found and fixed during this validation
 
-Fix in `src/protocol/cmd_isp.cpp`: non-paged EEPROM byte writes now apply the
-AVR068 termination (timed delay / value polling / RDY-BSY, including the
-data==poll-value delay fallback) **after each byte** at that byte's address;
-paged EEPROM/flash and flash word writes keep their existing per-page
-termination. Added host regression tests
-`isp_program_eeprom_nonpaged_terminates_each_byte` in
-`test/host/test_isp_program_read.cpp` (per-byte poll order, data==poll delay
-ordering, timeout aborts before next byte). After flashing the fixed firmware,
-the full EEPROM write/verify/readback passed as recorded above.
+1. **EEPROM non-paged per-byte termination** (`src/protocol/cmd_isp.cpp`,
+   commit `7c46f58`). avrdude uses non-paged EEPROM byte mode (`mode=0x84`,
+   value polling, bit0=0) with 8 data bytes per `CMD_PROGRAM_EEPROM_ISP`.
+   Each `cmd1` byte write starts a complete ATmega64A EEPROM cycle; the
+   firmware sent all 8 bytes back-to-back and polled only once at the end,
+   so bytes written while EEPE was busy were ignored (only byte 0 of each
+   chunk programmed). Non-paged EEPROM writes now apply the AVR068
+   termination (timed delay / value polling / data==poll-value delay
+   fallback / RDY-BSY) after **each byte** at that byte's address; paged
+   EEPROM/flash and flash word writes are unchanged. Regression tests:
+   `isp_program_eeprom_nonpaged_terminates_each_byte` in
+   `test/host/test_isp_program_read.cpp`.
+
+2. **1 Mbaud custom-profile RX overflow on large frames**
+   (`src/app/app.cpp`, `src/app/app_shield.cpp`, `platformio.ini`,
+   `tools/check_size.py`). `appPoll()`/`appShieldPoll()` processed only one
+   UART byte per loop; at 1 Mbaud a 266-byte `PROGRAM_FLASH_ISP` page frame
+   overflowed the default 64-byte Arduino RX ring (bytes arrive every
+   ~10 µs while the parser is slower). Observed as page-program timeouts,
+   corrupted/address-byte readbacks and stalled writes; the stock 115200
+   profile was unaffected. Fix: drain all pending UART bytes per poll
+   (`while (halSerialAvailable()) stk500v2Process(...)`) and build the
+   custom envs with `-DSERIAL_RX_BUFFER_SIZE=256` (stock envs keep the 64 B
+   ring). RAM cost is +192 B on custom only; `tools/check_size.py` custom
+   RAM baselines updated to 2,637 B (shield_custom) / 1,372 B
+   (bare_mega2560_custom). After the fix the custom profile passed 3/3 full
+   cycles.
+
+## Bench lessons / operational notes
+
+- Configure `PARAM2_CLOCK_CONF=0xD000` once after each Mega firmware boot;
+  do not re-apply it while the target is powered (restarts Timer1 OC1C and
+  can glitch the target clock). If the target stops driving PDO/MISO
+  (signature reads `00 01 02`, flash reads address bytes), power-cycle the
+  target supply.
+- On the custom 16U2, leave ~1 s between separate host avrdude sessions;
+  rapid same-port reopen failures (`00 01 02` false entry due to MISO
+  crosstalk) were avoided with the settle delay.
+- Custom 16U2 reflash via JTAGICE mkII (`jtag2isp`) requires a USB cable
+  unplug/replug (or board power cycle) after ISP reset to leave the 16U2
+  DFU bootloader (`03EB:2FEF`) and enumerate `2341:0042`.
 
 ## Not yet validated / limitations
 
@@ -113,8 +168,8 @@ the full EEPROM write/verify/readback passed as recorded above.
   signature `1E 97 42`), while an ATmegaProg run with a TXS0108E on PDI_DATA
   failed (`RSP_FAILED`/timeout) even at 3.3 V/3.3 V and after OE/channel
   checks. See [`xm64_wiring.md`](xm64_wiring.md).
-- The custom fixed-1 Mbaud 16U2 bridge path (COM13) still needs its post-host
-  transport-fix rerun when the custom bridge is restored; this validation ran
-  with the stock 16U2 (115200) only.
 - AVRDUDE PR #2260 XMEGA with/without-PR comparison example still requires the
   XM64 PDI shifter above; no PR merge/push was performed.
+- Final target state: deterministic flash + EEPROM test images programmed,
+  lock `0xFF`, fuses `1B/03/FC` as read by both host profiles; Mega restored
+  to stock 16U2 + `bare_mega2560_stock` (COM7, 115200).

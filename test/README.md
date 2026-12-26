@@ -19,9 +19,9 @@ per-call receive-timeout + 9 XPROG/PDI smoke +
 14 debugWIRE GDB stub/XPROG client + 14 classic AVR JTAG GDB stub/XPROG
 client + 6 device-table generator/checker/snapshot suite; no dedicated UPDI
 smoke helper yet); all four PlatformIO size/symbol checks pass (stock 16U2
-115200 / custom 16U2 1 Mbaud envs: `shield_stock` 109,654 B flash / 2,445 B
-RAM; `shield_custom` 109,658 B / 2,445 B; `bare_mega2560_stock` 90,014 B /
-1,180 B; `bare_mega2560_custom` 90,018 B / 1,180 B; see current sizes in
+115200 / custom 16U2 1 Mbaud envs: `shield_stock` 109,714 B flash / 2,445 B
+RAM; `shield_custom` 109,758 B / 2,637 B; `bare_mega2560_stock` 90,056 B /
+1,180 B; `bare_mega2560_custom` 90,046 B / 1,372 B; see current sizes in
 `docs/test-plan.md` / `docs/architecture.md`).
 The bare frontend enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
 JTAG/debugWIRE/XPROG), so the protocol suites run on both frontends. See
@@ -1230,20 +1230,20 @@ with `--tolerance`). Per-branch baseline updates are explicit and recorded in
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield_stock` | 109,654 B (current after EEPROM per-byte fix; +390 B over baseline 109,264; see `BASELINE_HISTORY`) | 2,445 B (same; see `BASELINE_HISTORY`) |
-| `shield_custom` | 109,658 B (current; custom 1 Mbaud profile, +4 B flash; see `BASELINE_HISTORY`) | 2,445 B (see `BASELINE_HISTORY`) |
-| `bare_mega2560_stock` | 90,014 B (current after EEPROM per-byte fix; +390 B over baseline 89,624; see `BASELINE_HISTORY`) | 1,180 B (same; see `BASELINE_HISTORY`) |
-| `bare_mega2560_custom` | 90,018 B (current; custom 1 Mbaud profile, +4 B flash; see `BASELINE_HISTORY`) | 1,180 B (see `BASELINE_HISTORY`) |
+| `shield_stock` | 109,714 B (current after EEPROM per-byte fix; +450 B over baseline 109,264; see `BASELINE_HISTORY`) | 2,445 B (same; see `BASELINE_HISTORY`) |
+| `shield_custom` | 109,758 B (current; custom 1 Mbaud profile, +4 B flash; see `BASELINE_HISTORY`) | 2,637 B (+192 B RX buffer; baseline updated) |
+| `bare_mega2560_stock` | 90,056 B (current after EEPROM per-byte fix; +432 B over baseline 89,624; see `BASELINE_HISTORY`) | 1,180 B (same; see `BASELINE_HISTORY`) |
+| `bare_mega2560_custom` | 90,046 B (current; custom 1 Mbaud profile, +4 B flash; see `BASELINE_HISTORY`) | 1,372 B (+192 B RX buffer; baseline updated) |
 
 Current sizes (explicit four-env baseline update on `feature/16u2-1mbaud`
 documented in `tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield_stock` | 109,654 B (limit 114,727; baseline 109,264; 109,236 text + 418 data + 2,027 bss) | 2,445 B (limit 2,567; baseline 2,445) |
-| `shield_custom` | 109,658 B (limit 114,731; baseline 109,268; 109,240 text + 418 data + 2,027 bss) | 2,445 B (limit 2,567; baseline 2,445) |
-| `bare_mega2560_stock` | 90,014 B (limit 94,105; baseline 89,624; 89,886 text + 128 data + 1,052 bss) | 1,180 B (limit 1,239; baseline 1,180) |
-| `bare_mega2560_custom` | 90,018 B (limit 94,109; baseline 89,628; 89,890 text + 128 data + 1,052 bss) | 1,180 B (limit 1,239; baseline 1,180) |
+| `shield_stock` | 109,714 B (limit 114,727; baseline 109,264; 109,296 text + 418 data + 2,027 bss) | 2,445 B (limit 2,567; baseline 2,445) |
+| `shield_custom` | 109,758 B (limit 114,731; baseline 109,268; 109,340 text + 418 data + 2,219 bss) | 2,637 B (limit 2,768; baseline 2,637) |
+| `bare_mega2560_stock` | 90,056 B (limit 94,105; baseline 89,624; 89,928 text + 128 data + 1,052 bss) | 1,180 B (limit 1,239; baseline 1,180) |
+| `bare_mega2560_custom` | 90,046 B (limit 94,109; baseline 89,628; 89,918 text + 128 data + 1,244 bss) | 1,372 B (limit 1,440; baseline 1,372) |
 
 Symbol assertions: the `bare_mega2560_*` ELFs must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

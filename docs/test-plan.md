@@ -121,7 +121,8 @@ erase/write/program commands exist in the tool).
 - **C++ host tests:** bare **359 tests, 0 failed**; shield **355 tests, 0
   failed** (`host_tests_bare`, `host_tests_shield`, including
   `isp_program_eeprom_nonpaged_terminates_each_byte` for per-byte non-paged
-  EEPROM termination); plus **3 tests, 0 failed**
+  EEPROM termination; the app-level UART drain/custom RX ring fix is
+  compile/size-gate and hardware-bench verified); plus **3 tests, 0 failed**
   in the focused `host_tests_bare_vcc` binary compiled with
   `-DATMEGAPROG_BARE_VCC_SWITCH=1` (optional D3/PE5 VCC load switch and
   HVPP/HVSP `toggleVtg`) and **1 test, 0 failed** in the focused
@@ -209,19 +210,20 @@ erase/write/program commands exist in the tool).
   FAILED). Baseline vectors document baseline behavior and are schema/re-encode
   checked, not replayed against hardened firmware.
 - **Firmware size/symbol gate:** all four envs pass after the EEPROM per-byte
-  fix:
-  `shield_stock` **109,654 B flash / 2,445 B RAM** (baseline 109,264 / 2,445,
-  limit 114,727 / 2,567; 109,236 text + 418 data + 2,027 bss);
-  `shield_custom` **109,658 B flash / 2,445 B RAM** (baseline 109,268 / 2,445,
-  limit 114,731 / 2,567; 109,240 text + 418 data + 2,027 bss; +4 B flash for
-  the 1,000,000 constant); `bare_mega2560_stock` **90,014 B flash / 1,180 B
-  RAM** (baseline 89,624 / 1,180, limit 94,105 / 1,239; 89,886 text + 128 data
-  + 1,052 bss); `bare_mega2560_custom` **90,018 B flash / 1,180 B RAM**
-  (baseline 89,628 / 1,180, limit 94,109 / 1,239; 89,890 text + 128 data +
-  1,052 bss). The +390 B flash is the non-paged EEPROM per-byte termination
-  fix (`src/protocol/cmd_isp.cpp`); the `*_custom` envs differ from `*_stock`
-  only in the `ATMEGAPROG_BAUDRATE` constant (baselines in
-  `tools/check_size.py` unchanged; bare still has no Timer2 symbols). Over the
+  and custom-1M RX fixes:
+  `shield_stock` **109,714 B flash / 2,445 B RAM** (baseline 109,264 / 2,445,
+  limit 114,727 / 2,567; 109,296 text + 418 data + 2,027 bss);
+  `shield_custom` **109,758 B flash / 2,637 B RAM** (baseline 109,268 / 2,637,
+  limit 114,731 / 2,768; 109,340 text + 418 data + 2,219 bss);
+  `bare_mega2560_stock` **90,056 B flash / 1,180 B RAM** (baseline 89,624 /
+  1,180, limit 94,105 / 1,239; 89,928 text + 128 data + 1,052 bss);
+  `bare_mega2560_custom` **90,046 B flash / 1,372 B RAM** (baseline 89,628 /
+  1,372, limit 94,109 / 1,440; 89,918 text + 128 data + 1,244 bss). Flash
+  growth is the EEPROM per-byte termination fix (`cmd_isp.cpp`) plus the UART
+  drain change in `app.cpp`/`app_shield.cpp`; custom envs add
+  `-DSERIAL_RX_BUFFER_SIZE=256` (+192 B RAM) to hold 266-byte 1 Mbaud
+  STK500v2 page frames; custom RAM baselines explicitly updated in
+  `tools/check_size.py`; bare still has no Timer2 symbols. Over the
   integration/complete combined baseline (81,354/2,428 and 61,800/1,165) the
   stock sizes are +27,910/+17 shield and +27,824/+15 bare; over the
   hardware-audit shield baseline (108,574/2,429) they are +690/+16, and over
@@ -247,16 +249,19 @@ erase/write/program commands exist in the tool).
   Timer2 symbols; shield keeps its Timer2 ISR; tables are const/PROGMEM read
   through `pgm_read_*` and do not introduce the legacy `signatureTable`
   symbol on bare).
-- **Hardware:** manual bench validation is on one bare Mega 2560 R3: custom
-  1 Mbaud 16U2 link (`serial_smoke.py` 3/3 runs) and `bare_mega2560_custom`
-  bootloader upload (2×) before the host transport fix; after restoring stock
-  16U2, the stock 115200 link (`serial_smoke.py --port COM7 --baud 115200`
-  4/4 runs, candidate `33df757`), `bare_mega2560_stock` upload, and
-  **ATmega64A ISP full end-to-end target validation** (2026-12-25: signature
-  `1E 96 02`, fuses `BF/97/FF`, lock `FC`→`FF`, chip erase, 64 KiB flash and
-  2 KiB EEPROM program/verify/raw readback exact, D13 ~8 MHz clock on XTAL1
-  pin 24, ISP data PE0 pin 2/PE1 pin 3, `-B 500kHz` + `-B 125kHz` read path;
-  evidence [`hardware/atmega64a_isp_validation.md`](hardware/atmega64a_isp_validation.md)).
+- **Hardware:** manual bench validation is on one bare Mega 2560 R3:
+  **ATmega64A ISP full end-to-end PASS on both stock 16U2 (COM7, 115200) and
+  custom fixed-1 Mbaud 16U2 (COM13, 1,000,000), 3/3 back-to-back full cycles
+  each** (2026-12-25/26: signature `1E 96 02`, initial fuses `BF/97/FF`,
+  lock `FC`→`FF`, chip erase, 64 KiB flash and 2 KiB EEPROM
+  program/verify/raw readback exact, D13 ~8 MHz clock on XTAL1 pin 24, ISP
+  data PE0 pin 2/PE1 pin 3; stock also `-B 125kHz` read path; custom 1 Mbaud
+  `serial_smoke.py` 8/8). Initial stock/custom link/upload history remains in
+  the build logs; **firmware defects fixed on this bench:** EEPROM non-paged
+  per-byte termination and custom-1M RX overflow on 266-byte page frames.
+  Final target fuse readback after later bench stress is `1B/03/FC` via both
+  profiles (chip functional; exact event not isolated); evidence
+  [`hardware/atmega64a_isp_validation.md`](hardware/atmega64a_isp_validation.md).
   Other target protocols (ATmega64A HVPP/classic JTAG, XMEGA PDI/JTAG, etc.)
   have not been target-validated.
 
@@ -655,10 +660,11 @@ erase/write/program commands exist in the tool).
   retains UI/signature/Timer2 symbols (Timer2 ISR remains the arbitrary-ZIF-pin
   fallback); flash/RAM baselines are updated explicitly per branch in
   `BASELINE_HISTORY` for all four env keys. Current sizes after the EEPROM
-  per-byte fix: `shield_stock` 109,654 B flash / 2,445 B RAM (limit
-  114,727 / 2,567), `shield_custom` 109,658 B / 2,445 B (114,731 / 2,567),
-  `bare_mega2560_stock` 90,014 B / 1,180 B (94,105 / 1,239),
-  `bare_mega2560_custom` 90,018 B / 1,180 B (94,109 / 1,239).
+  per-byte + custom-1M RX fixes: `shield_stock` 109,714 B flash / 2,445 B RAM
+  (limit 114,727 / 2,567), `shield_custom` 109,758 B / 2,637 B
+  (114,731 / 2,768), `bare_mega2560_stock` 90,056 B / 1,180 B
+  (94,105 / 1,239), `bare_mega2560_custom` 90,046 B / 1,372 B
+  (94,109 / 1,440).
 
 ### Built-in per-device tables (`test_prog_device_db.cpp`, `test_prog_device_auto.cpp`, tools)
 

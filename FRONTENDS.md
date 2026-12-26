@@ -9,23 +9,30 @@ portable STK500v2 core, HAL and protocol engines. See
 
 **Status:** automated verification is host-side (unit tests, fake targets,
 simulator, size/symbol gate) plus bench runs on one bare Mega 2560 R3.
-Stock 16U2 restored (COM7, 115200): link smoke 4/4 runs after host transport
-fix `33df757`, stock upload path passed, and **ATmega64A ISP target
-validation passed end-to-end on 2026-12-25** — signature `1E 96 02`, fuses
-`BF/97/FF`, lock `FC`→`FF`, chip erase, full 64 KiB flash and 2 KiB EEPROM
-program/verify/raw readback exact, same-value fuse writes, 8 MHz clock output
-on D13/PB7 → XTAL1 pin 24, with ISP data on **PE0 (pin 2)/PE1 (pin 3)**;
-details in [`docs/hardware/atmega64a_isp_validation.md`](docs/hardware/atmega64a_isp_validation.md).
-Prior custom fixed-1 Mbaud 16U2 bench (COM13): 1 Mbaud link smoke 3/3 runs
-and two 115200 bootloader uploads passed before the transport fix; the
-post-fix custom smoke rerun and custom-profile target checks remain pending
-when the custom bridge is restored. **HVPP, HVSP, TPI, XMEGA PDI/JTAG, UPDI,
-classic JTAG, debugWIRE target programming, shield hardware/bench and other
-boards remain unvalidated.** XM64: direct JTAGICE mkII PDI works (`Vtarget
-3.3 V`, signature `1E 97 42`); ATmegaProg-driven XM64 PDI is pending a
-BSS138/2N7002 PDI_DATA shifter (do not use TXS0108E on PDI_DATA — see
-[`docs/hardware/xm64_wiring.md`](docs/hardware/xm64_wiring.md)). The manual
-validation plan is
+**ATmega64A ISP target validation passed end-to-end on 2026-12-25/26 with
+both 16U2 profiles** — signature `1E 96 02`, external 8 MHz clock on
+D13/PB7 → XTAL1 pin 24, ISP data on **PE0 (pin 2)/PE1 (pin 3)**, initial
+fuses `BF/97/FF`, lock `FC`→`FF`, and **3/3 back-to-back cycles** per profile
+of chip erase + 64 KiB flash program/verify/raw readback + 2 KiB EEPROM
+program/verify/raw readback with exact SHA-256 matches:
+- stock 16U2 (COM7, 115200, `bare_mega2560_stock`): PASS; link smoke 4/4
+  runs after host transport fix `33df757`; stock image restored and current;
+- custom fixed-1 Mbaud 16U2 (COM13, 1,000,000, `bare_mega2560_custom`):
+  PASS; 1 Mbaud `serial_smoke.py` 8/8; requires the custom-1M RX fix
+  (UART drain every poll + `SERIAL_RX_BUFFER_SIZE=256` on custom envs only).
+
+Two firmware defects found/fixed on this bench: non-paged EEPROM per-byte
+termination (`7c46f58`) and custom-1M 266-byte page-frame RX overflow. Final
+target fuse readback after later bench stress is `1B/03/FC` (both profiles;
+exact event not isolated; chip remains functional with external clock; see
+[`docs/hardware/atmega64a_isp_validation.md`](docs/hardware/atmega64a_isp_validation.md)
+for the full evidence and fuse anomaly note). **HVPP, HVSP, TPI, XMEGA
+PDI/JTAG, UPDI, classic JTAG, debugWIRE target programming, shield
+hardware/bench and other boards remain unvalidated.** XM64: direct JTAGICE
+mkII PDI works (`Vtarget 3.3 V`, signature `1E 97 42`); ATmegaProg-driven
+XM64 PDI is pending a BSS138/2N7002 PDI_DATA shifter (do not use TXS0108E
+on PDI_DATA — see [`docs/hardware/xm64_wiring.md`](docs/hardware/xm64_wiring.md)).
+The manual validation plan is
 [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
 Circuits and netlists for the bare all-protocols setup are in
 [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
@@ -541,26 +548,25 @@ For normal avrdude sessions use `-b 115200` with `*_stock` firmware or
   [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
   / [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
 - **Test counts:** see `docs/test-plan.md` / `test/README.md` for the current
-  host test/size gate after the EEPROM per-byte fix (C++ bare/shield tests
-  including `isp_program_eeprom_nonpaged_terminates_each_byte`, 3 bare VCC
-  switch, 1 focused custom-1 Mbaud baud-profile test, 31 Python tests, 62
-  tools tests). Firmware sizes after the fix: `shield_stock` 109,654 B flash
-  / 2,445 B RAM; `shield_custom` 109,658 B / 2,445 B; `bare_mega2560_stock`
-  90,014 B / 1,180 B; `bare_mega2560_custom` 90,018 B / 1,180 B. Bench
-  validation is on one bare Mega 2560 R3: custom 1 Mbaud 16U2 (prior, COM13)
-  fixed 1 Mbaud `serial_smoke.py` passed 3/3 runs and two 115200 bootloader
-  uploads succeeded; stock 16U2 (current, COM7) `serial_smoke.py --port COM7
-  --baud 115200` passed 4/4 runs after host transport fix `33df757`, and the
-  **ATmega64A ISP target path passed full end-to-end validation on
-  2026-12-25** (signature `1E 96 02`, fuses `BF/97/FF`, erase + 64 KiB flash
-  and 2 KiB EEPROM program/verify/raw readback exact, D13 ~8 MHz clock on
-  XTAL1 pin 24, ISP data on PE0 pin 2/PE1 pin 3; see
+  host test/size gate after the EEPROM per-byte and custom-1M RX fixes (C++
+  **359** bare / **355** shield including
+  `isp_program_eeprom_nonpaged_terminates_each_byte`, 3 bare VCC switch, 1
+  focused custom-1 Mbaud baud-profile test, 31 Python tests, 62 tools
+  tests). Firmware sizes after the fixes: `shield_stock` 109,714 B flash /
+  2,445 B RAM; `shield_custom` 109,758 B / 2,637 B; `bare_mega2560_stock`
+  90,056 B / 1,180 B; `bare_mega2560_custom` 90,046 B / 1,372 B (+192 B RAM
+  on custom envs for `SERIAL_RX_BUFFER_SIZE=256`). Bench validation is on
+  one bare Mega 2560 R3: **ATmega64A ISP passed full end-to-end validation
+  on both stock 16U2 (COM7, 115200) and custom fixed-1 Mbaud 16U2 (COM13,
+  1,000,000), 3/3 back-to-back full cycles each** (signature `1E 96 02`,
+  erase + 64 KiB flash and 2 KiB EEPROM program/verify/raw readback exact,
+  D13 ~8 MHz clock on XTAL1 pin 24, ISP data PE0 pin 2/PE1 pin 3; see
   [`docs/hardware/atmega64a_isp_validation.md`](docs/hardware/atmega64a_isp_validation.md)).
-  HVPP, classic JTAG, TPI/UPDI/HVSP/debugWIRE, XMEGA PDI/JTAG (blocked on a
-  BSS138/2N7002 PDI_DATA shifter for ATmegaProg; direct mkII PDI works),
-  shield hardware/bench and a second board remain unvalidated/pending; the
-  custom 1 Mbaud post-fix smoke rerun is pending when the custom bridge is
-  restored.
+  Initial fuses were `BF/97/FF`; final target readback after later bench
+  stress is `1B/03/FC` (see validation doc). HVPP, classic JTAG,
+  TPI/UPDI/HVSP/debugWIRE, XMEGA PDI/JTAG (blocked on a BSS138/2N7002
+  PDI_DATA shifter for ATmegaProg; direct mkII PDI works), shield
+  hardware/bench and a second board remain unvalidated/pending.
 - **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/JTAG/debugWIRE over the
   serial STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to
   `PGMTYPE_STK500`; `stk500v2_use_xprog()` only enables XPROG for
