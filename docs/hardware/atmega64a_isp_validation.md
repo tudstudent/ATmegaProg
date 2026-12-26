@@ -76,6 +76,16 @@ Read via `avrdude -c stk500v2 -p m64a -P COMx -b <baud> -B 500kHz/125kHz`:
 | calibration | `a4 a3 9f a1` | `a4 a3 9f a1` |
 | prodsig | 24 bytes read | same 24 bytes read (same chip) |
 
+**Fuse restore (2026-12-26, after root-cause analysis):** the fuse bytes were
+restored via the stock ISP path (`COM7`, 115200, `-B 500kHz`,
+`avrdude -c stk500v2 -p m64a -U lfuse:w:0xBF:m -U hfuse:w:0x97:m
+-U efuse:w:0xFF:m`; each reported `1 byte written, 1 verified`), then read
+back twice over separate sessions: signature `1E 96 02`, **`lfuse=0xBF`,
+`hfuse=0x97`, `efuse=0xFF`, `lock=0xFF`**, stable. The fuse write erases
+(unprograms) the accidentally cleared bits per datasheet Table 31-14;
+lock `0xFF` remains (original `0xFC` is still not restorable via ISP). Log:
+`m64a_e2e\fuse_restore_20261226.log`.
+
 **Root cause of the fuse change (identified 2026-12-26):** the fuse bits
 were programmed by **stray ISP fuse-write instructions generated during our
 hung 1 Mbaud flash-write session**, not by a host `-U fuse:w` command, not
@@ -211,5 +221,6 @@ of the custom PASS claim.
 - AVRDUDE PR #2260 XMEGA with/without-PR comparison example still requires the
   XM64 PDI shifter above; no PR merge/push was performed.
 - Final target state: deterministic flash + EEPROM test images programmed,
-  lock `0xFF`, fuses `1B/03/FC` as read by both host profiles; Mega restored
-  to stock 16U2 + `bare_mega2560_stock` (COM7, 115200).
+  lock `0xFF`; fuses restored to `BF/97/FF` and readback-verified (previously
+  `1B/03/FC` from the hung-write stray fuse opcodes); Mega restored to stock
+  16U2 + `bare_mega2560_stock` (COM7, 115200).
