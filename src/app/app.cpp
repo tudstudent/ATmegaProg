@@ -41,7 +41,9 @@ void appPoll() {
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   appShieldPoll(g_session);
 #else
-  if (halSerialAvailable()) {
+  // Drain all pending UART bytes per poll so 1 Mbaud custom-16U2 frames
+  // (up to 266-byte PROGRAM_FLASH pages) do not overrun the RX buffer.
+  while (halSerialAvailable()) {
     stk500v2Process(g_session, halSerialRead());
   }
 #endif

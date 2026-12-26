@@ -403,6 +403,20 @@ TOLERANCE_DEFAULT = 0.05
 #     int(109268*1.05)=114,731 / 2,567 (shield_custom),
 #     int(89624*1.05)=94,105 / 1,239 (bare_mega2560_stock),
 #     int(89628*1.05)=94,109 / 1,239 (bare_mega2560_custom).
+#
+#   feature/16u2-1mbaud bench fixes (2026-12-26, after ATmega64A ISP validation):
+#     - EEPROM non-paged per-byte termination fix (cmd_isp.cpp): +390 B flash
+#       all envs (within existing +5% flash limits; baselines unchanged).
+#     - 1 Mbaud custom-16U2 receive path: drain UART every poll in app.cpp/
+#       app_shield.cpp and define SERIAL_RX_BUFFER_SIZE=256 for the custom envs
+#       only (stock envs stay at the Arduino 64 B RX ring). A 266-byte
+#       STK500v2 PROGRAM_FLASH page frame overflowed the 64 B ring at 1 Mbaud;
+#       256 B RX ring adds +192 B RAM: shield_custom 2,445 -> 2,637 B and
+#       bare_mega2560_custom 1,180 -> 1,372 B. Explicit custom RAM baseline
+#       update: shield_custom 2,637 (limit int(2637*1.05)=2,768),
+#       bare_mega2560_custom 1,372 (limit int(1372*1.05)=1,440); stock RAM
+#       baselines unchanged (2,445 / 1,180). Stock flash 90,056 / shield stock
+#       expected within existing +5% flash limits.
 
 ENVS = {
     "shield_stock": {
@@ -415,7 +429,7 @@ ENVS = {
     },
     "shield_custom": {
         "baseline_flash": 109268,  # feature/16u2-1mbaud custom 1 Mbaud profile (+4 B flash vs stock; see BASELINE_HISTORY)
-        "baseline_ram": 2445,  # feature/16u2-1mbaud custom 1 Mbaud profile (see BASELINE_HISTORY)
+        "baseline_ram": 2637,  # +192 B SERIAL_RX_BUFFER_SIZE=256 for 1 Mbaud page frames (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
@@ -440,7 +454,7 @@ ENVS = {
     },
     "bare_mega2560_custom": {
         "baseline_flash": 89628,  # feature/16u2-1mbaud custom 1 Mbaud profile (+4 B flash vs stock; see BASELINE_HISTORY)
-        "baseline_ram": 1180,  # feature/16u2-1mbaud custom 1 Mbaud profile (see BASELINE_HISTORY)
+        "baseline_ram": 1372,  # +192 B SERIAL_RX_BUFFER_SIZE=256 for 1 Mbaud page frames (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [
