@@ -31,8 +31,8 @@ Bootloader uploads always stay 115200 + DTR; 2 Mbaud is unsupported; see
   per part; level-safe adapter for 3.3 V parts) and an external DATA pull-up
 - Optional JTAG targets: classic AVR JTAG (5 V) or XMEGA JTAG (3.3 V) via
   the direct **D4 TCK, D5 TMS, D6 TDI, D7 TDO** header with external target
-  VCC and a level-safe adapter for XMEGA (section 3a and
-  [`jtag_adapter.md`](jtag_adapter.md))
+  VCC, a **mandatory 10 kΩ pull-up from TDO to target VDD**, and a level-safe
+  adapter for XMEGA (section 3a and [`jtag_adapter.md`](jtag_adapter.md))
 - Optional classic AVR with debugWIRE (DWEN fuse programmed, lock bits clear):
   debugWIRE via the dedicated **D2/PE4** direct-wire pin (logical 39) with
   external target VCC and an external 10–20 kΩ pull-up from RESET/dW to target
@@ -673,26 +673,58 @@ host-tested only; hardware bring-up pending.**
   simulator/tests). Exact UPDI commands/parameters are in
   [`../protocol-reference.md`](../protocol-reference.md).
 
-### JTAG direct header (D4-D7; external target VCC only)
+### JTAG direct header (D4-D7 + TDO pull-up; external target VCC only)
 
 | Mega pin | Logical ID | Signal | Direction | Notes |
 |---|---:|---|---|---|
 | D4 | 41 | JTAG_TCK | Mega output | Test clock (idle low; bit-bang half-period `JTAG_HALF_US` 1..50 µs, default 2 µs ≈ 250 kHz) |
 | D5 | 42 | JTAG_TMS | Mega output | Test mode select (idle high; 5+ clocks HIGH = TAP reset) |
 | D6 | 43 | JTAG_TDI | Mega output | Test data in, LSB first |
-| D7 | 44 | JTAG_TDO | Mega input | Test data out sampled at rising TCK |
+| D7 | 44 | JTAG_TDO | Mega input | Test data out sampled at rising TCK; **10 kΩ pull-up to target VDD required** |
 | GND | — | common ground | reference | Hardwired; logical GND placeholder 20 no-op |
+
+#### JTAG pull-up / pull-down wiring (required reading)
+
+JTAG is **not** just four bare wires when the programmer may be unplugged,
+reset or Hi-Z. Fit these passive parts at the target end of the header:
+
+| Ref / net | Value | Connect between | Requirement / reason |
+|---|---:|---|---|
+| **R_TDO** | **10 kΩ** | **Target TDO (pin 55 on ATmega64A) / Mega D7 ↔ target VDD** | **Required.** The target TDO output is tri-stated outside `Shift-IR` / `Shift-DR` and has **no internal pull-up**. ATmega64A datasheet DS8160 §14.8.7 and §29.3 explicitly require TDO to be connected to a pull-up resistor (or the next device's pulled-up TDI). Without it TDO floats (Mega D7 reads low) and standalone Mega JTAG IDCODE entry fails; it also avoids floating-input current. Place the resistor at the target TDO pin before any optional series resistor. For XMEGA, pull up to the **3.3 V** target rail (or the level-shifter output side), never 5 V. |
+| R_TMS | optional 10 kΩ | Target TMS (pin 56) / Mega D5 ↔ target VDD | Target has an internal pull-up on TMS when JTAG is enabled (DS8160 Table 18-19); firmware drives it idle HIGH. External pull-up keeps TMS HIGH while Mega pins are Hi-Z. |
+| R_TDI | optional 10 kΩ | Target TDI (pin 54) / Mega D6 ↔ target VDD | Target has an internal pull-up on TDI when JTAG is enabled; firmware drives it idle HIGH. External pull-up keeps TDI HIGH while Mega pins are Hi-Z. |
+| R_TCK | optional 10 kΩ | Target TCK (pin 57) / Mega D4 ↔ **GND** | **Pull-down, not pull-up.** Target has an internal pull-up on TCK (DS8160 Table 18-19), so the clock floats HIGH when the Mega is Hi-Z; a pull-down holds TCK LOW/quiet while the Mega is in reset/bootloader. Firmware drives TCK LOW while active. Do **not** fit a pull-up on TCK. |
+
+Values 1 kΩ–10 kΩ are acceptable; 10 kΩ is the default. Do not fit
+pull-downs on TDO/TMS/TDI or a pull-up on TCK. On a daisy chain, R_TDO is
+needed only on the final TDO returning to the Mega; each upstream TDO is
+pulled up by the next device's TDI pull-up. If the target is unpowered, the
+R_TDO pull-up rail is also unpowered and no current flows into the target.
+
+Concrete ATmega64A (64-lead package) wiring as bench-verified:
+
+| ATmega64A signal | Pin | Mega pin | Passive part |
+|---|---:|---|---|
+| PF4 / TCK | 57 | D4 / PG5 | optional 10 kΩ pull-down to GND; optional 33–100 Ω series |
+| PF5 / TMS | 56 | D5 / PE3 | optional 10 kΩ pull-up to target +5 V; optional 33–100 Ω series |
+| PF7 / TDI | 54 | D6 / PH3 | optional 10 kΩ pull-up to target +5 V; optional 33–100 Ω series |
+| PF6 / TDO | 55 | D7 / PH4 | **10 kΩ pull-up to target +5 V (required)** |
+| RESET | 20 | not connected | internal pull-up; JTAG reset uses TMS HIGH for 5 TCK clocks |
+| VDD / AVCC | 21, 52, 64 | external +5 V supply | never driven by Mega |
+| GND | 22, 53, 63 | Mega GND header | common ground |
+| XTAL1 | 24 | D13 / PB7 (if fuses require external clock) | ~8 MHz Timer1 clock; `PARAM2_CLOCK_CONF=0xD000` once per Mega boot |
 
 External target VCC is never driven by the Mega (logical VCC placeholder 19
 no-op). Classic 5 V AVR JTAG can be wired directly with optional 33–100 Ω
-series resistors. **XMEGA is 3.3 V: do not connect 5 V Mega outputs directly
-to its TCK/TMS/TDI pins** — use a 3.3 V buffer/level shifter powered from the
-external 3.3 V target supply (and ideally level-shift TDO back as well).
-Never apply 12 V to JTAG pins. The same D4–D7 header carries classic AVR
-programming, IEEE 1149.1 boundary scan (`BS_*` 0x30–0x34) and the classic AVR
-JTAG OCD debugger (`OCD_*` 0x40–0x4F; requires OCDEN fuse programmed, lock
-bits clear and external target VCC; the host GDB stub helper
-`tools/avr_jtag_gdbstub.py` can be used for source-level debugging). The
+series resistors on TCK/TMS/TDI. **XMEGA is 3.3 V: do not connect 5 V Mega
+outputs directly to its TCK/TMS/TDI pins** — use a 3.3 V buffer/level shifter
+powered from the external 3.3 V target supply (and level-shift TDO back as
+well); pull TDO up to the 3.3 V side, not 5 V. Never apply 12 V to JTAG pins.
+The same D4–D7 header carries classic AVR programming, IEEE 1149.1 boundary
+scan (`BS_*` 0x30–0x34) and the classic AVR JTAG OCD debugger (`OCD_*`
+0x40–0x4F; requires OCDEN fuse programmed, lock bits clear and external
+target VCC; the host GDB stub helper `tools/avr_jtag_gdbstub.py` can be used
+for source-level debugging). The
 built-in classic JTAG table (55 unique signatures / 81 avrdude `PM_JTAG` parts;
 54 rows / 80 parts carry BSR/IR/opcodes cited in `tools/classic_jtag_bsdl.json`)
 auto-applies at

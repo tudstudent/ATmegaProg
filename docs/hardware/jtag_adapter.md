@@ -51,8 +51,29 @@ JTAG needs four signals plus ground:
 | TCK | output | test clock, idles LOW; firmware bit-bang half period is set by `XPRG_PARAM_JTAG_HALF_US` (1..50 µs, default 2 µs ≈ 250 kHz) |
 | TMS | output | test mode select, idles HIGH; TAP reset = 5 TCK edges with TMS HIGH |
 | TDI | output | test data in, LSB first |
-| TDO | input | test data out; high-Z input on the Mega, target drives it on falling TCK |
+| TDO | input | test data out; high-Z input on the Mega, **10 kΩ pull-up to target VDD required** (target drives it on falling TCK and tri-states it otherwise) |
 | GND | reference | common ground with the target supply |
+
+### TAP bias / pull-up and pull-down requirements
+
+| Signal | Bias to fit | Why |
+|---|---|---|
+| **TDO** | **10 kΩ pull-up to target VDD (required)** | TDO is tri-stated outside `Shift-IR`/`Shift-DR` and has **no internal pull-up**. The ATmega64A datasheet (DS8160 §14.8.7, §29.3) explicitly says TDO must be connected to a pull-up resistor (or the next device's pulled-up TDI). It also keeps the Mega input from floating and avoids extra current. |
+| **TMS** | optional 10 kΩ pull-up to target VDD | Target has an internal pull-up when JTAG is enabled; firmware drives idle HIGH. External pull-up keeps the TAP input HIGH when undriven. |
+| **TDI** | optional 10 kΩ pull-up to target VDD | Target has an internal pull-up when JTAG is enabled; firmware drives idle HIGH. External pull-up keeps the input HIGH when undriven. |
+| **TCK** | optional 10 kΩ pull-down to GND (recommended board default) | Firmware drives TCK LOW while active; the target has an internal pull-up, so a pull-down keeps TCK LOW and quiet while the Mega pins are Hi-Z/reset. Do **not** fit a pull-up on TCK. |
+
+Values of 1 kΩ–10 kΩ are normally acceptable; 10 kΩ is the usual default.
+On 3.3 V XMEGA targets fit TDO/TMS/TDI biases to the **target 3.3 V rail** (or
+through the level-safe adapter), never to 5 V; do not enable a 5 V Mega
+internal pull-up on a 3.3 V TDO net. For a multi-device chain only the final
+TDO returning to the Mega needs the programmer-side pull-up; each upstream
+TDO is pulled up by the next device's TDI.
+
+The TDO pull-up was the missing item in earlier bench wiring: without it the
+standalone Mega ATmega64A JTAG path failed IDCODE entry. With a 10 kΩ TDO
+pull-up the standalone ATmega64A classic JTAG read/write/boundary-scan run
+passed (`atmega64a_jtag_validation.md`).
 
 There is no TRST pin on AVR/XMEGA; TAP reset is done with TMS HIGH for five
 TCK cycles. Classic AVR uses the `AVR_RESET` JTAG instruction (not a separate
@@ -104,6 +125,23 @@ D4–D7 are disjoint from the bare HVPP fixture (D22–D40), reset driver
 header (D50–D53), so all interfaces can stay wired. `frontendInit()` and
 `frontendDisconnect()` release D4–D7 to inputs/low along with the other
 extended pins. Target VCC is always external and never driven by the Mega.
+
+**Classic ATmega64A (64-lead) target-side wiring example (bench-verified):**
+
+| ATmega64A signal | Pin | Mega pin | External passive part |
+|---|---:|---|---|
+| PF4 / TCK | 57 | D4 / PG5 | optional 10 kΩ pull-down to GND; optional 33–100 Ω series |
+| PF5 / TMS | 56 | D5 / PE3 | optional 10 kΩ pull-up to target +5 V; optional 33–100 Ω series |
+| PF7 / TDI | 54 | D6 / PH3 | optional 10 kΩ pull-up to target +5 V; optional 33–100 Ω series |
+| PF6 / TDO | 55 | D7 / PH4 | **10 kΩ pull-up to target +5 V (required)** |
+| RESET | 20 | leave unconnected | internal pull-up; JTAG reset is TMS HIGH for 5 TCK clocks |
+| VDD / AVCC | 21, 52, 64 | external +5 V only | common ground on pins 22, 53, 63 |
+| XTAL1 | 24 | D13 / PB7 if fuses require external clock | ~8 MHz Timer1 clock; set `PARAM2_CLOCK_CONF=0xD000` once per Mega boot |
+
+Fit R_TDO at the target TDO pin (before any optional series resistor), so
+the tri-stated target output and the Mega input are both pulled HIGH when
+not shifting. ATmega64A internal pull-ups exist on TCK/TMS/TDI only, not on
+TDO; the external TDO pull-up is what makes standalone Mega JTAG work.
 
 ## Multi-device JTAG scan chains
 
@@ -175,9 +213,10 @@ The Mega 2560 I/O is 5 V logic.
   clear (factory default). If JTAG is disabled, use the PDI engine instead
   (PDI is available on all XMEGA parts; JTAG only on JTAG-capable ones).
 - Use short wires (preferably ≤ 10–15 cm) for TCK and keep the ground return
-  adjacent. Optional 10 kΩ pull-ups to target VDD on TMS/TDI are harmless
+  adjacent. **Fit the required 10 kΩ TDO pull-up to target VDD** (see “TAP
+  bias” above). Optional 10 kΩ pull-ups to target VDD on TMS/TDI are harmless
   but not required (the TAP pins have internal pull-ups on enabled XMEGA
-  devices).
+  devices); an optional 10 kΩ TCK pull-down to GND keeps TCK idle LOW.
 
 ## Host interface and mode distinction
 
@@ -364,7 +403,12 @@ host flow:
 
 ## Primary sources
 
-- IEEE 1149.1 TAP state machine and scan conventions (4-bit IR, LSB first).
+- IEEE 1149.1 TAP state machine and scan conventions (4-bit IR, LSB first);
+  TDO changes only on falling TCK and is tri-stated outside shift states.
+- ATmega64A datasheet DS8160 §14.8.7 (“The TDO pin is left floating … must
+  therefore be connected to a pull-up resistor”), §18.3.6/Table 18-19
+  (internal pull-ups on PF7/TDI, PF5/TMS, PF4/TCK; none on PF6/TDO) and
+  §29.3. Hardware validation: [`atmega64a_jtag_validation.md`](atmega64a_jtag_validation.md).
 - Microchip/Atmel XMEGA A/AU Manual (doc8077 / Atmel-8331) sections
   28 (IEEE 1149.1 JTAG: IR 4-bit, IDCODE 0x3, PDICOM 0x7, 9-bit PDICOM data
   register) and 29 (PDI physical layer / JTAG frames: 8 data bits LSB-first

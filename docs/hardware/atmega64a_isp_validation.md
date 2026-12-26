@@ -12,10 +12,13 @@
   firmware.
 
 Both profiles ran on the same spare ATmega64A at 5 V. This is real
-target-level evidence, not a host-simulator result. HVPP, classic AVR JTAG,
-TPI, UPDI, HVSP, debugWIRE and XMEGA PDI/JTAG remain separately tracked (see
-[`../../TARGET_TEST_PLAN.md`](../../TARGET_TEST_PLAN.md) and
-[`../../PROGRAMMER_QUALIFICATION_CHECKLIST.md`](../../PROGRAMMER_QUALIFICATION_CHECKLIST.md)).
+target-level evidence, not a host-simulator result. Classic AVR JTAG is now
+also validated on the same spare ATmega64A (bare Mega 2560, standalone,
+read/write/boundary scan, requiring a 10 kΩ TDO pull-up to target VDD); see
+[`atmega64a_jtag_validation.md`](atmega64a_jtag_validation.md). HVPP, TPI,
+UPDI, HVSP, debugWIRE, JTAG OCD/XMEGA/multi-chain and the shield frontend
+remain separately tracked (see [`../../TARGET_TEST_PLAN.md`](../../TARGET_TEST_PLAN.md)
+and [`../../PROGRAMMER_QUALIFICATION_CHECKLIST.md`](../../PROGRAMMER_QUALIFICATION_CHECKLIST.md)).
 
 ## Bench setup
 
@@ -210,9 +213,12 @@ of the custom PASS claim.
 
 ## Not yet validated / limitations
 
-- HVPP, classic AVR JTAG, TPI, UPDI, HVSP and debugWIRE target programming
-  remain unvalidated on real hardware; no shield hardware was tested; only one
-  Mega 2560 board and one ATmega64A were used.
+- HVPP, TPI, UPDI, HVSP, debugWIRE, classic JTAG OCD, XMEGA JTAG and
+  multi-device JTAG chains remain unvalidated on real hardware; no shield
+  hardware was tested; only one Mega 2560 board and one ATmega64A were used.
+  Classic AVR JTAG programming + boundary scan (read/write/verify, standalone
+  Mega with the required 10 kΩ TDO pull-up) is validated separately in
+  [`atmega64a_jtag_validation.md`](atmega64a_jtag_validation.md).
 - XMEGA/Barion XM64 ATmegaProg PDI is **blocked pending a BSS138/2N7002
   PDI_DATA shifter**: direct JTAGICE mkII PDI works (`Vtarget 3.3 V`,
   signature `1E 97 42`), while an ATmegaProg run with a TXS0108E on PDI_DATA

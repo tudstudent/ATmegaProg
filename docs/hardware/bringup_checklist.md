@@ -43,7 +43,7 @@ exact, D13 ~8 MHz external clock → XTAL1 pin 24, ISP data on **PE0 pin 2
 [`atmega64a_isp_validation.md`](atmega64a_isp_validation.md). Final target
 fuse readback after the hung custom 1M flash write is `1B/03/FC` via both
 profiles (chip functional; root cause: stray fuse-write ISP opcodes from a
-bit-shifted SPI stream after a target clock glitch; see validation doc). HVPP/JTAG/XMEGA paths remain pending;
+bit-shifted SPI stream after a target clock glitch; see validation doc). Fuses were later restored to `BF/97/FF` and re-read; classic AVR JTAG is validated on ATmega64A with the required 10 kΩ TDO pull-up (`atmega64a_jtag_validation.md`); HVPP/XMEGA paths remain pending;
 XM64 direct mkII PDI works (`Vtarget 3.3 V`, signature `1E 97 42`) while
 ATmegaProg PDI awaits a BSS138/2N7002 PDI_DATA shifter (TXS0108E on PDI_DATA
 failed).
@@ -319,7 +319,7 @@ custom 1 Mbaud bridge (`bare_mega2560_custom`) substitute `-b 1000000` and
 | 4 | ATtiny85/45/25, ATtiny15L, or ATtiny84/44/24 (5 V) | HVSP D44-D49/A8 + `HVPP_Reset`; wiring preset 12/13 | `avrdude -c stk500hvsp -p t85` / `-p t15` / `-p t84` read signature/fuse/lock | `t85`: `1e930b`; `t15`: `1e9006`; `t84`: `1e930c` (record fuses/lock) | erase/program/readback + scope HVSP (ATtiny15L exercises 16-pulse SCI mode) |
 | 5 | Optional ATtiny4/5/9/10/20/40/102/104 (5 V) | TPI D41/D42/D43, external 5 V before ENTER | no stock avrdude path; use Python read-only XPROG note below | read-only TPI ENTER/READ_MEM/LEAVE | optional custom TPI test |
 | 6 | Optional UPDI part (5 V or 3.3 V per part; e.g. tinyAVR 0/1/2, megaAVR 0, AVR-Dx) | UPDI DATA D42 only + external target VDD + external DATA pull-up; level-safe wiring for 3.3 V parts (e.g. TXS0108E); optional 12 V HV-UPDI pulse via external protection adapter (see updi_hv_wiring) | no stock avrdude XPROG path and no dedicated UPDI helper yet; use a custom/generic STK500v2/XPROG client (host tests cover the protocol) | read-only UPDI ENTER/SIB or READ_MEM/LEAVE | optional custom UPDI test; hardware bring-up pending |
-| 7 | Optional JTAG target: classic 5 V AVR (e.g. ATmega128/16 with `JTAG_PAGE_MODE=1`, or ATmega32U4/AT90USB-class with `JTAG_PAGE_MODE=2`) or XMEGA (3.3 V), optionally in a scan chain | JTAG D4 TCK / D5 TMS / D6 TDI / D7 TDO; external target VCC; XMEGA needs a level-safe 3.3 V adapter on TCK/TMS/TDI | no stock avrdude serial-XPROG path; use a custom STK500v2/XPROG client: SETMODE mode 1, XPROG ENTER, GET_IDCODE (0x10) read-only check | verify IDCODE manufacturer `0x01F` and LSB 1; classic send `JTAG_VARIANT=1` (and matching `JTAG_PAGE_MODE`), XMEGA default variant 2; optional `JTAG_CHAIN_LEN`/`JTAG_CHAIN_POS` and `JTAG_HALF_US` | optional custom JTAG read/verify; never drive target VCC or apply 12 V to JTAG pins; hardware bring-up pending |
+| 7 | Optional JTAG target: classic 5 V AVR (e.g. ATmega128/16 with `JTAG_PAGE_MODE=1`, or ATmega32U4/AT90USB-class with `JTAG_PAGE_MODE=2`) or XMEGA (3.3 V), optionally in a scan chain | JTAG D4 TCK / D5 TMS / D6 TDI / D7 TDO + **10 kΩ TDO pull-up to target VDD (required)**; optional 10 kΩ TMS/TDI pull-ups to target VDD and 10 kΩ TCK pull-down to GND; external target VCC; XMEGA needs a level-safe 3.3 V adapter on TCK/TMS/TDI | no stock avrdude serial-XPROG path; use a custom STK500v2/XPROG client: SETMODE mode 1, XPROG ENTER, GET_IDCODE (0x10) read-only check | verify IDCODE manufacturer `0x01F` and LSB 1; classic send `JTAG_VARIANT=1` (and matching `JTAG_PAGE_MODE`), XMEGA default variant 2; optional `JTAG_CHAIN_LEN`/`JTAG_CHAIN_POS` and `JTAG_HALF_US` | **ATmega64A classic JTAG PASS** (read/write/boundary, standalone, 10 kΩ TDO pull-up); XMEGA JTAG, chains and OCD pending; never drive target VCC or apply 12 V to JTAG pins |
 | 8 | Optional classic AVR with DWEN fuse programmed + lock bits clear (e.g. spare ATmega328P on adapter) | debugWIRE D2/PE4 (bare) or IDC06 RESET J9 pin 5 = logical 44/PB4/D10 via 4053 (shield) + external 10–20 kΩ pull-up to target VDD + external target VCC; no RESET cap/external reset | no stock avrdude serial STK500v2 debugWIRE programmer type; use a custom/generic STK500v2/XPROG client (`SETMODE 4`, `SET_PARAM` page/register values, `ENTER`, `READ_MEM` ID etc.) | read-only debugWIRE ENTER + signature/ID READ_MEM + LEAVE (0x06 restores RESET/ISP) | optional custom flash-page/EEPROM test; leave with 0x06 then clear DWEN via ISP and power-cycle; hardware bring-up pending |
 
 ### 3.1 HVPP fixed-signal fixture (D22-D40 + reset driver; ATmega64A example)
@@ -593,9 +593,16 @@ script on a spare only.
 Wire per [`jtag_adapter.md`](jtag_adapter.md) and
 [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md) section 3a:
 D4 TCK, D5 TMS, D6 TDI, D7 TDO, common GND; target VCC from the external
-supply at 5 V (classic AVR) or 3.3 V (XMEGA). **XMEGA requires a level-safe
-3.3 V adapter on TCK/TMS/TDI (and TDO level-safe)** because Mega I/O is 5 V;
-never connect 12 V to JTAG pins and never drive target VCC from the Mega.
+supply at 5 V (classic AVR) or 3.3 V (XMEGA). **Fit the required 10 kΩ
+pull-up from target TDO (ATmega64A pin 55) / Mega D7 to target VDD**
+(+5 V for ATmega64A; +3.3 V or the level-shifter 3.3 V side for XMEGA).
+TDO is tri-stated outside shift states and has no internal pull-up; without
+this resistor standalone Mega JTAG IDCODE entry fails. Optional 10 kΩ
+pull-ups to target VDD on TMS/TDI are safe; an optional 10 kΩ pull-down on
+TCK to GND keeps TCK low when the Mega is Hi-Z. Do not fit a pull-up on TCK
+and no pull-down on TDO/TMS/TDI. **XMEGA requires a level-safe 3.3 V adapter
+on TCK/TMS/TDI (and TDO level-safe)** because Mega I/O is 5 V; never connect
+12 V to JTAG pins and never drive target VCC from the Mega.
 **Barion XM64 board:** exact wiring is in [`xm64_wiring.md`](xm64_wiring.md)
 — **TXS0108E for JTAG (and optional PDI_CLK Ch1) only** (VCCA = XM64 3.3 V
 rail, VCCB = Mega 5 V header, OE → VCCA, GND common, 100 nF at VCCA + VCCB;
@@ -608,8 +615,10 @@ pass-MOSFET, never TXS0108E)** — see §3.3. Expected JTAG
 IDCODE `0x?974203F` (part `0x9742`); requires Fuse Byte 4 `JTAGEN`
 programmed and `MCUCR.JTAGD` clear (factory default; otherwise use PDI).
 
-- [ ] Verify with scope/DMM that D4-D7 idle as inputs/LOW before ENTER and
-      that no D4-D7 signal exceeds the target rail (3.3 V for XMEGA).
+- [ ] Verify with scope/DMM that D4-D7 idle as inputs before ENTER (TCK/TMS/TDI
+      released; TDO pulled up to target VDD) and that no D4-D7 signal exceeds
+      the target rail (3.3 V for XMEGA). Verify the 10 kΩ TDO pull-up is
+      fitted and goes to target VDD, not GND.
 - [ ] Use a custom STK500v2/XPROG client: SETMODE JTAG (`1`), ENTER, then
       GET_IDCODE (`0x50 0x10`) as the read-only identity check; verify the
       returned 32-bit IDCODE has LSB 1 and Atmel manufacturer `0x01F` in

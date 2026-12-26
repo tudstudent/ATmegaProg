@@ -704,21 +704,22 @@ def draw_jtag():
         ("GND", "GND (common)", "ZIF logical pin 40"),
     ], [0.31, 0.29, 0.40])
     connector(svg, 1035, 140, 520, "TARGET \u2014 JTAG DEVICE", ["Target pin", "Net / connect", "Notes"], [
-        ("TCK", "JTAG_TCK", "clock input"),
-        ("TMS", "JTAG_TMS", "mode select"),
-        ("TDI", "JTAG_TDI", "data in"),
-        ("TDO", "JTAG_TDO", "data out \u2192 Mega input"),
+        ("TCK", "JTAG_TCK", "clock input; opt. 10 k\u03a9 pull-down"),
+        ("TMS", "JTAG_TMS", "mode select; opt. 10 k\u03a9 pull-up"),
+        ("TDI", "JTAG_TDI", "data in; opt. 10 k\u03a9 pull-up"),
+        ("TDO", "JTAG_TDO", "data out; 10 k\u03a9 pull-up required"),
         ("VCC / AVCC", "VCC_TGT", "5 V classic / 3.3 V XMEGA external"),
         ("GND", "GND", "common ground"),
     ], [0.25, 0.29, 0.46])
-    block(svg, 610, 150, 380, "SERIES / LEVEL-SAFE ADAPTER", [
-        "Classic 5 V AVR JTAG: optional 33-100 \u03a9",
-        "series resistors on TCK/TMS/TDI (direct 5 V).",
-        "XMEGA JTAG (3.3 V): do NOT connect 5 V",
-        "directly to TCK/TMS/TDI; use a 3.3 V buffer/",
-        "level shifter powered from external 3.3 V and",
-        "make TDO level-safe back to the Mega input.",
-    ])
+    block(svg, 610, 150, 380, "TAP BIAS / SERIES / LEVEL-SAFE ADAPTER", [
+        "TDO: 10 k\u03a9 pull-up to target VDD",
+        "  REQUIRED (tri-stated outside shift states).",
+        "TMS/TDI: optional 10 k\u03a9 pull-up to VDD;",
+        "TCK: optional 10 k\u03a9 pull-down to GND.",
+        "Classic 5 V AVR: optional 33-100 \u03a9 series",
+        "  R on TCK/TMS/TDI; XMEGA is 3.3 V: use",
+        "  a level shifter on TCK/TMS/TDI + TDO.",
+    ], line_h=18)
     for nm, yy, arrow in [("JTAG_TCK", 350, "to target"), ("JTAG_TMS", 410, "to target"),
                           ("JTAG_TDI", 470, "to target"), ("JTAG_TDO", 530, "from target (input)")]:
         tw = net_tag(svg, 635, yy, nm)
@@ -730,11 +731,12 @@ def draw_jtag():
     supply(svg, 610, 625, 380, 105, "5 V / 3.3 V", "External target VDD; XMEGA requires 3.3 V + level-safe adapter.")
     finish("jtag_wiring", svg, "JTAG", [
         "Bare: wire D4=TCK, D5=TMS, D6=TDI, D7=TDO (Mega input) and common GND; target VCC is always external and never driven by the Mega. Shield: passive header on logical ZIF pins 5/6/7/8/40, with VCC pin 1 input-only.",
-        "Classic 5 V AVR JTAG can be wired directly (optional 33-100 \u03a9 series resistors). XMEGA JTAG is 3.3 V: use a 3.3 V buffer/level shifter on TCK/TMS/TDI and level-safe TDO wiring; never apply 5 V or 12 V to JTAG pins.",
+        "MANDATORY BIAS: 10 k\u03a9 pull-up from TDO (target pin / Mega D7) to target VDD. TDO is tri-stated outside Shift-IR/Shift-DR and has no internal pull-up (ATmega64A DS8160 \u00a714.8.7/\u00a729.3); without it standalone Mega JTAG IDCODE entry fails. Optional 10 k\u03a9 pull-ups on TMS/TDI to target VDD; optional 10 k\u03a9 pull-down on TCK to GND (NOT a pull-up). Do not fit pull-downs on TDO/TMS/TDI. For XMEGA pull TDO up to 3.3 V / the level-shifter 3.3 V side, never 5 V.",
+        "Classic 5 V AVR JTAG can be wired directly (optional 33-100 \u03a9 series resistors on TCK/TMS/TDI; ATmega64A pins: 57 TCK, 56 TMS, 54 TDI, 55 TDO, RESET 20 unconnected). XMEGA JTAG is 3.3 V: use a 3.3 V buffer/level shifter on TCK/TMS/TDI and level-safe TDO wiring; never apply 5 V or 12 V to JTAG pins.",
         "Runtime TCK half-period JTAG_HALF_US (1..50 us, default 2 us ~ 250 kHz) and multi-device scan chains 1..16 (JTAG_CHAIN_LEN/JTAG_CHAIN_POS, others BYPASS). XPROG mode 1 defaults to XMEGA variant 2 (PDICOM 9-bit frames); classic AVR hosts set XPRG_PARAM_JTAG_VARIANT=1.",
         "XMEGA JTAG requires Fuse Byte 4 JTAGEN programmed and MCUCR.JTAGD clear. Classic AVR JTAG auto-applies its IDCODE-matched row from the built-in 55-signature/81-part table (flash page size and page mode 1 virtual page registers or 2 8-bit Flash Data Byte Register, EEPROM page size, OCDR/SREG/SP/SPMCSR/RAMPZ/EEPROM addresses, SPM PC, BSDL BSR/IR/opcodes for 54 rows/80 parts; ATmega406 stores bsBsrBits=0 and needs a host BSR length) with zero per-device SET_PARAM; host overrides win and unknown parts keep host parameters.",
-        "Classic AVR JTAG also implements full IEEE 1149.1 boundary scan (BS_* 0x30-0x34), the classic AVR JTAG OCD debugger (OCD_* 0x40-0x4F) and the GDB RSP stub tools/avr_jtag_gdbstub.py. XMEGA JTAG IDCODE auto-selects the shared XMEGA table (16 JTAG rows / 21 parts).",
-        "Use short leads, common ground and 100 nF decoupling at target VCC. One target at a time. Reference: docs/hardware/jtag_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.",
+        "Classic AVR JTAG also implements full IEEE 1149.1 boundary scan (BS_* 0x30-0x34), the classic AVR JTAG OCD debugger (OCD_* 0x40-0x4F) and the GDB RSP stub tools/avr_jtag_gdbstub.py. XMEGA JTAG IDCODE auto-selects the shared XMEGA table (16 JTAG rows / 21 parts). Classic AVR JTAG hardware-validated on ATmega64A (read/write/boundary scan, standalone with the TDO pull-up); XMEGA JTAG, multi-device chains, OCD and shield frontend still pending.",
+        "Use short leads, common ground and 100 nF decoupling at target VCC. One target at a time. Reference: docs/hardware/jtag_adapter.md, docs/hardware/bare_all_protocols_wiring.md, docs/hardware/atmega64a_jtag_validation.md and docs/protocol-reference.md.",
     ])
 
 
