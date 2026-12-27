@@ -1,23 +1,25 @@
-# ATmega64A ISP bench validation (bare Mega 2560, stock + custom 16U2, 2026-12-25/26)
+# ATmega64A ISP bench validation (bare Mega 2560, stock + custom 16U2, 2026-12-25/27)
 
 **Status: PASS** for the ATmega64A ISP path on the bare Mega 2560 with **both**
 16U2 profiles:
 
 - **Stock 16U2** (`bare_mega2560_stock`, COM7, 115200): full read-only +
   erase + 64 KiB flash / 2 KiB EEPROM write/verify/readback, repeated
-  **3/3 back-to-back cycles** with the final firmware.
+  **3/3 back-to-back cycles** with the final firmware; revalidated again
+  with ISP wired **in parallel with classic JTAG**, including Q2.5-ISP
+  fuse/lock tests and Q2.6 PR-vs-baseline `-c stk600` read-only (2026-12-27).
 - **Custom fixed-1 Mbaud 16U2** (`bare_mega2560_custom`, COM13, 1,000,000):
   1 Mbaud `serial_smoke.py` 8/8 PASS and full erase + 64 KiB flash / 2 KiB
   EEPROM write/verify/readback **3/3 back-to-back cycles** with the final
   firmware.
 
 Both profiles ran on the same spare ATmega64A at 5 V. This is real
-target-level evidence, not a host-simulator result. Classic AVR JTAG is now
-also validated on the same spare ATmega64A (bare Mega 2560, standalone,
-read/write/boundary scan, requiring a 10 kΩ TDO pull-up to target VDD); see
+target-level evidence, not a host-simulator result. Classic AVR JTAG
+(read/write/boundary scan + OCD/GDB stub + fuse/lock, requiring a 10 kΩ TDO
+pull-up to target VDD) is validated separately in
 [`atmega64a_jtag_validation.md`](atmega64a_jtag_validation.md). HVPP, TPI,
-UPDI, HVSP, debugWIRE, JTAG OCD/XMEGA/multi-chain and the shield frontend
-remain separately tracked (see [`../../TARGET_TEST_PLAN.md`](../../TARGET_TEST_PLAN.md)
+UPDI, HVSP, debugWIRE, XMEGA and multi-chain remain separately tracked (see
+[`../../TARGET_TEST_PLAN.md`](../../TARGET_TEST_PLAN.md)
 and [`../../PROGRAMMER_QUALIFICATION_CHECKLIST.md`](../../PROGRAMMER_QUALIFICATION_CHECKLIST.md)).
 
 ## Bench setup
@@ -167,6 +169,17 @@ full cycles ran on the `-B 500kHz` hardware-SPI path; a `-B 125kHz`
 software-SPI enter on the custom path failed initialization and was not part
 of the custom PASS claim.
 
+## 2026-12-27 parallel ISP + JTAG combined-wiring validation
+
+The ATmega64A was revalidated with **ISP (D50/D51/D52/D53) wired in parallel with the existing classic JTAG (D4–D7 + 10 kΩ TDO→target VDD)**, on the final 96,316 B generic revision-aware `bare_mega2560_stock` build, stock 16U2 COM7 115200, external 8 MHz clock `C1=0xD000` when ISP ran and `C1=0x0000` between sessions.
+
+- **ISP read-only smoke:** `signature=1E9602`, `lfuse=0xBF`, `hfuse=0x97`, `efuse=0xFF`, `lock=0xFF` (log `isp_parallel_readonly_20261227.log` SHA-256 `9d8b0ca5…`).
+- **Full ISP cycle (`isp_full_validation_20261227.py` SHA-256 `c315989c…`, log `isp_full_validation_20261227.log` SHA-256 `a7e4e1ec…`):** chip erase OK; full flash blank all-`FF`; full 64 KiB flash + 2 KiB EEPROM write/verify/readback exact (`421b7ebf…` / `0b0921c6…`); signature/fuses/lock unchanged.
+- **Q2.5-ISP fuse/lock PASS:** same-value lfuse/efuse writes verified; `hfuse 0x97→0x17→0x97` readback `BF/17/FF` then `BF/97/FF`; lock `0xEF` write/readback, full flash/EEPROM readback exact while locked, ISP chip erase → lock `0xFF`, flash blank all-`FF`, EEPROM preserved exact, full images rewritten/verified; lock `0xFE` same flow PASS; final `signature=1E9602 fuses=BF/97/FF lock=FF`, full test images exact.
+- **Q0.3 verified AVRDUDE builds:** baseline `cd9a696b` `C:\Users\jschl\AppData\Local\Temp\opencode\avrdude-baseline-build\src\avrdude.exe` (18,181,211 B, SHA-256 `ce0b6ca5…`); PR #2260 `2ba63556` `C:\Users\jschl\AppData\Local\Temp\opencode\avrdude-pr-build\src\avrdude.exe` (18,179,163 B, SHA-256 `f4b7d759…`); both fresh temp-worktree builds; `stk600jtag` is XMEGA-only and rejects `-p m64a` in both; `stk600` + `m64a` accepted.
+- **Q2.6 PR/baseline classic ISP read-only PASS:** PR `-c stk600 -p m64a -P COM7 -b 115200` read-only exit 0, signature `1E 96 02`, fuses `BF/97/FF`, lock `FF` (`isp_q2_6_pr_stk600_readonly_20261227.log` SHA-256 `bfb76d0d…`; reports STK600 model, HW 2, FW 2.10, Vtarget 5.0 V, SCK 0.2 µs); baseline exit 0 with same signature/fuses/lock using legacy STK500/ISP dialect display (`isp_q2_6_baseline_stk600_readonly_20261227.log` SHA-256 `196bfff4…`).
+- **Parallel classic JTAG recheck PASS:** read-only IDCODE `0x5960203F`, full flash/EEPROM exact, boundary-scan IDCODE + 205-bit SAMPLE (`jtag_parallel_readonly_20261227.log` SHA-256 `47b473b6…` and post-ISP `jtag_parallel_readonly_after_isp_20261227.log` SHA-256 `ab0c9581…`); full classic JTAG chip erase + 64 KiB flash + 2 KiB EEPROM write/verify/readback exact (`jtag_parallel_write_20261227.log` SHA-256 `a7f2c839…`, `JTAG_WRITE_VALIDATION_PASS`). Final target state restored with full test images, fuses `BF/97/FF`, lock `FF`, signature `1E9602`, target clock held off `C1=0000`.
+
 ## Firmware defects found and fixed during this validation
 
 1. **EEPROM non-paged per-byte termination** (`src/protocol/cmd_isp.cpp`,
@@ -213,12 +226,13 @@ of the custom PASS claim.
 
 ## Not yet validated / limitations
 
-- HVPP, TPI, UPDI, HVSP, debugWIRE, classic JTAG OCD, XMEGA JTAG and
-  multi-device JTAG chains remain unvalidated on real hardware; no shield
-  hardware was tested; only one Mega 2560 board and one ATmega64A were used.
-  Classic AVR JTAG programming + boundary scan (read/write/verify, standalone
-  Mega with the required 10 kΩ TDO pull-up) is validated separately in
-  [`atmega64a_jtag_validation.md`](atmega64a_jtag_validation.md).
+- HVPP, TPI, UPDI, HVSP, debugWIRE, XMEGA JTAG and multi-device JTAG chains
+  remain unvalidated on real hardware; no shield hardware was tested; only one
+  Mega 2560 board and one ATmega64A were used. Classic AVR JTAG
+  programming/boundary scan and classic JTAG OCD/GDB stub (rev2 hardware,
+  generic rev1/2/3/4 host-fake coverage) are validated separately in
+  [`atmega64a_jtag_validation.md`](atmega64a_jtag_validation.md). Q2.5-HVPP
+  and Q2.10 remain after the HVPP wiring move.
 - XMEGA/Barion XM64 ATmegaProg PDI is **blocked pending a BSS138/2N7002
   PDI_DATA shifter**: direct JTAGICE mkII PDI works (`Vtarget 3.3 V`,
   signature `1E 97 42`), while an ATmegaProg run with a TXS0108E on PDI_DATA
@@ -229,4 +243,5 @@ of the custom PASS claim.
 - Final target state: deterministic flash + EEPROM test images programmed,
   lock `0xFF`; fuses restored to `BF/97/FF` and readback-verified (previously
   `1B/03/FC` from the hung-write stray fuse opcodes); Mega restored to stock
-  16U2 + `bare_mega2560_stock` (COM7, 115200).
+  16U2 + `bare_mega2560_stock` (96,316 B generic revision-aware build, COM7,
+  115200); target clock held off `C1=0000` after combined-wiring validation.

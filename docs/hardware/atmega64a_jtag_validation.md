@@ -171,6 +171,34 @@ the 96,316 B `bare_mega2560_stock` build:
   bare / 359 shield / 3 VCC / 1 custom-1M, Python 31, tools 63, all four
   size/symbol gates PASS.
 
+### 2026-12-27 parallel-wiring recheck (ISP D50–D53 wired alongside classic JTAG)
+
+After the owner added ISP D50/D51/D52/D53 in parallel with the existing classic
+JTAG wiring (D4–D7 + 10 kΩ TDO→target VDD pull-up), the 96,316 B generic
+revision-aware `bare_mega2560_stock` build / stock 16U2 COM7 115200 / target
+clock `C1=0000` was rechecked:
+
+- Read-only (`jtag_readonly.py`, log
+  `jtag_parallel_readonly_20261227.log` SHA-256 `47b473b6…`, and post-ISP
+  `jtag_parallel_readonly_after_isp_20261227.log` SHA-256 `ab0c9581…`):
+  IDCODE `0x5960203F`, `GET_DEVICE` ATmega64 kind 4 index 41, signature
+  `1E 96 02`, fuses `BF/97/FF`, lock `FF`, full 65,536 B flash readback exact
+  (`421b7ebf…`), full 2,048 B EEPROM readback exact (`0b0921c6…`), BS IDCODE
+  `0x5960203F` match, 205-bit SAMPLE captured
+  `004002200000000000000880d180000000244902350044000101` (live pin-state
+  capture; differs from the earlier 2026-12-26 read-only capture — IDCODE match
+  is the criterion), `BS_LEAVE`/`LEAVE_PROGMODE` status 0.
+- Full write/verify (`jtag_write.py`, log
+  `jtag_parallel_write_20261227.log` SHA-256 `a7f2c839…`): chip erase +
+  full 65,536 B flash write 256 pages (49.29 s) + readback exact, full
+  2,048 B EEPROM write (21.08 s) + readback exact, signature/fuses/lock
+  unchanged, `JTAG_WRITE_VALIDATION_PASS`. ISP full-cycle/fuse/lock tests did
+  not disturb parallel JTAG.
+- Scope note: the Q2.9 OCD/GDB-stub revalidation above ran earlier the same
+  day on the same JTAG pins before the ISP wires were added; the parallel-wire
+  recheck covered read-only/boundary scan and full write/verify, not a third
+  OCD run.
+
 ## Q2.5-JTAG — fuse and lock tests PASS (current JTAG wiring)
 
 - Fuse write/read/restore is covered by Q2.9 `0x97→0x17→0x97` with readbacks
@@ -197,6 +225,10 @@ Bench scripts and logs are in the session temp directory (not committed):
 
 - `C:\Users\jschl\AppData\Local\Temp\opencode\m64a_e2e\jtag_readonly_tdo_pullup_20261226.log`
 - `C:\Users\jschl\AppData\Local\Temp\opencode\m64a_e2e\jtag_write_tdo_pullup_20261226.log`
+- `C:\Users\jschl\AppData\Local\Temp\opencode\m64a_e2e\jtag_parallel_readonly_20261227.log` SHA-256 `47b473b63813c27c2b7d22019e4ffae76d71206284dee9f53f9ce244bc0fb128`
+- `C:\Users\jschl\AppData\Local\Temp\opencode\m64a_e2e\jtag_parallel_readonly_after_isp_20261227.log` SHA-256 `ab0c9581c4e38f9d7862c5cda642625662d76a302a2c2fb34d5608144f508900`
+- `C:\Users\jschl\AppData\Local\Temp\opencode\m64a_e2e\jtag_parallel_write_20261227.log` SHA-256 `a7f2c839f1e5e9d789e82f209858cbe68c3a809a36fb9b747d5424cc353e054d`
+- `C:\Users\jschl\AppData\Local\Temp\opencode\m64a_e2e\jtag_parallel_write_20261227.log` SHA-256 `a7f2c839f1e5e9d789e82f209858cbe68c3a809a36fb9b747d5424cc353e054d`
 - `jtag_ocd_step1.py` SHA-256 `d02b616e7043c46d4792db2648d66bc95381adbf934f6826f2f0c525c7ed71db`;
   log `jtag_ocd_step1_fuse_20261226.log` SHA-256 `71bea1c849fb51a535ac2ab4713e0022798de74653a799e7f3fa61ba75c21385`
 - `jtag_ocd_protocol_e2e_20261226.py` SHA-256 `9ee39691dc5f1632612043d08961c725b228baac8970bf15bdbb5792b5c302e0`;
@@ -220,8 +252,8 @@ Bench scripts and logs are in the session temp directory (not committed):
 - Only one ATmega64A spare and one bare Mega 2560 board were used.
 - XMEGA JTAG, multi-device scan chains, other classic AVR JTAG parts and the
   shield frontend are not covered by this validation.
-- Optional lock mode 3 (`0xFC`) was intentionally not run (verification
-  disabled; recovery fallback is next-wiring-stage ISP/HVPP).
+- Optional lock mode 3 (`0xFC`) was intentionally not run on JTAG or ISP
+  (verification disabled; recovery fallback is HVPP next stage).
 - The ATmega64A test flash/EEPROM contain deterministic test images; fuses
   remain restored to `BF/97/FF`, lock `0xFF`, and CPU clock output is left off
   (`C1=0000`) to keep the random test image from executing / setting
