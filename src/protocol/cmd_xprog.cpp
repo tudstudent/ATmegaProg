@@ -259,6 +259,18 @@ uint8_t handleXprogSetParam(Session& s) {
       s.xprogParamOverrides |= XPRG_OVR_JTAG_EEPROM_READY_MS;
       return XPRG_ERR_OK;
     }
+    case XPRG_PARAM_JTAG_OCD_REVISION: {
+      if (s.msgLength != 4) return XPRG_ERR_FAILED;
+      const uint8_t value = s.msgBuffer[3];
+      if (value > 4) return XPRG_ERR_ILLEGAL_PARAM;
+      s.jtagOcdRevision = value;
+      if (value == 0) {
+        s.xprogParamOverrides &= ~XPRG_OVR_JTAG_OCD_REVISION;
+      } else {
+        s.xprogParamOverrides |= XPRG_OVR_JTAG_OCD_REVISION;
+      }
+      return XPRG_ERR_OK;
+    }
     case XPRG_PARAM_JTAG_BSDL_IR_LEN: {
       if (s.msgLength != 4) return XPRG_ERR_FAILED;
       const uint8_t value = s.msgBuffer[3];

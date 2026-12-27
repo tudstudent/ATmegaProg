@@ -315,9 +315,10 @@
 // Classic AVR JTAG OCD vendor configuration parameters. At ENTER the built-in
 // 55-signature/81-part PROGMEM table auto-applies the IDCODE-matched row
 // (flash page size/mode, EEPROM page size, OCDR/SREG/SP/SPMCSR/RAMPZ/EEPROM
-// I/O addresses, SPM PC, BSDL BSR/IR/opcodes). Explicit host SET_PARAM values
-// override the table; unknown/custom parts keep host-supplied values (see
-// docs/protocol-reference.md). I/O addresses are 0..0x3F.
+// I/O addresses, OCD revision, SPM PC, BSDL BSR/IR/opcodes). Explicit host
+// SET_PARAM values override the table; unknown/custom parts keep
+// host-supplied values (see docs/protocol-reference.md). I/O addresses are
+// 0..0x3F.
 #define XPRG_PARAM_JTAG_OCDR_ADDR           0x20  // 1 byte I/O address of OCDR (0=unset; e.g. 0x22 ATmega128, 0x31 ATmega16)
 #define XPRG_PARAM_JTAG_SREG_ADDR           0x21  // 1 byte I/O address of SREG (default 0x3F)
 #define XPRG_PARAM_JTAG_SPL_ADDR            0x22  // 1 byte I/O address of SPL (default 0x3D)
@@ -331,6 +332,7 @@
 #define XPRG_PARAM_JTAG_EEPROM_PAGE_SIZE    0x2A  // 2 bytes BE: EEPROM page size 0..256 power-of-two (0/1=byte, default 1)
 #define XPRG_PARAM_JTAG_EEPROM_MODE         0x2B  // 1 byte: EEPM 0=atomic,1=erase-only,2=write-only (default 0)
 #define XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS 0x2C // 2 bytes BE: EEPE ready poll timeout ms 0..60000 (0=delay only, default 20)
+#define XPRG_PARAM_JTAG_OCD_REVISION        0x2D  // 1 byte: 0=auto/table, 1..4=explicit classic JTAG OCD revision
 // Classic AVR JTAG boundary-scan BSDL/chain metadata. The built-in
 // 55-signature/81-part classic JTAG table is selected by ENTER IDCODE and
 // fills BSR/IR lengths and opcodes when these are left at their defaults;

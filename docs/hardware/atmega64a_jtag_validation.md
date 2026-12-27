@@ -35,8 +35,9 @@ VDD and power-cycle the target with Mega JTAG pins idle when recovering.
 
 - **Programmer:** bare Arduino Mega 2560 R3 (no shield), stock 16U2 at
   115200 (`COM7`), firmware `bare_mega2560_stock` (90,056 B for the earlier
-  classic JTAG programming/boundary-scan run; 90,680 B for the final
-  OCD/fuse/lock bug-fix build).
+  classic JTAG programming/boundary-scan run; 90,680 B for the OCD/fuse/lock
+  bug-fix build; **96,316 B for the final generic revision-aware OCD build**
+  revalidated 2026-12-27).
 - **Target:** spare ATmega64A at external **5 V** VDD, common GND, RESET
   unconnected, fuses **lfuse `0xBF`, hfuse `0x97`, efuse `0xFF`, lock
   `0xFF`**.
@@ -80,19 +81,39 @@ Write/verify run:
 ## Q2.9 — classic JTAG OCD debugger / GDB stub PASS
 
 The ATmega64A is OCD revision 2 (`ATDF OCD_REVISION=2`, OCDR I/O `0x22`). The
-initial repo HAL/OCD implementation was written for a different/mixed
-protocol and failed on real hardware; it was corrected before validation:
+implementation is now a generic, revision-aware classic AVR JTAG OCD core
+keyed only by OCD revision 1..4 (table `ocdRev` from avrdude/ATDF metadata or
+`XPRG_PARAM_JTAG_OCD_REVISION`, resolved immediately after IDCODE validation;
+unknown IDCODE requires an explicit revision override). **Only revision 2
+has real-hardware evidence (this ATmega64A bench validation).** Revision 1
+is an experimental rev2-like profile with no BREAK software-breakpoint
+support and no hardware validation; revisions 3/4 implement the OpenMUPP
+reference sequences (32/38-bit IR `0x0A`, PC-11 `WDR`/`EIND`/`EIJMP` + five
+restore instructions, nonzero-field flash reads, 22-bit rev4 flash fields,
+rev4 regs 4..7, idle `0xC000`/step `0xA000` BCR) and are covered only by
+strict host fake-target tests here — they have not been bench-tested on this
+firmware. Documented remaining limitations: OpenMUPP issue #105 (rev3 128 KiB
+word-0 alias cannot fit the 16-bit field; firmware rejects cleanly), issue #123
+(stop on last flash word PC-field wrap), Cornell's unresolved conflicting
+16-bit rev3 execute claim, and the vendor XPROG 16-bit PC/status/SPM_PC API
+(rev4 wire flash reads use 22-bit word addresses, but >64K-word top boot pages
+remain unreachable for SPM_PC writes).
+
+Revision 2 profile behavior validated below:
 
 - IR `0x0B` is a 21-bit OCD DR; reads are two 21-bit scans returning
   `register << 16 | data` (reg C second scan uses reg 0).
 - IR `0x0A` instruction execution is 16-bit and cycle-accurate: 1-cycle
-  LDI/MOV/OUT/IN; 2-cycle LD/ST/ADIW/IJMP; extra Run-Test/Idle TCKs move PC.
-  Scans otherwise stay in Update-DR/Update-IR.
+  LDI/MOV/OUT/IN; 2-cycle LD/ST/ADIW/IJMP; 4-cycle SPM; extra Run-Test/Idle
+  TCKs move PC. Scans otherwise stay in Update-DR/Update-IR.
 - PC write uses one-word `LDI Z` + 2-cycle `IJMP` + Z restore; PC field is
   PC+1 after RUN/break/step stops and is corrected by a tracked bias.
-- Injected `LPM` cannot read flash; flash reads use 32-bit IR `0x0A` scans
-  (high half `0x0000`, low half word address; TDO high half = previous word).
+- Injected `LPM` cannot be used for flash reads; rev2 flash reads use
+  32-bit IR `0x0A` scans (high half `0x0000`, low half word address; TDO
+  high half = previous word).
 - Injected EEPROM read waits four NOP cycles for EERE latency.
+- Extended-data SPMCSR (`0x68`) is written with one-word `LDI r27/r26` +
+  2-cycle `ST X,r16` (never a 2-word `STS`).
 
 Evidence (stock P2 `COM7`, 115200, same current JTAG wiring):
 
@@ -122,6 +143,33 @@ Evidence (stock P2 `COM7`, 115200, same current JTAG wiring):
   JTAG during the OCD/GDB runs; the final full deterministic test image was
   restored with CPU clock output held off (`C1=0000`) so the random test
   image cannot set `MCUCSR.JTD` and disable JTAG.
+
+### 2026-12-27 generic revision-aware core revalidation (rev2 hardware)
+
+After replacing the implicit rev2-only protocol with the generated-`ocdRev`
+revision profiles 1..4, the ATmega64A rev2 Q2.9 flow was rerun end to end on
+the 96,316 B `bare_mega2560_stock` build:
+
+- Prep (`jtag_prep_q2_9_revalidation.py` SHA-256 `917c8ce2…`, log
+  `jtag_ocd_prep_20261227.log` SHA-256 `1512b3cd…`): `hfuse 0x97→0x17`
+  readback `bf17ff`, lock `ff`; chip erase; safe page0 + temp page `0x200`
+  written/readback exact.
+- Raw hardware protocol (`jtag_ocd_protocol_e2e_20261226.py` rerun): exact
+  same `Q2_9_HARDWARE_PROTOCOL_PASS` output, log SHA-256 `b0daa491…`; all
+  register/PC/flash/step/SRAM/EEPROM/continue/halt/leave checks passed.
+- GDB RSP (`jtag_ocd_set_safe.py` log `9467ef93…`; server log
+  `jtag_ocd_gdbstub_server_revaware_20261227.log` SHA-256 `2c672205…`;
+  RSP log `jtag_ocd_rsp_revaware_20261227.log` SHA-256 `d4fd94ca…`):
+  `Q2_9_GDB_RSP_PASS`, PC `0→1→0`, `m0,4=0000fecf`, Ctrl-C `S02`, `D OK`;
+  self-test log SHA-256 `40a4a5fb…`.
+- Restore/final verify (`jtag_verify_final_revaware.py` SHA-256
+  `e5bf847d…`, log `jtag_final_verify_revaware_20261227.log` SHA-256
+  `b96222a6…`): `hfuse 0x97`, `fuses=bf97ff`, `lock=ff`,
+  `signature=1e9602`, full flash/EEPROM equal exact (SHA-256 `421b7ebf…`/
+  `0b0921c6…`), target clock `C1=0000`. Host gate re-run green
+  (`host_gate_revaware_final_20261227.log` SHA-256 `22ae2cf0…`): C++ 363
+  bare / 359 shield / 3 VCC / 1 custom-1M, Python 31, tools 63, all four
+  size/symbol gates PASS.
 
 ## Q2.5-JTAG — fuse and lock tests PASS (current JTAG wiring)
 

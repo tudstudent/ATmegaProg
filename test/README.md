@@ -7,21 +7,21 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke,
 read-only XPROG/PDI smoke and debugWIRE/JTAG GDB stub tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **359** C++ tests in `host_tests_bare`,
-**355** in `host_tests_shield`, **3** in the focused
+Current host results: **363** C++ tests in `host_tests_bare`,
+**359** in `host_tests_shield`, **3** in the focused
 `host_tests_bare_vcc` build (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), and **1** in
 the focused `host_tests_baud_custom` build
 (`-DATMEGAPROG_BAUDRATE=1000000UL`), all 0 failed;
 **31** Python tests in `test/py` (including the golden vector suite and XPROG
-SETMODE simulator checks, 0 skipped); **62** tools tests in `tools/`
+SETMODE simulator checks, 0 skipped); **63** tools tests in `tools/`
 (8 serial smoke + 11 serial transport DTR/RTS/baud/fixed-at-open-timeout and
 per-call receive-timeout + 9 XPROG/PDI smoke +
 14 debugWIRE GDB stub/XPROG client + 14 classic AVR JTAG GDB stub/XPROG
-client + 6 device-table generator/checker/snapshot suite; no dedicated UPDI
+client + 7 device-table generator/checker/snapshot suite; no dedicated UPDI
 smoke helper yet); all four PlatformIO size/symbol checks pass (stock 16U2
-115200 / custom 16U2 1 Mbaud envs: `shield_stock` 109,714 B flash / 2,445 B
-RAM; `shield_custom` 109,758 B / 2,637 B; `bare_mega2560_stock` 90,056 B /
-1,180 B; `bare_mega2560_custom` 90,046 B / 1,372 B; see current sizes in
+115200 / custom 16U2 1 Mbaud envs: `shield_stock` 116,028 B flash / 2,606 B
+RAM; `shield_custom` 115,964 B / 2,798 B; `bare_mega2560_stock` 96,316 B /
+1,341 B; `bare_mega2560_custom` 96,306 B / 1,533 B; see current sizes in
 `docs/test-plan.md` / `docs/architecture.md`).
 The bare frontend enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
 JTAG/debugWIRE/XPROG), so the protocol suites run on both frontends. See
@@ -164,23 +164,30 @@ test/
 │   │                                NEW parameter validation (chain/page-mode/half-us), HALF_US delay timing, FDBR
 │   │                                page write/read/padding/ranges/timeout, params/gating/malformed/timeout,
 │   │                                JTAG pin-map and VCC-safety contract (both frontends)
-│   ├── fake_jtag_ocd_target.h       bit-level classic AVR JTAG model for boundary scan + OCD (configurable EXTEST/
-│   │                                SAMPLE-PRELOAD boundary register, IDCODE/BYPASS/USERCODE/AVR_RESET, OCD IR
-│   │                                0x08..0x0C, PSB0/PSB1/PDMSB/PDSB/BCR/BSR/OCDR/Control, AVR CPU interpreter for
-│   │                                LDI/MOV/OUT/IN/LD/ST/LPM/ELPM/SPM/ADIW/JMP/RJMP/IJMP/NOP/BREAK plus debug
-│   │                                2-word LDS/STS, flash/SRAM/EEPROM/SPM page buffer, configurable extended-data
-│   │                                SPMCSR address, EEPROM EEMPE/EEPE/EERE with EEPM modes 0/1/2 and busy/stuck-busy
-│   │                                ready polling modeling, applyDevice(ProgJtagDevice), four comparators with range
-│   │                                mask, flow/step/BREAK)
+│   ├── fake_jtag_ocd_target.h       strict revision-parameterized (OCD rev 1..4) bit-level classic AVR JTAG model
+│   │                                for boundary scan + OCD: configurable EXTEST/SAMPLE-PRELOAD boundary register,
+│   │                                IDCODE/BYPASS/USERCODE/AVR_RESET, IR 0x08..0x0C with rev-specific 0x0A width/layout
+│   │                                (16-bit rev1/2, 32-bit rev3, 38-bit rev4), field/PC drift and RTI execution timing
+│   │                                (rev1/2 exact cycle counts; rev3/4 one RTI per instruction +2 field), nonzero-field
+│   │                                flash-read pipeline, 21-bit two-scan OCD regs with OCDR pending model, rev4
+│   │                                regs4..7, PSB0/PSB1/PDMSB/PDSB/BCR/BSR/Control, AVR CPU interpreter for
+│   │                                LDI/MOV/OUT/IN/LD/ST/SPM/ADIW/JMP/RJMP/IJMP/EIJMP/NOP/BREAK (+2-word LDS/STS),
+│   │                                configurable flash/SRAM/EEPROM/SPM page buffer, extended-data SPMCSR, EERE
+│   │                                4-cycle latency, EEPM 0/1/2 and busy/stuck-busy polling, applyDevice(ProgJtagDevice)
+│   │                                selecting d.ocdRev, four comparators/range masks/one-shot, strict
+│   │                                protocolErrors()/lastRunBcr()/eereCompletions() observations
 │   ├── test_jtag_boundary.cpp       classic AVR boundary scan: IDCODE/BYPASS/SAMPLE-PRELOAD/EXTEST/AVR_RESET, built-in
 │   │                                table BSR/IR/opcodes for tabulated parts (e.g. ATmega128 205-bit + ATmega16
 │   │                                141-bit, ATmega406 clean no-BSDL failure), host BSDL IR/BSR/opcode/USERCODE
 │   │                                overrides, raw IR/DR scans, multi-device chain positions, validation/gating/pin release
-│   ├── test_jtag_ocd.cpp            classic AVR JTAG OCD debugger: enter/status/PC/STEP/HALT/CONTINUE/RESET/RUN_TO/
-│   │                                WAIT_STOP, JTAG_REGS+DATA context, EXEC_INSTR, four comparators/data/range mask,
-│   │                                flow/step/software-BREAK causes, raw OCD regs, flash RMW/RAMPZ/ELPM, EEPROM
-│   │                                EEPM modes/page grouping/EEPE busy polling/timeout, clean LEAVE/combined
-│   │                                boundary→OCD, gating/validation errors
+│   ├── test_jtag_ocd.cpp            classic AVR JTAG OCD debugger across all four revision profiles: rev2 main
+│   │                                geometry/PC/step/halt/continue/reset/run-to/wait-stop, JTAG_REGS+DATA context,
+│   │                                EXEC_INSTR, four comparators/data/range mask, flow/step/software-BREAK causes,
+│   │                                raw OCD regs, flash full/partial RMW, EEPROM EEPM/page grouping/EEPE busy
+│   │                                polling/timeout, clean LEAVE/combined boundary→OCD, gating/validation errors;
+│   │                                plus rev1 experimental/no-BREAK + extended SPMCSR, rev2 exact RTI cycles/PC bias/
+│   │                                EERE latency, rev3 OpenMUPP PC-11/EIND/word-0 alias/BCR idle-step/reset, rev4
+│   │                                38-bit regs4..7/22-bit flash reads/22-bit PC wrap, strict fake protocol checks
 │   ├── test_jtag_chain.cpp          multi-device chain TAP/IDCODE/IR BYPASS/DR offsets for N=2,3 at all positions,
 │   │                                target-vs-filler IDCODE selection, classic mode-1 streaming only with target
 │   │                                first-in-chain (other positions rejected before activity), mode-2 FDBR flash/fuse
@@ -777,32 +784,44 @@ updated general/device/package/session tests and Python sim tests):**
   idempotent pin-silent `BS_LEAVE` clearing selection; separate session from
   programming/OCD (`progMode == NONE`, `GET_DEVICE` still allowed).
   Classic AVR OCD debugger (vendor `OCD_*` 0x40–0x4F, `jtag_ocd.*`, params
-  `JTAG_OCDR_ADDR`..`JTAG_EEPROM_READY_TIMEOUT_MS` 0x20–0x2C): IR 0x08 Force
-  Break/0x09 Run/0x0A Execute/0x0B Access OCD Registers/0x0C AVR_RESET;
-  21-bit OCD write, 5-bit latch + 16-bit read, reg map PSB0/PSB1/PDMSB/PDSB/
-  BCR/BSR/OCDR readback/Control EN_OCDR; status record
-  `[state,cause,pc_hi,pc_lo]`, causes STOP/SW_BREAK/HWBP/RESET/STEP/FLOW/
-  FORCE, flags TIMERS(`RUNTIMER`)/FLOW(`EN_FLOW`); ENTER applies the
-  IDCODE-selected table row (OCDR/SP/SPMCSR low-I/O or extended-data `STS`/
-  RAMPZ/EEPROM/SPM_PC/EEPROM page size) with host overrides winning,
-  LEAVE clears selection and resumes cleanly, GET_STATUS/HALT/CONTINUE/STEP/
-  RESET/READ_PC/WRITE_PC (JMP 0x940C)/RUN_TO/WAIT_STOP/EXEC_INSTR (one-word
-  only), SET/GET_HWBP slots 0 PSB0/1 PSB1/2 PDMSB/3 PDSB with program/data
-  read/write/access modes and slot-3 range modes (mask in PDMSB under BMASK
-  -> mutually exclusive with slot 2), raw READ/WRITE_OCD_REG, debug READ_MEM/
-  WRITE_MEM for DATA/JTAG_REGS/APPL/BOOT/EEPROM with CPU context save/restore,
-  flash LPM/ELPM+SPM full/partial RMW page writes (SPMCSR/SPM_PC/optional
-  RAMPZ), EEPROM EECR byte reads/writes with EEPM modes 0/1/2, page-size chunk
-  grouping, EEPE busy ready polling (busy-poll count, stuck-busy poll timeout
-  returning `XPRG_ERR_TIMEOUT`, timeout-0 delay-only), fuse/lock/etc rejected
-  during debug; genuine limits (OCDEN fuse + lock bits clear, repo-cited raw
-  JTAG OCD 16-bit word PC model per AVR060 pp. 4–5 / FreeICE measured IR 0x0A
-  PC read; BCR bit14 recorded by FreeICE as the +4/+2 break PC-read offset
-  selector — repo-cited, not independently re-verified — and no 24-bit PC/EIND
-  extension is implemented, >128 KiB parts tabulating SPM_PC=0 so OCD flash
-  writes fail cleanly while reads work, 4 comparators, byte-wise EEPROM,
-  USERCODE/cell mapping host-supplied, and ATmega406 storing no BSR and needing
-  a host BSR length) documented in `docs/protocol-reference.md`.
+  `JTAG_OCDR_ADDR`..`JTAG_EEPROM_READY_TIMEOUT_MS` 0x20–0x2C plus
+  `JTAG_OCD_REVISION` 0x2D): IR 0x08 Force Break/0x09 Run/0x0A Execute/
+  0x0B Access OCD Registers/0x0C AVR_RESET; generic OCD revision profiles
+  1..4 keyed only by table `ocdRev`/override, resolved immediately after
+  IDCODE validation before any wire operation (unknown IDCODE needs explicit
+  revision; only rev2 is hardware-validated, rev1 experimental rev2-like
+  without BREAK software breakpoints, rev3/4 OpenMUPP host-model sequences:
+  32/38-bit IR 0x0A, PC-11 WDR/EIND/EIJMP writeback, nonzero-field flash
+  reads, rev4 regs4..7 and 22-bit flash words, idle 0xC000/step 0xA000 BCR).
+  Registers are strict 21-bit two-scan reads/writes (no 5-bit latch) with
+  reg0 second scan after OCDR; status record `[state,cause,pc_hi,pc_lo]`
+  (16-bit API even though rev4 wire field is 22-bit), causes STOP/SW_BREAK/
+  HWBP/RESET/STEP/FLOW/FORCE, flags TIMERS(`RUNTIMER`)/FLOW(`EN_FLOW`);
+  ENTER applies the IDCODE-selected table row (OCDR/SP/SPMCSR low-I/O or
+  extended-data written with one-word ST X/RAMPZ/EEPROM/SPM_PC/EEPROM page
+  size/ocdRev) with host overrides winning, LEAVE clears selection and
+  resumes cleanly, GET_STATUS/HALT/CONTINUE/STEP/RESET/READ_PC/WRITE_PC
+  (rev1/2 IJMP Z-2; rev3/4 OpenMUPP EIJMP sequence)/RUN_TO/WAIT_STOP/
+  EXEC_INSTR (one-word only; rev1/2 exact cycles, rev3/4 one RTI TCK and
+  OpenMUPP field drift), SET/GET_HWBP slots 0 PSB0/1 PSB1/2 PDMSB/3 PDSB
+  with program/data read/write/access modes and slot-3 range modes (mask in
+  PDMSB under BMASK -> mutually exclusive with slot 2), raw READ/WRITE_OCD_REG,
+  debug READ_MEM/WRITE_MEM for DATA/JTAG_REGS/APPL/BOOT/EEPROM with CPU
+  context save/restore (incl. EIND on rev3/4), flash profile-specific IR 0x0A
+  reads (rev1/2 direct 32-bit, rev3/4 two-scan field path; no injected
+  LPM/ELPM) and SPM full/partial RMW page writes (SPMCSR/SPM_PC/optional
+  RAMPZ; rev3/4 re-load PC before each SPM), EEPROM EECR byte reads/writes
+  with EEPM modes 0/1/2, page-size chunk grouping, EEPE busy ready polling
+  (busy-poll count, stuck-busy poll timeout returning `XPRG_ERR_TIMEOUT`,
+  timeout-0 delay-only), EERE 4-cycle latency, fuse/lock/etc rejected during
+  debug; genuine limits (OCDEN fuse + lock bits clear, 16-bit vendor PC/status
+  and SPM_PC API -> >64K-word parts tabulate SPM_PC=0 so flash writes fail
+  cleanly while rev4 reads use full 22-bit word addresses, rev3 16-bit field
+  rejects >0xFFFF words and 128 KiB word 0 (OpenMUPP #105), OpenMUPP #123
+  last-word PC wrap, rev1/3/4 lack firmware hardware validation, 4
+  comparators, byte-wise EEPROM, USERCODE/cell mapping host-supplied, and
+  ATmega406 storing no BSR and needing a host BSR length) documented in
+  `docs/protocol-reference.md`.
 * debugWIRE (`targets/debugwire.cpp`, selected by `XPRG_MODE_DEBUGWIRE=4`,
   `STK_PROGMODE_DEBUGWIRE`): ENTER auto-detects the `0xF3` signature and
   populates `FLPAGESIZE`/DWDR/SPMCSR/EEPROM regs/SPM PC/RAMPZ/EEPROM page+mode
@@ -1230,20 +1249,20 @@ with `--tolerance`). Per-branch baseline updates are explicit and recorded in
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield_stock` | 109,714 B (current after EEPROM per-byte fix; +450 B over baseline 109,264; see `BASELINE_HISTORY`) | 2,445 B (same; see `BASELINE_HISTORY`) |
-| `shield_custom` | 109,758 B (current; custom 1 Mbaud profile, +4 B flash; see `BASELINE_HISTORY`) | 2,637 B (+192 B RX buffer; baseline updated) |
-| `bare_mega2560_stock` | 90,056 B (current after EEPROM per-byte fix; +432 B over baseline 89,624; see `BASELINE_HISTORY`) | 1,180 B (same; see `BASELINE_HISTORY`) |
-| `bare_mega2560_custom` | 90,046 B (current; custom 1 Mbaud profile, +4 B flash; see `BASELINE_HISTORY`) | 1,372 B (+192 B RX buffer; baseline updated) |
+| `shield_stock` | 116,028 B (current generic revision-aware JTAG OCD build; baseline 116,028; see `BASELINE_HISTORY`) | 2,606 B (baseline 2,606; see `BASELINE_HISTORY`) |
+| `shield_custom` | 115,964 B (current; custom 1 Mbaud profile; baseline 115,964; see `BASELINE_HISTORY`) | 2,798 B (+192 B RX buffer; baseline 2,798) |
+| `bare_mega2560_stock` | 96,316 B (current generic revision-aware JTAG OCD build; baseline 96,316; see `BASELINE_HISTORY`) | 1,341 B (baseline 1,341; see `BASELINE_HISTORY`) |
+| `bare_mega2560_custom` | 96,306 B (current; custom 1 Mbaud profile; baseline 96,306; see `BASELINE_HISTORY`) | 1,533 B (+192 B RX buffer; baseline 1,533) |
 
 Current sizes (explicit four-env baseline update on `feature/16u2-1mbaud`
 documented in `tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield_stock` | 109,714 B (limit 114,727; baseline 109,264; 109,296 text + 418 data + 2,027 bss) | 2,445 B (limit 2,567; baseline 2,445) |
-| `shield_custom` | 109,758 B (limit 114,731; baseline 109,268; 109,340 text + 418 data + 2,219 bss) | 2,637 B (limit 2,768; baseline 2,637) |
-| `bare_mega2560_stock` | 90,056 B (limit 94,105; baseline 89,624; 89,928 text + 128 data + 1,052 bss) | 1,180 B (limit 1,239; baseline 1,180) |
-| `bare_mega2560_custom` | 90,046 B (limit 94,109; baseline 89,628; 89,918 text + 128 data + 1,244 bss) | 1,372 B (limit 1,440; baseline 1,372) |
+| `shield_stock` | 116,028 B (limit 121,829; baseline 116,028; 115,456 text + 572 data + 2,034 bss) | 2,606 B (limit 2,736; baseline 2,606) |
+| `shield_custom` | 115,964 B (limit 121,762; baseline 115,964; 115,392 text + 572 data + 2,226 bss) | 2,798 B (limit 2,937; baseline 2,798) |
+| `bare_mega2560_stock` | 96,316 B (limit 101,131; baseline 96,316; 96,034 text + 282 data + 1,059 bss) | 1,341 B (limit 1,408; baseline 1,341) |
+| `bare_mega2560_custom` | 96,306 B (limit 101,121; baseline 96,306; 96,024 text + 282 data + 1,251 bss) | 1,533 B (limit 1,609; baseline 1,533) |
 
 Symbol assertions: the `bare_mega2560_*` ELFs must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`

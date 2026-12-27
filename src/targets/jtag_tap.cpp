@@ -190,6 +190,31 @@ void jtagDrScan(Session& s, uint32_t in, uint8_t bits, uint32_t* out) {
   jtagDrScanEnd(s, in, bits, out, true);
 }
 
+void jtagDrScan64End(Session& s, uint64_t in, uint8_t bits, uint64_t* out,
+                     bool endIdle) {
+  uint64_t result = 0;
+  if (bits == 0) {
+    if (out) *out = 0;
+    return;
+  }
+  if (bits > 64) bits = 64;
+  const TapCfg cfg = tapCfg(s);
+  const uint32_t totalBits = (uint32_t)bits + (uint32_t)(cfg.chainLen - 1);
+  jtagDrBegin(cfg.halfUs);
+  for (uint32_t i = 0; i < totalBits; i++) {
+    bool tdi = false;
+    bool tdo = false;
+    const bool inTargetWindow = (i >= cfg.chainPos) &&
+                                ((i - cfg.chainPos) < bits);
+    const uint32_t targetBit = inTargetWindow ? (i - cfg.chainPos) : 0;
+    if (inTargetWindow) tdi = ((in >> targetBit) & 1ULL) != 0;
+    jtagClock(cfg.halfUs, i == (totalBits - 1), tdi, tdo);
+    if (inTargetWindow && tdo) result |= (1ULL << targetBit);
+  }
+  jtagDrEnd(cfg.halfUs, endIdle);
+  if (out) *out = result;
+}
+
 bool jtagChainTargetIsFirst(const Session& s) {
   const TapCfg cfg = tapCfg(s);
   return cfg.chainPos == (uint8_t)(cfg.chainLen - 1);

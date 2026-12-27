@@ -14,19 +14,24 @@ see [`../protocol-reference.md`](../protocol-reference.md)):
   **complete classic AVR JTAG OCD debugger** (`OCD_*` vendor commands
   `0x40`–`0x4F`: enter/leave, halt/continue/single-step/reset/run-to/
   wait-stop, word PC read/write, CPU registers/SREG/SP/SRAM/data space, flash
-  LPM/ELPM+SPM page read/write, EEPROM EECR access, four hardware comparators
-  with PDMSB/PDSB range-mask mutual exclusion, change-of-flow/step/
-  software-BREAK stop causes, raw OCD register access, one-word `EXEC_INSTR`),
+  profile-specific IR `0x0A` reads and SPM page write, EEPROM EECR access,
+  four hardware comparators with PDMSB/PDSB range-mask mutual exclusion,
+  change-of-flow/step/software-BREAK stop causes, raw OCD register access,
+  one-word `EXEC_INSTR`), generic over classic OCD revisions 1..4 (rev2
+  hardware-validated on ATmega64A, rev1 experimental rev2-like without
+  BREAK software breakpoints, rev3/4 OpenMUPP sequences host-model-tested
+  only; unknown IDCODE requires an explicit `JTAG_OCD_REVISION` override),
   plus the host GDB RSP stub helper `tools/avr_jtag_gdbstub.py`. A built-in
   PROGMEM table covers all **55 unique signatures / 81 avrdude `PM_JTAG`
   classic parts** (cited sources in `tools/classic_jtag_bsdl.json`): at
   programming/BS/OCD ENTER the IDCODE part number selects the row and
-  auto-populates flash page size/mode, EEPROM page size, OCDR/SREG/SP/SPMCSR
-  (incl. extended-data `STS` address for ATmega64/128)/RAMPZ/EEPROM I/O
-  addresses, SPM PC and (for the 54 rows / 80 parts that carry them)
-  BSR/IR/opcodes with zero per-device `SET_PARAM`;
+  auto-populates flash page size/mode, EEPROM page size, OCD revision,
+  OCDR/SREG/SP/SPMCSR (incl. extended-data address for ATmega64/128, written
+  with one-word `LDI r27/r26` + `ST X,r16` in the OCD debug path)/RAMPZ/
+  EEPROM I/O addresses, SPM PC and (for the 54 rows / 80 parts that carry
+  them) BSR/IR/opcodes with zero per-device `SET_PARAM`;
   explicit host `SET_PARAM` overrides win and unknown/custom parts keep the
-  host-supplied path. Of the 55 rows / 81 parts, 54 rows / 80 parts carry
+  host-supplied path (OCD additionally needs an explicit revision). Of the 55 rows / 81 parts, 54 rows / 80 parts carry
   BSR/IR/opcodes; `USERCODE` remains host-supplied (not defined by the cited
   AVR BSDL/datasheets), ATmega406 stores `bsBsrBits=0` (the cited datasheet
   2548F §26/§28.7.5 in `tools/classic_jtag_bsdl.json` records no
@@ -362,29 +367,33 @@ host flow:
   Force Break).
 - **Memory:** while stopped, `READ_MEM`/`WRITE_MEM` accept `DATA` (data space,
   ≤256 bytes), `JTAG_REGS` (`0x0B`, r0..r31), `APPL`/`BOOT` (byte-address
-  flash, LPM/ELPM reads, SPM page erase/program with partial-page
-  read-modify-write and optional RAMPZ) and `EEPROM` (byte-wise EECR with
-  EEPM modes and EEPE ready polling). CPU context (PC, r0..r31, SREG, SP,
-  RAMPZ) is saved and restored around access. Fuses/lockbits/signature are
-  not available during debug; leave OCD and use classic JTAG programming.
-- **Limits (genuine):** classic JTAGICE/Avr060 debug uses a 16-bit word PC
-  (`0x0000..0xFFFF`; repo-cited AVR060 pp. 4–5 / FreeICE measured IR `0x0A`
-  PC read; parts above 64K words such as ATmega2560 are outside this model and
-  excluded from PyAvrOCD `MKI_PARTS`). BCR bit 14 is recorded by FreeICE as
-  the +4/+2 break PC-read offset selector (repo-cited measurement, not
-  independently re-verified); no 24-bit PC/EIND extension is implemented, and
-  whether an undocumented mechanism exists on silicon is unverified. For the
-  >128 KiB flash parts (ATmega2560/2561/256RFR2/2564RFR2) the table sets
-  `JTAG_SPM_PC = 0` because the top boot page is unreachable with the 16-bit
-  PC/JMP; OCD flash writes therefore fail cleanly before pin activity, while
-  flash reads and other debug operations still work. Four comparators with
-  the PDMSB/range-mask exclusion; classic AVR CPU EEPROM has no page buffer,
-  so EEPROM is byte-programmed via EECR with EEPM modes and EEPE ready
-  polling, while `JTAG_EEPROM_PAGE_SIZE` (table-filled from avrdude EEPROM
-  page size, host overridable) groups/splits write chunks at the configured
-  page boundaries and commits each chunk byte-by-byte (CPU interface has no
-  page register; page buffer exists only in parallel/SPI/JTAG programming
-  interfaces). `USERCODE` opcode and cell-to-pin mapping remain
+  flash through the profile IR `0x0A` read path, SPM page erase/program with
+  partial-page read-modify-write and optional RAMPZ; no injected LPM/ELPM)
+  and `EEPROM` (byte-wise EECR with EEPM modes, EERE 4-cycle latency and
+  EEPE ready polling). CPU context (PC, r0..r31, SREG, SP, RAMPZ and EIND on
+  rev3/4) is saved and restored around access using the profile PC write.
+  Fuses/lockbits/signature are not available during debug; leave OCD and use
+  classic JTAG programming.
+- **Limits (genuine):** only OCD revision 2 has firmware hardware evidence
+  (ATmega64A bench validation); rev1 is experimental rev2-like without BREAK
+  software breakpoints; rev3/4 follow the OpenMUPP hardware-tested
+  sequences but are host-model-tested only in this firmware. Rev3/4 wire
+  fields are 16/22 bits (PC-11 WDR/EIND/EIJMP writeback, nonzero-field
+  flash reads, rev4 regs 4..7, idle 0xC000/step 0xA000 BCR; OpenMUPP issues
+  #105 rev3 128 KiB word 0 and #123 last-word PC wrap remain). The vendor
+  XPROG PC/status and `JTAG_SPM_PC` API is 16-bit, so for the >64K-word
+  flash parts (ATmega2560/2561/256RFR2/2564RFR2) the table sets
+  `JTAG_SPM_PC = 0` and OCD flash writes fail cleanly before pin activity,
+  while rev4 flash reads use the full 22-bit wire word address without
+  aliasing. BCR bit 14 is FreeICE's recorded rev2 break PC-read offset
+  selector; OpenMUPP rev3/4 treat bits 15/14 as opaque idle/step upper bits
+  with keep mask 0x9FFC. Four comparators with the PDMSB/range-mask
+  exclusion; classic AVR CPU EEPROM has no page buffer, so EEPROM is
+  byte-programmed via EECR with EEPM modes and EEPE ready polling, while
+  `JTAG_EEPROM_PAGE_SIZE` (table-filled from avrdude EEPROM page size, host
+  overridable) groups/splits write chunks at the configured page boundaries
+  and commits each chunk byte-by-byte (CPU interface has no page register;
+  page buffer exists only in parallel/SPI/JTAG programming interfaces). `USERCODE` opcode and cell-to-pin mapping remain
   host-supplied/raw scans; ATmega406 stores `bsBsrBits=0` and needs a host
   `JTAG_BSDL_BSR_LEN` (cited datasheet 2548F §26/§28.7.5 records no
   boundary-scan chain/BSDL; repo-cited, not independently re-checked); all
@@ -432,12 +441,21 @@ host flow:
   PC, comparator roles/range mask, data read/write/access/program modes);
   FreeICE "AVR-OCD-Documentation" (2003) + JOSMA/JTAGICE traces
   (`Results-030401`: IR 0x08/0x09/0x0A/0x0B/0x0C, 21-bit OCD register write,
-  5-bit read latch + 16-bit read, `0xFFFF0000` PC read, OCDR readback, control
-  bit 15) and FreeICE JAM `scanlen = 141` for ATmega16; Cornell ATmega644
-  JTAG Debugger; PyAvrOCD `jtag1backend.py` measured BSR bits (X=bit2,
-  Y=bit3, PSB0=bit5, step=bit7) and `MKI_PARTS` 16-bit-PC scope (ATmega2560
-  excluded); AVR instruction set/datasheets for LPM/ELPM/SPM/JMP/OUT/IN/LD/ST
-  and SPMCSR/EEPROM semantics; IEEE 1149.1 for TAP/boundary scan.
+  raw AVR-Studio 5-bit read-latch/16-bit traces — not emitted by this
+  firmware — `0xFFFF0000` PC read, OCDR readback, control bit 15) and FreeICE
+  JAM `scanlen = 141` for ATmega16; Cornell ATmega644 JTAG Debugger (16-bit
+  rev3 execute claim conflicts with OpenMUPP); OpenMUPP
+  `docs/avr-jtag-ocd.md` + `src/avr/AvrJtagOcd.h`/`AvrJtagDebug.h` (rev3/4
+  hardware-tested 32/38-bit IR 0x0A, 22-bit rev4 field, regs 4..7,
+  nonzero-field flash reads/word-0 alias, OCDR second-scan/reg-D caveat,
+  PC-11 WDR/EIND/EIJMP + five-instruction writeback, idle/step BCR, BREAK
+  and flash-write sequences; open issues #105/#123; OpenOCD has no classic
+  AVR JTAG OCD implementation and is not a source); PyAvrOCD
+  `jtag1backend.py` measured BSR bits (X=bit2, Y=bit3, PSB0=bit5, step=bit7)
+  and `MKI_PARTS` 16-bit-PC scope (ATmega2560 excluded); AVR
+  instruction set/datasheets for SPM/OUT/IN/LD/ST/EIJMP and SPMCSR/EEPROM
+  semantics; IEEE 1149.1 for TAP/boundary scan. Only OCD revision 2 has
+  firmware hardware evidence (ATmega64A); rev1/3/4 are host-model-tested.
 - avrdude git (`stk500v2.c` `stk600_xprog_program_enable()` XPRG_MODE_JTAG
   selection; `avrftdi.c` `avrftdi_jtag_*` and
   `avrftdi_jtag_paged_write`/`avrftdi_jtag_paged_read` 8-bit FDBR byte

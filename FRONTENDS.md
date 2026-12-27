@@ -551,12 +551,13 @@ For normal avrdude sessions use `-b 115200` with `*_stock` firmware or
   / [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
 - **Test counts:** see `docs/test-plan.md` / `test/README.md` for the current
   host test/size gate after the EEPROM per-byte and custom-1M RX fixes (C++
-  **359** bare / **355** shield including
+  **363** bare / **359** shield including
   `isp_program_eeprom_nonpaged_terminates_each_byte`, 3 bare VCC switch, 1
-  focused custom-1 Mbaud baud-profile test, 31 Python tests, 62 tools
-  tests). Firmware sizes after the fixes: `shield_stock` 109,714 B flash /
-  2,445 B RAM; `shield_custom` 109,758 B / 2,637 B; `bare_mega2560_stock`
-  90,056 B / 1,180 B; `bare_mega2560_custom` 90,046 B / 1,372 B (+192 B RAM
+  focused custom-1 Mbaud baud-profile test, 31 Python tests, 63 tools
+  tests). Firmware sizes after the generic revision-aware JTAG OCD fixes:
+  `shield_stock` 116,028 B flash / 2,606 B RAM; `shield_custom`
+  115,964 B / 2,798 B; `bare_mega2560_stock` 96,316 B / 1,341 B;
+  `bare_mega2560_custom` 96,306 B / 1,533 B (+192 B RAM
   on custom envs for `SERIAL_RX_BUFFER_SIZE=256`). Bench validation is on
   one bare Mega 2560 R3: **ATmega64A ISP passed full end-to-end validation
   on both stock 16U2 (COM7, 115200) and custom fixed-1 Mbaud 16U2 (COM13,

@@ -118,6 +118,7 @@ XPRG_PARAM_JTAG_EEPROM_DELAY_MS = 0x29
 XPRG_PARAM_JTAG_EEPROM_PAGE_SIZE = 0x2A
 XPRG_PARAM_JTAG_EEPROM_MODE = 0x2B
 XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS = 0x2C
+XPRG_PARAM_JTAG_OCD_REVISION = 0x2D
 
 XPRG_ERR_OK = 0
 BREAK_OPCODE = 0x9598
@@ -213,7 +214,8 @@ class XprogJtagOcdSession:
                   eep_delay_ms: int | None = None,
                   eep_page_size: int | None = None,
                   eep_mode: int | None = None,
-                  eep_timeout_ms: int | None = None) -> None:
+                  eep_timeout_ms: int | None = None,
+                  ocd_revision: int | None = None) -> None:
         """Send only explicitly supplied register/page overrides before
         ENTER; None leaves the firmware IDCODE auto-detection table value
         untouched. Variant 1 (classic AVR) is always selected."""
@@ -250,6 +252,9 @@ class XprogJtagOcdSession:
         if eep_timeout_ms is not None:
             self.set_param(XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS,
                            _u16be(eep_timeout_ms))
+        if ocd_revision is not None:
+            self.set_param(XPRG_PARAM_JTAG_OCD_REVISION,
+                           bytes((ocd_revision,)))
 
     def enter(self) -> None:
         self.setmode()
@@ -1329,6 +1334,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="override JTAG_EEPROM_MODE")
     parser.add_argument("--eep-timeout-ms", type=int, default=None,
                         help="override JTAG_EEPROM_READY_TIMEOUT_MS")
+    parser.add_argument("--ocd-revision", type=int, choices=(1, 2, 3, 4),
+                        default=None,
+                        help="override JTAG_OCD_REVISION 1..4 (required for "
+                             "an unknown Atmel IDCODE; default: table)")
     args = parser.parse_args(argv)
 
     if args.self_test:
@@ -1379,6 +1388,8 @@ def main(argv: list[str] | None = None) -> int:
             overrides["eep_mode"] = args.eep_mode
         if args.eep_timeout_ms is not None:
             overrides["eep_timeout_ms"] = args.eep_timeout_ms
+        if args.ocd_revision is not None:
+            overrides["ocd_revision"] = args.ocd_revision
         if overrides:
             session.configure(**overrides)
         session.enter()

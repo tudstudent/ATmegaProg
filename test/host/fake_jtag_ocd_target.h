@@ -52,10 +52,27 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     std::memset(regs_, 0, sizeof(regs_));
     std::memset(io_, 0, sizeof(io_));
     spmPageBuf_.assign(256, 0xFF);
+    pcField_ = 1;
   }
 
   // ---- configuration ----
   void setIdcode(uint32_t v) { idcode_ = v; }
+  // Classic AVR JTAG OCD revision profile 1..4. Raw tests must set this to
+  // the revision their host parameters/IDCODE resolve to; applyDevice()
+  // selects the generated table row's revision automatically.
+  void setOcdRevision(uint8_t rev) {
+    if (rev >= 1 && rev <= 4) {
+      ocdRevision_ = rev;
+      if (!running_ && !reset_) {
+        pcField_ = (pc_ + 1u) & fieldMask();
+        jumped_ = false;
+      }
+    }
+  }
+  uint8_t ocdRevision() const { return ocdRevision_; }
+  void setFlashSize(uint32_t bytes) {
+    flash_.assign(bytes ? bytes : 2u, 0xFF);
+  }
   void setUserCode(uint8_t opcode, uint32_t value) {
     usercodeOpcode_ = opcode;
     usercodeValue_ = value;
@@ -78,16 +95,28 @@ class FakeJtagOcdTarget : public FakeJtagTap {
       bsrBits_ = (uint16_t)boundaryInput_.size();
     }
   }
-  void setPc(uint16_t pc) { pc_ = pc; }
-  void setRunning(bool on) { running_ = on; }
-  void setFlashWord(uint16_t wordAddr, uint16_t opcode) {
+  void setPc(uint32_t pc) {
+    pc_ = pc;
+    if (!running_ && !reset_ && ocdRevision_ >= 3) {
+      pcField_ = (pc_ + 1u) & fieldMask();
+      jumped_ = false;
+    }
+  }
+  void setRunning(bool on) {
+    running_ = on;
+    if (!on && ocdRevision_ >= 3) {
+      pcField_ = (pc_ + 1u) & fieldMask();
+      jumped_ = false;
+    }
+  }
+  void setFlashWord(uint32_t wordAddr, uint16_t opcode) {
     const size_t o = (size_t)wordAddr * 2u;
     if (o + 1 < flash_.size()) {
       flash_[o] = (uint8_t)(opcode & 0xFF);
       flash_[o + 1] = (uint8_t)(opcode >> 8);
     }
   }
-  uint16_t flashWord(uint16_t wordAddr) const {
+  uint16_t flashWord(uint32_t wordAddr) const {
     const size_t o = (size_t)wordAddr * 2u;
     if (o + 1 >= flash_.size()) return 0xFFFF;
     return (uint16_t)(flash_[o] | ((uint16_t)flash_[o + 1] << 8));
@@ -151,13 +180,28 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     setIoAddrConfig(d.ocdrAddr, d.sregAddr, d.splAddr, d.sphAddr,
                     d.spmcsrAddr, d.rampzAddr, eep);
     extendedSpmcsrData_ = d.spmcsrData;
+    setOcdRevision(d.ocdRev);
+    // Rev3/4 flash writes must run SPM from the boot page; the generated
+    // SPM_PC is the start of the top flash page (in the boot section for
+    // every BOOTSZ). Rev1/2 keep the legacy unrestricted host-test model.
+    bootStartWords_ = (d.ocdRev >= 3 && d.spmPc) ? d.spmPc : 0;
     if (d.bsBsrBits) setBoundaryBits(d.bsBsrBits);
     if (d.bsIrBits) setIrBits(d.bsIrBits);
   }
 
   // ---- observations ----
-  uint16_t pc() const { return pc_; }
+  uint32_t pc() const { return pc_; }
+  uint32_t pcField() const { return pcField_; }
   bool running() const { return running_; }
+  // Count of strict-protocol violations detected on OCD scans (wrong DR
+  // width/layout, 5-bit latch, BREAK injection on rev1, invalid rev1/2
+  // 32-bit scan header, instruction execute while running).
+  int protocolErrors() const { return protocolErrors_; }
+  int rtiRisingEdges() const { return rtiClocks_; }
+  // BCR value observed at the last IR 0x09 update.
+  uint16_t lastRunBcr() const { return lastRunBcr_; }
+  // Number of EERE requests whose 4-cycle latency completed.
+  int eereCompletions() const { return eereCompletions_; }
   bool resetHeld() const { return reset_; }
   uint16_t bsr() const { return bsr_; }
   uint16_t bcr() const { return bcr_; }
@@ -201,15 +245,69 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     if (ir == forceBreakOpcode_) {
       forceBreakCount_++;
       bsr_ |= kBsnForce;
-      running_ = false;
-      pendingInstr_ = false;
+      pendingOpValid_ = false;
+      pendingCycles_ = 0;
+      if (running_) {
+        running_ = false;
+        if (ocdRevision_ >= 3) {
+          pcField_ = (pc_ + 1u) & fieldMask();
+          jumped_ = false;
+        }
+      }
       pcBias_ = true;
     } else if (ir == runOpcode_) {
       runCount_++;
+      lastRunBcr_ = bcr_;
       bsr_ = 0;
       pendingDataBp_ = 0;
+      pendingOpValid_ = false;
+      pendingCycles_ = 0;
+      if (ocdRevision_ >= 3 && !running_ && !reset_) {
+        const uint32_t words = flashWords();
+        uint32_t start = jumped_ ? (pcField_ & fieldMask())
+                                 : ((pcField_ - 1u) & fieldMask());
+        pc_ = start % words;
+        jumped_ = false;
+      }
       running_ = !reset_;
       pcBias_ = false;
+    }
+  }
+
+  // Rising TCK edge while the TAP is in Run-Test/Idle. This is where the
+  // stopped classic AVR core executes an injected opcode:
+  //  - rev1/2: 16-bit execute opcode takes an exact number of RTI cycles;
+  //    extra RTI cycles after completion advance the stopped PC by one word
+  //    (no drift when no opcode is pending: rev2 RTI drift is unverified).
+  //  - rev3/4: exactly one RTI TCK executes the loaded opcode; every RTI TCK
+  //    of the stopped core advances the PC field by 2 (OpenMUPP model).
+  void onRtiClock() override {
+    if (reset_ || running_) return;
+    if (ocdRevision_ >= 3) {
+      if (pendingOpValid_) {
+        pendingOpValid_ = false;
+        executeInjectedRev34(pendingOp_);
+        advanceEereCycles(1u);
+      } else {
+        pcField_ = (pcField_ + 2u) & fieldMask();
+      }
+      return;
+    }
+    if (pendingOpValid_) {
+      if (pendingCycles_ > 0) pendingCycles_--;
+      if (pendingCycles_ <= 0) {
+        pendingOpValid_ = false;
+        rtiDriftArmed_ = true;
+        eereTriggered_ = false;
+        execOne(pendingOp_, true);
+        advanceEereCycles(eereTriggered_ ? 0u : cyclesForOp(pendingOp_));
+      }
+    } else if (rtiDriftArmed_) {
+      // Extra RTI clock after a rev1/2 instruction completed moves the
+      // stopped PC by one word (cycle-exact model). RTI clocks before the
+      // first injected instruction (IDCODE/attach) do not drift (rev2 RTI
+      // drift is not bench-verified; rev2 attach sequence is bench-validated).
+      pc_ = (pc_ + 1u) & 0xFFFFu;
     }
   }
 
@@ -235,9 +333,16 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     } else if (ir_ == avrResetOpcode_) {
       pushBits(outBits_, reset_ ? 1u : 0u, 1);
     } else if (ir_ == execOpcode_) {
-      const uint16_t field = (uint16_t)(pc_ + (pcBias_ ? 1u : 0u));
-      pushBits(outBits_, field, 16);
-      pushBits(outBits_, flashReadResult_, 16);
+      if (ocdRevision_ >= 3) {
+        pcField_ &= fieldMask();
+        pushBits(outBits_, pcField_, fieldBits());
+        pushBits(outBits_, flashReadResult_, 16);
+      } else {
+        rev12ExecField_ =
+            (uint16_t)((pc_ + (pcBias_ ? 1u : 0u)) & 0xFFFFu);
+        pushBits(outBits_, rev12ExecField_, 16);
+        pushBits(outBits_, 0u, 16);
+      }
     } else if (ir_ == ocdAccessOpcode_) {
       pushBits(outBits_, ocdResult_, 21);
     } else {
@@ -257,6 +362,22 @@ class FakeJtagOcdTarget : public FakeJtagTap {
 
   bool drTdoBit() override {
     if (bypassMode_) return bypassReg_;
+    if (ir_ == execOpcode_ && ocdRevision_ < 3) {
+      // Rev1/2 IR 0x0A capture: low 16 TDO bits are the PC field; the high
+      // 16 bits echo 0xFFFF for a 0xFFFF0000 PC-read scan and carry the
+      // pipelined flash word for a 0x0000xxxx flash-read scan.
+      if (outPos_ < 16) {
+        const bool b = ((rev12ExecField_ >> outPos_) & 1u) != 0;
+        outPos_++;
+        return b;
+      }
+      const size_t idx = outPos_ - 16;
+      const uint32_t hi =
+          (inBits_.size() > 16 && inBits_[16]) ? 0xFFFFu : flashReadResult_;
+      outPos_++;
+      if (idx >= 16) return false;
+      return ((hi >> idx) & 1u) != 0;
+    }
     if (outPos_ < outBits_.size()) return outBits_[outPos_++] != 0;
     outPos_++;
     return false;
@@ -285,45 +406,119 @@ class FakeJtagOcdTarget : public FakeJtagTap {
         reset_ = true;
         running_ = false;
         pc_ = 0;
+        pcField_ = 1;
+        jumped_ = false;
         bsr_ = 0;
+        pendingOpValid_ = false;
+        pendingCycles_ = 0;
       } else if (reset_) {
         reset_ = false;
         pc_ = 0;
+        pcField_ = 1;
+        jumped_ = false;
         running_ = true;
         bsr_ = 0;
       }
     } else if (ir_ == execOpcode_) {
-      const uint32_t start = n > 32 ? n - 32 : 0;
-      const uint32_t lo = bitsValue(inBits_, start, n < 32 ? n : 32);
-      if (n >= 32) {
-        if (lo == 0xFFFF0000u) {
-          // 0xFFFF0000 read-PC scan: no instruction, no flash arm.
-        } else {
-          flashReadResult_ = flashWord((uint16_t)(lo & 0xFFFFu));
+      if (ocdRevision_ >= 3) {
+        const uint32_t w = (ocdRevision_ >= 4) ? 38u : 32u;
+        if (n != w + extra) {
+          protocolError();
+          return;
         }
-      } else if (n >= 16) {
-        execOne((uint16_t)(lo & 0xFFFFu), true);
+        const uint32_t start = n - w;
+        const uint64_t val = bitsValue64(inBits_, start, w);
+        const uint32_t field = (uint32_t)(val & fieldMask());
+        const uint16_t instr =
+            (uint16_t)((val >> fieldBits()) & 0xFFFFu);
+        if (field != 0) {
+          // Nonzero field reads the flash word at field (wraps at flash
+          // size; does not execute or move the PC field). Stays Update-DR.
+          flashReadResult_ = flashWord(field % flashWords());
+        } else {
+          if (running_ || reset_) {
+            protocolError();
+            return;
+          }
+          pendingOp_ = instr;
+          pendingOpValid_ = true;
+          pendingCycles_ = 1;
+        }
+      } else {
+        if (n == 16u + extra) {
+          const uint32_t start = n - 16u;
+          const uint16_t op =
+              (uint16_t)bitsValue(inBits_, start, 16);
+          if (running_ || reset_) {
+            protocolError();
+            return;
+          }
+          if (op == 0x9598u && ocdRevision_ == 1) {
+            protocolError();
+            return;
+          }
+          pendingOp_ = op;
+          pendingOpValid_ = true;
+          pendingCycles_ = cyclesForOp(op);
+        } else if (n == 32u + extra) {
+          const uint32_t start = n - 32u;
+          const uint32_t lo = bitsValue(inBits_, start, 32);
+          const uint16_t high = (uint16_t)(lo >> 16);
+          if (high == 0xFFFFu) {
+            // 0xFFFF0000 PC-read sentinel: no instruction, no flash arm.
+          } else if (high == 0u) {
+            if (running_ || reset_) {
+              protocolError();
+              return;
+            }
+            flashReadResult_ = flashWord(lo & 0xFFFFu);
+          } else {
+            protocolError();
+          }
+        } else {
+          protocolError();
+        }
       }
     } else if (ir_ == ocdAccessOpcode_) {
-      if (n == 5u + extra) {
-        const uint32_t start = n - 5u;
-        const uint32_t lo = bitsValue(inBits_, start, 5);
-        ocdLatchedAddr_ = (uint8_t)(lo & 0x0F);
-      } else if (n == 21u + extra) {
-        const uint32_t start = n - 21u;
-        const uint32_t lo = bitsValue(inBits_, start, 21);
-        const bool rw = ((lo >> 20) & 1u) != 0;
-        const uint8_t addr = (uint8_t)((lo >> 16) & 0x0F);
-        const uint16_t data = (uint16_t)(lo & 0xFFFFu);
-        if (rw) {
-          writeOcdReg(addr, data);
-          ocdResult_ = lo;
+      // Strict 21-bit two-scan register access (both scans Update-DR).
+      // 5-bit latches and other widths are protocol errors.
+      if (n != 21u + extra) {
+        protocolError();
+        return;
+      }
+      const uint32_t start = n - 21u;
+      const uint32_t lo = bitsValue(inBits_, start, 21);
+      const bool rw = ((lo >> 20) & 1u) != 0;
+      const uint8_t addr = (uint8_t)((lo >> 16) & 0x0F);
+      const uint16_t data = (uint16_t)(lo & 0xFFFFu);
+      if (rw) {
+        writeOcdReg(addr, data);
+        ocdResult_ = lo;
+      } else {
+        uint16_t v = 0;
+        if (addr == 0xC) {
+          v = (uint16_t)((uint16_t)ocdrData_ << 8);
+          // A read of OCDR returns the byte and clears the full flag. A
+          // second read of reg C while empty stays pending and consumes the
+          // next byte the core writes (OpenMUPP issue #93 model); the host
+          // reads reg 0 on the second scan after reg C to avoid this.
+          ocdrPending_ = !ocdrFull_;
+          ocdrFull_ = false;
+        } else if (addr == 0xD) {
+          v = controlValue();
+        } else if (addr >= 4 && addr <= 7) {
+          v = (ocdRevision_ >= 4)
+                  ? (uint16_t)(ocdRegs_[addr] & 0xFFu)
+                  : 0u;
+        } else if (addr == 8) {
+          v = bcr_;
+        } else if (addr == 9) {
+          v = bsr_;
         } else {
-          uint16_t v = 0;
-          readOcdRegValue(addr, v);
-          ocdLatchedAddr_ = addr;
-          ocdResult_ = ((uint32_t)addr << 16) | v;
+          v = ocdRegs_[addr];
         }
+        ocdLatchedAddr_ = addr;
+        ocdResult_ = ((uint32_t)addr << 16) | v;
       }
     }
   }
@@ -359,34 +554,53 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     }
     return r;
   }
-
-  void readOcdRegValue(uint8_t reg, uint16_t& v) const {
-    switch (reg) {
-      case 0: case 1: case 2: case 3:
-        v = ocdRegs_[reg];
-        break;
-      case 8:
-        v = bcr_;
-        break;
-      case 9:
-        v = bsr_;
-        break;
-      case 0xC:
-        v = (uint16_t)((uint16_t)ocdrData_ << 8);
-        break;
-      case 0xD:
-        v = ctrlStatus_;
-        break;
-      default:
-        v = 0;
-        break;
+  static uint64_t bitsValue64(const std::vector<uint8_t>& v, uint32_t start,
+                              uint32_t count) {
+    uint64_t r = 0;
+    for (uint32_t i = 0; i < count && start + i < v.size() && i < 64; i++) {
+      if (v[start + i]) r |= (1ULL << i);
     }
+    return r;
+  }
+
+  void protocolError() { protocolErrors_++; }
+  uint8_t fieldBits() const { return ocdRevision_ >= 4 ? 22u : 16u; }
+  uint32_t fieldMask() const {
+    return ocdRevision_ >= 4 ? 0x3FFFFFu : 0xFFFFu;
+  }
+  uint32_t flashWords() const {
+    const uint32_t words = (uint32_t)(flash_.size() / 2u);
+    return words ? words : 1u;
+  }
+
+  static int cyclesForOp(uint16_t op) {
+    if (op == 0x9409u || op == 0x9419u || op == 0x9632u ||
+        op == 0x910Cu || op == 0x930Cu) return 2;  // ijmp/eijmp/adiw/ld/st
+    if ((op & 0xFE0Eu) == 0x940Cu || (op & 0xFE0Eu) == 0x940Eu) return 3;
+    if ((op & 0xF000u) == 0xC000u) return 2;      // rjmp
+    if ((op & 0xF800u) == 0xB800u || (op & 0xF800u) == 0xB000u) return 1;
+    if (op == 0x95E8u) return 4;                  // spm
+    return 1;
+  }
+
+  uint16_t controlValue() const {
+    if (reset_) return 0;
+    if (!running_) {
+      return (uint16_t)(0x000Cu | (ocdrFull_ ? 0x0010u : 0u));
+    }
+    return (uint16_t)(((bcr_ >> 14) & 1u) | (ocdrFull_ ? 0x0010u : 0u));
   }
 
   void writeOcdReg(uint8_t reg, uint16_t value) {
     switch (reg) {
       case 0: case 1: case 2: case 3:
         ocdRegs_[reg] = value;
+        break;
+      case 4: case 5: case 6: case 7:
+        // Regs 4..7 hold breakpoint address bits 23..16 on revision 4 only;
+        // writes to 0xFFFF read back 0x00FF (low byte).
+        ocdRegs_[reg] =
+            (ocdRevision_ >= 4) ? (uint16_t)(value & 0xFFu) : 0u;
         break;
       case 8:
         bcr_ = value;
@@ -399,8 +613,7 @@ class FakeJtagOcdTarget : public FakeJtagTap {
         ocdRegs_[0xC] = value;
         break;
       case 0xD:
-        ctrlStatus_ = value;
-        ocdRegs_[0xD] = value;
+        ocdRegs_[0xD] = value;  // write stored for observation; read dynamic
         break;
       default:
         ocdRegs_[reg] = value;
@@ -431,19 +644,25 @@ class FakeJtagOcdTarget : public FakeJtagTap {
   uint8_t regs_[32];
   uint8_t sreg_ = 0;
   uint16_t sp_ = 0x08FF;
-  uint16_t pc_ = 0;
+  uint32_t pc_ = 0;
+  uint32_t pcField_ = 1;
+  bool jumped_ = false;
+  uint8_t ocdRevision_ = 2;
+  int protocolErrors_ = 0;
   bool running_ = false;
   bool reset_ = false;
   uint16_t bsr_ = 0;
   uint16_t bcr_ = 0;
   uint16_t ocdRegs_[16];
-  uint16_t ctrlStatus_ = 0x000C;
   uint8_t ocdLatchedAddr_ = 0;
   uint32_t ocdResult_ = 0;
   uint16_t flashReadResult_ = 0;
+  uint16_t rev12ExecField_ = 0;
   bool pcBias_ = false;
   uint8_t ocdrData_ = 0;
   bool ocdrDirty_ = false;
+  bool ocdrPending_ = false;
+  bool ocdrFull_ = false;
   uint8_t io_[64];
   uint8_t ocdrIo_ = 0x31;
   uint8_t sregIo_ = 0x3F;
@@ -467,7 +686,18 @@ class FakeJtagOcdTarget : public FakeJtagTap {
   int forceBreakCount_ = 0;
   int runCount_ = 0;
   uint16_t instrExecCount_ = 0;
-  bool pendingInstr_ = false;
+  bool pendingOpValid_ = false;
+  bool rtiDriftArmed_ = false;
+  uint16_t pendingOp_ = 0;
+  int pendingCycles_ = 0;
+  // EERE read latency: EEDR becomes valid four AVR instruction cycles after
+  // the EECR write that sets EERE.
+  int eerePendingCycles_ = 0;
+  uint8_t eereLatched_ = 0;
+  bool eereTriggered_ = false;
+  int eereCompletions_ = 0;
+  uint16_t lastRunBcr_ = 0;
+  uint32_t bootStartWords_ = 0;
   uint16_t pendingDataBp_ = 0;
   // Temporary interpreter state for the current instruction.
   bool flowChanged_ = false;
@@ -507,8 +737,13 @@ class FakeJtagOcdTarget : public FakeJtagTap {
 
   void ioWrite(uint8_t addr, uint8_t value) {
     if (addr == ocdrIo_) {
+      eereTriggered_ = false;
       ocdrData_ = value;
       ocdrDirty_ = true;
+      // A pending (armed-but-uncollected) OCDR read consumes this byte and
+      // does not set reg D bit 4 (OpenMUPP issue #93 model).
+      ocdrFull_ = !ocdrPending_;
+      ocdrPending_ = false;
       return;
     }
     if (addr == sregIo_) { sreg_ = value; return; }
@@ -526,10 +761,13 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     if (addr == eepIo_[2]) {
       if (value & 0x04u) eepEempe_ = 1;
       if ((value & 0x01u) && !eepromBusy_) {
-        // EERE: latch EEPROM byte into EEDR (ignored while EEPE is busy).
+        // EERE: latch EEPROM byte after the 4-cycle read latency; EEDR keeps
+        // its old value until then (ignored while EEPE is busy).
         const uint16_t ea = (uint16_t)(((uint16_t)io_[eepIo_[0]] << 8) |
                                        io_[eepIo_[1]]);
-        io_[eepIo_[3]] = eeprom(ea);
+        eereLatched_ = eeprom(ea);
+        eerePendingCycles_ = 4;
+        eereTriggered_ = true;
       }
       if ((value & 0x02u) && eepEempe_ && !eepromBusy_) {
         const uint16_t ea = (uint16_t)(((uint16_t)io_[eepIo_[0]] << 8) |
@@ -584,24 +822,38 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     if (code == 2) return true;              // read or write
     return false;
   }
+  // A 1 bit in mask means "compare this address bit" (OpenMUPP/AVR060).
   static bool maskedMatch(uint16_t value, uint16_t addr, uint16_t mask) {
-    return ((value ^ addr) & (uint16_t)~mask) == 0;
+    return ((value ^ addr) & mask) == 0;
   }
 
-  uint16_t programBpHit(uint16_t pc) const {
+  bool programAddressMatch(uint8_t slot, uint32_t pc, uint16_t mask) const {
+    if (((pc ^ (uint32_t)ocdRegs_[slot]) & mask) != 0) return false;
+    if (ocdRevision_ >= 4) {
+      // Regs 4..7 hold address bits 23..16 for regs 0..3.
+      return ((ocdRegs_[4u + slot] & 0xFFu) == ((pc >> 16) & 0xFFu));
+    }
+    return ((pc >> 16) & 0xFFu) == 0;
+  }
+
+  uint16_t programBpHit(uint32_t pc) const {
     uint16_t hit = 0;
-    if ((bcr_ & 0x0800u) && pc == ocdRegs_[0]) hit |= kBsnPsb0;
-    if ((bcr_ & 0x0400u) && pc == ocdRegs_[1]) hit |= kBsnPsb1;
+    if ((bcr_ & 0x0800u) && programAddressMatch(0, pc, 0xFFFF)) {
+      hit |= kBsnPsb0;
+    }
+    if ((bcr_ & 0x0400u) && programAddressMatch(1, pc, 0xFFFF)) {
+      hit |= kBsnPsb1;
+    }
     const bool bmask = (bcr_ & 0x0200u) != 0;
     if (!bmask && (bcr_ & 0x0100u) && ((bcr_ >> 5) & 3u) == 3u) {
-      if (pc == ocdRegs_[2]) hit |= kBsnPdmsb;
+      if (programAddressMatch(2, pc, 0xFFFF)) hit |= kBsnPdmsb;
     }
     if (bcr_ & 0x0080u) {
       const uint8_t code = (uint8_t)((bcr_ >> 3) & 3u);
       if (code == 3u) {
         if (bmask) {
-          if (maskedMatch(pc, ocdRegs_[3], ocdRegs_[2])) hit |= kBsnPdsb;
-        } else if (pc == ocdRegs_[3]) {
+          if (programAddressMatch(3, pc, ocdRegs_[2])) hit |= kBsnPdsb;
+        } else if (programAddressMatch(3, pc, 0xFFFF)) {
           hit |= kBsnPdsb;
         }
       }
@@ -635,37 +887,62 @@ class FakeJtagOcdTarget : public FakeJtagTap {
   void setZ(uint16_t z) { regs_[30] = (uint8_t)(z & 0xFF); regs_[31] = (uint8_t)(z >> 8); }
   uint16_t getZ() const { return (uint16_t)(regs_[30] | ((uint16_t)regs_[31] << 8)); }
 
+  uint32_t pcMask() const {
+    return ocdRevision_ >= 4 ? 0x3FFFFFu : 0xFFFFu;
+  }
+
+  void advanceEereCycles(int cycles) {
+    if (eerePendingCycles_ <= 0 || cycles <= 0) return;
+    eerePendingCycles_ -= cycles;
+    if (eerePendingCycles_ <= 0) {
+      eerePendingCycles_ = 0;
+      io_[eepIo_[3]] = eereLatched_;
+      eereCompletions_++;
+    }
+  }
+
   void doSpm() {
+    // Rev3/4 strict model: SPM only executes from the boot page (the last
+    // flash page, matching the generated SPM_PC); rev1/2 host tests keep
+    // the legacy unrestricted model.
+    const uint32_t words = flashWords();
+    const uint32_t at = ((pcField_ + fieldMask()) & fieldMask()) % words;
+    if (ocdRevision_ >= 3 && bootStartWords_ != 0 && at < bootStartWords_) {
+      return;
+    }
+    const uint8_t ch = (uint8_t)(spmcsr_ & 0x1Fu);
     const uint32_t addr = ((uint32_t)rampz_ << 16) | getZ();
     const uint16_t ps = flashPageSize_ ? flashPageSize_ : 128;
     const uint32_t base = addr & ~((uint32_t)ps - 1u);
     const uint32_t off = addr - base;
-    if (spmcsr_ & 0x02u) {  // PGERS
+    if (ch == 0x03u) {  // PGERS: flash page erase (page buffer kept)
       for (uint16_t i = 0; i < ps; i++) {
         if (base + i < flash_.size()) flash_[base + i] = 0xFF;
       }
-      std::fill(spmPageBuf_.begin(), spmPageBuf_.end(), 0xFF);
-    } else if (spmcsr_ & 0x04u) {  // PGWRT
+    } else if (ch == 0x05u) {  // PGWRT: page write ANDs buffer into flash
       for (uint16_t i = 0; i < ps; i++) {
         if (base + i < flash_.size()) {
-          flash_[base + i] = (uint8_t)(flash_[base + i] & spmPageBuf_[i]);
+          flash_[base + i] =
+              (uint8_t)(flash_[base + i] & spmPageBuf_[i & 0xFFu]);
         }
       }
-    } else if (spmcsr_ & 0x01u) {  // SPMEN page-buffer load
+    } else if (ch == 0x11u) {  // RWWSRE clears the temporary page buffer
+      std::fill(spmPageBuf_.begin(), spmPageBuf_.end(), 0xFF);
+    } else if (ch == 0x01u) {  // SPMEN: page-buffer load of r1:r0
       if (off + 1 < spmPageBuf_.size()) {
         spmPageBuf_[off] = regs_[0];
         spmPageBuf_[off + 1] = regs_[1];
       }
     }
+    spmcsr_ = (uint8_t)(spmcsr_ & 0xE0u);  // command bits self-clear
   }
 
   bool execOne(uint16_t op, bool debugInjected) {
-    uint16_t next = (uint16_t)(pc_ + 1u);
+    uint32_t next = (pc_ + 1u) & pcMask();
     bool flow = false;
-    const uint16_t prevPc = pc_;
-    (void)prevPc;
     dataRead_ = false;
     dataWrite_ = false;
+    eereTriggered_ = false;
     if (op == 0x0000) {
       // NOP
     } else if ((op & 0xF000u) == 0xE000u) {  // LDI Rd,K (r16..r31)
@@ -697,13 +974,19 @@ class FakeJtagOcdTarget : public FakeJtagTap {
       dataWrite(addr, regs_[16]);
     } else if ((op & 0xFE0Fu) == 0x9004u || (op & 0xFE0Fu) == 0x9006u ||
                (op & 0xFE0Fu) == 0x9005u || (op & 0xFE0Fu) == 0x9007u) {
-      // LPM/ELPM Rd,Z / Rd,Z+
+      // LPM/ELPM Rd,Z / Rd,Z+. Rev3 hardware test: an injected LPM reads a
+      // byte of its own opcode instead of flash (OpenMUPP model for rev<4);
+      // rev4 reads flash.
       const bool elpm = (op & 0x0002u) != 0;
       const bool inc = (op & 0x0001u) != 0;
       const uint8_t rd = (uint8_t)((op >> 4) & 0x1Fu);
-      uint32_t addr = getZ();
-      if (elpm) addr |= ((uint32_t)rampz_ << 16);
-      regs_[rd] = (addr < flash_.size()) ? flash_[addr] : 0xFF;
+      if (ocdRevision_ < 4) {
+        regs_[rd] = (uint8_t)((getZ() & 1u) ? (op >> 8) : op);
+      } else {
+        uint32_t addr = getZ();
+        if (elpm) addr |= ((uint32_t)rampz_ << 16);
+        regs_[rd] = (addr < flash_.size()) ? flash_[addr] : 0xFF;
+      }
       if (inc) setZ((uint16_t)(getZ() + 1u));
     } else if (op == 0x95E8u) {  // SPM
       doSpm();
@@ -712,21 +995,37 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     } else if ((op & 0xF000u) == 0xC000u) {  // RJMP k
       int16_t k = (int16_t)(op & 0x0FFFu);
       if (k & 0x0800) k = (int16_t)(k | (int16_t)0xF000);
-      next = (uint16_t)(pc_ + 1 + k);
+      next = (uint32_t)(pc_ + 1 + k) & pcMask();
       flow = true;
     } else if (op == 0x9409u) {  // IJMP
-      next = getZ();
+      next = (uint32_t)getZ() & pcMask();
       flow = true;
       if (debugInjected) pcBias_ = false;
-    } else if (op == 0x9509u || op == 0x9519u) {  // ICALL? not supported
-      next = getZ();
+    } else if (op == 0x9419u) {  // EIJMP (EIND:Z)
+      next = (((uint32_t)io_[0x3C] << 16) | getZ()) & pcMask();
+      flow = true;
+    } else if (op == 0x9509u) {  // ICALL (stack push not modeled)
+      next = (uint32_t)getZ() & pcMask();
+      flow = true;
+    } else if (op == 0x9519u) {  // EICALL
+      next = (((uint32_t)io_[0x3C] << 16) | getZ()) & pcMask();
       flow = true;
     } else if (op == 0x9598u) {  // BREAK
       if (!debugInjected) {
-        bsr_ |= kBsnSoft;
-        running_ = false;
-        pendingDataBp_ = 0;
-        return false;
+        if (ocdRevision_ == 1) {
+          // Rev1 (ATmega128[A]): BREAK cannot be used for software
+          // breakpoints; execute as a no-op and keep running.
+        } else {
+          bsr_ |= kBsnSoft;
+          running_ = false;
+          pendingDataBp_ = 0;
+          pcBias_ = true;
+          if (ocdRevision_ >= 3) {
+            pcField_ = (pc_ + 1u) & fieldMask();
+            jumped_ = false;
+          }
+          return false;
+        }
       }
     } else {
       // Unknown opcode: NOP-like advance.
@@ -740,6 +1039,24 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     }
     if (debugInjected) instrExecCount_++;
     return true;
+  }
+
+  void executeInjectedRev34(uint16_t op) {
+    const uint32_t mask = fieldMask();
+    if (op == 0x9419u || op == 0x9519u) {
+      const uint32_t target =
+          (((uint32_t)io_[0x3C] << 16) | getZ()) & pcMask();
+      execOne(op, true);
+      pcField_ = (target + 1u) & mask;
+      jumped_ = true;
+      pc_ = target;
+    } else {
+      execOne(op, true);
+      // OpenMUPP: each injected instruction adds 2 to the PC field.
+      pcField_ = (pcField_ + 2u) & mask;
+      pc_ = jumped_ ? (pcField_ & mask) : ((pcField_ - 1u) & mask);
+    }
+    advanceEereCycles(eereTriggered_ ? 0u : cyclesForOp(op));
   }
 
   void execTwoWord(uint16_t w1, uint16_t w2) {
@@ -764,6 +1081,16 @@ class FakeJtagOcdTarget : public FakeJtagTap {
     }
   }
 
+  void stopAtCurrentPc(uint16_t cause) {
+    bsr_ |= cause;
+    running_ = false;
+    pcBias_ = true;
+    if (ocdRevision_ >= 3) {
+      pcField_ = (pc_ + 1u) & fieldMask();
+      jumped_ = false;
+    }
+  }
+
   void advanceCpu() {
     if (!running_ || reset_) return;
     for (int step = 0; step < 4096; step++) {
@@ -775,43 +1102,46 @@ class FakeJtagOcdTarget : public FakeJtagTap {
       if (!singleStep) {
         const uint16_t hit = programBpHit(pc_);
         if (hit) {
-          bsr_ |= hit;
-          running_ = false;
-          pcBias_ = true;
+          if (hit & kBsnPsb0) {
+            // Reg 0 is one-shot: its enable clears on a hit.
+            bcr_ = (uint16_t)(bcr_ & ~0x0800u);
+            ocdRegs_[8] = bcr_;
+          }
+          stopAtCurrentPc(hit);
           return;
         }
       }
-      const uint16_t op = flashWord(pc_);
-      if (op == 0x9598u) {  // AVR BREAK instruction
-        bsr_ |= kBsnSoft;
-        running_ = false;
-        pcBias_ = true;
+      const uint32_t pcNow = pc_;
+      const uint16_t op = flashWord(pcNow);
+      if (op == 0x9598u && ocdRevision_ != 1) {  // AVR BREAK instruction
+        stopAtCurrentPc(kBsnSoft);
         return;
       }
+      eereTriggered_ = false;
       if ((op & 0xFE0Eu) == 0x940Cu || (op & 0xFE0Eu) == 0x940Eu) {
         // JMP/CALL: 2-word instruction; PC becomes the operand word address.
-        pc_ = flashWord((uint16_t)(pc_ + 1u));
+        pc_ = (uint32_t)flashWord(pcNow + 1u) & pcMask();
         flowChanged_ = true;
+        advanceEereCycles(3);
       } else if (!execOne(op, false)) {
         return;  // BREAK stop (should not reach; handled above)
+      } else {
+        advanceEereCycles(eereTriggered_ ? 0 : cyclesForOp(op));
       }
       instrExecCount_++;
       if (pendingDataBp_) {
-        bsr_ |= pendingDataBp_;
-        running_ = false;
-        pcBias_ = true;
+        stopAtCurrentPc(pendingDataBp_);
         return;
       }
       if (singleStep) {
-        bsr_ |= kBsnStep;
-        running_ = false;
-        pcBias_ = true;
+        // Step clears BCR bit 13.
+        bcr_ = (uint16_t)(bcr_ & ~0x2000u);
+        ocdRegs_[8] = bcr_;
+        stopAtCurrentPc(kBsnStep);
         return;
       }
       if ((bcr_ & 0x1000u) && flowChanged_) {
-        bsr_ |= kBsnFlow;
-        running_ = false;
-        pcBias_ = true;
+        stopAtCurrentPc(kBsnFlow);
         return;
       }
     }

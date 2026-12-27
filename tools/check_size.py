@@ -417,27 +417,43 @@ TOLERANCE_DEFAULT = 0.05
 #       bare_mega2560_custom 1,372 (limit int(1372*1.05)=1,440); stock RAM
 #       baselines unchanged (2,445 / 1,180). Stock flash 90,056 / shield stock
 #       expected within existing +5% flash limits.
+#
+#   feature/16u2-1mbaud generic revision-aware classic JTAG OCD (2026-12-27):
+#     replaces the implicit rev2-only OCD protocol with generated ocdRev data
+#     from avrdude/ATDF and revision profiles 1..4 (rev2 preserved/bench-
+#     validated; rev1/rev3/rev4 host-model-tested). Exact measured sizes:
+#     shield_stock 116,028 B flash (115,456 text + 572 data) / 2,606 B RAM;
+#     shield_custom 115,964 B flash (115,392 + 572) / 2,798 B RAM;
+#     bare_mega2560_stock 96,316 B flash (96,034 + 282) / 1,341 B RAM;
+#     bare_mega2560_custom 96,306 B flash (96,024 + 282) / 1,533 B RAM.
+#     Explicit combined baseline update for the generic feature: new +5%
+#     limits int(116028*1.05)=121,829 / int(2606*1.05)=2,736 (shield_stock),
+#     int(115964*1.05)=121,762 / int(2798*1.05)=2,937 (shield_custom),
+#     int(96316*1.05)=101,131 / int(1341*1.05)=1,408 (bare_mega2560_stock),
+#     int(96306*1.05)=101,121 / int(1533*1.05)=1,609 (bare_mega2560_custom).
+#     All four environments remain well within hard Mega2560 limits
+#     (253,952 B flash / 8,192 B RAM) and required/forbidden symbols pass.
 
 ENVS = {
     "shield_stock": {
-        "baseline_flash": 109264,  # feature/16u2-1mbaud stock profile == previous shield baseline (see BASELINE_HISTORY)
-        "baseline_ram": 2445,  # feature/16u2-1mbaud stock profile == previous shield baseline (see BASELINE_HISTORY)
+        "baseline_flash": 116028,  # generic revision-aware JTAG OCD feature baseline (see BASELINE_HISTORY)
+        "baseline_ram": 2606,  # generic revision-aware JTAG OCD feature baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "shield_custom": {
-        "baseline_flash": 109268,  # feature/16u2-1mbaud custom 1 Mbaud profile (+4 B flash vs stock; see BASELINE_HISTORY)
-        "baseline_ram": 2637,  # +192 B SERIAL_RX_BUFFER_SIZE=256 for 1 Mbaud page frames (see BASELINE_HISTORY)
+        "baseline_flash": 115964,  # generic revision-aware JTAG OCD feature custom profile (see BASELINE_HISTORY)
+        "baseline_ram": 2798,  # includes +192 B SERIAL_RX_BUFFER_SIZE=256 for 1 Mbaud page frames
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
     "bare_mega2560_stock": {
-        "baseline_flash": 89624,  # feature/16u2-1mbaud stock profile == previous bare baseline (see BASELINE_HISTORY)
-        "baseline_ram": 1180,  # feature/16u2-1mbaud stock profile == previous bare baseline (see BASELINE_HISTORY)
+        "baseline_flash": 96316,  # generic revision-aware JTAG OCD feature baseline (see BASELINE_HISTORY)
+        "baseline_ram": 1341,  # generic revision-aware JTAG OCD feature baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [
@@ -453,8 +469,8 @@ ENVS = {
         "required_symbols": ["packageTable", "HVxPpinsTable"],
     },
     "bare_mega2560_custom": {
-        "baseline_flash": 89628,  # feature/16u2-1mbaud custom 1 Mbaud profile (+4 B flash vs stock; see BASELINE_HISTORY)
-        "baseline_ram": 1372,  # +192 B SERIAL_RX_BUFFER_SIZE=256 for 1 Mbaud page frames (see BASELINE_HISTORY)
+        "baseline_flash": 96306,  # generic revision-aware JTAG OCD feature custom profile (see BASELINE_HISTORY)
+        "baseline_ram": 1533,  # includes +192 B SERIAL_RX_BUFFER_SIZE=256 for 1 Mbaud page frames
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [

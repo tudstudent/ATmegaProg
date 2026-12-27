@@ -12,9 +12,23 @@
   AVR060, Cornell ATmega644 JTAG debugger, PyAvrOCD jtag1backend measured
   break status bits).
 
+  The engine is generic across classic AVR OCD revisions 1..4 (profile
+  keyed only by ocdRev from the generated table or JTAG_OCD_REVISION; no
+  device-name branches). Revision 2 is the hardware-validated ATmega64A
+  profile; revision 1 is an experimental rev2-like profile without BREAK
+  software-breakpoint support; revisions 3/4 follow the OpenMUPP 32/38-bit
+  IR 0x0A, PC-field and nonzero-field flash-read sequences and are
+  host-model-tested only. An unknown IDCODE requires an explicit revision
+  override; ENTER resolves the revision before any Force Break/OCD/PC wire
+  operation.
+
   All public entry points validate state/lengths/configuration before pin
   activity.  Debug memory/register/PC operations preserve the target CPU
-  context and restore PC explicitly via the 2-word AVR JMP instruction.
+  context (including EIND on rev3/4) and restore PC with the profile PC
+  write (rev1/2 one-word LDI Z + IJMP + restore; rev3/4 Z=PC-11, WDR, EIND,
+  EIJMP and five restore instructions), never a 2-word JMP or injected
+  LPM/ELPM flash read.  Wire-scans stay in Update-xR except the rev3/4
+  field-0 instruction-execute scan, which crosses exactly one RTI TCK.
 */
 
 #pragma once

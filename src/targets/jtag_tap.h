@@ -62,6 +62,12 @@ void jtagDrScan(Session& s, uint32_t in, uint8_t bits, uint32_t* out);
 void jtagDrScanEnd(Session& s, uint32_t in, uint8_t bits, uint32_t* out,
                    bool endIdle);
 
+// 64-bit wide variant for scans up to 64 bits (classic AVR OCD revision 4
+// IR 0x0A uses a 38-bit DR). Legal shift lengths 1..64; endIdle has the same
+// meaning as jtagDrScanEnd.
+void jtagDrScan64End(Session& s, uint64_t in, uint8_t bits, uint64_t* out,
+                     bool endIdle);
+
 // Stream arbitrary-length target DR scan (used by boundary-scan BSR scans
 // and classic FDBR-style normal data registers). inBits supplies target TDI
 // LSB-first; out receives target TDO bits after skipping the first

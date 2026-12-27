@@ -591,37 +591,56 @@ mapped VCC pin is never output (`vccEverOutput()`).
   `FakeJtagChain`; adds a configurable-length EXTEST/SAMPLE_PRELOAD boundary
   register with input vector, Update-DR latch and EXTEST pin drive, USERCODE
   opcode/value, and AVR_RESET 1-bit register. Models the classic AVR private
-  OCD instructions: `0x08` Force Break, `0x09` Run, `0x0A` Execute AVR
-  Instruction (16-bit, 32-bit two-word, and `0xFFFF0000` PC read), `0x0B`
-  Access OCD Registers (21-bit write bit20=RW/addr/data, 5-bit read latch +
-  16-bit read), `0x0C` AVR_RESET. OCD register map: PSB0/PSB1/PDMSB/PDSB,
-  BCR (RUNTIMER/bit14 modeled as the repo-cited FreeICE break PC-read +4/+2
-  offset selector and not used for PC width; old PC24 label)/EN_STEP/EN_FLOW/EN_PSB0/EN_PSB1/BMASK/EN_PDMSB/EN_PDSB/
+  OCD instructions **strictly per OCD revision 1..4** (`setOcdRevision(rev)`
+  for raw tests; `applyDevice(ProgJtagDevice)` selects `d.ocdRev`): `0x08`
+  Force Break, `0x09` Run, `0x0A` Execute AVR Instruction (rev1/2 16-bit
+  opcode with exact RTI cycle counts and 32-bit `0xFFFF0000` PC read / high
+  half 0x0000 flash pipeline; rev3 32-bit and rev4 38-bit opcode-high/field
+  layout with nonzero-field flash reads, word wrap/alias, one-RTI-TCK
+  execute and OpenMUPP PC-field +2 drift; wrong scan widths/layouts and 5-bit
+  latches are recorded as `protocolErrors()` and do not fake success), `0x0B`
+  Access OCD Registers (strict 21-bit two-scan reads/writes, register-echo
+  pipeline, OCDR second-scan/reg-D bit4 and pending-read model, rev4 regs
+  4..7 low-byte high-address storage, rev1..3 read 0), `0x0C` AVR_RESET.
+  OCD register map: PSB0/PSB1/PDMSB/PDSB (+rev4 high regs 4..7), BCR
+  (RUNTIMER/bit14/EN_STEP/EN_FLOW/EN_PSB0/EN_PSB1/BMASK/EN_PDMSB/EN_PDSB/
   mode bits), BSR (SOFT/FORCE/PDMSB/PDSB/PSB1/PSB0/FLOW/STEP), OCDR readback
-  high byte, Control/Status bit15 EN_OCDR. A compact AVR CPU interpreter
-  executes the instructions used by the firmware (LDI/MOV/OUT/IN/LD/ST X/
-  LPM/ELPM/SPM/ADIW/JMP/RJMP/IJMP/NOP/BREAK, plus 2-word LDS/STS in the
-  debug execute path for extended-data SPMCSR access) with 0x20000-byte flash
-  (for RAMPZ/ELPM), 64 KiB SRAM, EEPROM and SPM page buffer; configurable
-  default I/O addresses (OCDR 0x31, SREG 0x3F, SPL 0x3D, SPH 0x3E, SPMCSR
-  0x37, RAMPZ 0x3B, EEARH/EEARL/EECR/EEDR 0x1F/0x1E/0x1C/0x1D) and extended
-  data-space SPMCSR (`setExtendedSpmcsrAddr`, e.g. 0x68 on ATmega64/128).
-  EEPROM models EEMPE/EEPE, EERE, EEPM modes 0 (atomic), 1 (erase only) and
-  2 (write only), plus EEPE busy polling (`setEepromBusyPolls(n)` returns
-  EEPE busy for n EECR reads; `setEepromStuckBusy(true)` holds EEPE forever;
+  high byte, dynamic Control/Status (stopped bit2, running bit0 from BCR
+  bit14, OCDR full bit4). RTI clocks drive pending rev1/2 instruction cycle
+  counts (extra cycles drift PC) and rev3/4 one-instruction execution/field
+  drift (unlike the old fake, which ignored RTI cycles); rev1 treats BREAK as
+  a non-stopping no-op and rejects injected BREAK as a protocol error.
+  A compact AVR CPU interpreter executes the instructions used by the
+  firmware (LDI/MOV/OUT/IN/LD/ST X/SPM/ADIW/JMP/RJMP/IJMP/EIJMP/NOP/BREAK,
+  plus 2-word LDS/STS in the running path); rev3 LPM reads its own opcode
+  byte (OpenMUPP), rev4 reads flash; no 2-word STS is used for extended-data
+  SPMCSR (one-word LDI X + ST X works). Memory model: configurable flash size
+  (default 0x20000 bytes, widened to 256 KiB via `applyDevice`/`setFlashSize`),
+  64 KiB SRAM, EEPROM and SPM page buffer (rev3/4 enforce boot-page SPM,
+  PGERS keeps the page buffer, RWWSRE clears it, SPMCSR command bits
+  self-clear); configurable I/O addresses (OCDR 0x31, SREG 0x3F, SPL 0x3D,
+  SPH 0x3E, SPMCSR 0x37, RAMPZ 0x3B, EEARH/EEARL/EECR/EEDR
+  0x1F/0x1E/0x1C/0x1D) and extended data-space SPMCSR
+  (`setExtendedSpmcsrAddr`, e.g. 0x68 on ATmega64/128). EEPROM models
+  EEMPE/EEPE, EERE with the 4-instruction-cycle read latency (EEDR updates
+  only after the four NOP cycles; `eereCompletions()` observation), EEPM
+  modes 0 (atomic), 1 (erase only) and 2 (write only), plus EEPE busy polling
+  (`setEepromBusyPolls(n)`, `setEepromStuckBusy(true)`,
   `eepromProgramCount()`/`lastEepromMode()`/`eepromBusyPollsSeen()`/
-  `eepromBusy()` observations) for `test_jtag_ocd.cpp` ready-poll and timeout
-  tests.
-  `applyDevice(ProgJtagDevice)` configures IDCODE, flash/EEPROM sizes, the
-  complete I/O map, extended SPMCSR address, boundary length and IR width from
-  a generated classic JTAG table row for all-entry auto-config tests. Four
-  hardware comparators implement program/data read/write/access modes and the
-  PDMSB-mask PDSB range mode; events include change-of-flow, single-step,
-  software BREAK, reset and Force Break. Observations/setters cover boundary
-  latch/input bits, PC/running/reset, BCR/BSR, OCD registers, I/O bytes,
-  flash/SRAM/EEPROM, force-break/run/extest counts and VCC/pin safety
-  (FakeJtagTap also supports optional variable IR width via `setIrBits`,
-  default 4).
+  `eepromBusy()`).
+  `applyDevice(ProgJtagDevice)` configures IDCODE, OCD revision, flash/EEPROM
+  sizes, the complete I/O map, extended SPMCSR address, boot-page SPM start,
+  boundary length and IR width from a generated classic JTAG table row for
+  all-entry auto-config tests. Four hardware comparators implement
+  program/data read/write/access modes, one-shot reg0 clear, rev4 high-byte
+  matching, and the PDMSB-mask PDSB range mode (1 bits in the mask compare
+  address bits, fixed strict semantics); events include change-of-flow,
+  single-step (clears BCR bit13), software BREAK, reset and Force Break.
+  Observations/setters cover boundary latch/input bits, PC/running/reset,
+  BCR/BSR, OCD registers, I/O bytes, flash/SRAM/EEPROM, last RUN BCR,
+  force-break/run/extest counts, protocol errors, RTI edge count and VCC/pin
+  safety (FakeJtagTap also supports optional variable IR width via
+  `setIrBits`, default 4).
 
 ## 3c. debugWIRE fake target (`test/host/fake_debugwire_target.h`)
 
@@ -688,7 +707,7 @@ open-drain and VCC-never-driven rules on both frontends.
 - [x] HVSP fake target per §3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).
 - [x] UPDI fake target per §3a implemented in `test/host/fake_updi_target.h` (virtual-time 8E2 UART, BREAK/double-BREAK, Data Link instructions, SIB/key/lock/NVMCTRL v0/v2..v6, error injection; used by `test_updi_*.cpp` on both frontends).
 - [x] JTAG fake targets per §3b implemented in `test/host/fake_jtag_tap.h` (TAP + classic AVR) and `test/host/fake_xmega_jtag_target.h` (XMEGA PDICOM/NVM) (used by `test_jtag_tap_classic.cpp` / `test_jtag_xmega.cpp` on both frontends; VCC never-driven and pin-map safety covered).
-- [x] Classic AVR JTAG boundary-scan + OCD fake target implemented in `test/host/fake_jtag_ocd_target.h` (used by `test_jtag_boundary.cpp`, `test_jtag_ocd.cpp` and the classic-JTAG auto-config tests in `test_prog_device_auto.cpp` on both frontends, incl. boundary register, OCD instruction/register protocol, CPU interpreter with LDS/STS, extended-data SPMCSR, four comparators/range mask, flash/EEPROM/SPM including EEPROM EEPM modes and EEPE busy/stuck-busy ready polling, `applyDevice(ProgJtagDevice)` and clean leave).
+- [x] Classic AVR JTAG boundary-scan + OCD fake target implemented in `test/host/fake_jtag_ocd_target.h` (used by `test_jtag_boundary.cpp`, `test_jtag_ocd.cpp` and the classic-JTAG auto-config tests in `test_prog_device_auto.cpp` on both frontends, incl. boundary register, strict revision-parameterized OCD rev 1..4 protocol with IR 0x0A width/field/RTI/PC-drift and flash pipeline models, 21-bit two-scan register access, rev4 regs 4..7, CPU interpreter with LDS/STS, extended-data SPMCSR, four comparators/range mask/one-shot, EERE 4-cycle latency, flash/EEPROM/SPM including EEPROM EEPM modes and EEPE busy/stuck-busy ready polling, `applyDevice(ProgJtagDevice)` selecting `d.ocdRev`, strict `protocolErrors()` checks and clean leave).
 ### Debugger/OCD and EEPROM ready model (extension v1 tests)
 
 The fake debugWIRE target models the debugger wire commands and EEPROM busy state

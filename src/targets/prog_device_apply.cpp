@@ -86,6 +86,8 @@ bool progDbApplyJtag(Session& s, uint16_t idx) {
   const uint64_t ovr = s.xprogParamOverrides;
   if ((ovr & XPRG_OVR_JTAG_PAGESIZE) == 0) s.xprogJtagPageSize = d.flashPage;
   if ((ovr & XPRG_OVR_JTAG_PAGE_MODE) == 0) s.xprogJtagPageMode = d.pageMode;
+  if ((ovr & XPRG_OVR_JTAG_OCD_REVISION) == 0) s.jtagOcdRevision = d.ocdRev;
+  s.jtagOcdFlashSize = d.flashSize;
   if ((ovr & XPRG_OVR_EEPPAGESIZE) == 0) s.xprogEepPageSize = d.eepPage;
   if ((ovr & XPRG_OVR_JTAG_OCDR_ADDR) == 0) s.jtagOcdOcdrAddr = d.ocdrAddr;
   if ((ovr & XPRG_OVR_JTAG_SREG_ADDR) == 0) s.jtagOcdSregAddr = d.sregAddr;

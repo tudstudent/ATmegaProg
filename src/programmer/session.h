@@ -75,6 +75,7 @@
 #define XPRG_OVR_JTAG_BSDL_BSR_LEN     (1ULL << 38)
 #define XPRG_OVR_JTAG_BSDL_OPCODE(cls) (1ULL << (39 + (cls)))
 #define XPRG_OVR_JTAG_BSDL_OPCODE_MASK (0x3FULL << 39)
+#define XPRG_OVR_JTAG_OCD_REVISION     (1ULL << 45)
 
 /* Session::dwState bits */
 #define DW_STATE_RUNNING                    0x01  // target running (0x30 GO sent)
@@ -157,6 +158,9 @@ struct Session {
   uint8_t jtagOcdActive;          // OCD debug session active (progMode JTAG)
   uint8_t jtagOcdState;           // 0 stopped, 1 running
   uint8_t jtagOcdCause;           // XPRG_JTAG_CAUSE_*
+  uint8_t jtagOcdRevision;        // classic JTAG OCD revision 1..4 (0=unknown/unset)
+  uint8_t jtagOcdPcFieldComp;     // extra PC-field drift compensation (rev3/4, field units)
+  uint32_t jtagOcdFlashSize;      // table flash size bytes (rev3/4 word-0 alias/range)
   uint8_t jtagOcdOcdrAddr;        // OCDR I/O address (0=unset)
   uint8_t jtagOcdSregAddr;        // SREG I/O address (default 0x3F)
   uint8_t jtagOcdSplAddr;         // SPL I/O address (default 0x3D)
