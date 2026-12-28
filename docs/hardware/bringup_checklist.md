@@ -45,8 +45,9 @@ fuse readback after the hung custom 1M flash write is `1B/03/FC` via both
 profiles (chip functional; root cause: stray fuse-write ISP opcodes from a
 bit-shifted SPI stream after a target clock glitch; see validation doc). Fuses were later restored to `BF/97/FF` and re-read; classic AVR JTAG is validated on ATmega64A with the required 10 kΩ TDO pull-up (`atmega64a_jtag_validation.md`); HVPP/XMEGA paths remain pending;
 XM64 direct mkII PDI works (`Vtarget 3.3 V`, signature `1E 97 42`) while
-ATmegaProg PDI awaits a BSS138/2N7002 PDI_DATA shifter (TXS0108E on PDI_DATA
-failed).
+ATmegaProg PDI awaits a BSS138/2N7002 PDI_DATA shifter (**TXS0108E is not
+applicable to PDI**; a TXS0108E on PDI_DATA failed; use TXS0108E for
+push-pull JTAG/SPI/ISP lines on 3.3 V targets).
 
 - **Stock 16U2 (current state, COM7, `USB VID:PID=2341:0042 SER=5583834323335101B030`):**
   firmware restored from backup `backups\16u2-backup-20261224-143702` via raw
@@ -143,6 +144,14 @@ Related hardware docs:
       10 kΩ pull-up. Series resistors limit clamp-diode back-feed from a
       powered target into an unpowered/reset/bootloader Mega; power down or
       disconnect target VDD before unpowering the Mega whenever practical.
+- [ ] **3.3 V target level conversion (generic, any target family):** for
+      push-pull JTAG (TCK/TMS/TDI/TDO) and SPI/ISP (SCK/MOSI/MISO/CS) lines
+      on a 3.3 V target, a **TXS0108E auto-direction level converter** is a
+      generic 5 V↔3.3 V solution (VCCA = target 3.3 V rail, VCCB = Mega 5 V,
+      OE high to VCCA, common GND, 100 nF at both rails; target-side signals
+      ≤3.3 V, never >3.6 V). **TXS0108E is NOT applicable to PDI**:
+      PDI_DATA uses a BSS138/2N7002 pass-MOSFET + 2×10 kΩ pull-ups and
+      PDI_CLK uses a resistor divider or 74LVC buffer.
 - [ ] Use a DMM/scope with adequate probe ratings; never probe 12 V with a
       3.3 V-only input without attenuation. Verify XMEGA PDI_CLK/PDI_DATA and
       UPDI DATA never exceed 3.3 V before connecting a 3.3 V target. UPDI
@@ -459,11 +468,10 @@ source = SV1 pin 1 + 10 kΩ to 3.3 V rail, drain = Mega D42 + 10 kΩ to Mega
 PDI_DATA bus keeper; hardware evidence on the XM64 shows direct JTAGICE mkII
 PDI works (`Vtarget 3.3 V`, signature `1E 97 42`) while an ATmegaProg PDI
 session with TXS0108E on PDI_DATA fails (`RSP_FAILED`/timeout) even at
-3.3 V/3.3 V and after OE/channel checks. PDI_CLK (D41 → SV1 pin 5) can use a
-1 kΩ series + 2 kΩ to GND divider (~3.3 V), a 74LVC125/74LVC1T45 powered from
-the XM64 3.3 V rail (5 V-tolerant input), or TXS0108E **Ch1 only**
-(VCCA = XM64 3.3 V rail, VCCB = Mega 5 V header, OE tied high to VCCA, GND
-common, 100 nF at VCCA + VCCB). See [`xm64_wiring.md`](xm64_wiring.md) §5/§7.
+3.3 V/3.3 V and after OE/channel checks. PDI_CLK (D41 → SV1 pin 5) uses a
+1 kΩ series + 2 kΩ to GND divider (~3.3 V) or a 74LVC125/74LVC1T45 powered
+from the XM64 3.3 V rail (5 V-tolerant input). TXS0108E is not applied to
+PDI (neither PDI_DATA nor PDI_CLK). See [`xm64_wiring.md`](xm64_wiring.md) §5/§7.
 Generic 3.3 V targets use the same BSS138 DATA + buffer/divider PDI_CLK
 options described in [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)
 section 3. Power target VCC/AVCC from the external 3.3 V target VDD supply,
@@ -613,14 +621,14 @@ and no pull-down on TDO/TMS/TDI. **XMEGA requires a level-safe 3.3 V adapter
 on TCK/TMS/TDI (and TDO level-safe)** because Mega I/O is 5 V; never connect
 12 V to JTAG pins and never drive target VCC from the Mega.
 **Barion XM64 board:** exact wiring is in [`xm64_wiring.md`](xm64_wiring.md)
-— **TXS0108E for JTAG (and optional PDI_CLK Ch1) only** (VCCA = XM64 3.3 V
-rail, VCCB = Mega 5 V header, OE → VCCA, GND common, 100 nF at VCCA + VCCB;
-Ch1 optional PDI_CLK; Ch2 NEVER PDI_DATA; Ch7–Ch8 spare): D4/D5/D6/D7 →
-Ch3/Ch4/Ch5/Ch6 → JP3 pins 7/5/6/8 (PB6/PB4/PB5/PB7 = ATxmega pins
-12/10/11/13; JP3 pins 1–4 unused; JP3 is the bottom-edge rightmost 8-pin
-header, silkscreen 0 left → 7 right = PB0..PB7 = pins 1..8); discrete
-74LVC/74AHCT fallback only. **PDI_DATA is separate (BSS138/2N7002
-pass-MOSFET, never TXS0108E)** — see §3.3. Expected JTAG
+— **TXS0108E for JTAG only** (VCCA = XM64 3.3 V rail, VCCB = Mega 5 V
+header, OE → VCCA, GND common, 100 nF at VCCA + VCCB; Ch3–Ch6 JTAG;
+Ch1/Ch2/Ch7–Ch8 spare; **TXS0108E never PDI**): D4/D5/D6/D7 → Ch3/Ch4/Ch5/Ch6
+→ JP3 pins 7/5/6/8 (PB6/PB4/PB5/PB7 = ATxmega pins 12/10/11/13; JP3 pins 1–4
+unused; JP3 is the bottom-edge rightmost 8-pin header, silkscreen 0 left → 7
+right = PB0..PB7 = pins 1..8); discrete 74LVC/74AHCT fallback only.
+**PDI is separate (BSS138/2N7002 pass-MOSFET for PDI_DATA; divider/74LVC for
+PDI_CLK; never TXS0108E)** — see §3.3. Expected JTAG
 IDCODE `0x?974203F` (part `0x9742`); requires Fuse Byte 4 `JTAGEN`
 programmed and `MCUCR.JTAGD` clear (factory default; otherwise use PDI).
 

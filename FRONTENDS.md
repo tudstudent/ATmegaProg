@@ -32,8 +32,9 @@ for the full evidence and root-cause note). **HVPP, HVSP, TPI, XMEGA
 PDI/JTAG, UPDI, classic JTAG, debugWIRE target programming, shield
 hardware/bench and other boards remain unvalidated.** XM64: direct JTAGICE
 mkII PDI works (`Vtarget 3.3 V`, signature `1E 97 42`); ATmegaProg-driven
-XM64 PDI is pending a BSS138/2N7002 PDI_DATA shifter (do not use TXS0108E
-on PDI_DATA — see [`docs/hardware/xm64_wiring.md`](docs/hardware/xm64_wiring.md)).
+XM64 PDI is pending a BSS138/2N7002 PDI_DATA shifter (TXS0108E is not
+applicable to PDI — use BSS138/2N7002 for PDI_DATA and divider/74LVC for
+PDI_CLK; see [`docs/hardware/xm64_wiring.md`](docs/hardware/xm64_wiring.md)).
 The manual validation plan is
 [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
 Circuits and netlists for the bare all-protocols setup are in
@@ -94,8 +95,10 @@ high-Z release). Both need the external HV-UPDI protection adapter (R_HV 100
 ohm, R_DATA 1 kohm, 5.1 V clamp, 4.7-10 kohm pull-up); never apply 12 V
 directly to the UPDI DATA pin. Locked parts also support software
 chip-erase-to-enter unlock. 3.3 V-class targets need a user-supplied level-safe
-adapter powered from target VDD because Mega 2560 I/O is 5 V only (e.g. a
-TXS0108E auto-direction translator or BSS138 shifter). JTAG is supported for XMEGA (default variant 2, PDICOM/9-bit
+adapter powered from target VDD because Mega 2560 I/O is 5 V only (for
+push-pull JTAG/SPI/ISP lines a TXS0108E auto-direction converter is a generic
+5 V↔3.3 V solution for any target; it is not applicable to PDI — PDI uses
+BSS138/2N7002 for DATA and divider/74LVC for CLK). JTAG is supported for XMEGA (default variant 2, PDICOM/9-bit
 frames carrying the PDI byte protocol) and classic AVR (variant 1 with the
 built-in 55-signature/81-part table auto-selecting virtual page registers or
 FDBR page mode, OCD register map and BSR/IR/opcodes for 54 rows / 80 parts;

@@ -453,9 +453,11 @@ adapter powered from the target 3.3 V rail, or a BSS138/74LVC1T45-based
 open-drain-compatible circuit, between the Mega UPDI DATA/clamp side and the
 target UPDI pin. Ensure the 12 V pulse branch is still designed for the
 target's 12 V-override input and that the clamp/translator protects every
-Mega and target pin. The same wiring principle applies to PDI/JTAG/TPI on 3.3 V
-devices. Hardware testing of the HV pulse and level-shifter wiring is still
-pending.
+Mega and target pin. For **push-pull JTAG and SPI/ISP lines on any 3.3 V
+target**, TXS0108E is a generic 5 V↔3.3 V solution; **TXS0108E is NOT
+applicable to PDI** (PDI_DATA requires BSS138/2N7002 pass-MOSFET + pull-ups;
+PDI_CLK uses a divider or 74LVC buffer). Hardware testing of the HV pulse and
+level-shifter wiring is still pending.
 
 ## debugWIRE direct-wire pin and wiring
 

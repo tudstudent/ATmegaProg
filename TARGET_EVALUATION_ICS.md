@@ -52,7 +52,7 @@ Engine/table details: [`docs/supported-ics.md`](docs/supported-ics.md).
 - **ATtiny84** — HVSP 14-pin profile 13 (also debugWIRE).
 - **ATtiny15L** — HVSP 16-pulse SCI mode.
 - **Extra UPDI family parts** — ATmega4809 (megaAVR-0) and AVR128DA48 (AVR-Dx) to exercise UPDI table / NVM-version variants.
-- **XM64 PDI_DATA shifter parts** — BSS138/2N7002 pass-MOSFET(s) + 10 kΩ resistors (or stock them afterward). Do **not** use TXS0108E on PDI_DATA; a 74LVC/3.3 V buffer or resistor divider can serve PDI_CLK.
+- **XM64 PDI_DATA shifter parts** — BSS138/2N7002 pass-MOSFET(s) + 10 kΩ resistors (or stock them afterward). **TXS0108E is not applicable to PDI** (do not use on PDI_DATA; use BSS138/2N7002 for DATA; a 74LVC/3.3 V buffer or resistor divider serves PDI_CLK).
 - **External HV-UPDI protection adapter** — R_HV / R_DATA / 5.1 V clamp / pull-up (not an IC), only if testing 12 V HV-UPDI later.
 
 ## Safety and usage notes

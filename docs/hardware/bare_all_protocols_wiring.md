@@ -449,6 +449,16 @@ VDD** (never a pull-down to GND). Also power down or disconnect target VDD
 before unpowering the Mega whenever practical; series resistors limit but do
 not eliminate phantom back-feed.
 
+**3.3 V target ISP/SPI level conversion (generic):** if the target runs at
+3.3 V, insert a **TXS0108E auto-direction level converter** (or equivalent
+level-safe adapter) between the 5 V Mega ISP/SPI signals D50–D53 and the
+target: VCCA = target 3.3 V rail, VCCB = Mega 5 V, OE high to VCCA, common
+GND, 100 nF at VCCA and VCCB; target-side signals must stay ≤3.3 V (never
+>3.6 V). This push-pull JTAG/SPI/ISP use is independent of target family.
+**TXS0108E is not applicable to PDI** (see the XPROG/PDI section: PDI_DATA
+requires BSS138/2N7002 pass-MOSFET + pull-ups; PDI_CLK uses a divider or
+74LVC buffer).
+
 The bare firmware always forces `targetISP = IDC06`, never calls the ZIF
 package/setupISP table for ISP, and uses the Mega hardware SPI pins D50-D53
 with a separate software bit-bang limp-mode fallback on the same pins.
@@ -577,11 +587,13 @@ maximum). Never connect Mega D41/D42 directly to an XMEGA.** Use an external
     BSS138 bidirectional shifter.
   This keeps the XMEGA data pin at <= 3.3 V when the Mega drives 5 V and
   lets the XMEGA pull the line low when it transmits, with the Mega input
-  threshold still valid. **Do not substitute an auto-direction TXS0108E on
-  XMEGA PDI_DATA**: its always-on ~4 kΩ smart pull-up (while OE is high) and
-  edge accelerators fight the XMEGA PDI_DATA bus keeper; on the Barion XM64
-  this failed (`RSP_FAILED`/timeout) while direct JTAGICE mkII PDI works —
-  see [`xm64_wiring.md`](xm64_wiring.md) §5/§7.
+  threshold still valid. **TXS0108E is not applicable to PDI** (neither
+  PDI_DATA nor as the PDI level shifter): its always-on ~4 kΩ smart pull-up
+  (while OE is high) and edge accelerators fight the PDI_DATA bus keeper; a
+  TXS0108E on PDI_DATA failed (`RSP_FAILED`/timeout) on hardware while direct
+  JTAGICE mkII PDI works — see [`xm64_wiring.md`](xm64_wiring.md) §5/§7.
+  Use the BSS138/2N7002 pass-MOSFET for PDI_DATA and a divider or 74LVC
+  buffer for PDI_CLK.
 - **PDI_CLK (D41, Mega output to target)**: use a unidirectional 3.3 V
   buffer/level translator such as a 74LVC1T45 powered from 3.3 V with
   VCCB/VCCA and DIR fixed host->target, or a resistor divider (e.g. 1 kohm
@@ -718,6 +730,15 @@ pull-downs on TDO/TMS/TDI or a pull-up on TCK. On a daisy chain, R_TDO is
 needed only on the final TDO returning to the Mega; each upstream TDO is
 pulled up by the next device's TDI pull-up. If the target is unpowered, the
 R_TDO pull-up rail is also unpowered and no current flows into the target.
+
+**3.3 V target JTAG level conversion (generic):** for any 3.3 V target
+family, a **TXS0108E auto-direction level converter** is a generic 5 V↔3.3 V
+solution on push-pull JTAG lines D4–D7 (TCK/TMS/TDI/TDO): VCCA = target
+3.3 V rail, VCCB = Mega 5 V, OE high to VCCA, common GND, 100 nF at VCCA and
+VCCB; pull TDO up to the target 3.3 V side, never 5 V; target-side signals
+must stay ≤3.3 V (never >3.6 V). The same converter is suitable for push-pull
+SPI/ISP lines on 3.3 V targets. **TXS0108E is not applicable to PDI** (use
+BSS138/2N7002 for PDI_DATA and a divider/74LVC buffer for PDI_CLK).
 
 Concrete ATmega64A (64-lead package) wiring as bench-verified:
 

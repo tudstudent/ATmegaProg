@@ -196,19 +196,24 @@ The Mega 2560 I/O is 5 V logic.
   reduce ringing and fault current. The target must have a JTAG-capable
   clock/fuse configuration (JTAGEN programmed; for some parts the JTD bit
   must be clear or RESET pulsed as described in the datasheet).
-- **XMEGA JTAG**: XMEGA is a 3.3 V-class device (VCC max 3.6 V) and its TAP
-  pins are not 5 V-tolerant. Do **not** wire Mega outputs directly to XMEGA
-  TCK/TMS/TDI at 5 V. Use a level-safe adapter: a 3.3 V buffer such as
-  74LVC125/74LVC244 powered from the target 3.3 V rail (5 V-tolerant inputs,
-  3.3 V outputs), a resistive divider (for example 1 kΩ series + 2 kΩ to
-  target GND, giving ~3.3 V from 5 V) plus a Schottky clamp, or a BSS138
-  level-shifter stage for each of TCK/TMS/TDI. TDO is driven by the XMEGA at
-  3.3 V, which exceeds the Mega's 0.6×VCC ≈ 3.0 V VIH, but a 74AHCT125
-  powered from 5 V (TTL input thresholds accept 3.3 V, output 5 V) can be
-  used to restore full 5 V noise margin. Power any shifter from the same
-  external target supply so no pin is driven above its rail. **Never**
-  connect XMEGA VCC to the shield's switched VCC pin or any Mega output;
-  **never** connect 12 V to JTAG pins.
+- **3.3 V-class JTAG targets (any family)**: target I/O is 3.3 V-class and
+  not 5 V-tolerant. Do **not** wire Mega outputs directly to TCK/TMS/TDI at
+  5 V. **Generic solution: TXS0108E auto-direction level converter** on
+  TCK/TMS/TDI/TDO — VCCA = target 3.3 V rail, VCCB = Mega 5 V, OE high to
+  VCCA, common GND, 100 nF at VCCA and VCCB; target-side signals ≤3.3 V
+  (never >3.6 V), pull TDO up to target 3.3 V side. The same TXS0108E is a
+  generic solution for push-pull SPI/ISP lines on 3.3 V targets. **TXS0108E
+  is NOT applicable to PDI** (PDI_DATA needs BSS138/2N7002 pass-MOSFET +
+  pull-ups; PDI_CLK uses divider/74LVC). Fallback level-safe options: a
+  3.3 V buffer such as 74LVC125/74LVC244 powered from the target 3.3 V rail
+  (5 V-tolerant inputs, 3.3 V outputs), or a resistive divider (1 kΩ series
+  + 2 kΩ to target GND) plus a Schottky clamp, or a BSS138 stage per line.
+  TDO driven at 3.3 V exceeds the Mega's 0.6×VCC ≈ 3.0 V VIH, so use the
+  TXS0108E TDO channel or a 5 V-powered 74AHCT125 (TTL-compatible input) for
+  full 5 V margin. Power any shifter from the same external target supply so
+  no pin is driven above its rail. **Never** connect target VCC to the
+  shield's switched VCC pin or any Mega output; **never** connect 12 V to
+  JTAG pins.
 - Before connecting, power the target from an external supply, verify 3.3 V
   (XMEGA) or 5 V (classic AVR) at the target, and check common ground.
   Do not hot-plug the JTAG cable while the Mega is actively driving pins.

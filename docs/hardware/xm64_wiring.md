@@ -1,14 +1,16 @@
 # Barion XM64 target-board wiring plan (ATxmega128A3U, PDI + JTAG)
 
 **Status: wiring reference / test plan — **ATmegaProg→XM64 JTAG read-only +
-write/verify PASS on 2026-12-28** (Barion XM64 ATxmega128A3U, TXS0108E,
-PR #2260 `-c stk600jtag` + P10 generic client; Q3.4/Q3.5 evidence below).
-Direct mkII PDI verified on the XM64 (`Vtarget 3.3 V`, signature `1E 97 42`);
-ATmegaProg-driven PDI remains pending a BSS138/2N7002 PDI_DATA shifter.**
-An ATmegaProg PDI attempt with a TXS0108E on PDI_DATA failed
-(`RSP_FAILED` / timeout) even at 3.3 V/3.3 V and after OE/channel checks;
-**never put TXS0108E on PDI_DATA** (see §5 and §7). No ATmegaProg→XM64 PDI
-pass is claimed yet. The pin facts below are
+write/verify PASS on 2026-12-28** (Barion XM64 ATxmega128A3U, TXS0108E
+8-channel converter, PR #2260 `-c stk600jtag` + P10 generic client; Q3.4/Q3.5
+evidence below). **The TXS0108E converter is verified working for the JTAG
+D4–D7 ↔ JP3 path; it is NOT applicable to PDI** (neither PDI_DATA nor
+PDI_CLK on XM64; see §5 and §7: a TXS0108E on PDI_DATA failed
+`RSP_FAILED`/timeout even at 3.3 V/3.3 V and after OE/channel checks;
+PDI_DATA requires BSS138/2N7002 pass-MOSFET + 2×10 kΩ pull-ups; PDI_CLK
+uses divider/74LVC). Direct mkII PDI verified on the XM64 (`Vtarget 3.3 V`,
+signature `1E 97 42`); ATmegaProg-driven PDI remains pending the BSS138/
+2N7002 PDI_DATA shifter. No ATmegaProg→XM64 PDI pass is claimed yet. The pin facts below are
 verified against the **vendor Barion XM64 schematic PDF**
 (`XM64/docs/XM64_schematic.pdf` and crop `XM64/docs/site/crop_H_pdi_zoom.png`)
 and the **verified working mkII wiring guide** (`XM64/docs/programming/README.md`
@@ -148,7 +150,7 @@ pin 2 = VCC 3.3 V and pin 6 = GND.
 | **JP7 pins 6, 7, 8** | `GND` | Common ground; must be tied to Mega GND and adapter GND. |
 | **JP8 pin 1** | LDO output | 1117 3.3 V LDO output. |
 | **JP8 pin 2** | `VCC` rail | Links LDO output to the 3.3 V rail when fitted. |
-| **SV1 pin 2** | `VCC` (3.3 V rail) | Target-side level-shifter reference (BSS138 gate / 3.3 V pull-up, optional TXS0108E VCCA on PDI_CLK/JTAG) / measurement only; **Mega never drives it**. |
+| **SV1 pin 2** | `VCC` (3.3 V rail) | Target-side level-shifter reference (BSS138 gate / 3.3 V pull-up, optional TXS0108E VCCA on JTAG only) / measurement only; **Mega never drives it**. |
 | **SV1 pin 6** | `GND` | Common ground. |
 
 **Recommended power (choose exactly one):**
@@ -165,16 +167,16 @@ pin 2 = VCC 3.3 V and pin 6 = GND.
 
 - **Never connect Mega 5 V or Mega VCC to XM64** (JP7.1–2, JP7.3–5, SV1.2
   or anywhere else). The Mega only supplies 5 V to the *Mega side* of the
-  level-safe adapters (BSS138 5 V-side pull-up, optional TXS0108E VCCB, or
-  optional 5 V buffer VCC); Mega 5 V only powers shifter high sides.
+  level-safe adapters (BSS138 5 V-side pull-up, optional TXS0108E VCCB for
+  JTAG only, or optional 5 V buffer VCC); Mega 5 V only powers shifter high sides.
 - **Never connect USB 5 V and external 3.3 V to XM64 simultaneously.**
 - **Common GND is mandatory:** Mega GND ↔ adapter GND ↔ XM64 JP7 pins 6–8
   (JP7 GND ties to SV1 pin 6 and USB shell).
 - Target-side reference for every level shifter/buffer comes from the **XM64
   3.3 V rail** (JP7 pins 3–5 / SV1 pin 2) — BSS138 gate and target-side
-  pull-up, and (if used on PDI_CLK/JTAG) TXS0108E **VCCA**/OE pull-up. The
-  Mega-side 5 V reference comes from the **Mega 5 V pin**, not from XM64 —
-  BSS138 high-side pull-up and TXS0108E **VCCB**.
+  pull-up, and (JTAG only) TXS0108E **VCCA**/OE pull-up. The Mega-side 5 V
+  reference comes from the **Mega 5 V pin**, not from XM64 — BSS138
+  high-side pull-up and TXS0108E **VCCB** (JTAG only).
 - Turn power off before rewiring or changing the adapter; never apply 12 V
   to any XM64 pin or header.
 
@@ -187,6 +189,7 @@ Bare Mega frontend pins (ATmega2560 I/O is **5 V**): **D41 = PDI_CLK**
 (Shield equivalents for reference only: XPROG adapter logical pins 2 / 3 /
 40, VCC pin 1 high-Z; the XM64-specific wiring below targets the bare header.)
 
+**TXS0108E is NOT applicable to PDI** (neither PDI_DATA nor PDI_CLK).
 **PDI_DATA must NOT go through a TXS0108E.** TXS0108E is an auto-direction
 pass-translator with always-on “smart” pull-ups (about 4 kΩ in the high state,
 40 kΩ low, enabled whenever OE is high) and edge accelerators. The XMEGA
@@ -227,28 +230,27 @@ Choose one of:
 - **Buffer (preferred margin):** **74LVC125** (single gate, OE tied active)
   or **74LVC1T45** powered from the **XM64 3.3 V rail** with a 5 V-tolerant
   input; D41 → buffer input, buffer output → SV1 pin 5.
-- **TXS0108E single channel (acceptable for PDI_CLK only):** **Ch1 B1 ↔ Mega
-  D41, A1 ↔ SV1 pin 5**; TXS0108E supply/OE/GND rules in
-  [§7.1](#71-txs0108e-for-jtag-and-optionally-pdi_clk--never-pdi_data). Do
-  **not** use TXS0108E Ch2 for PDI_DATA.
+- **TXS0108E is not applicable to PDI** (neither PDI_DATA nor PDI_CLK on
+  XM64): PDI_DATA uses the BSS138/2N7002 pass-MOSFET and PDI_CLK uses the
+  divider or 74LVC buffer above. TXS0108E is used for the JTAG path only.
 
 ### 5.3 PDI connection summary
 
 | Mega 2560 (bare) | Level-safe adapter | XM64 SV1 | XM64 signal / MCU pin |
 |---|---|---|---|
-| **D41** (`PG0`, logical 21; `XPROG_CLK` 5 V output) | PDI_CLK shifter: 1 kΩ/2 kΩ divider, 74LVC125/1T45 on 3.3 V, or TXS0108E Ch1 only | **SV1 pin 5** | `RESET/PDI_CLK` → ATxmega128A3U **pin 57** (10 kΩ pull-up R2 + S1) |
+| **D41** (`PG0`, logical 21; `XPROG_CLK` 5 V output) | PDI_CLK shifter: 1 kΩ/2 kΩ divider or 74LVC125/1T45 on 3.3 V | **SV1 pin 5** | `RESET/PDI_CLK` → ATxmega128A3U **pin 57** (10 kΩ pull-up R2 + S1) |
 | **D42** (`PL7`, logical 22; `XPROG_DATA` 5 V bidirectional) | **BSS138/2N7002 pass-MOSFET** (gate → 3.3 V rail; source → SV1.1; drain → D42) + 10 kΩ to 3.3 V (source) and 10 kΩ to Mega 5 V (drain) | **SV1 pin 1** | `PDI_DATA` ↔ ATxmega128A3U **pin 56** (bidirectional) |
 | **GND** ↔ Mega GND | Common adapter GND | **SV1 pin 6** (and JP7 pins 6–8) | GND (common) |
-| Mega **5V pin** (reference only) | 5 V side of adapters (TXS VCCB / Mega-side 10 kΩ pull-up / optional buffer VCC) | — | **Never connect to XM64** |
+| Mega **5V pin** (reference only) | 5 V side of adapters (Mega-side 10 kΩ pull-up / optional buffer VCC) | — | **Never connect to XM64** |
 | — | Target-side reference from XM64 3.3 V rail | **SV1 pin 2** | `VCC` 3.3 V rail (reference only; Mega never drives it) |
 | **D43** (`PL6`, logical 23) | unused | — | leave unconnected |
 | — | — | **SV1 pins 3, 4** | NC — leave unconnected |
 
 **Never connect Mega D41/D42 directly to XM64 pins, never drive 5 V into
-XM64, and never apply 12 V.** Keep PDI_CLK/PDI_DATA leads short and add
-100 nF decoupling at the 3.3 V rail entry; for a TXS0108E used on PDI_CLK/JTAG
-add 100 nF at VCCA and VCCB (see
-[§7.1](#71-txs0108e-for-jtag-and-optionally-pdi_clk--never-pdi_data)).
+XM64, and never apply 12 V. TXS0108E is not applicable to PDI.** Keep
+PDI_CLK/PDI_DATA leads short and add 100 nF decoupling at the 3.3 V rail
+entry; for the TXS0108E used on JTAG add 100 nF at VCCA and VCCB (see
+[§7.1](#71-txs0108e-for-jtag--not-pdi)).
 
 ---
 
@@ -258,12 +260,15 @@ Bare Mega frontend pins: **D4 = TCK** (output), **D5 = TMS** (output),
 **D6 = TDI** (output), **D7 = TDO** (input), **GND**. (Shield equivalents for
 reference only: passive header logical ZIF pins 5/6/7/8/40.)
 
-For JTAG, TXS0108E may be used (TCK/TMS/TDI are Mega 5 V outputs into XM64;
+For JTAG, TXS0108E is a generic 5 V↔3.3 V auto-direction level converter for
+push-pull lines (any target family; also suitable for SPI/ISP) and is
+verified on this XM64 JTAG path (TCK/TMS/TDI are Mega 5 V outputs into XM64;
 TDO is XM64 3.3 V output into Mega D7; these are push-pull/edge-driven JTAG
-signals, not the half-duplex PDI_DATA bus-keeper line). Do **not** route
-PDI_DATA through TXS0108E (see [§5](#5-pdi-wiring-bare-mega-2560-xprog-header--pdi_data-bss1382n7002-shifter--pdi_clk-shifter--sv1)).
+signals, not the half-duplex PDI_DATA bus-keeper line). **TXS0108E is not
+applicable to PDI** — do **not** route PDI_DATA or PDI_CLK through TXS0108E
+(see [§5](#5-pdi-wiring-bare-mega-2560-xprog-header--pdi_data-bss1382n7002-shifter--pdi_clk-shifter--sv1)).
 Use the TXS0108E supply/reference/OE/GND wiring in
-[§7.1](#71-txs0108e-for-jtag-and-optionally-pdi_clk--never-pdi_data): **VCCA**
+[§7.1](#71-txs0108e-for-jtag--not-pdi): **VCCA**
 = XM64 3.3 V rail (JP7 pins 3–5 / SV1 pin 2), **VCCB** = Mega 2560 5 V header,
 **OE** tied high to VCCA (10 kΩ pull-up, or direct if the module has one),
 **GND** common, **100 nF** at VCCA and VCCB if the bare chip/module lacks it.
@@ -271,9 +276,11 @@ Keep leads short and GND common. **Validated on hardware 2026-12-28:** PR
 #2260 `-c stk600jtag -p x128a3u` read-only PASS (signature `1E 97 42`,
 silicon rev 0.8) and write/verify/restore PASS with a 512 B test page; initial
 attempts failed at `XPRG_CMD_ENTER_PROGMODE` while the XM64 3.3 V rail/TXS
-VCCA was missing, then passed after power/wiring was corrected. TDO pull-up
-must go to the XM64 3.3 V side (10 kΩ fitted); TMS/TDI optional target-side
-pull-ups; TCK optional pull-down.
+VCCA was missing, then passed after power/wiring was corrected. **The
+TXS0108E converter (Ch3–Ch6) is verified working for JTAG; do NOT route
+PDI_DATA through TXS0108E** (PDI_DATA requires the BSS138/2N7002 shifter).
+TDO pull-up must go to the XM64 3.3 V side (10 kΩ fitted); TMS/TDI optional
+target-side pull-ups; TCK optional pull-down.
 
 | TXS0108E channel | B side (Mega 5 V) | A side (XM64 3.3 V) | JP3 pin | Port pin | ATxmega128A3U pin / JTAG signal |
 |---|---|---|---|---|---|
@@ -312,16 +319,17 @@ All Mega 2560 I/O is **5 V**. XM64 (ATxmega128A3U) I/O is **3.3 V** and not
 drives XM64 VCC. Target-side reference is the **XM64 3.3 V rail** (JP7 pins
 3–5 / SV1 pin 2); the Mega-side 5 V reference is the **Mega 5V pin**.
 
-### 7.1 TXS0108E for JTAG (and optionally PDI_CLK) — never PDI_DATA
+### 7.1 TXS0108E for JTAG — not PDI
 
 TXS0108E is an 8-channel bidirectional auto-direction level translator
-(**no DIR pin**). It is suitable for the JTAG channels (Ch3–Ch6) and for the
-unidirectional PDI_CLK channel (Ch1) only. **Do not use it on PDI_DATA**
-(see [§5](#5-pdi-wiring-bare-mega-2560-xprog-header--pdi_data-bss1382n7002-shifter--pdi_clk-shifter--sv1)):
-its always-on smart pull-ups (≈4 kΩ high / 40 kΩ low while OE is high) and
-edge accelerators fight the XMEGA PDI_DATA bus keeper; this was observed on
+(**no DIR pin**). It is suitable for the push-pull JTAG channels (Ch3–Ch6)
+and is verified working for this XM64 JTAG path (2026-12-28). **TXS0108E is
+not applicable to PDI** (neither PDI_DATA nor PDI_CLK on XM64): its
+always-on smart pull-ups (≈4 kΩ high / 40 kΩ low while OE is high) and edge
+accelerators fight the XMEGA PDI_DATA bus keeper; this was observed on
 hardware (PDI via TXS on DATA failed with `RSP_FAILED`/timeout; direct mkII
-reads `1E 97 42`).
+reads `1E 97 42`). Use BSS138/2N7002 for PDI_DATA and divider/74LVC for
+PDI_CLK.
 
 | TXS0108E pin | Connect to | Rules / notes |
 |---|---|---|
@@ -331,16 +339,15 @@ reads `1E 97 42`).
 | **OE** | Tied **high to VCCA (3.3 V)** — e.g. via a 10 kΩ pull-up, or directly to VCCA if the module already has a pull-up | Enables all channels. If implementing power sequencing, keep OE disabled/low until both rails are stable. **A side must be ≤ B side (3.3 V ≤ 5 V).** |
 | **VCCA / VCCB decoupling** | **100 nF** ceramic from VCCA to GND and **100 nF** from VCCB to GND, close to the pins | Add both if the bare chip/module lacks them. |
 
-Channel allocation when TXS0108E is used: **Ch1 optional PDI_CLK** (B1 ↔
-Mega D41, A1 ↔ SV1 pin 5); **Ch2 never PDI_DATA** (leave spare or use for
-another single-ended signal; PDI_DATA is the BSS138/2N7002 shifter);
-**Ch3–Ch6 JTAG** (see [§6](#6-jtag-wiring-bare-mega-2560-d4d7--level-shifter--jp3));
-**Ch7–Ch8 spare**. One TXS0108E can serve JTAG and optional PDI_CLK (5 of 8
-channels used), leaving PDI_DATA on its own BSS138; both headers can remain
-wired but test **PDI first, then JTAG** — one protocol active at a time in
-firmware. Use the module's **labeled pins** — chip pin numbers vary by
-package, so module labels are authoritative. Keep wires short and GND
-common. TXS0108E datasheet facts: VCCA 1.4–3.6 V, VCCB 1.65–5.5 V,
+Channel allocation when TXS0108E is used: **Ch3–Ch6 JTAG** (see
+[§6](#6-jtag-wiring-bare-mega-2560-d4d7--level-shifter--jp3));
+**Ch1/Ch2/Ch7–Ch8 spare**. TXS0108E serves the JTAG path only on XM64, not
+PDI: PDI_DATA uses its own BSS138/2N7002 shifter and PDI_CLK uses a divider
+or 74LVC buffer; both headers can remain wired but test **PDI first, then
+JTAG** — one protocol active at a time in firmware. Use the module's
+**labeled pins** — chip pin numbers vary by package, so module labels are
+authoritative. Keep wires short and GND common. TXS0108E datasheet facts:
+VCCA 1.4–3.6 V, VCCB 1.65–5.5 V,
 VCCA ≤ VCCB; B-port VIH = VCCB − 0.4 V (4.6 V at 5 V); internal smart
 pull-ups 4 kΩ high / 40 kΩ low active whenever OE is high; edge accelerators
 ~30 ns; semi-buffered auto-direction.
@@ -351,8 +358,7 @@ pull-ups 4 kΩ high / 40 kΩ low active whenever OE is high; edge accelerators
 |---|---|---|
 | **PDI_DATA (D42 ↔ SV1.1) — PRIMARY** | **BSS138 or 2N7002** N-channel pass MOSFET + two **10 kΩ** pull-ups | **Gate → XM64 3.3 V rail; source → SV1 pin 1** (3.3 V target side) with 10 kΩ to XM64 3.3 V rail; **drain → Mega D42** (5 V side) with 10 kΩ to Mega 5 V pin; common GND. Standard bidirectional open-drain level shifter. Keep leads short. Alternative: verified direct 3.3 V JTAGICE mkII on SV1, or 74LVC1T45 with host-controlled DIR. |
 | PDI_CLK (D41 → SV1.5) — option A | 1 kΩ series + 2 kΩ to GND | Simple divider giving ≈3.3 V (5 V × 2/3 ≈ 3.33 V; loaded by R2 10 kΩ pull-up on the XM64 side still ~3.3 V). Keep leads short; verify target-side level ≤3.6 V with DMM/scope before connecting. |
-| PDI_CLK (D41 → SV1.5) — option B | **74LVC1T45** or **74LVC125** (single/quad buffer) powered from XM64 3.3 V rail; 5 V-tolerant inputs | Preferred for margin among buffers: Mega 5 V output → 3.3 V push-pull clock. Tie input enable so the buffer is active only during use (or power it from the XM64 rail so it is off when target is off). |
-| PDI_CLK (D41 → SV1.5) — option C | TXS0108E **Ch1 only** | B1 ↔ D41, A1 ↔ SV1 pin 5; supply/OE/GND per [§7.1](#71-txs0108e-for-jtag-and-optionally-pdi_clk--never-pdi_data). Acceptable for unidirectional CLK only; **never** use Ch2 for PDI_DATA. |
+| PDI_CLK (D41 → SV1.5) — option B | **74LVC1T45** or **74LVC125** (single/quad buffer) powered from XM64 3.3 V rail; 5 V-tolerant inputs | Preferred for margin among buffers: Mega 5 V output → 3.3 V push-pull clock. Tie input enable so the buffer is active only during use (or power it from the XM64 rail so it is off when target is off). TXS0108E is not used for PDI. |
 | JTAG TCK/TMS/TDI (D4/D5/D6 → JP3.7/5/6) | **TXS0108E Ch3–Ch5** (recommended) **or** 74LVC125/74LVC244 (3.3 V rail, 5 V-tolerant inputs) + optional 74AHCT125 | One gate per signal for the buffer fallback; outputs 3.3 V into XM64 PB6/PB4/PB5. Alternative (less preferred): resistive divider + Schottky clamp to 3.3 V. Do **not** wire 5 V directly to XM64 pins. |
 | JTAG TDO (JP3.8 → D7) | **TXS0108E Ch6** (recommended) or direct wire / optional 74AHCT125 powered from Mega 5 V | XM64 3.3 V TDO is above ATmega2560 VIH ≈ 0.6 × 5 V = 3.0 V, so a direct wire works; the 5 V-powered 74AHCT125 (TTL-compatible inputs) gives full 5 V swing/margin. Never drive TDO from the Mega. |
 | Decoupling | 100 nF ceramic per adapter buffer VCC/GND, close to the XM64 3.3 V rail entry | Plus 100 nF at XM64 VCC/GND if wiring is long. For TXS0108E: 100 nF at VCCA and 100 nF at VCCB if not already on the module. |
@@ -364,8 +370,7 @@ pull-ups 4 kΩ high / 40 kΩ low active whenever OE is high; edge accelerators
   (SOT-23/breakout) + **2× 10 kΩ** pull-ups (one to XM64 3.3 V rail, one to
   Mega 5 V pin).
 - **PDI_CLK:** 1× 1 kΩ + 1× 2 kΩ divider (simplest), or 1× 74LVC125/74LVC1T45
-  breakout on the XM64 3.3 V rail, or use TXS0108E Ch1 if a TXS is already
-  fitted for JTAG.
+  breakout on the XM64 3.3 V rail. Do not use TXS0108E for PDI.
 - **JTAG (if used):** 1× TXS0108E breakout/module (labeled A1..A8 / B1..B8 /
   VCCA / VCCB / OE / GND; ideally with onboard 100 nF decoupling) + 1× 10 kΩ
   (OE pull-up to VCCA, if the module lacks it) + 2× 100 nF (VCCA, VCCB, if
@@ -386,16 +391,16 @@ never both at once. Never connect Mega 5 V/VCC to JP7 or SV1.2.
 
 Run in the order below; stop at the first unexpected value or physical
 symptom. **One protocol at a time for initial bring-up: PDI first, then
-JTAG.** A TXS0108E may keep JTAG (and optional PDI_CLK) wired, but PDI_DATA
-uses the BSS138/2N7002 shifter; do not run both interfaces at once until each
-has been individually proven. Both interfaces use the bare Mega 2560
+JTAG.** TXS0108E is used for the JTAG path only (not PDI); PDI_DATA uses the
+BSS138/2N7002 shifter and PDI_CLK uses divider/74LVC; do not run both
+interfaces at once until each has been individually proven. Both interfaces use the bare Mega 2560
 frontend and the same COM port/BAUD (stock 16U2: COM7, BAUD `115200`; custom
 fixed-1 Mbaud bridge later: BAUD `1000000`).
 
 | Order | Stage | Interface | Host path / command | Expected result | Status |
 |---:|---|---|---|---|---|
 | 0 | Bench preconditions | none (no target) | `python tools\serial_smoke.py --port COM7 --baud 115200`; `python tools\xprog_pdi_smoke.py --self-test` | 8/8 link checks PASS; offline PDI self-test exit 0 | Pre-checks only; XM64 ATmegaProg target not yet tested |
-| 1 | **PDI read-only smoke (first hardware test)** | PDI: D41 → PDI_CLK shifter (divider/74LVC125 or TXS Ch1) → SV1.5; D42 ↔ BSS138/2N7002 pass-MOSFET + 2×10 kΩ ↔ SV1.1; XM64 3.3 V rail + common GND | `python tools\xprog_pdi_smoke.py --port COMx --baud <BAUD> --allow-pdi-read` (stock COM7 `115200`; custom bridge later `1000000`) | exit 0; all `[PASS]` lines + 16 bytes at `0x00800000`; signature read `1e9742` | [ ] PENDING — blocked until BSS138/2N7002 PDI_DATA shifter fitted (TXS on PDI_DATA failed; direct mkII PDI works, signature `1e9742`) |
+| 1 | **PDI read-only smoke (first hardware test)** | PDI: D41 → PDI_CLK shifter (divider/74LVC125; no TXS) → SV1.5; D42 ↔ BSS138/2N7002 pass-MOSFET + 2×10 kΩ ↔ SV1.1; XM64 3.3 V rail + common GND | `python tools\xprog_pdi_smoke.py --port COMx --baud <BAUD> --allow-pdi-read` (stock COM7 `115200`; custom bridge later `1000000`) | exit 0; all `[PASS]` lines + 16 bytes at `0x00800000`; signature read `1e9742` | [ ] PENDING — blocked until BSS138/2N7002 PDI_DATA shifter fitted (TXS on PDI_DATA failed; direct mkII PDI works, signature `1e9742`) |
 | 1a | PDI signature read (optional, still read-only) | same PDI wiring | add `--address 0x01000090 --length 3` | reads `1e9742` (ATxmega128A3U signature) | [ ] PENDING |
 | 2 | PDI full write / erase / CRC (optional, spare board only) | same PDI wiring | separate custom STK500v2/XPROG client or verified local AVRDUDE PR #2260 `-c stk600 -p x128a3u`-style path — **not** `xprog_pdi_smoke.py`; back up firmware first | backup verified; erase/program/readback/CRC match with clean LEAVE | [ ] PENDING (OPTIONAL) |
 | 3 | **JTAG IDCODE / read-only** | JTAG: D4/D5/D6/D7 → B3/B4/B5/B6 ↔ A3/A4/A5/A6 → JP3.7/5/6/8 via TXS0108E (or 74LVC125/244); XM64 3.3 V rail + common GND | custom STK500v2/XPROG client (`SETMODE JTAG(1)` default variant 2 → `ENTER_PROGMODE` → `GET_IDCODE` `0x50 0x10` → read-only `READ_MEM` → `LEAVE_PROGMODE`); or verified local AVRDUDE PR #2260 `-c stk600jtag -p x128a3u` build | IDCODE `0x?974203F` (part `0x9742`, manufacturer `0x01F`, LSB 1); sane read bytes; clean LEAVE | [x] PASS (2026-12-28) PR `-c stk600jtag -p x128a3u -P COM7 -b 115200`: signature `1E 97 42`, silicon rev 0.8, log `xmega_jtag_q3_4_readonly_retry_20261228.log` SHA-256 `e691b34f…`; P10: IDCODE `0x8974203F`, `READ_MEM APPL[0x00800000:16]=0c94fe000c940a01...`, log `xmega_jtag_q3_4_p10_readonly_20261228.log` `156e4b25…`; full flash backup 139,264 B SHA-256 `9555cddf…` |
@@ -409,9 +414,9 @@ fixed-1 Mbaud bridge later: BAUD `1000000`).
    gate to XM64 3.3 V rail (JP7 pins 3–5 / SV1 pin 2), source to **SV1 pin 1**
    with 10 kΩ to 3.3 V rail, drain to **Mega D42** with 10 kΩ to Mega 5 V pin,
    common GND (SV1 pin 6 / JP7 pins 6–8). Verify PDI_CLK shifter output to
-   **SV1 pin 5** is 3.3 V-safe (divider 1 kΩ/2 kΩ, 74LVC125/1T45 on 3.3 V, or
-   TXS0108E Ch1 only with VCCA/OE on XM64 3.3 V, VCCB on Mega 5 V, 100 nF at
-   both rails). **Do not** connect PDI_DATA through a TXS0108E; nothing may
+   **SV1 pin 5** is 3.3 V-safe (divider 1 kΩ/2 kΩ or 74LVC125/1T45 on
+   3.3 V; TXS0108E is not used for PDI). **Do not** connect PDI_DATA through
+   a TXS0108E; nothing may
    connect to JP7 pins 1–2 or Mega 5 V/VCC to XM64.
 2. Power XM64 by **one** method from [§4](#4-power-and-ground-jp7-jp8-sv1):
    Mini-USB cable with JP8 fitted (measure JP7 pins 3–5 / SV1 pin 2 = 3.3 V),
@@ -487,7 +492,8 @@ fixed-1 Mbaud bridge later: BAUD `1000000`).
    1–4 (PB0–PB3) unused. If using a TXS0108E for JTAG, confirm the TXS0108E
    **VCCA/A side** comes from the XM64 3.3 V rail, **OE** is tied high to
    VCCA, and the A-side output levels are 3.3 V-referenced; **VCCB/B side**
-   comes from the Mega 5V pin only. Do not route PDI_DATA through TXS0108E.
+   comes from the Mega 5V pin only. TXS0108E is for JTAG only, not PDI
+   (PDI_DATA uses BSS138/2N7002; PDI_CLK uses divider/74LVC).
 2. Power XM64 via one method from [§4](#4-power-and-ground-jp7-jp8-sv1);
    confirm 3.3 V on JP7 pins 3–5; verify D4–D7 idle as inputs/low before
    ENTER and no target-side signal above 3.3 V (never >3.6 V).
@@ -534,10 +540,10 @@ LEAVE, target-side levels ≤3.3 V, evidence recorded.
   verifying wiring, port and rail.
 - **Never** connect Mega 5 V/VCC to XM64; never connect USB 5 V and external
   3.3 V simultaneously; never drive 5 V directly into XM64 pins; never apply
-  12 V; never use TXS0108E on PDI_DATA; never run PDI and JTAG at the same
-  time during initial bring-up (a TXS0108E may keep JTAG + optional PDI_CLK
-  wired, but PDI_DATA uses BSS138/2N7002; prove PDI first, then JTAG, with
-  one protocol active at a time in firmware); never use an
+  12 V; **never use TXS0108E for PDI** (TXS0108E is JTAG only; PDI_DATA uses
+  BSS138/2N7002 and PDI_CLK uses divider/74LVC); never run PDI and JTAG at
+  the same time during initial bring-up; prove PDI first, then JTAG, with
+  one protocol active at a time in firmware; never use an
   original/production board for write tests; no fuse/lock writes without
   recovery.
 
