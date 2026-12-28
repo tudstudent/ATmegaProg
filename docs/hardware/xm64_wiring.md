@@ -1,11 +1,14 @@
 # Barion XM64 target-board wiring plan (ATxmega128A3U, PDI + JTAG)
 
-**Status: wiring reference / test plan — direct mkII PDI verified on the XM64
-(`Vtarget 3.3 V`, signature `1E 97 42`); ATmegaProg-driven PDI is pending a
-BSS138/2N7002 PDI_DATA shifter.** An ATmegaProg PDI attempt with a TXS0108E
-on PDI_DATA failed (`RSP_FAILED` / timeout) even at 3.3 V/3.3 V and after
-OE/channel checks; **never put TXS0108E on PDI_DATA** (see §5 and §7).
-No ATmegaProg→XM64 PDI or JTAG pass is claimed yet. The pin facts below are
+**Status: wiring reference / test plan — **ATmegaProg→XM64 JTAG read-only +
+write/verify PASS on 2026-12-28** (Barion XM64 ATxmega128A3U, TXS0108E,
+PR #2260 `-c stk600jtag` + P10 generic client; Q3.4/Q3.5 evidence below).
+Direct mkII PDI verified on the XM64 (`Vtarget 3.3 V`, signature `1E 97 42`);
+ATmegaProg-driven PDI remains pending a BSS138/2N7002 PDI_DATA shifter.**
+An ATmegaProg PDI attempt with a TXS0108E on PDI_DATA failed
+(`RSP_FAILED` / timeout) even at 3.3 V/3.3 V and after OE/channel checks;
+**never put TXS0108E on PDI_DATA** (see §5 and §7). No ATmegaProg→XM64 PDI
+pass is claimed yet. The pin facts below are
 verified against the **vendor Barion XM64 schematic PDF**
 (`XM64/docs/XM64_schematic.pdf` and crop `XM64/docs/site/crop_H_pdi_zoom.png`)
 and the **verified working mkII wiring guide** (`XM64/docs/programming/README.md`
@@ -264,7 +267,13 @@ Use the TXS0108E supply/reference/OE/GND wiring in
 = XM64 3.3 V rail (JP7 pins 3–5 / SV1 pin 2), **VCCB** = Mega 2560 5 V header,
 **OE** tied high to VCCA (10 kΩ pull-up, or direct if the module has one),
 **GND** common, **100 nF** at VCCA and VCCB if the bare chip/module lacks it.
-Keep leads short and GND common.
+Keep leads short and GND common. **Validated on hardware 2026-12-28:** PR
+#2260 `-c stk600jtag -p x128a3u` read-only PASS (signature `1E 97 42`,
+silicon rev 0.8) and write/verify/restore PASS with a 512 B test page; initial
+attempts failed at `XPRG_CMD_ENTER_PROGMODE` while the XM64 3.3 V rail/TXS
+VCCA was missing, then passed after power/wiring was corrected. TDO pull-up
+must go to the XM64 3.3 V side (10 kΩ fitted); TMS/TDI optional target-side
+pull-ups; TCK optional pull-down.
 
 | TXS0108E channel | B side (Mega 5 V) | A side (XM64 3.3 V) | JP3 pin | Port pin | ATxmega128A3U pin / JTAG signal |
 |---|---|---|---|---|---|
@@ -389,8 +398,8 @@ fixed-1 Mbaud bridge later: BAUD `1000000`).
 | 1 | **PDI read-only smoke (first hardware test)** | PDI: D41 → PDI_CLK shifter (divider/74LVC125 or TXS Ch1) → SV1.5; D42 ↔ BSS138/2N7002 pass-MOSFET + 2×10 kΩ ↔ SV1.1; XM64 3.3 V rail + common GND | `python tools\xprog_pdi_smoke.py --port COMx --baud <BAUD> --allow-pdi-read` (stock COM7 `115200`; custom bridge later `1000000`) | exit 0; all `[PASS]` lines + 16 bytes at `0x00800000`; signature read `1e9742` | [ ] PENDING — blocked until BSS138/2N7002 PDI_DATA shifter fitted (TXS on PDI_DATA failed; direct mkII PDI works, signature `1e9742`) |
 | 1a | PDI signature read (optional, still read-only) | same PDI wiring | add `--address 0x01000090 --length 3` | reads `1e9742` (ATxmega128A3U signature) | [ ] PENDING |
 | 2 | PDI full write / erase / CRC (optional, spare board only) | same PDI wiring | separate custom STK500v2/XPROG client or verified local AVRDUDE PR #2260 `-c stk600 -p x128a3u`-style path — **not** `xprog_pdi_smoke.py`; back up firmware first | backup verified; erase/program/readback/CRC match with clean LEAVE | [ ] PENDING (OPTIONAL) |
-| 3 | **JTAG IDCODE / read-only** | JTAG: D4/D5/D6/D7 → B3/B4/B5/B6 ↔ A3/A4/A5/A6 → JP3.7/5/6/8 via TXS0108E (or 74LVC125/244); XM64 3.3 V rail + common GND | custom STK500v2/XPROG client (`SETMODE JTAG(1)` default variant 2 → `ENTER_PROGMODE` → `GET_IDCODE` `0x50 0x10` → read-only `READ_MEM` → `LEAVE_PROGMODE`); or verified local AVRDUDE PR #2260 `-c stk600jtag -p x128a3u` build | IDCODE `0x?974203F` (part `0x9742`, manufacturer `0x01F`, LSB 1); sane read bytes; clean LEAVE | [ ] PENDING |
-| 4 | JTAG write / verify (optional, spare only) | same JTAG wiring | custom client or verified PR #2260 build | verify/readback identical, clean LEAVE, no fuse/lock writes | [ ] PENDING (OPTIONAL) |
+| 3 | **JTAG IDCODE / read-only** | JTAG: D4/D5/D6/D7 → B3/B4/B5/B6 ↔ A3/A4/A5/A6 → JP3.7/5/6/8 via TXS0108E (or 74LVC125/244); XM64 3.3 V rail + common GND | custom STK500v2/XPROG client (`SETMODE JTAG(1)` default variant 2 → `ENTER_PROGMODE` → `GET_IDCODE` `0x50 0x10` → read-only `READ_MEM` → `LEAVE_PROGMODE`); or verified local AVRDUDE PR #2260 `-c stk600jtag -p x128a3u` build | IDCODE `0x?974203F` (part `0x9742`, manufacturer `0x01F`, LSB 1); sane read bytes; clean LEAVE | [x] PASS (2026-12-28) PR `-c stk600jtag -p x128a3u -P COM7 -b 115200`: signature `1E 97 42`, silicon rev 0.8, log `xmega_jtag_q3_4_readonly_retry_20261228.log` SHA-256 `e691b34f…`; P10: IDCODE `0x8974203F`, `READ_MEM APPL[0x00800000:16]=0c94fe000c940a01...`, log `xmega_jtag_q3_4_p10_readonly_20261228.log` `156e4b25…`; full flash backup 139,264 B SHA-256 `9555cddf…` |
+| 4 | JTAG write / verify (optional, spare only) | same JTAG wiring | custom client or verified PR #2260 build | verify/readback identical, clean LEAVE, no fuse/lock writes | [x] PASS (2026-12-28) 512 B page-aligned test image written via PR `-c stk600jtag -p x128a3u` (`xmega_jtag_q3_5_write_test_20261228.log` `fc908a8c…`; test image SHA-256 `8850e976…`), independent P10 512 B readback exact + neighbor page unchanged (`xmega_jtag_q3_5_p10_readback_20261228.log` `93a58319…`), full 139,264 B backup restored and verified via PR (`xmega_jtag_q3_5_restore_20261228.log` `aa3c997c…`), final P10 read-only IDCODE/signature/app bytes original (`xmega_jtag_final_verify_20261228.log` `156e4b25…`); no fuse/lock writes |
 | — | ISP/HVPP/HVSP/TPI/UPDI/debugWIRE, classic AVR OCD/boundary scan, PDI USART3 fast path | — | — | **Not applicable / unavailable** on XM64 | N/A |
 
 ### 8.1 PDI read-only smoke — first test (order 1)
