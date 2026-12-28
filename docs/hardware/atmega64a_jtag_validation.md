@@ -194,12 +194,39 @@ clock `C1=0000` was rechecked:
   2,048 B EEPROM write (21.08 s) + readback exact, signature/fuses/lock
   unchanged, `JTAG_WRITE_VALIDATION_PASS`. ISP full-cycle/fuse/lock tests did
   not disturb parallel JTAG.
-- Scope note: the Q2.9 OCD/GDB-stub revalidation above ran earlier the same
-  day on the same JTAG pins before the ISP wires were added; the parallel-wire
-  recheck covered read-only/boundary scan and full write/verify, not a third
-  OCD run.
+- Follow-up (2026-12-27/28): Q2.9 OCD/GDB stub was then rerun **with ISP
+  wires present** on both profiles: stock P2 (`final_stock_jtag_ocd_prep_20261227.log`
+  `1512b3cd…`, protocol `b0daa491…`, GDB RSP `8d879221…`) and custom P1/COM13
+  1 Mbaud (`final_custom_jtag_ocd_protocol_20261227.log` `876ae75f…`, GDB RSP
+  `1bbfcd95…`; PC 1→0→1, Ctrl-C S02, D OK). Full write/verify and lock tests
+  were also rerun after adding ISP wires on both profiles; see the final
+  revalidation summary below.
 
-## Q2.5-JTAG — fuse and lock tests PASS (current JTAG wiring)
+### 2026-12-27/28 final full combined-wiring revalidation (stock P2 + custom P1)
+
+- **Stock P2/COM7 115200:** read-only/BS (`final_stock_jtag_readonly_20261227.log`
+  `fd379b22…`), chip erase + full 64 KiB flash + 2 KiB EEPROM write/verify/readback
+  (`final_stock_jtag_write_20261227.log` `731e214a…`), Q2.9 OCD/GDB after
+  parallel ISP wiring (`8d879221…`, `Q2_9_GDB_RSP_PASS`), Q2.5-JTAG locks
+  `0xEF`/`0xFE` (`final_stock_jtag_fuse_lock_20261227.log` `7eaa37e4…`), and
+  optional lock mode 3 `0xFC` (`final_stock_jtag_lock_fc_20261227.log`
+  `551e92a3…`; lock readback `fc`, locked flash read returned zeros, JTAG chip
+  erase recovered `lock=ff`, flash blank, EEPROM preserved, full images restored
+  exact).
+- **Custom P1/COM13 1,000,000 (custom 1 Mbaud 16U2 ROM + 96,306 B
+  `bare_mega2560_custom`):** read-only/BS (`final_custom_jtag_readonly_20261227.log`
+  `69e53298…`), full write/verify/readback (`final_custom_jtag_write_20261227.log`
+  `53825204…`), Q2.9 prep/protocol/GDB RSP after parallel ISP wiring
+  (`final_custom_jtag_ocd_protocol_20261227.log` `876ae75f…`,
+  `final_custom_jtag_ocd_rsp_20261227.log` `1bbfcd95…`, `Q2_9_GDB_RSP_PASS`),
+  Q2.5-JTAG locks `0xEF`/`0xFE` (`final_custom_jtag_fuse_lock_20261227.log`
+  `d22af153…`) and `0xFC` (`final_custom_jtag_lock_fc_20261227.log` `1bf23380…`;
+  locked flash read zeros, JTAG chip erase recovered, full images restored).
+- Stock 16U2 + stock Mega app were restored and readback-verified afterwards;
+  final target state `signature=1E9602 fuses=BF/97/FF lock=FF`, full flash/EEPROM
+  exact, `C1=0000` (`final_stock_target_state_verify_20261227.log` `44ca9097…`).
+
+## Q2.5-JTAG — fuse and lock tests PASS (combined ISP+JTAG wiring)
 
 - Fuse write/read/restore is covered by Q2.9 `0x97→0x17→0x97` with readbacks
   `BF/17/FF` then `BF/97/FF`, lock `FF`.
@@ -212,12 +239,16 @@ clock `C1=0000` was rechecked:
   readback exact while locked, EEPROM exact; JTAG chip erase OK → `lock=ff`,
   flash blank all-`FF`, EEPROM preserved; full test images rewritten/verified
   exact; final `signature=1e9602 fuses=bf97ff lock=ff`.
-- Optional mode 3 (`0xFC`, verification disabled) was **not run** in this
-  current-wiring stage: it disables readback verification and its recovery
-  fallback would require ISP/HVPP after the owner-declared wire move. This is
-  recorded as intentionally not tested, not as a PASS.
+- **Lock `0xFC` (optional mode 3) PASS on both profiles (2026-12-27/28):**
+  stock P2 and custom P1 write/readback `lock=fc`, fuses `bf97ff`, signature
+  `1e9602`; locked flash read returned zeros (verification disabled), JTAG chip
+  erase recovered `lock=ff`, flash blank all-`FF`, EEPROM preserved exact; full
+  test images rewritten/verified exact. Logs `final_stock_jtag_lock_fc_20261227.log`
+  SHA-256 `551e92a3…`, `final_custom_jtag_lock_fc_20261227.log`
+  SHA-256 `1bf23380…`.
 - Final state: `signature=1E 96 02`, `fuses=BF/97/FF`, `lock=FF`, flash/EEPROM
-  exact, `C1=0000` (target clock held off), JTAG released.
+  exact, `C1=0000` (target clock held off), JTAG released, stock 16U2/Mega app
+  restored.
 
 ## Logs
 
@@ -228,7 +259,7 @@ Bench scripts and logs are in the session temp directory (not committed):
 - `C:\Users\jschl\AppData\Local\Temp\opencode\m64a_e2e\jtag_parallel_readonly_20261227.log` SHA-256 `47b473b63813c27c2b7d22019e4ffae76d71206284dee9f53f9ce244bc0fb128`
 - `C:\Users\jschl\AppData\Local\Temp\opencode\m64a_e2e\jtag_parallel_readonly_after_isp_20261227.log` SHA-256 `ab0c9581c4e38f9d7862c5cda642625662d76a302a2c2fb34d5608144f508900`
 - `C:\Users\jschl\AppData\Local\Temp\opencode\m64a_e2e\jtag_parallel_write_20261227.log` SHA-256 `a7f2c839f1e5e9d789e82f209858cbe68c3a809a36fb9b747d5424cc353e054d`
-- `C:\Users\jschl\AppData\Local\Temp\opencode\m64a_e2e\jtag_parallel_write_20261227.log` SHA-256 `a7f2c839f1e5e9d789e82f209858cbe68c3a809a36fb9b747d5424cc353e054d`
+- Final combined-wiring revalidation logs: `final_stock_jtag_readonly_20261227.log` `fd379b22…`; `final_stock_jtag_write_20261227.log` `731e214a…`; `final_stock_jtag_ocd_protocol_20261227.log` `b0daa491…`; `final_stock_jtag_ocd_rsp_20261227.log` `8d879221…`; `final_stock_jtag_fuse_lock_20261227.log` `7eaa37e4…`; `final_stock_jtag_lock_fc_20261227.log` `551e92a3…`; `final_custom_jtag_readonly_20261227.log` `69e53298…`; `final_custom_jtag_write_20261227.log` `53825204…`; `final_custom_jtag_ocd_protocol_20261227.log` `876ae75f…`; `final_custom_jtag_ocd_rsp_20261227.log` `1bbfcd95…`; `final_custom_jtag_fuse_lock_20261227.log` `d22af153…`; `final_custom_jtag_lock_fc_20261227.log` `1bf23380…`; `final_stock_target_state_verify_20261227.log` `44ca9097…`.
 - `jtag_ocd_step1.py` SHA-256 `d02b616e7043c46d4792db2648d66bc95381adbf934f6826f2f0c525c7ed71db`;
   log `jtag_ocd_step1_fuse_20261226.log` SHA-256 `71bea1c849fb51a535ac2ab4713e0022798de74653a799e7f3fa61ba75c21385`
 - `jtag_ocd_protocol_e2e_20261226.py` SHA-256 `9ee39691dc5f1632612043d08961c725b228baac8970bf15bdbb5792b5c302e0`;
@@ -252,8 +283,8 @@ Bench scripts and logs are in the session temp directory (not committed):
 - Only one ATmega64A spare and one bare Mega 2560 board were used.
 - XMEGA JTAG, multi-device scan chains, other classic AVR JTAG parts and the
   shield frontend are not covered by this validation.
-- Optional lock mode 3 (`0xFC`) was intentionally not run on JTAG or ISP
-  (verification disabled; recovery fallback is HVPP next stage).
+- Lock mode 3 (`0xFC`) was tested after all: both stock P2 and custom P1
+  profiles recovered cleanly via JTAG chip erase and full images/state restored.
 - The ATmega64A test flash/EEPROM contain deterministic test images; fuses
   remain restored to `BF/97/FF`, lock `0xFF`, and CPU clock output is left off
   (`C1=0000`) to keep the random test image from executing / setting
