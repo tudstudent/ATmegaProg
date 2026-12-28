@@ -23,14 +23,15 @@ target-level evidence, not a host-simulator result. Classic AVR JTAG
 (read/write/boundary scan + OCD/GDB stub + fuse/lock, requiring a 10 kΩ TDO
 pull-up to target VDD) is validated separately in
 [`atmega64a_jtag_validation.md`](atmega64a_jtag_validation.md). **Wiring
-requirement added 2026-12-28:** all validation below was performed with
-**direct wires and no series resistors**; final/reused ISP and JTAG wiring
-must fit **220–330 Ω series resistors (330 Ω recommended)** on D50–D53 and
-D4–D7 (no pull-downs on ISP; D53/RESET is pull-up only; TDO 10 kΩ pull-up
-target-side before its series resistor). A quick combined ISP+JTAG read-only
-re-smoke after fitting the resistors is **pending** (owner to fit; not yet
-tested with resistors). HVPP, TPI, UPDI, HVSP, debugWIRE, XMEGA and
-multi-chain remain separately tracked (see
+requirement added 2026-12-28:** the original validation below was performed
+with **direct wires and no series resistors**; final/reused ISP and JTAG
+wiring must fit **220–330 Ω series resistors (330 Ω recommended)** on D50–D53
+and D4–D7 (no pull-downs on ISP; D53/RESET is pull-up only; TDO 10 kΩ
+pull-up target-side before its series resistor). **330 Ω resistors were
+fitted by the owner on ISP D50–D53, JTAG D4–D7 and clock D13→XTAL1, and the
+combined read/write re-smoke passed on 2026-12-28 (see the 330 Ω
+series-resistor revalidation section below).** HVPP, TPI, UPDI, HVSP,
+debugWIRE, XMEGA and multi-chain remain separately tracked (see
 [`../../TARGET_TEST_PLAN.md`](../../TARGET_TEST_PLAN.md)
 and [`../../PROGRAMMER_QUALIFICATION_CHECKLIST.md`](../../PROGRAMMER_QUALIFICATION_CHECKLIST.md)).
 
@@ -277,6 +278,37 @@ final 96,316 B generic revision-aware builds.
   Mega requires disconnecting JTAGICE pin 2 (or JTAGICE) first; otherwise
   the 16U2 stays in DFU `03EB:2FEF` and no COM port appears.
 
+## 2026-12-28 330 Ω series-resistor revalidation PASS
+
+The owner fitted **330 Ω series resistors** on all ISP lines D50–D53, all
+classic JTAG lines D4–D7, and the D13→XTAL1 clock line (TDO 10 kΩ pull-up
+remained on the target side before its D7 series resistor). Stock 16U2 P2
+COM7 115200 / 96,316 B `bare_mega2560_stock` was re-tested on the 64A:
+
+- **ISP read-only + full image verify** (`resistor330_isp_readonly_verify_20261228.log`
+  SHA-256 `24abaf02…`): signature `1E9602`, fuses `BF/97/FF`, lock `FF`;
+  65,536 B flash + 2,048 B EEPROM verified exact; exit 0.
+- **ISP full cycle** (`resistor330_isp_full_cycle.py` SHA-256 `96dafd42…`,
+  log `resistor330_isp_full_cycle_20261228.log` SHA-256 `c508c21a…`):
+  chip erase → blank flash all-`FF` → full 64 KiB flash + 2 KiB EEPROM
+  write/verify/readback exact (`421b7ebf…`/`0b0921c6…`); EEPROM preserved;
+  final `sig=1e9602 fuses=bf97ff lock=ff`; `RESISTOR330_ISP_FULL_CYCLE_PASS`.
+- **Classic JTAG read-only/BS** (`resistor330_jtag_readonly_20261228.log`
+  SHA-256 `d7a6f17e…`): IDCODE `0x5960203F`, signature `1E 96 02`, fuses
+  `BF/97/FF`, lock `FF`, full 64 KiB flash + 2 KiB EEPROM exact; BS IDCODE
+  `0x5960203F` + 205-bit SAMPLE + `BS_LEAVE` PASS.
+- **Classic JTAG full write/verify** (`resistor330_jtag_write_20261228.log`
+  SHA-256 `ad761513…`): chip erase + 64 KiB flash write/verify/readback
+  exact (49.28 s write) + 2 KiB EEPROM write/verify/readback exact (21.07 s);
+  signature/fuses/lock unchanged; `LEAVE_PROGMODE` status 0;
+  `JTAG_WRITE_VALIDATION_PASS`. Final state `fuses=BF/97/FF`, lock `FF`,
+  full test images exact, target clock `C1=0000`.
+
+The resistor change affects only target-side signal lines (covered by both
+ISP and JTAG full read/write cycles above); prior 2026-12-27/28 lock/OCD/Q2.6
+full validation remains the protocol evidence (not repeated solely for this
+series-resistor re-smoke).
+
 ## Firmware defects found and fixed during this validation
 
 1. **EEPROM non-paged per-byte termination** (`src/protocol/cmd_isp.cpp`,
@@ -347,4 +379,6 @@ final 96,316 B generic revision-aware builds.
   16U2 (backup readback byte-identical) + `bare_mega2560_stock` (96,316 B
   generic revision-aware build, COM7, 115200, serial smoke 8/8); target clock
   held off `C1=0000` after combined-wiring validation. Both P2 stock and P1
-  custom 1 Mbaud profiles are now full-validated including lock mode `0xFC`.
+  custom 1 Mbaud profiles are now full-validated including lock mode `0xFC`;
+  the fitted **330 Ω series-resistor** wiring passed combined ISP + JTAG
+  read/write revalidation on 2026-12-28.

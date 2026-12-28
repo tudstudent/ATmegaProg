@@ -226,6 +226,27 @@ clock `C1=0000` was rechecked:
   final target state `signature=1E9602 fuses=BF/97/FF lock=FF`, full flash/EEPROM
   exact, `C1=0000` (`final_stock_target_state_verify_20261227.log` `44ca9097…`).
 
+### 2026-12-28 330 Ω series-resistor revalidation PASS
+
+Owner fitted **330 Ω series resistors** on ISP D50–D53, JTAG D4–D7 and D13
+clock (TDO 10 kΩ pull-up target-side before D7 series). Stock P2 COM7
+115200 / 96,316 B generic build was re-tested on the 64A:
+
+- Read-only/BS (`resistor330_jtag_readonly_20261228.log` SHA-256
+  `d7a6f17e…`): IDCODE `0x5960203F`, signature `1E 96 02`, fuses `BF/97/FF`,
+  lock `FF`, full flash 65,536 B + EEPROM 2,048 B exact, BS IDCODE
+  `0x5960203F` + 205-bit SAMPLE + `BS_LEAVE`/`LEAVE_PROGMODE` status 0.
+- Full write/verify (`resistor330_jtag_write_20261228.log` SHA-256
+  `ad761513…`): chip erase + full 64 KiB flash write 256 pages (49.28 s) +
+  readback exact, full 2 KiB EEPROM write (21.07 s) + readback exact,
+  signature/fuses/lock unchanged, `JTAG_WRITE_VALIDATION_PASS`; final state
+  full images exact, `C1=0000`.
+- ISP side of the same fitted-resistor wiring (`resistor330_isp_readonly_verify_20261228.log`
+  `24abaf02…`, `resistor330_isp_full_cycle_20261228.log` `c508c21a…`)
+  passed read-only verify + full erase/write/verify cycle; see
+  `atmega64a_isp_validation.md`. Locks/OCD/Q2.6 not repeated solely for the
+  resistor change; prior full validation remains the protocol evidence.
+
 ## Q2.5-JTAG — fuse and lock tests PASS (combined ISP+JTAG wiring)
 
 - Fuse write/read/restore is covered by Q2.9 `0x97→0x17→0x97` with readbacks
@@ -285,6 +306,9 @@ Bench scripts and logs are in the session temp directory (not committed):
   shield frontend are not covered by this validation.
 - Lock mode 3 (`0xFC`) was tested after all: both stock P2 and custom P1
   profiles recovered cleanly via JTAG chip erase and full images/state restored.
+- Original full validation ran with direct wires/no series resistors; the
+  fitted 330 Ω series-resistor re-smoke (read-only/BS + full write/verify)
+  passed 2026-12-28.
 - The ATmega64A test flash/EEPROM contain deterministic test images; fuses
   remain restored to `BF/97/FF`, lock `0xFF`, and CPU clock output is left off
   (`C1=0000`) to keep the random test image from executing / setting
