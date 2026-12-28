@@ -134,6 +134,15 @@ Related hardware docs:
       and HVSP header share the `HVPP_Reset` reset-driver output: use a
       selector jumper or physically swap the target. See
       [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md).
+- [ ] **Series resistors / back-feed protection (ISP and JTAG):** for
+      final/reused wiring, fit **220–330 Ω series resistors (330 Ω
+      recommended)** on every ISP line D50–D53 and every JTAG line D4–D7
+      between the Mega pin and target/level shifter. Never fit pull-downs on
+      ISP lines (D53/RESET is active-low; if biased, use a 10 kΩ pull-up to
+      target VDD). Fit the JTAG TDO series resistor after its target-side
+      10 kΩ pull-up. Series resistors limit clamp-diode back-feed from a
+      powered target into an unpowered/reset/bootloader Mega; power down or
+      disconnect target VDD before unpowering the Mega whenever practical.
 - [ ] Use a DMM/scope with adequate probe ratings; never probe 12 V with a
       3.3 V-only input without attenuation. Verify XMEGA PDI_CLK/PDI_DATA and
       UPDI DATA never exceed 3.3 V before connecting a 3.3 V target. UPDI

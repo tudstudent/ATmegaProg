@@ -67,8 +67,10 @@ JTAG needs four signals plus ground:
 | **TMS** | optional 10 kΩ pull-up to target VDD | Target has an internal pull-up when JTAG is enabled; firmware drives idle HIGH. External pull-up keeps the TAP input HIGH when undriven. |
 | **TDI** | optional 10 kΩ pull-up to target VDD | Target has an internal pull-up when JTAG is enabled; firmware drives idle HIGH. External pull-up keeps the input HIGH when undriven. |
 | **TCK** | optional 10 kΩ pull-down to GND (recommended board default) | Firmware drives TCK LOW while active; the target has an internal pull-up, so a pull-down keeps TCK LOW and quiet while the Mega pins are Hi-Z/reset. Do **not** fit a pull-up on TCK. |
+| **Series** | **220–330 Ω (330 Ω recommended) in series on each of D4–D7** | **Required for final/reused wiring.** Limits clamp-diode back-feed current if a powered target drives a line while the Mega is unpowered/reset/bootloader. Fit the TDO series resistor after the TDO pull-up (target side). |
 
-Values of 1 kΩ–10 kΩ are normally acceptable; 10 kΩ is the usual default.
+Values of 1 kΩ–10 kΩ are normally acceptable for bias resistors; 10 kΩ is
+the usual default.
 On 3.3 V XMEGA targets fit TDO/TMS/TDI biases to the **target 3.3 V rail** (or
 through the level-safe adapter), never to 5 V; do not enable a 5 V Mega
 internal pull-up on a 3.3 V TDO net. For a multi-device chain only the final

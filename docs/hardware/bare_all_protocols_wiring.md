@@ -432,6 +432,23 @@ VDD to A0 with a 4.7–10 kΩ/10 kΩ network and implement the read in
 | GND | — | GND | Reference | Target GND(s) |
 | external | — | target VCC | Not Mega-driven | Target VCC/AVCC (5.00 V from external target VDD supply) |
 
+### ISP series-resistor and back-feed requirement (generic)
+
+For final/reused wiring, fit one **220–330 Ω series resistor** (330 Ω
+recommended) in series with every ISP line **D50–D53** between the Mega pin
+and the target (D53/RESET, D51/MOSI, D50/MISO, D52/SCK). This limits
+clamp-diode back-feed current if a powered target drives or pulls up a line
+while the Mega is unpowered, reset, or in its bootloader. D13/clock output
+should also use an optional/recommended 220–330 Ω series resistor where
+connected to a target clock input.
+
+Do **not** fit pull-down resistors on ISP lines: D50/MISO can be driven by
+the target, D51/MOSI and D52/SCK are Mega outputs, and D53/RESET is
+active-low. If a RESET bias is fitted it must be a **10 kΩ pull-up to target
+VDD** (never a pull-down to GND). Also power down or disconnect target VDD
+before unpowering the Mega whenever practical; series resistors limit but do
+not eliminate phantom back-feed.
+
 The bare firmware always forces `targetISP = IDC06`, never calls the ZIF
 package/setupISP table for ISP, and uses the Mega hardware SPI pins D50-D53
 with a separate software bit-bang limp-mode fallback on the same pins.
@@ -690,7 +707,8 @@ reset or Hi-Z. Fit these passive parts at the target end of the header:
 
 | Ref / net | Value | Connect between | Requirement / reason |
 |---|---:|---|---|
-| **R_TDO** | **10 kΩ** | **Target TDO (pin 55 on ATmega64A) / Mega D7 ↔ target VDD** | **Required.** The target TDO output is tri-stated outside `Shift-IR` / `Shift-DR` and has **no internal pull-up**. ATmega64A datasheet DS8160 §14.8.7 and §29.3 explicitly require TDO to be connected to a pull-up resistor (or the next device's pulled-up TDI). Without it TDO floats (Mega D7 reads low) and standalone Mega JTAG IDCODE entry fails; it also avoids floating-input current. Place the resistor at the target TDO pin before any optional series resistor. For XMEGA, pull up to the **3.3 V** target rail (or the level-shifter output side), never 5 V. |
+| **R_TDO** | **10 kΩ** | **Target TDO / Mega D7 ↔ target VDD** | **Required.** The target TDO output is tri-stated outside `Shift-IR` / `Shift-DR` and has **no internal pull-up**. Classic AVR datasheets require TDO to be connected to a pull-up resistor (or the next device's pulled-up TDI). Without it TDO floats (Mega D7 reads low) and standalone Mega JTAG IDCODE entry fails; it also avoids floating-input current. Place the resistor at the target TDO pin **before the series resistor**. For XMEGA, pull up to the **3.3 V** target rail (or the level-shifter output side), never 5 V. |
+| **R_SER** | **220–330 Ω (330 Ω recommended)** | One in series on each of D4, D5, D6, D7 between Mega pin and target/level-shifter | **Required for final/reused wiring.** Limits clamp-diode back-feed current if the powered target drives a line while the Mega is unpowered/reset/bootloader. Fit the TDO series resistor after R_TDO (target side). |
 | R_TMS | optional 10 kΩ | Target TMS (pin 56) / Mega D5 ↔ target VDD | Target has an internal pull-up on TMS when JTAG is enabled (DS8160 Table 18-19); firmware drives it idle HIGH. External pull-up keeps TMS HIGH while Mega pins are Hi-Z. |
 | R_TDI | optional 10 kΩ | Target TDI (pin 54) / Mega D6 ↔ target VDD | Target has an internal pull-up on TDI when JTAG is enabled; firmware drives it idle HIGH. External pull-up keeps TDI HIGH while Mega pins are Hi-Z. |
 | R_TCK | optional 10 kΩ | Target TCK (pin 57) / Mega D4 ↔ **GND** | **Pull-down, not pull-up.** Target has an internal pull-up on TCK (DS8160 Table 18-19), so the clock floats HIGH when the Mega is Hi-Z; a pull-down holds TCK LOW/quiet while the Mega is in reset/bootloader. Firmware drives TCK LOW while active. Do **not** fit a pull-up on TCK. |

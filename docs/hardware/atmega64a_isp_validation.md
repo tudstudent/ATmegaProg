@@ -22,8 +22,15 @@ Both profiles ran on the same spare ATmega64A at 5 V. This is real
 target-level evidence, not a host-simulator result. Classic AVR JTAG
 (read/write/boundary scan + OCD/GDB stub + fuse/lock, requiring a 10 kΩ TDO
 pull-up to target VDD) is validated separately in
-[`atmega64a_jtag_validation.md`](atmega64a_jtag_validation.md). HVPP, TPI,
-UPDI, HVSP, debugWIRE, XMEGA and multi-chain remain separately tracked (see
+[`atmega64a_jtag_validation.md`](atmega64a_jtag_validation.md). **Wiring
+requirement added 2026-12-28:** all validation below was performed with
+**direct wires and no series resistors**; final/reused ISP and JTAG wiring
+must fit **220–330 Ω series resistors (330 Ω recommended)** on D50–D53 and
+D4–D7 (no pull-downs on ISP; D53/RESET is pull-up only; TDO 10 kΩ pull-up
+target-side before its series resistor). A quick combined ISP+JTAG read-only
+re-smoke after fitting the resistors is **pending** (owner to fit; not yet
+tested with resistors). HVPP, TPI, UPDI, HVSP, debugWIRE, XMEGA and
+multi-chain remain separately tracked (see
 [`../../TARGET_TEST_PLAN.md`](../../TARGET_TEST_PLAN.md)
 and [`../../PROGRAMMER_QUALIFICATION_CHECKLIST.md`](../../PROGRAMMER_QUALIFICATION_CHECKLIST.md)).
 
