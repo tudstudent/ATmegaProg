@@ -148,6 +148,18 @@ target-specific socket. Every HVPP-capable AVR uses the same Mega signals:
 | VCC | 19 | external target VDD | External 5.00 V | Level = target; Mega never drives it |
 | GND | 20 | common ground | Hardwired | Common with Mega, target and +12 V driver supply |
 
+**Why D13 (ISP/JTAG clock) and D38 (HVPP XTAL1) are different pins:** for
+ISP/JTAG, the host starts the AVR068/STK500 programmable clock on
+**D13/PB7 = Timer1 OC1C hardware clock output** (`PARAM_OSC_PSCALE`/
+`PARAM_OSC_CMATCH`, section 1.3) and the user wires D13 to target
+XTAL1/CLKI (bench ~8 MHz for the spare ATmega64A). For HVPP, the fixed
+fixture uses **D38/PD7 (logical XTAL1 17)** — PD7/T0 is an external
+clock/counter input, not the OC1C output — and firmware pulses it directly
+(`toggleXTAL`, 2 µs steps, at least 6 pulses before +12 V entry, plus
+address/data/command load timing). **Disconnect D13→XTAL1 and D53/RESET
+before HVPP**; only D38 drives XTAL1 and only the D39/D40 reset driver drives
+RESET pin 20.
+
 The firmware always ENTERs HVPP using this fixed fixture routing (profile 10
 logical placeholders) on bare, setting `currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE`
 (10) so virtual routing/socket card IDs report the fixed fixture and no stale
