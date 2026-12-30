@@ -47,7 +47,9 @@ Read first: `README.md`, `docs/test-plan.md`, `test/README.md`,
   pulsed. XA=00 diagnostic also failed on bench.
 - STK600 PP command opcodes/fields/valid statuses are identical to STK500 PP
   (AVR079 Chapter 5 vs AVR068 Chapter 5); USB bulk framing is a host/transport
-  difference, not a serial STK500v2 firmware requirement.
+  difference, not a serial STK500v2 firmware requirement. USB-native STK600
+  enumeration (Atmel VID/PID/raw bulk) is not emulatable on this CDC-serial
+  hardware; only serial STK500v2 framing with STK600 command dialect is.
 
 ## Mandatory orchestrator rules
 
@@ -261,16 +263,25 @@ Read first: `README.md`, `docs/test-plan.md`, `test/README.md`,
   voltage ≥4.5 V for HV). Firmware already has some STK600 command/params
   handlers; verify PP equivalence and any missing emulatable general
   command/parameter behavior.
+- **Host/transport boundary:** this hardware cannot enumerate as a USB
+  STK600 (Atmel VID/PID, raw USB bulk endpoints); USB-native `stk600` /
+  `stk600pp`/`stk600hvsp` profiles are **not emulatable** and must be
+  documented as such. Only the STK500v2 serial framing is available over
+  the 16U2 COM port. Serial STK600 dialect requires a host/avrdude build
+  that supports STK600-over-serial (the local read-only avrdude fork branch
+  `feature/stk600-serial-xprog` has this; stock scoop avrdude 8.3 does not
+  and uses `stk500pp` for HVPP). Do not claim USB STK600 profile support.
 - **Fix (if any gaps found):** implement missing STK600-emulatable general
   commands/parameters in a generic way, or explicitly document unsupported
   hardware-specific items (socket/routing/expansion card IDs, real USB bulk
   framing) as emulation boundaries; serial STK500v2 framing remains the
-  transport for `stk600pp` over COM.
+  transport for STK600-dialect PP over COM.
 - **Tests:** host protocol tests for both `stk500pp` and `stk600pp` command
-  sequences (same PP responses/statuses); verify STK600 parameter/command
-  handlers match AVR079 as applicable; ensure no regression to STK500
-  dialect.
-- **Audit:** AVR079 §5/§10/§11 vs AVR068 §5/§7; generic emulation rules.
+  sequences (same PP responses/statuses) using direct frames or the local
+  STK600-over-serial host build; verify STK600 parameter/command handlers
+  match AVR079 as applicable; ensure no regression to STK500 dialect.
+- **Audit:** AVR079 §5/§10/§11 vs AVR068 §5/§7; generic emulation rules;
+  confirm no false USB-STK600 enumeration claim in docs.
 
 ### HVPP-12 — Final qualification/docs gate
 - **Documentation:** update HVPP portions of
