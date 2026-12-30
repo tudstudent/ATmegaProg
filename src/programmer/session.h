@@ -206,6 +206,7 @@ struct Session {
   uint8_t PARAM_RESET_POLARITY_VAL;   // default 1
   uint8_t PARAM_CONTROLLER_INIT_VAL;  // default 0
   uint8_t PARAM_DISCHARGEDELAY_VAL;   // default 0 (STK600 510 ohm reset discharge ms)
+  uint8_t hvppAltEntry;               // PARAM_HVPP_ENTRY_ALT (0 normal, 1 alternate entry)
   uint8_t statusLedMask;              // default 0 (PARAM_SCRATCHMONKEY_STATUS_LEDS latch)
   uint16_t PARAM_SCK_DURATION_VAL;    // default 4; SET 0x98 = 1 byte (zero-extended),
                                       // SET 0xC0 = 2 bytes (hi,lo); GET 0x98 returns low byte
@@ -273,6 +274,9 @@ struct Session {
   uint8_t currentMCUpackage;
   HVPP_Pins HVPP;
   HVSP_Pins HVSP;
+  /* Last HVPP control-stack byte applied (strobe-safe transition state). */
+  uint8_t hvppCtrlState;
+  bool hvppCtrlValid;
 };
 
 /* Restores the exact initial values the former globals had at startup. */

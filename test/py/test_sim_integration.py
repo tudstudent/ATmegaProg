@@ -97,6 +97,7 @@ class GeneralCommandSimTests(unittest.TestCase):
             s.PARAM_STATUS_TGT_CONN: 0,
             s.PARAM_DISCHARGEDELAY: 0,
             s.PARAM_SCRATCHMONKEY_STATUS_LEDS: 0,
+            s.PARAM_HVPP_ENTRY_ALT: 0,
         }
         with running_sim("bare") as (_t, client, _p):
             for param, value in expected.items():
@@ -370,8 +371,9 @@ class HvppSimTests(unittest.TestCase):
                                             latch_cycles=6, toggle_vtg=0,
                                             power_off_delay=0, reset_delay_ms=0,
                                             reset_delay_100us=0)
-        # No --ext: RDY/BSY stays low, so ENTER times out but still enters
-        # HVPP mode (RDY_BSY_TOUT); all PP data commands remain usable.
+        # No --ext: RDY/BSY stays low, so ENTER fails with STATUS_CMD_FAILED
+        # (only OK/FAILED are valid ENTER_PP statuses per AVR068 5.3.1) and
+        # leaves no active HVPP session.
         with running_sim("bare", "--package=10") as (_t, client, _p):
             # Outside HVPP mode every data/control command including LEAVE fails.
             client.transact(s.CMD_CHIP_ERASE_PP, bytes([0, 5]),
@@ -384,16 +386,26 @@ class HvppSimTests(unittest.TestCase):
             client.transact(s.CMD_ENTER_PROGMODE_PP, b"\x0a\x00",
                             expect_status=s.STATUS_CMD_FAILED)
             frame = client.transact(s.CMD_ENTER_PROGMODE_PP, enter,
-                                    expect_status=s.STATUS_RDY_BSY_TOUT)
-            self.assertEqual(frame.status, s.STATUS_RDY_BSY_TOUT)
-            # pollTimeout == 0: OK immediately even though RDY is low.
+                                    expect_status=s.STATUS_CMD_FAILED)
+            self.assertEqual(frame.status, s.STATUS_CMD_FAILED)
+            # Failed entry did not leave an active HVPP session.
+            client.transact(s.CMD_CHIP_ERASE_PP, bytes([0, 0]),
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_READ_SIGNATURE_PP, b"\x00",
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_LEAVE_PROGMODE_PP, b"",
+                            expect_status=s.STATUS_CMD_FAILED)
+        # RDY high: successful entry plus validation/poll semantics.
+        with running_sim("bare", "--package=10", "--ext=C:0x80:0x80") as (_t, client, _p):
+            self.assertTrue(client.transact(s.CMD_ENTER_PROGMODE_PP,
+                                            enter).is_ok())
+            # pollTimeout == 0 with RDY high -> OK immediately.
             self.assertTrue(client.transact(s.CMD_CHIP_ERASE_PP,
                                             bytes([0, 0])).is_ok())
-            # pollTimeout 1 ms with RDY low -> RDY/BSY timeout.
-            client.transact(s.CMD_CHIP_ERASE_PP, bytes([0, 1]),
-                            expect_status=s.STATUS_RDY_BSY_TOUT)
+            self.assertTrue(client.transact(s.CMD_CHIP_ERASE_PP,
+                                            bytes([0, 5])).is_ok())
             # Word/byte mode (mode bit0=0) is accepted; truncated data and
-            # odd or oversized reads / bad fuse index remain rejected.
+            # odd or oversized reads / out-of-range fuse index rejected.
             self.assertTrue(client.transact(
                 s.CMD_PROGRAM_FLASH_PP,
                 bytes([0, 2, 0x00, 5, 0xAA, 0x55])).is_ok())
@@ -406,15 +418,58 @@ class HvppSimTests(unittest.TestCase):
                             expect_status=s.STATUS_CMD_FAILED)
             client.transact(s.CMD_READ_EEPROM_PP, bytes([0x01, 0x11]),
                             expect_status=s.STATUS_CMD_FAILED)
+            # Fuse address 3 (ext2) is valid; index 4 is out of range.
             client.transact(s.CMD_PROGRAM_FUSE_PP,
-                            bytes([3, 0xE2, 0, 5]),
+                            bytes([4, 0xE2, 0, 5]),
                             expect_status=s.STATUS_CMD_FAILED)
-            client.transact(s.CMD_READ_FUSE_PP, b"\x03",
+            client.transact(s.CMD_READ_FUSE_PP, b"\x04",
                             expect_status=s.STATUS_CMD_FAILED)
             client.transact(s.CMD_PROGRAM_EEPROM_PP,
                             bytes([0, 1, 0x00, 5, 0xAA]),
                             expect_status=s.STATUS_CMD_FAILED)
-            # Normal leave still works.
+            self.assertTrue(client.transact(s.CMD_LEAVE_PROGMODE_PP, b"").is_ok())
+
+    def test_hvpp_alt_entry_capability_ext_address_and_stk600_params(self) -> None:
+        args = ("--package=10", "--ext=C:0x80:0x80", "--ext=A:0xFF:0x5A")
+        enter = s.payload_enter_progmode_pp(stab_delay=0, progmode_delay=0,
+                                            latch_cycles=6, toggle_vtg=0,
+                                            power_off_delay=0, reset_delay_ms=0,
+                                            reset_delay_100us=0)
+        with running_sim("bare", *args) as (_t, client, _p):
+            # Bare default has no VCC switch: alternate HVPP entry is
+            # rejected cleanly with STATUS_CMD_FAILED and no active session.
+            self.assertTrue(client.set_parameter(s.PARAM_HVPP_ENTRY_ALT, 1).is_ok())
+            self.assertEqual(client.get_parameter(s.PARAM_HVPP_ENTRY_ALT), 1)
+            client.transact(s.CMD_ENTER_PROGMODE_PP, enter,
+                            expect_status=s.STATUS_CMD_FAILED)
+            client.transact(s.CMD_READ_SIGNATURE_PP, b"\x00",
+                            expect_status=s.STATUS_CMD_FAILED)
+            self.assertTrue(client.set_parameter(s.PARAM_HVPP_ENTRY_ALT, 0).is_ok())
+            self.assertTrue(client.transact(s.CMD_ENTER_PROGMODE_PP, enter).is_ok())
+            # >64 KiB extended address: LOAD_ADDRESS bit31 + ext byte 0x01.
+            self.assertTrue(client.load_address(0x80010000).is_ok())
+            frame = client.transact(s.CMD_READ_FLASH_PP, bytes([0x00, 0x04]))
+            self.assertEqual(frame.payload, b"\x5a" * 4 + b"\x00")
+            # STK600 serial dialect: general commands/parameters and identical
+            # PP command bytes/responses (AVR079 chapter 5 == AVR068 chapter 5).
+            frame = client.transact(s.CMD_CHECK_TARGET_CONNECTION,
+                                    expect_status=None)
+            self.assertEqual(len(frame.body), 3)
+            self.assertEqual(frame.body[0], s.CMD_CHECK_TARGET_CONNECTION)
+            self.assertTrue(client.transact(
+                s.CMD_LOAD_RC_ID_TABLE,
+                bytes([0x00, 0x05, 0x00, 0x02, 0x0D, 0xF1, 0x37])).is_ok())
+            self.assertTrue(client.transact(
+                s.CMD_LOAD_EC_ID_TABLE,
+                bytes([0x00, 0x04, 0x00, 0x03, 0xF1, 0x37])).is_ok())
+            self.assertTrue(client.transact(
+                s.CMD_SET_PARAMETER, bytes([s.PARAM2_AREF0, 0x01, 0xF4])).is_ok())
+            frame = client.transact(s.CMD_GET_PARAMETER,
+                                    bytes([s.PARAM2_AREF0]), expect_status=None)
+            self.assertEqual(frame.payload, b"\x01\xf4")
+            frame = client.transact(s.CMD_READ_SIGNATURE_PP,
+                                    s.payload_read_signature_pp(0))
+            self.assertEqual(frame.payload, b"\x5a")
             self.assertTrue(client.transact(s.CMD_LEAVE_PROGMODE_PP, b"").is_ok())
 
     def test_hvpp_fuse_lock_signature_with_rdy_high(self) -> None:
@@ -425,14 +480,14 @@ class HvppSimTests(unittest.TestCase):
                                                 power_off_delay=0, reset_delay_ms=0,
                                                 reset_delay_100us=0)
             self.assertTrue(client.transact(s.CMD_ENTER_PROGMODE_PP, enter).is_ok())
-            for fuse in (0, 1, 2):
+            for fuse in (0, 1, 2, 3):
                 self.assertTrue(client.transact(
                     s.CMD_PROGRAM_FUSE_PP,
                     s.payload_program_fuse_pp(fuse, 0xA5, 0, 5)).is_ok())
                 frame = client.transact(s.CMD_READ_FUSE_PP,
                                         s.payload_read_fuse_pp(fuse))
                 self.assertEqual(frame.payload, b"\x5a")
-            client.transact(s.CMD_READ_FUSE_PP, s.payload_read_fuse_pp(3),
+            client.transact(s.CMD_READ_FUSE_PP, s.payload_read_fuse_pp(4),
                             expect_status=s.STATUS_CMD_FAILED)
             self.assertTrue(client.transact(
                 s.CMD_PROGRAM_LOCK_PP,

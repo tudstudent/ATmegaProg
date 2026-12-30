@@ -433,6 +433,18 @@ TOLERANCE_DEFAULT = 0.05
 #     int(96306*1.05)=101,121 / int(1533*1.05)=1,609 (bare_mega2560_custom).
 #     All four environments remain well within hard Mega2560 limits
 #     (253,952 B flash / 8,192 B RAM) and required/forbidden symbols pass.
+#
+#   feature/hvpp-protocol-completeness: HVPP protocol completeness (failed
+#     ENTER status/cleanup, RSTDELAY before RESET high, exact latchCycles,
+#     kInit/kDone, strobe-safe atomic/phased controls + real >=1 us delays,
+#     PARAM_HVPP_ENTRY_ALT generic alternate entry, >64 KiB ext address,
+#     fuse ext2, readByte DATA cleanup, STK600 serial PP parity, tests/docs).
+#     Exact measured sizes: shield_stock 116,926 B flash (116,354 text + 572
+#     data) / 2,609 B RAM; shield_custom 116,916 B flash (116,344 + 572) /
+#     2,801 B RAM; bare_mega2560_stock 97,270 B flash (96,988 + 282) / 1,344 B
+#     RAM; bare_mega2560_custom 97,260 B flash (96,978 + 282) / 1,536 B RAM
+#     (+898/+952 flash, +3 B RAM over the generic JTAG OCD baseline). Within
+#     existing +5% limits; no baseline update required.
 
 ENVS = {
     "shield_stock": {

@@ -202,6 +202,8 @@ PARAM2_AREF1 = 0xC3
 
 # ScratchMonkey vendor-specific parameter (avrdude.patch)
 PARAM_SCRATCHMONKEY_STATUS_LEDS = 0x2A
+# ATmegaProg generic HVPP alternate entry selector (0 normal, 1 alternate)
+PARAM_HVPP_ENTRY_ALT = 0x2B
 SCRATCHMONKEY_RDY_LED = 1 << 0
 SCRATCHMONKEY_PGM_LED = 1 << 1
 SCRATCHMONKEY_VFY_LED = 1 << 2

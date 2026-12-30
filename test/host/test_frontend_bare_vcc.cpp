@@ -100,7 +100,11 @@ TEST_CASE(bare_vcc_switch_hvpp_toggle_vtg_and_prog_mode_delay) {
   CHECK(d3 > off);
   CHECK(on > d3);
   const int d2 = findDelayMs(2);
-  const int wrOe = cmdtest::findPortWrite(HAL_PORTC, 0x60, 0x60);
+  const int hvOn = cmdtest::findPortWrite(HAL_PORTG, 0x06, 0x04);
+  const int wrOe = cmdtest::findPortWrite(HAL_PORTC, 0x60, 0x60,
+                                          hvOn >= 0 ? (size_t)hvOn + 1 : 0);
+  CHECK(hvOn >= 0);
+  CHECK(wrOe > hvOn);
   CHECK(d2 > wrOe);  // progModeDelay after entry completes
 
   // toggleVtg == 0: no switch off pulse and powerOffDelay ignored.
@@ -114,6 +118,61 @@ TEST_CASE(bare_vcc_switch_hvpp_toggle_vtg_and_prog_mode_delay) {
   CHECK_EQ(findPe5Write(false), -1);
   CHECK_EQ(findDelayMs(3), -1);
   CHECK_EQ(countDelayMs(3), 0);
+}
+
+TEST_CASE(bare_vcc_switch_alternate_hvpp_entry_sequence) {
+  // Generic alternate HVPP entry (DS8160 31.6.1) via the optional D3/PE5
+  // VCC load switch (hasVccSwitch capability path).
+  Session s = fresh();
+  frontendInit();
+  hosthal::clearEvents();
+  hosthal::driveExternal(HAL_PORTC, 0x80, 0x80);  // RDY high
+  std::vector<uint8_t> out =
+      testutil::send(s, 0x30, {CMD_SET_PARAMETER, PARAM_HVPP_ENTRY_ALT, 1});
+  expectSimpleResponse(out, 0x30, CMD_SET_PARAMETER, STATUS_CMD_OK);
+  hosthal::clearEvents();
+  out = testutil::send(
+      s, 0x31, {CMD_ENTER_PROGMODE_PP, 10, 0, 6, 0, 0, 0, 0});
+  expectSimpleResponse(out, 0x31, CMD_ENTER_PROGMODE_PP, STATUS_CMD_OK);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_HVPP);
+
+  const std::vector<hosthal::Event>& ev = hosthal::events();
+  // No XTAL1 entry pulses in alternate entry.
+  CHECK_EQ(cmdtest::countBitTransitions(HAL_PORTD, 0x80), 0);
+  // VCC off, then VCC on immediately followed by +12 V reset-driver on
+  // (bare reset driver keeps its 2 us non-overlap dead time between sink
+  // release and 12 V high; VCC turn-on coincides with sink release).
+  const int vccLow = findPe5Write(false);
+  const int vccHigh = findPe5Write(true, vccLow >= 0 ? (size_t)vccLow + 1 : 0);
+  const int hvOn = cmdtest::findPortWrite(HAL_PORTG, 0x06, 0x04);
+  CHECK(vccLow >= 0);
+  CHECK(vccHigh > vccLow);
+  CHECK(hvOn > vccHigh);
+  CHECK(ev[hvOn].time_us - ev[vccHigh].time_us <= 2);
+  // Prog_enable=0000 controls (kInit) held through HV application.
+  uint8_t ctrlAtHv = 0xFF;
+  for (int i = 0; i < hvOn; i++) {
+    if (ev[i].type == hosthal::EventType::PortWrite && ev[i].a == HAL_PORTC) {
+      ctrlAtHv = (uint8_t)ev[i].b;
+    }
+  }
+  CHECK_EQ((int)(ctrlAtHv & 0x7F), 0);
+  // >=100 us wait after HV/VCC before post-entry kDone idle controls.
+  int nextCtrl = -1;
+  for (int i = hvOn + 1; i < (int)ev.size(); i++) {
+    if (ev[i].type == hosthal::EventType::PortWrite && ev[i].a == HAL_PORTC) {
+      nextCtrl = i;
+      break;
+    }
+  }
+  CHECK(nextCtrl > hvOn);
+  if (nextCtrl > hvOn) {
+    CHECK(ev[nextCtrl].time_us - ev[hvOn].time_us >= 100);
+  }
+  // Post-entry kDone low idle on bare PORTC = 0x6c.
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTC), 0x6C);
+  out = testutil::send(s, 0x32, {CMD_LEAVE_PROGMODE_PP, 0, 0});
+  expectSimpleResponse(out, 0x32, CMD_LEAVE_PROGMODE_PP, STATUS_CMD_OK);
 }
 
 TEST_CASE(bare_vcc_switch_hvsp_toggle_vtg_cycles_switch) {

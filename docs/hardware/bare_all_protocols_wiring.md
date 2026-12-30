@@ -155,10 +155,34 @@ ISP/JTAG, the host starts the AVR068/STK500 programmable clock on
 XTAL1/CLKI (bench ~8 MHz for the spare ATmega64A). For HVPP, the fixed
 fixture uses **D38/PD7 (logical XTAL1 17)** — PD7/T0 is an external
 clock/counter input, not the OC1C output — and firmware pulses it directly
-(`toggleXTAL`, 2 µs steps, at least 6 pulses before +12 V entry, plus
-address/data/command load timing). **Disconnect D13→XTAL1 and D53/RESET
-before HVPP**; only D38 drives XTAL1 and only the D39/D40 reset driver drives
-RESET pin 20.
+(`toggleXTAL`, setup/high/low/hold ≥1 µs phases; the host-supplied
+`latchCycles` count is honored exactly, e.g. 6 for ATmega64A, 5 for ATmega8
+family, plus address/data/command load timing). **Disconnect D13→XTAL1 and
+D53/RESET before HVPP**; only D38 drives XTAL1 and only the D39/D40 reset
+driver drives RESET pin 20.
+
+**HVPP entry pin state, RDY and alternate-entry limitation (generic):**
+− `kInit` control-stack pattern (default 0x00 = Prog_enable 0000) is applied
+before VCC/HV and DATA0..7 are tri-stated while HV is applied, so an asserted
+OE cannot contend with a target-driven data bus; after entry the stack
+`kDone` low idle pattern is applied (default XA=11, BS=00, OE/WR high) and
+DATA returns to output 0.
+− RDY/BSY (D30/PC7) is always an input with no internal pull-up. When no
+target is fitted or the target is not armed the pin can float; fit an
+external **10 kΩ pulldown RDY→GND** (generic board recommendation) so an
+absent/failed entry reliably reads low. Firmware never relies on a floating
+RDY for success: a missing RDY times out the 50 ms wait and ENTER returns
+`STATUS_CMD_FAILED` with safe cleanup (HV off, reset held low, bus released).
+− **Alternate HVPP entry for External Crystal/RC fuses (DS8160 §31.6.1):**
+the default bare fixture has permanent external target VCC (`drivesVcc=false`,
+`hasVccSwitch=false`) and cannot apply VCC and +12 V to RESET together. The
+generic host selector `PARAM_HVPP_ENTRY_ALT` (0x2B = 1) is rejected with
+`STATUS_CMD_FAILED` and no pin activity on this build. Workarounds: fit the
+optional D3/PE5 VCC load switch (§1.2, `-DATMEGAPROG_BARE_VCC_SWITCH=1`)
+which enables the alternate sequence, or set the target `CKSEL=0000`
+(External Clock) via ISP/JTAG before using normal HVPP entry. The firmware
+has no chip-specific branch: any part/fuse combination uses the same generic
+capability/selector path.
 
 The firmware always ENTERs HVPP using this fixed fixture routing (profile 10
 logical placeholders) on bare, setting `currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE`
@@ -334,9 +358,14 @@ Behavior with the option enabled: `frontendInit()` drives D3/PE5 output HIGH so
 the switch defaults **on** (transparent for ISP/TPI/PDI/UPDI/JTAG and for HVPP/
 HVSP entries with `toggleVtg=0`). HVPP `CMD_ENTER_PROGMODE_PP` and HVSP
 `CMD_ENTER_PROGMODE_HVSP` with `toggleVtg != 0` drive D3 low (target VCC off),
-wait `powerOffDelay` ms when nonzero, then drive D3 high (target VCC on). D3
-low/input turns Q4 off; D3 high turns Q4 on through Q5; the Mega never drives
-target VCC directly and the logical XPROG/TPI/PDI/UPDI/JTAG VCC placeholder 19
+wait `powerOffDelay` ms when nonzero, then drive D3 high (target VCC on). With
+this switch fitted (`hasVccSwitch=true`) HVPP `PARAM_HVPP_ENTRY_ALT=1` also
+drives the DS8160 §31.6.1 alternate sequence (D3 low, then D3 high together
+with the D39/D40 reset-driver +12 V transition and a ≥100 µs wait; the bare
+reset driver keeps its 2 µs non-overlap dead time between D40 sink release
+and D39 high). D3 low/input turns Q4 off; D3 high turns Q4 on through Q5; the
+Mega never drives target VCC directly and the logical XPROG/TPI/PDI/UPDI/JTAG
+VCC placeholder 19
 stays a no-op, so 3.3 V protocols remain safe. External target VDD current
 limit and 100 nF decoupling still apply. On the shield, the built-in ZIF
 `VCC1`/`VCC2` switching (`drivesVcc=true`) is used instead and D3 is not part

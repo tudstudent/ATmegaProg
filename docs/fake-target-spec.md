@@ -173,7 +173,7 @@ uint64_t ready_at_us;        // when busy ends; 0 = ready
 
 Configurable knobs (test constructor/`--target-opt`): `readyAfterUs` (per op or default e.g. 100 µs), `neverReady`,
 `entryReadyUs` (default 100 µs after 12 V), `ignoreProgramEnable` (never enables -> RDY stays low),
-`minXtalPulses` (default 6; can be set to 7 to test clamp), `page_words` (default 128), `prog_enable_ok` (default all
+`minXtalPulses` (default 6; host `latchCycles` is honored exactly, no firmware clamp minimum), `page_words` (default 128), `prog_enable_ok` (default all
 zero on DATA+control), `vdd_present` (external target VDD 5 V; default true), `hv12_present` (external +12 V reset-driver supply; if false target never
 enables), `fuse_write_map` (see §1.6), `chip_erase_eeprom` (default true), `drive_data_when_disabled` (default false).
 
@@ -183,8 +183,8 @@ The target observes physical pins continuously. Expected valid entry (bare):
 
 1. VDD present (external target VDD 5 V; fixture knob).
 2. Control/data bus driven low (Prog_enable = 0000). Per the ATmega64A datasheet (DS8160 Table 31-10)
-   Prog_enable is PAGEL/XA1/XA0/BS1 all 0; on the firmware this is the data bus plus the control lines.
-   Model rule (matches firmware `setupHVxP` + `dataWrite(0x00)`): `prog_enable_ok = (PORTA==0 && control XA1/XA0/BS1/BS2/PAGEL==0)`.
+   Prog_enable is PAGEL/XA1/XA0/BS1 all 0; on the firmware these are the `kInit` control-stack controls (default 0x00) applied before VCC/HV, and DATA is tri-stated (input) during the HV transition to avoid OE/data-bus contention.
+   Model rule (matches firmware `setupHVxP` + `kInit` apply): `prog_enable_ok = (control XA1/XA0/BS1/BS2/PAGEL==0 && data bus is not driven by the programmer)`.
 3. RESET held low (bare D40==1 -> sink on); XTAL1 (PD7) pulsed ≥ `minXtalPulses` (6) full rising edges while RESET low
    and 12 V off. Count rising edges only; each edge separating high/low widths are recorded (firmware `toggleXTAL` 1 µs/1 µs).
 4. 12 V applied: bare D40 transitions 1→0 (sink released), wait ≥ `HV_DEADTIME_MIN_US` (firmware 2 µs), then D39
@@ -194,8 +194,8 @@ The target observes physical pins continuously. Expected valid entry (bare):
    - if valid: `prog_enabled=true`, `cmd=0x00`, clear latches, schedule `rdy_high` at `now + entryReadyUs`
      (RDY held **LOW** from 12 V rise until then; firmware `CMD_ENTER_PROGMODE_PP` polls `while(RDY==LOW)` with
      50 ms timeout). Emit `target op=entry_ok`.
-   - if invalid: `prog_enabled=false`, RDY stays **LOW** until 12 V removed (firmware returns `STATUS_RDY_BSY_TOUT`
-     after 50 ms). Emit `violation` with reason (`TOO_FEW_XTAL_PULSES`, `PROG_ENABLE_NOT_ZERO`, `NO_RESET_LOW_BEFORE_HV`,
+   - if invalid: `prog_enabled=false`, RDY stays **LOW** until 12 V removed (firmware ENTER returns `STATUS_CMD_FAILED`
+     after the bounded 50 ms RDY wait, clears `progMode` and releases HV/reset/bus). Emit `violation` with reason (`TOO_FEW_XTAL_PULSES`, `PROG_ENABLE_NOT_ZERO`, `NO_RESET_LOW_BEFORE_HV`,
      `IGNORE_PROGRAM_ENABLE`, `HV_LOST`).
 6. Reset/latches on 12 V removal (D39 0→1→0? i.e. D39 falls) or D40 rising while 12 V on: `prog_enabled=false`,
    `cmd=0`, RDY low/high per `rdy_when_disabled` (default high after reset release? For leave/enter tests: when 12 V
@@ -291,14 +291,18 @@ The mapping below is verified against the ATmega64A datasheet and implemented/te
 |---|---|---|---|---|
 | Write fuse (`0x40`) | Fuse low (index 0) | 0 | 0 | `CMD_PROGRAM_FUSE_PP` index 0 |
 | Write fuse (`0x40`) | Fuse high (index 1) | 0 | 1 | index 1; BS1=BS2=0 restored after write |
-| Write fuse (`0x40`) | Extended fuse (index 2) | 1 | 0 | index 2; index 3/ext2 rejected FAILED |
+| Write fuse (`0x40`) | Extended fuse (index 2) | 1 | 0 | index 2; BS1=BS2=0 restored after write |
+| Write fuse (`0x40`) | Extended fuse 2 (index 3) | 1 | 1 | index 3 (byteSel ext2; HVPP-08); other indices rejected FAILED |
 | Write lock (`0x20`) | Lock bits | 0 | 0 | `CMD_PROGRAM_LOCK_PP`; value from data low |
 | Read fuse (`0x04`) | Fuse low (index 0) | 0 | 0 | `CMD_READ_FUSE_PP` index 0 |
 | Read fuse (`0x04`) | Fuse high (index 1) | 1 | 1 | `CMD_READ_FUSE_PP` index 1 |
 | Read fuse (`0x04`) | Extended fuse (index 2) | 1 | 0 | `CMD_READ_FUSE_PP` index 2 |
+| Read fuse (`0x04`) | Extended fuse 2 (index 3) | 0 | 1 | index 3 (byteSel high, remaining selector; HVPP-08) |
 | Read lock (`0x04`) | Lock bits | 0 | 1 | `CMD_READ_LOCK_PP` |
 
-Fuse index range is 0..2 (ext2/index 3 is rejected with `STATUS_CMD_FAILED` and no pin activity).
+Fuse index range is 0..3 (indices >3 are rejected with `STATUS_CMD_FAILED` and no pin activity;
+legacy `deviceFuseBytes` bounds apply when `CMD_SET_DEVICE_PARAMETERS` is loaded). Tests are host-side only:
+`test_hvpp_program_sequences.cpp` + `test_hvpp_protocol_completeness.cpp` (no bench result claimed here).
 Host tests assert raw BS2/BS1 levels at the WR commit edge for programming and at OE low for reads,
 plus the post-write restore to BS2=BS1=0. HVSP uses its own instruction-pair selection for fuse
 addresses 0/1/2 (`test_hvsp_mem.cpp`) and likewise rejects out-of-range fuse indices.
@@ -309,7 +313,7 @@ addresses 0/1/2 (`test_hvsp_mem.cpp`) and likewise rejects out-of-range fuse ind
   `while (zifRead(HVPP.RDY) == LOW && timeout > 0)` (`stk500v2.h:999-1002,1051-1054,1129-1132,1178-1181,1222-1225`).
 - On commit: immediately set RDY low and `ready_at_us = now_us + readyAfterUs` (per command knob; default e.g. 100 µs;
   `neverReady` leaves low forever). `tick(now_us)` releases RDY high at `ready_at_us` and emits `target op=rdy_high`.
-- On invalid entry or reset glitch: RDY low until 12 V removed (entry timeout 50 ms); document `rdy_when_disabled`.
+- On invalid entry or reset glitch: RDY low until 12 V removed; firmware ENTER times out after the bounded 50 ms wait and returns `STATUS_CMD_FAILED` with session cleanup/safe pins (HVPP-01). External 10 kΩ RDY pulldown recommended on bare hardware; firmware never relies on floating RDY for success.
 - Firmware timeout unit: `timeout = 100 * pollByte` iterations × 10 µs ≈ `pollByte` ms (`stk500v2.h:995-1001` etc.).
   Tests choose `readyAfterUs` inside/outside this window (e.g. 5 ms vs 50 ms for erase pollByte=10) and `neverReady`
   for timeout status `STATUS_RDY_BSY_TOUT` (0x81). For pollByte=0 baseline immediately reports timeout (vector
@@ -701,7 +705,7 @@ open-drain and VCC-never-driven rules on both frontends.
 - [ ] Bare HVPP entry detector counts XTAL rising edges while D40=1 and D39=0, checks ≥6 and bus-zero before D39 rise; models RDY low→high after `entryReadyUs`; invalid entry holds RDY low forever.
 - [ ] Never-both-high and dead-time checks over every trace event; violation injection knobs listed in §1.2.
 - [ ] Full HVPP command decode per §1.4 with configurable page_words (128 default), flash 64 KiB, eeprom 2 KiB, signature 1E 96 02, osccal 0x7F, fuse defaults; per-op `readyAfterUs` / `neverReady`.
-- [x] ATmega64A fuse/lock selector mapping resolved and verified in `test_hvpp_program_sequences.cpp` (write 00/01/10; read 00/11/10; lock read 01; index >2 rejected).
+- [x] ATmega64A fuse/lock selector mapping resolved and verified in `test_hvpp_program_sequences.cpp` and `test_hvpp_protocol_completeness.cpp` (write 00/01/10/11; read 00/11/10/01 for low/high/ext/ext2; lock read 01; index >3 rejected; legacy `deviceFuseBytes` bound). Host tests only; no bench result claimed here.
 - [ ] Read bus drive only during OE low with firmware DDRA=input; contention violation detected.
 - [ ] ISP full memory model not linked; host ISP tests use scripted HAL SPI responses / event traces per §2.
 - [x] HVSP fake target per §3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).

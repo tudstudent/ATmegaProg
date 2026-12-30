@@ -116,12 +116,13 @@ test/
 │   ├── test_legacy_device_params.cpp AVR061/AVR068 0x04 active-field behavior: progType/parMode gates, poll/selfTimed fallbacks, ENTER 0x53 poll fallback, flash/EEPROM poll values, flash/eeprom/page bounds, per-index fuse/lock bounds incl. ISP fuse command decode and 0xAC 0x80 rejection (ISP/HVPP/HVSP)
 │   ├── test_osccal_jtag.cpp AVR053 CMD_OSCCAL classic AVR JTAG path: TDI clock/TDO handshake, timeout/TDO-low failure, TAP leave + pin/clock cleanup, XMEGA JTAG/other-mode rejection
 │   ├── test_stk600_status.cpp STK600 status/cards/periphery/table-revision/AREF/CLOCK_CONF/RESET emulation, VTG_PIN ADC status on shield (including VTG/PF0 during and after shield IDC06 ISP) and deterministic PARAM_VTARGET emulation on bare, CMD_CHECK_TARGET_CONNECTION (both frontends)
-│   ├── hvpp_test_utils.h            shared HVPP trace/decode helpers for the three suites below
-│   ├── test_hvpp_correctness.cpp    HVPP validation/gating, poll timeout, chip erase
-│   ├── test_hvpp_program_sequences.cpp  flash/EEPROM sequencing, fuse/lock BS tables, signature/OSCCAL
-│   ├── test_hvpp_control_stack.cpp  default/uploaded stack, apply mapping (8 ops x 4 byteSels), primitives, stack traces
-│   ├── test_hvpp_timing.cpp         ENTER/LEAVE timing params, RDY wait, read command/page caching
+│   ├── hvpp_test_utils.h            shared HVPP trace/decode helpers for the HVPP suites below
+│   ├── test_hvpp_correctness.cpp    HVPP validation/gating, poll timeout, chip erase, failed ENTER status/cleanup
+│   ├── test_hvpp_program_sequences.cpp  flash/EEPROM sequencing, fuse/lock BS tables (incl ext2), signature/OSCCAL
+│   ├── test_hvpp_control_stack.cpp  default/uploaded stack, phased apply mapping (8 ops x 4 byteSels), primitives, stack traces, kInit/kDone
+│   ├── test_hvpp_timing.cpp         ENTER/LEAVE timing params, resetDelay before HV, exact latchCycles, RDY wait, read page caching
 │   ├── test_hvpp_data_bus.cpp       atomic bare PA0..7 data bus fast path + shield/nonstandard fallbacks
+│   ├── test_hvpp_protocol_completeness.cpp  HVPP-01..11: failures, reset/latch/stack bytes, strobe-safe atomic/timing, alternate entry, ext address, fuse ext2, read cleanup, entry pin state, STK600 serial parity
 │   ├── isp_test_utils.h             shared ISP trace/response/session helpers for the three suites below
 │   ├── test_isp_validation.cpp      ISP gating/body/pollIndex validation + bare direct IDC06-enter tests
 │   ├── test_isp_program_read.cpp    extended address, flash/EEPROM modes/commit/polls (including non-paged EEPROM per-byte termination), read bounds
@@ -991,8 +992,9 @@ updated general/device/package/session tests and Python sim tests):**
 
 **Hardened HVPP command behavior (locked by `test_hvpp_correctness.cpp`,
 `test_hvpp_program_sequences.cpp`, `test_hvpp_control_stack.cpp`,
-`test_hvpp_timing.cpp`, `test_hvpp_data_bus.cpp`, updated hardware baseline
-tests and Python sim tests):**
+`test_hvpp_timing.cpp`, `test_hvpp_data_bus.cpp`,
+`test_hvpp_protocol_completeness.cpp`, `test_frontend_bare_vcc.cpp`, updated
+hardware baseline tests and Python sim tests):**
 
 * PP-mode gating: every PP data/control command (0x22-0x2C) and
   `LEAVE_PROGMODE_PP` require `Session::progMode == STK_PROGMODE_HVPP` (set by
@@ -1007,9 +1009,16 @@ tests and Python sim tests):**
   body <= 275 bytes), PROGRAM_EEPROM_PP >= 5 (+ `5 + size <= msgLength`,
   page-load or commit bit required; 0xC0 commit-only hosts accepted),
   READ_EEPROM_PP >= 3 (+ size <= 272), PROGRAM_FUSE_PP >= 5 (+ fuse index
-  0..2), READ_FUSE_PP >= 2 (+ fuse index 0..2), PROGRAM_LOCK_PP >= 5,
+  0..3 low/high/ext/ext2, bounded by legacy `deviceFuseBytes` when 0x04
+  loaded), READ_FUSE_PP >= 2 (+ fuse index 0..3), PROGRAM_LOCK_PP >= 5,
   READ_LOCK_PP/READ_SIGNATURE_PP/READ_OSCCAL_PP >= 2. Malformed requests
   return `[cmd, 0xC0]`, latch `STKError = cmd`, and leave pins/state untouched.
+  ENTER_PP rejects target voltage <4.5 V (shield ADC / bare PARAM_VTARGET
+  emulation) before pin activity; failed entry (HV fault or RDY timeout)
+  returns `STATUS_CMD_FAILED` (never `STATUS_RDY_BSY_TOUT`), sets STKError,
+  leaves `progMode = STK_PROGMODE_NONE` and releases HV/reset/bus (HVPP-01).
+  `PARAM_HVPP_ENTRY_ALT` (0x2B, 0/1) selects generic DS8160 alternate entry;
+  on a VCC-less frontend (bare default) it fails with no activity (HVPP-06).
 * Poll semantics (`targets/hvpp.cpp::ppWaitReady`): `pollTimeoutMs == 0`
   skips polling and succeeds immediately (no delay even if RDY is low);
   otherwise RDY is polled every 10 µs until high (immediate OK when already
@@ -1030,14 +1039,17 @@ tests and Python sim tests):**
 * PROGRAM_LOCK_PP: commit via `commitWrite(pulseWidth, low)` (kCommitData low
   drives WR low with BS1=BS2=0, XA idle).
 * Fuse/lock BS2/BS1 mapping (ATmega64A datasheet): write fuse index 0 Low
-  BS2=0,BS1=0; 1 High BS2=0,BS1=1; 2 Extended BS2=1,BS1=0; after a fuse
-  write the stack kDone low pattern is applied to restore BS1=0,BS2=0. Read
-  fuse/lock: index 0 Low BS2=0,BS1=0; 1 High BS2=1,BS1=1 (byteSel ext2);
-  2 Extended BS2=1,BS1=0 (byteSel ext); lock BS2=0,BS1=1 (byteSel high).
-* `readByte` enables read via the stack (kEnableRead byteSel, OE low), waits
-  1 µs OE settle, samples the data bus and ends with kDone low (OE high, BS
-  idle); trace change covered by fuse/lock/control-stack read tests and the
-  existing baseline tests.
+  BS2=0,BS1=0; 1 High BS2=0,BS1=1; 2 Extended BS2=1,BS1=0; 3 Ext2 BS2=1,BS1=1
+  (byteSel ext2, HVPP-08); after a fuse write the stack kDone low pattern is
+  applied to restore BS1=0,BS2=0. Read fuse/lock: index 0 Low BS2=0,BS1=0;
+  1 High BS2=1,BS1=1 (byteSel ext2); 2 Extended BS2=1,BS1=0 (byteSel ext);
+  3 Ext2 BS2=0,BS1=1 (byteSel high, remaining selector); lock BS2=0,BS1=1
+  (byteSel high).
+* `readByte` tri-states DATA, loads kLoadData byteSel, enables read via
+  kEnableRead byteSel (OE low), waits >=1 µs OE access (settle + access delay),
+  samples the data bus, ends with kDone low (OE high, BS idle) and restores
+  DATA to output/idle 0x00 (HVPP-09); timing/trace covered by fuse/lock/
+  control-stack/read tests and the completeness suite.
 
 **Control-stack-driven HVPP bus engine (locked by
 `test_hvpp_control_stack.cpp` and updated branch-5 trace tests):**
@@ -1057,16 +1069,23 @@ tests and Python sim tests):**
   HVPP controls low (documented, not sanitized).
 * Byte layout (signal levels, not inverted): bit0 BS2, bit1 unused/ignored,
   bit2 OE, bit3 WR, bit4 BS1, bit5 XA0, bit6 XA1, bit7 PAGEL.
-  `applyHvppControls()` rewrites all 7 control pins on every apply (no stale
-  state; byte selects first, then PAGEL/OE/WR with WR last) and waits 1 µs
-  (ScratchMonkey settle).
+  `applyHvppControls()` is strobe-safe/phased: release active strobes while
+  holding BS/XA, update non-strobe fields with strobes inactive, assert new
+  strobes, each phase settling with a real >=1 µs delay (AVR `halDelayUs(1)`
+  uses a real 2 µs minimum instead of Arduino's no-op delayMicroseconds(1)).
+  Bare fixed controls (PORTC bits 0..6) use one atomic `frontendFastControlWrite`
+  port write per phase; shield/nonstandard maps fall back to ordered per-pin
+  writes (BS2,BS1,XA0,XA1 then PAGEL,OE,WR), always rewriting all 7 pins per
+  phase (no stale state). Custom stacks with differing BS bits and
+  `pageLoad(low)` preserve DS8160 Table 32-7 setup/hold/width timing.
 * Primitives (`targets/hvpp.cpp`): `loadCommand` = data output, kLoadCommand
-  low, XTAL pulse; `loadAddress`/`loadData` = data output, kLoadAddr/kLoadData
-  byteSel, XTAL pulse; `pageLoad` = kPageLoad byteSel then kDone byteSel;
-  `commitWrite` = kDone byteSel, kCommitData byteSel, pulse delay (ms or
-  1 µs), kDone byteSel; `readByte` = data input, kLoadData byteSel,
-  kEnableRead byteSel (OE low), 1 µs OE settle, data sample, kDone low (OE
-  high, BS idle).
+  low, XTAL pulse (setup/high/low/hold >=1 µs phases); `loadAddress`/`loadData`
+  = data output, kLoadAddr/kLoadData byteSel, XTAL pulse; `pageLoad` =
+  kPageLoad byteSel then kDone byteSel (PAGEL release holds BS/XA before
+  kDone); `commitWrite` = kDone byteSel, kCommitData byteSel, pulse delay (ms
+  or 1 µs), kDone byteSel; `readByte` = DATA input, kLoadData byteSel,
+  kEnableRead byteSel (OE low), >=1 µs access wait, data sample, kDone low
+  (OE high with release settle), DATA restored output/idle 0x00.
 * Command byteSel usage (default stack patterns): flash per word
   `loadAddress(low)`, `loadData(low)`, `loadData(high)`, `pageLoad` high
   (`0xfd`/`0x7e`), commit `loadAddress(high)` (`0x1e`) then `commitWrite(low)`
@@ -1082,10 +1101,17 @@ tests and Python sim tests):**
   unchanged.
 * Fuse/lock byteSel (ATmega64A datasheet BS2/BS1): write fuse index 0 Low
   low `0x66` BS2=0,BS1=0; 1 High high `0x76` BS2=0,BS1=1; 2 Ext ext `0x67`
-  BS2=1,BS1=0; after commit kDone low (default `0x6e`) restores BS1=BS2=0.
+  BS2=1,BS1=0; 3 Ext2 ext2 `0x77` BS2=1,BS1=1; after commit kDone low
+  (default `0x6e`) restores BS1=BS2=0.
   Read fuse: index 0 Low low `0x6a` BS2=0,BS1=0; 1 High ext2 `0x7b`
-  BS2=1,BS1=1; 2 Ext ext `0x6b` BS2=1,BS1=0; lock high `0x7a` BS2=0,BS1=1;
-  signature low `0x6a`; OSCCAL high `0x7a`.
+  BS2=1,BS1=1; 2 Ext ext `0x6b` BS2=1,BS1=0; 3 Ext2 high `0x7a` BS2=0,BS1=1;
+  lock high `0x7a` BS2=0,BS1=1; signature low `0x6a`; OSCCAL high `0x7a`.
+* >64 KiB extended address (HVPP-07): `CMD_LOAD_ADDRESS` bit31 marks an
+  extended address (bits23..16 = ext byte, bits15..0 = low/high address);
+  `STKP_address` preserves bit31 across increments; PP flash/EEPROM
+  program/read load the ext byte via stack kLoadAddr EXT (`HVPP_BS_EXT`) on
+  demand and reload when it changes (including 0x1FFFF->0x20000 window
+  crossing); <=64 KiB traces (ATmega64A) stay unchanged.
 * ENTER_PP timing (fields in protocol ms unless noted): `toggleVtg != 0`
   power-cycles target VCC off -> `DelayMs(powerOffDelay)` if nonzero -> on via
   shield ZIF VCC1/VCC2 pins (`drivesVcc=true`) or the optional bare D3/PE5
@@ -1095,12 +1121,18 @@ tests and Python sim tests):**
   constraint). `stabDelay` adds `DelayMs(stabDelay)` when nonzero after the
   always-kept 100 µs power-up stabilization (both frontends). `progModeDelay`
   is honored as `DelayMs(progModeDelay)` after successful RDY-ready entry
-  before OK. Ordering: RESET low -> VCC on -> 100 µs + stabDelay -> >=6 XTAL
-  pulses -> `frontendHvOn` (2 µs D40-off dead time) -> 10 µs -> HV fault check
-  -> `resetDelayMs` -> `resetDelayUs * 10 µs` -> WR/OE high -> 50 ms
-  (5000 x 10 µs) RDY wait -> progModeDelay -> response. `kInit` is not applied
-  on entry during entry (default kInit `0x00` would drive WR/OE/PAGEL active);
-  reset/HV sequencing is otherwise retained.
+  before OK. Ordering: apply kInit stack pattern + tri-state DATA (HVPP-04/10)
+  -> RESET low -> VCC on -> 100 µs + stabDelay -> exactly `latchCycles` XTAL
+  pulses (HVPP-03) -> `resetDelayMs` + `resetDelayUs * 10 µs` BEFORE RESET
+  high (HVPP-02) -> `frontendHvOn` (2 µs D40-off dead time) -> 10 µs -> HV
+  fault check -> kDone low idle + restore DATA output 0 -> 50 ms
+  (5000 x 10 µs) RDY wait -> progModeDelay -> response. Failed entry (HV fault
+  or RDY timeout) returns `STATUS_CMD_FAILED`, clears `progMode`, and releases
+  HV/reset/bus with STKError set (HVPP-01). Generic alternate entry
+  (`PARAM_HVPP_ENTRY_ALT=1`, VCC-switch frontend only; HVPP-06): VCC off, then
+  VCC+12 V together with kInit controls (no XTAL pulses / no inserted
+  RSTDELAY), >=100 µs wait, kDone/RDY completion; rejected with no activity on
+  bare default without the optional D3 switch.
 * LEAVE_PP timing: body `[cmd, stabDelay, resetDelayMs]`; `stabDelay` (byte 1)
   is honored before shutdown when `msgLength >= 2` and `resetDelayMs` (byte 2)
   after HvOff/setupHVxP(false)/disconnect/`progMode = NONE` when
@@ -1115,13 +1147,15 @@ tests and Python sim tests):**
   and the shield frontend (data pins spread/permuted across ports) return
   false from the hooks and keep the per-pin `zifMode/zifWrite/zifRead` fallback
   (unchanged outputs and modes; shield still emits 8 per-pin DDR/port events).
-* Timing trace change: every `applyHvppControls` adds its 1 µs settle, so a
-  chip erase with RDY high takes 7 µs virtual time (loadCommand 3 µs +
-  commitWrite 4 µs); `ppWaitReady` timeout offsets are unchanged. Branch-5
-  poll/pulse tests assert virtual time/pulse delays accordingly; branch-6
-  control-stack tests pass unchanged with the bare atomic bus.
+* Timing trace change: strobe-safe phasing and XTAL setup/high/low phases make
+  a chip erase with RDY high take 8 µs virtual time (loadCommand 4 µs +
+  commitWrite 4 µs); `ppWaitReady` timeout offsets are unchanged. The
+  completeness suite asserts actual Table 32-7 minimums/maximums from event
+  timestamps (setup/hold/width/access) for standard and custom stacks.
 * Chip-erase pulse width, lock/fuse `DelayMs(pulseWidth)` timing, signature
-  and OSCCAL reads are covered by the new tests.
+  and OSCCAL reads are covered by the new tests; HVPP-11 verifies STK600
+  serial-dialect PP responses/event traces are identical to stk500pp (USB
+  STK600 transport is not emulatable and not claimed).
 
 **Hardened HVSP completeness (locked by `test_hvsp_validation.cpp`,
 `test_hvsp_enter_leave.cpp`, `test_hvsp_mem.cpp`, `test_hvsp_poll.cpp`,

@@ -47,6 +47,16 @@ bool frontendFastDataMode(const uint8_t dataPins[8], uint8_t mode);
 bool frontendFastDataWrite(const uint8_t dataPins[8], uint8_t value);
 bool frontendFastDataRead(const uint8_t dataPins[8], uint8_t& value);
 
+/*
+  Optional atomic HVPP control fast path. ctrlPins[7] is ordered
+  {BS2, BS1, XA0, XA1, PAGEL, OE, WR}; pattern is the control-stack byte
+  (bit0 BS2, bit2 OE, bit3 WR, bit4 BS1, bit5 XA0, bit6 XA1, bit7 PAGEL,
+  levels not inverted). Returns true when the frontend applied all seven
+  control pins in one port write; false -> caller uses the ordered per-pin
+  fallback (non-strobe fields first, then strobes).
+*/
+bool frontendFastControlWrite(const uint8_t ctrlPins[7], uint8_t pattern);
+
 /* Frontend hooks (reset / high-voltage sequencing). */
 void frontendInit();
 void frontendResetLow(uint8_t resetPin, bool active);

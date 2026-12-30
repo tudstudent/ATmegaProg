@@ -441,6 +441,17 @@ void handleSetParameter(Session& s) {
       s.statusLedMask = (uint8_t)value;
       uiStatusLeds(s, (uint8_t)value);
       break;
+    case PARAM_HVPP_ENTRY_ALT:
+      // Generic host-selectable HVPP alternate entry (0 = normal AVR068
+      // entry, 1 = DS8160 31.6.1 alternate VCC + 12 V simultaneous entry).
+      // Only 0/1 are valid; any frontend without target-VCC switching
+      // rejects an alternate-entry ENTER with no pin activity.
+      if (value > 1) {
+        respondFailed(s);
+        return;
+      }
+      s.hvppAltEntry = (uint8_t)value;
+      break;
     default:
       respondFailed(s);
       return;
@@ -574,6 +585,9 @@ void handleGetParameter(Session& s) {
       break;
     case PARAM_SCRATCHMONKEY_STATUS_LEDS:  // 0x2A: vendor write-only, read back latch
       value = s.statusLedMask;
+      break;
+    case PARAM_HVPP_ENTRY_ALT:   // 0x2B: generic HVPP alternate entry selector
+      value = s.hvppAltEntry;
       break;
     default:
       // Unknown 1-byte parameter ID.

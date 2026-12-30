@@ -157,15 +157,18 @@ TEST_CASE(commands_baseline_hvpp_enter_trace_read_signature_and_leave_bare) {
   // Final pin/port state after HVPP entry on the bare fixture.
   CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x04);  // D39=1, D40=0
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTG), 0x06);
-  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTA), 0xFF);   // data bus output
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTA), 0xFF);   // data bus output restored
   CHECK_EQ((int)hosthal::portReg(HAL_PORTA), 0x00);
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTC), 0x7F);   // controls output, RDY input
-  CHECK_EQ((int)hosthal::portReg(HAL_PORTC), 0x60);  // WR + OE high
+  // Post-entry kDone low idle pattern 0x6e -> PORTC bits: XA1=PC2, XA0=PC3,
+  // WR=PC5, OE=PC6 high = 0x6C (PAGEL=0, BS2=0, BS1=0); RDY PC7 untouched.
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTC), 0x6C);
   CHECK_EQ((int)hosthal::ddrReg(HAL_PORTD), 0x80);   // XTAL1 output
   CHECK_EQ((int)hosthal::portReg(HAL_PORTD), 0x00);  // XTAL1 parked low
 
-  // Ordering: D40 release -> 2 us dead time -> D39 high; >= 6 XTAL1 pulses
-  // happen before 12 V is applied; reset delays follow 12 V.
+  // Ordering: D40 release -> 2 us dead time -> D39 high; XTAL1 pulses happen
+  // while RESET is low before 12 V; resetDelayMs (1 ms) + resetDelayUs*10
+  // (50 us) are applied between VTG on/XTAL pulses and RESET high (+12 V).
   const std::vector<hosthal::Event>& ev = hosthal::events();
   int hvOn = findPortWrite(HAL_PORTG, 0x06, 0x04);
   CHECK(hvOn >= 2);
@@ -176,10 +179,14 @@ TEST_CASE(commands_baseline_hvpp_enter_trace_read_signature_and_leave_bare) {
     CHECK_EQ((int)ev[hvOn - 2].a, (int)HAL_PORTG);
     CHECK_EQ((int)ev[hvOn - 2].b, 0x00);
   }
-  // latchCycles 5 is clamped to 6 -> 6 XTAL1 pulses = 12 edges, all before 12 V.
-  CHECK_EQ(countBitTransitions(HAL_PORTD, 0x80, 0, hvOn >= 0 ? (size_t)hvOn : 0), 12);
-  CHECK(hasEvent(hosthal::EventType::DelayMs, 1, hvOn >= 0 ? (size_t)hvOn : 0));
-  CHECK(hasEvent(hosthal::EventType::DelayUs, 50, hvOn >= 0 ? (size_t)hvOn : 0));
+  // latchCycles 5 is honored exactly -> 5 XTAL1 pulses = 10 edges before 12 V.
+  CHECK_EQ(countBitTransitions(HAL_PORTD, 0x80, 0, hvOn >= 0 ? (size_t)hvOn : 0), 10);
+  // RSTDELAY occurs before HV-on (between VTG on and RESET high).
+  CHECK(hasEvent(hosthal::EventType::DelayMs, 1, 0, hvOn >= 0 ? (size_t)hvOn : 0));
+  CHECK(hasEvent(hosthal::EventType::DelayUs, 50, 0, hvOn >= 0 ? (size_t)hvOn : 0));
+  // No reset delays repeat after 12 V (only the 10 us HV-apply settle).
+  CHECK(!hasEvent(hosthal::EventType::DelayMs, 1, hvOn >= 0 ? (size_t)hvOn + 1 : 0));
+  CHECK(!hasEvent(hosthal::EventType::DelayUs, 50, hvOn >= 0 ? (size_t)hvOn + 1 : 0));
 
   // First XTAL1 rising edge occurs while RESET is still low (D40=1, D39=0).
   int firstXtal = findPortWrite(HAL_PORTD, 0x80, 0x80);

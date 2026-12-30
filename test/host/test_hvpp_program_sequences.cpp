@@ -299,11 +299,16 @@ TEST_CASE(hvpp_fuse_program_bs_table_and_restore) {
     CHECK(wrHigh > wrLow);
     CHECK_EQ((int)levelAt(wrLow, kLpBs1), (int)expBs1[fuse]);
     CHECK_EQ((int)levelAt(wrLow, kLpBs2), (int)expBs2[fuse]);
-    // Datasheet: after high/ext fuse write restore BS1=0 and BS2=0.
-    int restoreBs1 = findPinWrite(kLpBs1, false, (size_t)(wrHigh + 1));
-    int restoreBs2 = findPinWrite(kLpBs2, false, (size_t)(wrHigh + 1));
-    CHECK(restoreBs1 > wrHigh);
-    CHECK(restoreBs2 > wrHigh);
+    // Strobe-safe WR release keeps the committed BS levels stable through
+    // WR high (tWLBX hold) before kDone restores BS1=0/BS2=0.
+    CHECK_EQ((int)levelAt(wrHigh + 1, kLpBs1), (int)expBs1[fuse]);
+    CHECK_EQ((int)levelAt(wrHigh + 1, kLpBs2), (int)expBs2[fuse]);
+    if (expBs1[fuse]) {
+      CHECK(findPinWrite(kLpBs1, false, (size_t)(wrHigh + 1)) > wrHigh);
+    }
+    if (expBs2[fuse]) {
+      CHECK(findPinWrite(kLpBs2, false, (size_t)(wrHigh + 1)) > wrHigh);
+    }
     CHECK_EQ((int)levelAt((int)hosthal::events().size(), kLpBs1), 0);
     CHECK_EQ((int)levelAt((int)hosthal::events().size(), kLpBs2), 0);
     // Fuse data byte loaded and command 0x40 issued.

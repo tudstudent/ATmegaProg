@@ -339,24 +339,46 @@ erase/write/program commands exist in the tool).
   pollTimeout 0 no-poll, exact-timeout RDY polling, chip erase, malformed
   bodies; bare ENTER uses the target-independent fixed-signal fixture without
   overwriting `currentMCUpackage` (tested with packages 0/1/2 and an uploaded
-  part-specific control stack), shield keeps no-package TOUT.
+  part-specific control stack), shield keeps no-package TOUT; RDY-low ENTER
+  failure returns `STATUS_CMD_FAILED`, leaves `progMode = NONE` and rejects
+  later PP commands (HVPP-01).
 - `test_hvpp_program_sequences.cpp`: flash/EEPROM sequencing, page cache,
   command/load/page-load/commit traces, HVPP flash word/byte mode (ATtiny28
   mode 0xC0: high-address reload per 256-word boundary, per-byte WR pulses
   with BS low/high, timeout cleanup), fuse/lock mapping and BS restore.
   **Verified ATmega64A fuse mapping:** write Low BS2=0/BS1=0, High 0/1,
-  Extended 1/0 (index 3/ext2 rejected); read Low 0/0, Lock 0/1, Extended
-  1/0, High 1/1; lock write BS2=0/BS1=0.
+  Extended 1/0, Ext2 index 3 = 1/1 (HVPP-08; other indices rejected); read
+  Low 0/0, Lock 0/1, Extended 1/0, High 1/1, Ext2 index 3 = 0/1; lock write
+  BS2=0/BS1=0.
 - `test_hvpp_control_stack.cpp`: default stack fallback, uploaded stack
-  override, 8 ops x 4 byte-select mapping, primitives, stack traces, plus the
-  generic bare HVPP test (any HVPP part package + uploaded control stack).
+  override, 8 ops x 4 byte-select mapping, strobe-safe/phased primitives,
+  stack traces, plus the generic bare HVPP test (any HVPP part package +
+  uploaded control stack); default/uploaded `kInit`/`kDone` entry behavior
+  (HVPP-04), readByte DATA bus output/idle cleanup (HVPP-09).
 - `test_hvpp_timing.cpp`: ENTER/LEAVE timing, VCC power-off/stab delays,
-  `toggleVtg` (off only when nonzero; switch on bare optional build), `progModeDelay`
-  after RDY-ready entry, LEAVE `stabDelay` + `resetDelay`, delta/dead-time,
-  XTAL pulses, RDY wait, read page caching; bare vs shield.
+  `toggleVtg` (off only when nonzero; switch on bare optional build),
+  `progModeDelay` after RDY-ready entry, resetDelayMs + resetDelayUs*10 before
+  RESET high/+12 V (HVPP-02), exact host latchCycles (HVPP-03), 50 ms RDY
+  timeout + safe failed-entry cleanup, LEAVE `stabDelay` + `resetDelay`,
+  delta/dead-time, XTAL pulses, read page caching; bare vs shield.
 - `test_hvpp_data_bus.cpp`: bare PA0..7 atomic fast path and fallbacks.
+- `test_hvpp_protocol_completeness.cpp` (HVPP-01..11): failed ENTER
+  status/session/cleanup, resetDelay ordering, latchCycles {0,1,5,6,255},
+  kInit/kDone stack bytes, bare atomic control write vs shield ordered
+  fallback, DS8160 Table 32-7 timing minima/maxima for XTAL/PAGEL/WR/OE and
+  custom commit BS bits, `PARAM_HVPP_ENTRY_ALT` capability/alternate sequence
+  (shield drivesVcc; bare default rejects with no activity), >64 KiB
+  extended address byte flash/EEPROM load/reload and <=64 KiB unchanged,
+  fuse ext2 program/read selectors + legacy fuseBytes bound, readByte bus
+  cleanup, entry DATA tri-state/RDY input/no-contention/non-overlap,
+  STK600 serial-dialect parameter/command coverage and identical PP
+  response/event parity vs stk500pp, HV target voltage >=4.5 V gate.
+  `test_frontend_bare_vcc.cpp` adds the successful alternate entry via the
+  optional D3/PE5 `hasVccSwitch` path.
 - Bare reset driver schematic/BOM/netlist: `docs/hardware/bare_reset_driver.*`;
-  host frontend tests assert D39/D40 non-overlap and 2 µs dead time.
+  host frontend tests assert D39/D40 non-overlap and 2 µs dead time. Host
+  tests only: no bench PASS is claimed for the HVPP completeness changes;
+  ATmega64A HVPP physical validation remains pending owner bench confirmation.
 
 ### ISP (`test_isp_*`, both frontends)
 

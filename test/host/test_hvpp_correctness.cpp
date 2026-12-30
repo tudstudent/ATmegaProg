@@ -38,8 +38,10 @@ TEST_CASE(hvpp_enter_validation_and_package_check) {
   }
 
   // Valid 8-byte body with no package: shield keeps STATUS_CMD_TOUT; bare
-  // uses the target-independent fixed-signal HVPP fixture and enters HVPP
-  // (RDY low here -> RDY_BSY_TOUT after pin activity, progMode still set).
+  // uses the target-independent fixed-signal HVPP fixture and attempts entry,
+  // but RDY stays low -> failed entry returns STATUS_CMD_FAILED (only OK /
+  // FAILED are valid ENTER_PP statuses per AVR068 5.3.1 / AVR079 5.1), leaves
+  // no active HVPP session, and releases target power/bus safely.
   hosthal::clearEvents();
   Session s0 = fresh();
   std::vector<uint8_t> out =
@@ -49,13 +51,24 @@ TEST_CASE(hvpp_enter_validation_and_package_check) {
   CHECK_EQ((int)s0.STKError, CMD_ENTER_PROGMODE_PP);
   CHECK(!hasHardwareActivity());
 #else
-  expectSimpleResponse(out, 0x30, CMD_ENTER_PROGMODE_PP, STATUS_RDY_BSY_TOUT);
+  expectSimpleResponse(out, 0x30, CMD_ENTER_PROGMODE_PP, STATUS_CMD_FAILED);
   CHECK_EQ((int)s0.STKError, CMD_ENTER_PROGMODE_PP);
   CHECK_EQ((int)s0.currentMCUpackage, (int)ATMEGAPROG_BARE_HVPP_PROFILE);
   CHECK_EQ((int)s0.currentMCU.size, 40);    // generic fixture profile loaded
   CHECK_EQ((int)s0.HVPP.PAGEL, 9);
-  CHECK_EQ((int)s0.progMode, (int)STK_PROGMODE_HVPP);
+  CHECK_EQ((int)s0.progMode, (int)STK_PROGMODE_NONE);
   CHECK(hasHardwareActivity());
+  // Failed-entry cleanup: 12 V off, reset held low, bus/control pins released.
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x02);  // D39=0, D40=1
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTA), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTA), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTC), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTC), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTD), 0);
+  // A later PP data command is rejected as not in HVPP mode with no activity.
+  expectFailedNoActivity(s0, 0x31, {CMD_READ_SIGNATURE_PP, 0},
+                         CMD_READ_SIGNATURE_PP);
+  CHECK_EQ((int)s0.progMode, (int)STK_PROGMODE_NONE);
 #endif
 }
 
@@ -138,14 +151,14 @@ TEST_CASE(hvpp_malformed_and_truncated_command_bodies_rejected) {
   expectFailedNoActivity(s, 0x71, {CMD_READ_EEPROM_PP, 0}, CMD_READ_EEPROM_PP);
   expectFailedNoActivity(s, 0x72, {CMD_READ_EEPROM_PP, 0x01, 0x11}, CMD_READ_EEPROM_PP);  // 273
 
-  // PROGRAM_FUSE_PP: >= 5, fuse index 0..2 only.
+  // PROGRAM_FUSE_PP: >= 5, fuse index 0..3 (low/high/ext/ext2) only.
   expectFailedNoActivity(s, 0x73, {CMD_PROGRAM_FUSE_PP, 0, 0xE2, 0}, CMD_PROGRAM_FUSE_PP);
-  expectFailedNoActivity(s, 0x74, {CMD_PROGRAM_FUSE_PP, 3, 0xE2, 0, 5}, CMD_PROGRAM_FUSE_PP);
+  expectFailedNoActivity(s, 0x74, {CMD_PROGRAM_FUSE_PP, 4, 0xE2, 0, 5}, CMD_PROGRAM_FUSE_PP);
   expectFailedNoActivity(s, 0x75, {CMD_PROGRAM_FUSE_PP, 0xFF, 0xE2, 0, 5}, CMD_PROGRAM_FUSE_PP);
 
-  // READ_FUSE_PP: >= 2, fuse index 0..2 only.
+  // READ_FUSE_PP: >= 2, fuse index 0..3 only.
   expectFailedNoActivity(s, 0x76, {CMD_READ_FUSE_PP}, CMD_READ_FUSE_PP);
-  expectFailedNoActivity(s, 0x77, {CMD_READ_FUSE_PP, 3}, CMD_READ_FUSE_PP);
+  expectFailedNoActivity(s, 0x77, {CMD_READ_FUSE_PP, 4}, CMD_READ_FUSE_PP);
   expectFailedNoActivity(s, 0x78, {CMD_READ_FUSE_PP, 0xFE}, CMD_READ_FUSE_PP);
 
   // PROGRAM_LOCK_PP: >= 5; READ_LOCK_PP/READ_SIGNATURE_PP/READ_OSCCAL_PP: >= 2.
@@ -176,9 +189,10 @@ TEST_CASE(hvpp_read_size_boundaries_272_accepted) {
 }
 
 TEST_CASE(hvpp_poll_timeout_semantics) {
-  // Chip erase is used as the vehicle. With the default control stack every
-  // applyHvppControls() settles 1 us: loadCommand = apply 1 + 2 XTAL us =
-  // 3 us, commitWrite = 3 applies + 1 us pulse = 4 us -> 7 us total.
+  // Chip erase is used as the vehicle. With the default control stack:
+  // loadCommand = apply settle 1 + XTAL setup/high/low 3 = 4 us,
+  // commitWrite = done apply 1 + commit assert settle 1 + 1 us pulse +
+  // done release settle 1 = 4 us -> 8 us total.
   Session s = preparedPp(true);
 
   // RDY already high -> immediate OK, no poll delays.
@@ -187,7 +201,7 @@ TEST_CASE(hvpp_poll_timeout_semantics) {
   std::vector<uint8_t> out = testutil::send(s, 0x90, {CMD_CHIP_ERASE_PP, 0, 5});
   expectSimpleResponse(out, 0x90, CMD_CHIP_ERASE_PP, STATUS_CMD_OK);
   CHECK(!cmdtest::hasEvent(hosthal::EventType::DelayUs, 10));
-  CHECK_EQ(hosthal::nowUs() - t0, (uint64_t)7);  // loadCommand 3 us + commitWrite 4 us
+  CHECK_EQ(hosthal::nowUs() - t0, (uint64_t)8);  // loadCommand 4 us + commitWrite 4 us
 
   // pollTimeout == 0 with RDY low -> OK immediately, no polling/delay.
   driveRdy(false);
@@ -197,7 +211,7 @@ TEST_CASE(hvpp_poll_timeout_semantics) {
   expectSimpleResponse(out, 0x91, CMD_CHIP_ERASE_PP, STATUS_CMD_OK);
   CHECK_EQ((int)s.STKError, 0);
   CHECK(!cmdtest::hasEvent(hosthal::EventType::DelayUs, 10));
-  CHECK_EQ(hosthal::nowUs() - t0, (uint64_t)7);
+  CHECK_EQ(hosthal::nowUs() - t0, (uint64_t)8);
   int wrLow = findPinWrite(kLpWr, false);
   CHECK(wrLow >= 0);
   CHECK(findPinWrite(kLpWr, true, (size_t)(wrLow + 1)) > wrLow);
@@ -213,7 +227,7 @@ TEST_CASE(hvpp_poll_timeout_semantics) {
     if (!d.is_ms && d.value == 10) delay10++;
   }
   CHECK_EQ(delay10, 300);
-  CHECK_EQ(hosthal::nowUs() - t0, (uint64_t)(7 + 3000));
+  CHECK_EQ(hosthal::nowUs() - t0, (uint64_t)(8 + 3000));
 
   // RDY becomes high mid-poll -> OK before the timeout; with virtual time the
   // fake HAL cannot change RDY asynchronously, so verify RDY high with a

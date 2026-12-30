@@ -91,6 +91,7 @@ TEST_FILES := \
 	test_hvpp_control_stack.cpp \
 	test_hvpp_timing.cpp \
 	test_hvpp_data_bus.cpp \
+	test_hvpp_protocol_completeness.cpp \
 	test_isp_validation.cpp \
 	test_isp_program_read.cpp \
 	test_isp_multi_poll.cpp \

@@ -394,6 +394,7 @@
 #define PARAM_BOARD_ID_STATUS               0xAD	// R   STK600 board ID status (0 = OK)
 #define PARAM_RESET                         0xB4	// W   STK600 reset line level (idle only)
 #define PARAM_SCRATCHMONKEY_STATUS_LEDS     0x2A	// W   vendor status LED mask (ScratchMonkey)
+#define PARAM_HVPP_ENTRY_ALT                0x2B	// RW  generic HVPP alternate entry (0 normal, 1 alternate VCC+12V entry)
 #define SCRATCHMONKEY_RDY_LED               (1 << 0)	// bit mask values for the LED parameter
 #define SCRATCHMONKEY_PGM_LED               (1 << 1)
 #define SCRATCHMONKEY_VFY_LED               (1 << 2)
