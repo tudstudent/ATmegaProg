@@ -1,12 +1,19 @@
 # ATmega64A HVPP bench validation and HVPP-06 entry-mode research (2026-12-29/31)
 
-**Status: PASS (2026-12-31).** ATmega64A HVPP is bench-validated on the combined
-fixed-signal fixture with the generic alternate-entry path (`PARAM_HVPP_ENTRY_ALT`):
-read-only signature/fuses/lock + full flash/EEPROM verify (Q2.3), chip erase/blank/
-full flash+EEPROM write/verify/readback (Q2.4), fuse writes and lock tests
-`0xEF`/`0xFE`/`0xFC` with erase/restore (Q2.5-HVPP), and PR-vs-baseline
-`-c stk600pp` regression (Q2.10) all PASS. Final target state was restored and
-read back as signature `1E 96 02`, fuses `BF/97/FF`, lock `FF`, flash SHA-256
+**Status: PASS (2026-12-31) on both P2 stock 16U2 (COM7, 115200) and P1
+custom fixed-1 Mbaud 16U2 (COM13, 1,000,000) profiles.** ATmega64A HVPP is
+bench-validated on the combined fixed-signal fixture with the generic
+alternate-entry path (`PARAM_HVPP_ENTRY_ALT`) and with normal entry after
+temporary `CKSEL=0000`: read-only signature/fuses/lock + full flash/EEPROM
+verify (Q2.3), chip erase/blank/full flash+EEPROM write/verify/readback (Q2.4),
+fuse writes and lock tests `0xEF`/`0xFE`/`0xFC` with erase/restore (Q2.5-HVPP),
+and PR-vs-baseline `-c stk600pp` regression (Q2.10) all PASS on both profiles.
+Current bench state is left on the **P1 custom 1 Mbaud** profile (16U2 custom
+image with stock bootloader preserved + `bare_mega2560_custom` 97,460 B with
+active-low VCC-switch flags) for the glitch project; stock 16U2 backup and
+stock `bare_mega2560_stock` restore are verified available. Final target state
+was restored and read back as signature `1E 96 02`, fuses `BF/97/FF`, lock
+`FF`, flash SHA-256
 `421b7ebf5e693d0e103be8c22bfd8accb095b963fa961362329ca01581684214`, EEPROM
 SHA-256 `0b0921c6312137eb7f7f195930fac7de4e648f368ce6ddd22b09590078d3d748`.
 
@@ -50,6 +57,7 @@ VCC-switching frontends). Host tests alone are not a bench pass.
   documented reference switch). Build used for bench qualification:
   `PLATFORMIO_BUILD_FLAGS='-DATMEGAPROG_BARE_VCC_SWITCH=1 -DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1'`
   on `bare_mega2560_stock` (production restore pending after qualification).
+- **P1 custom transport profile:** custom ATmega16U2 bridge runs fixed 1,000,000 8N1 (host line coding ignored) with stock 16U2 bootloader preserved; Mega `bare_mega2560_custom` uses `-DATMEGAPROG_BAUDRATE=1000000UL -DSERIAL_RX_BUFFER_SIZE=256` plus the bench active-low VCC switch flags for HVPP. Full HVPP validation passed on this profile as well as P2 stock.
 - **Bring-up signal-integrity/contact lesson:** intermittent `FF FF FF` /
   `00 01 02` reads, and later read-after-write failures that kept writes working
   while reads returned `FF`, tracked bench contact/probe contact on control
@@ -210,14 +218,35 @@ avrdude build at `...\avrdude-pr-build\src\avrdude.exe` with `-A -c stk500pp
   SHA-256 `64558c35570755dc514694b9e05536fcbc2224476346051024f287fe753ee3f5`):
   signature `1E 96 02`, `lfuse=0xBF`, `hfuse=0x97`, `efuse=0xFF`,
   `lock=0xFF` (superseded by the after-normal-entry log above).
-- **Restore:** after validation the Mega bench firmware was restored to the
-  production build (`bare_mega2560_stock` from merged `feature/16u2-1mbaud`
-  @ `026fd4e`, default flags without the temp active-low VCC switch): 97,318 B
-  flash / 1,344 B RAM uploaded and verified via COM7, serial smoke
-  `tools/serial_smoke.py --port COM7 --baud 115200` **8/8 PASS**; target
-  supplies and HVPP wiring remain in safe idle. The host/build/size gate also
-  passed for the final branch (C++ 375 bare / 371 shield / 4 bare VCC / 1
-  custom-1M, Python 32, tools 63; all four env size/symbol PASS; log
+- **P1 custom fixed-1 Mbaud full validation (late 2026-12-31):** after
+  reflashing the sibling custom 16U2 image (stock bootloader preserved; flash
+  + EEPROM verified, log `switch_custom_16u2_20261231.log` SHA-256
+  `4F8550B572C96AC003550C63587A48B23FD7A7DB6517C5419ACE9E835F15A04A`) and
+  uploading `bare_mega2560_custom` 97,460 B with active-low VCC-switch flags
+  (`switch_custom_mega_1mbaud_20261231.log` SHA-256 `4651CAE8…`), COM13
+  1,000,000 serial smoke passed 8/8 (`75139bdb…`). The same full HVPP
+  validation script (parameterized to COM13/1,000,000; log
+  `validator_stdout_custom_1mbaud.log` SHA-256
+  `e5693d913623e5b73ae85bd45b5311d51ecd375104a29934277db506429f7cfd`,
+  script SHA-256 `03624907…`) passed Q2.3/Q2.4/Q2.5-HVPP/FC lock and restore;
+  Q2.3 helper `-Execute` PASS at 1 Mbaud
+  (`hvpp_preflight_execute_custom_1mbaud.log` SHA-256 `c7f73099…`); Q2.10
+  PR+build and baseline read-only/full verify PASS and PR full flash
+  write/verify PASS in 32.4 s (`hvpp_q2_10_custom_*` logs); normal entry path
+  also validated at 1 Mbaud with temporary `lfuse=0xB0` + full image verify,
+  then `lfuse=0xBF` restored and final state re-verified
+  (`hvpp_custom_normal_entry_step2_normal_readonly_full_verify.log` SHA-256
+  `13e690e8…`, `hvpp_custom_normal_entry_step4_final_verify.log` SHA-256
+  `984e3e38…`): signature `1E 96 02`, fuses `BF/97/FF`, lock `FF`, full
+  flash/EEPROM exact.
+- **Current bench state / production restore path:** the bench is intentionally
+  left on the P1 custom 1 Mbaud profile (`bare_mega2560_custom` + custom 16U2,
+  COM13/1,000,000) for the glitch project per owner request. The stock path
+  (`bare_mega2560_stock` 97,318 B + stock 16U2 image from verified backup,
+  COM7/115200) was fully validated and can be restored via the documented
+  JTAGICE mkII + bootloader procedure. The host/build/size gate passed for the
+  final branch (C++ 375 bare / 371 shield / 4 bare VCC / 1 custom-1M, Python
+  32, tools 63; all four env size/symbol PASS; log
   `hvpp_host_gate_final4_20261231.log` SHA-256 `7c252a47…`).
 
 ## 5. Source URLs
