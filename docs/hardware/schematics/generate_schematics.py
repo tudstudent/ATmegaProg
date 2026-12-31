@@ -1068,25 +1068,26 @@ def draw_hvpp():
         "BS1 29, BS2 51, OE 27, WR 28, RDY/BSY 26 (input), XTAL1 24",
         "RESET 20 \u2192 HVPP_Reset ONLY; VCC 21,52 + AVCC 64 \u2192 target VDD",
         "GND 22,53,63 common; 100 nF at VCC/AVCC; PEN 1 unconnected",
-        "lfuse=0xBF (CKSEL=1111, no crystal): use D3/PE5 VCC switch +",
-        "  PARAM_HVPP_ENTRY_ALT=1 (DS8160 31.6.1); or set CKSEL=0000",
+        "Generic alt entry (RSTDISBL or External Crystal/RC fuses, DS8160",
+        "  31.6.1): D3/PE5 VCC switch + PARAM_HVPP_ENTRY_ALT=1; or set",
+        "  External Clock CKSEL=0000 via ISP/JTAG before normal HVPP entry.",
     ], fill="#f7f2ff", stroke="#5a3a88", line_h=18)
     block(svg, 1035, 445, 520, "OPTIONAL TARGET-VCC SWITCH (D3/PE5, HVPP/HVSP toggleVtg)", [
         "Q5 N-MOSFET (2N7002/BSS138/IRLZ44N): G \u2190 D3 via R13 1 k\u03a9;",
         "  R14 100 k\u03a9 pull-down; S \u2192 GND; D \u2192 R16 100 \u03a9 \u2192 Q4 gate.",
         "Q4 P-MOSFET (AO3401A/IRLML6402/IRF9540N/IRF4905):",
         "  S \u2192 external target VDD (+5 V typ.); R15 10 k\u03a9 S-G;",
-        "  D \u2192 switched target VCC/AVCC (ATmega64A pins 21, 52, 64).",
+        "  D \u2192 switched target VCC/AVCC (example: ATmega64A 21,52,64).",
         "Build: -DATMEGAPROG_BARE_VCC_SWITCH=1 (reference is active-high:",
         "  D3 HIGH = VCC ON); active-low switch adds",
         "  -DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1 (D3 LOW = ON).",
         "C1 100 nF at target VCC/AVCC; full schematic: bare_vcc_switch.svg",
     ], line_h=18)
     finish("hvpp_wiring", svg, "HVPP", [
-        "Bare HVPP is target-independent: D22-D40 carry fixed fixture signals; optional D3/PE5 drives the external Q5/Q4 target-VCC switch (bare_vcc_switch.svg; active-high reference; ACTIVE_LOW macro for active-low boards). ATmega64A pins: block above.",
+        "Bare HVPP is target-independent: D22-D40 carry fixed fixture signals; optional D3/PE5 drives the external Q5/Q4 target-VCC switch (bare_vcc_switch.svg; active-high reference; ACTIVE_LOW macro for active-low boards). 64-lead example: block above.",
         "Target RESET connects only to HVPP_Reset from the external D39/D40 all-MOSFET reset driver; never connect 12 V, HVPP_Reset or D39/D40 to a Mega GPIO or target logic pin.",
         "External target VDD (+5.00 V) is required and never driven by the Mega; with the optional Q5/Q4 switch fitted it feeds target VCC/AVCC through Q4 drain. The reset driver needs a separate +12 V rail (current limit ~0.10 A). Common ground is mandatory.",
-        "ATmega64A HVPP bench PASS 2026-12-31 on both P2 stock 115200 and P1 custom 1 Mbaud: Q2.3/Q2.4/Q2.5-HVPP/Q2.10. lfuse=0xBF (CKSEL=1111) requires alternate entry PARAM_HVPP_ENTRY_ALT=1 with the D3/PE5 VCC switch; normal entry works with CKSEL=0000/clock.",
+        "Generic HVPP alternate entry: RSTDISBL or External Crystal/RC fuses (DS8160 31.6.1) need the D3/PE5 VCC switch + PARAM_HVPP_ENTRY_ALT=1, or External Clock CKSEL=0000. Bench example: ATmega64A lfuse=0xBF PASS 2026-12-31 on stock 115200 + custom 1 Mbaud (Q2.3/Q2.4/Q2.5-HVPP/Q2.10).",
         "Shield HVPP uses its built-in ZIF40 socket, 4053 HV routing, 12 V switch and VCC switching (package profiles 1/2/3/6/7); no external adapter is needed for DIP targets. The shield has no 64-pin ZIF for ATmega64A/64; use the bare fixture or generic ISP wiring.",
         "Host supplies the part-specific 32-byte pp_controlstack (avrdude stk500pp); one target on HVPP_Reset at a time; scope-check D39/D40/HVPP_Reset first. Refs: bare_reset_driver.md, bare_all_protocols_wiring.md 1, atmega64a_hvpp_validation.md, bringup_checklist.md.",
     ])
@@ -1189,11 +1190,11 @@ def draw_bare_vcc_switch():
     supply(svg, 610, 670, 380, 115, "+5 V ext. target VDD",
            "Switched to VCC_TGT_SW by Q4 (drain); use level-safe parts for 3.3 V targets.")
     finish("bare_vcc_switch", svg, "VCC switch (optional)", [
-        "Optional circuit: external target-VCC load switch on free D3/PE5 so HVPP/HVSP ENTER honors AVR068 toggleVtg/powerOffDelay and enables generic HVPP alternate entry (PARAM_HVPP_ENTRY_ALT=1, DS8160 31.6.1) for ATmega64A lfuse=0xBF.",
+        "Optional circuit: external target-VCC load switch on free D3/PE5 so HVPP/HVSP ENTER honors AVR068 toggleVtg/powerOffDelay and enables generic HVPP alternate entry (PARAM_HVPP_ENTRY_ALT=1, DS8160 31.6.1) for any HVPP AVR with RSTDISBL or External Crystal/RC clock fuses.",
         "Build: add -DATMEGAPROG_BARE_VCC_SWITCH=1 to bare_mega2560_stock / bare_mega2560_custom build_flags (default 0 leaves D3 untouched, hasVccSwitch=false, target VDD permanently on). Reference circuit above (Q5 N-MOSFET + Q4 P-MOSFET) is active-high: D3 HIGH = target VCC ON.",
         "Active-low external switch: also add -DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1 (firmware D3 LOW = ON, HIGH = OFF); use it only with an active-low switch, never with the active-high Q5/Q4 circuit above. The Mega never drives target VCC directly.",
         "Behavior: frontendInit() turns the switch ON (transparent for ISP/TPI/PDI/UPDI/JTAG and HVPP/HVSP toggleVtg=0). ENTER with toggleVtg!=0: VCC off, powerOffDelay ms, VCC on; alternate entry applies VCC and +12 V RESET together via D39/D40.",
-        "Shield uses ZIF VCC1/VCC2 (drivesVcc=true), not D3. Pin maps: bare_all_protocols_wiring.md 1.2. Host-tested (test_frontend_bare_vcc.cpp) and bench-validated for ATmega64A HVPP alternate entry 2026-12-31 on P2 stock 115200 + P1 custom 1 Mbaud.",
+        "Shield uses ZIF VCC1/VCC2 (drivesVcc=true), not D3. Pin maps: bare_all_protocols_wiring.md 1.2. Host-tested (test_frontend_bare_vcc.cpp) and bench-validated for generic HVPP alternate entry on an ATmega64A example (2026-12-31, P2 stock 115200 + P1 custom 1 Mbaud).",
     ])
 
 

@@ -1,16 +1,17 @@
 # Bare Mega 2560 all-protocol direct-wire wiring and circuits
 
-**Status: reference design — ATmega64A ISP wiring (2026-12-25) and ATmega64A
-HVPP incl. the optional D3/PE5 Q5/Q4 VCC switch + alternate entry (2026-12-31)
-are bench-validated; other target wiring circuits are not yet
-bench-validated.** One bare Mega 2560 R3 has been bench-tested for the
-custom-bridge fixed 1 Mbaud STK500v2 link and 115200 bootloader upload,
-restored-stock 115200 link/upload, and full ATmega64A ISP validation (stock
-COM7, 115200, 64 KiB flash + 2 KiB EEPROM program/verify/raw readback exact,
-D13 ~8 MHz clock, ISP data on PE0 pin 2/PE1 pin 3; evidence:
-[`atmega64a_isp_validation.md`](atmega64a_isp_validation.md)). ATmega64A HVPP
-Q2.3/Q2.4/Q2.5-HVPP/Q2.10 passed on both stock 115200 and custom 1 Mbaud
-profiles; evidence:
+**Status: reference design — the ATmega64A ISP wiring (2026-12-25) and the
+generic HVPP fixture incl. the optional D3/PE5 Q5/Q4 VCC switch and
+alternate-entry path (bench-validated on an ATmega64A example, 2026-12-31) are
+bench-validated; other target wiring circuits are not yet bench-validated.**
+One bare Mega 2560 R3 has been bench-tested for the custom-bridge fixed 1
+Mbaud STK500v2 link and 115200 bootloader upload, restored-stock 115200
+link/upload, and full ATmega64A ISP validation (stock COM7, 115200, 64 KiB
+flash + 2 KiB EEPROM program/verify/raw readback exact, D13 ~8 MHz clock, ISP
+data on PE0 pin 2/PE1 pin 3; evidence:
+[`atmega64a_isp_validation.md`](atmega64a_isp_validation.md)). The generic
+HVPP alternate-entry path passed Q2.3/Q2.4/Q2.5-HVPP/Q2.10 on both stock
+115200 and custom 1 Mbaud profiles (example part: ATmega64A); evidence:
 [`atmega64a_hvpp_validation.md`](atmega64a_hvpp_validation.md). See
 [`bringup_checklist.md`](bringup_checklist.md) Current bench status. This
 document defines and logs the circuits for using the **bare Mega
@@ -177,21 +178,26 @@ external **10 kΩ pulldown RDY→GND** (generic board recommendation) so an
 absent/failed entry reliably reads low. Firmware never relies on a floating
 RDY for success: a missing RDY times out the 50 ms wait and ENTER returns
 `STATUS_CMD_FAILED` with safe cleanup (HV off, reset held low, bus released).
-- **Alternate HVPP entry for External Crystal/RC fuses (DS8160 §31.6.1):**
-the default bare fixture has permanent external target VCC (`drivesVcc=false`,
-`hasVccSwitch=false`) and cannot apply VCC and +12 V to RESET together. The
-generic host selector `PARAM_HVPP_ENTRY_ALT` (0x2B = 1) is rejected with
-`STATUS_CMD_FAILED` and no pin activity on this build. Workarounds: fit the
-optional D3/PE5 VCC load switch (§1.2, `-DATMEGAPROG_BARE_VCC_SWITCH=1`,
-active-high default; add `-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1` for an
-active-low external switch) which enables the alternate sequence, or set the
-target `CKSEL=0000` (External Clock) via ISP/JTAG before using normal HVPP
-entry. Alternate entry enforces a generic minimum 10 ms VCC-off delay when
-the host supplies `powerOffDelay=0` (stock avrdude does not send vendor
-parameter `0x2B`; set it once via `CMD_SET_PARAMETER` after reboot), and
-honors `stabDelay` after the >=100 µs VCC/HV wait. The firmware
-has no chip-specific branch: any part/fuse combination uses the same generic
-capability/selector path.
+- **Alternate HVPP entry for RSTDISBL or External Crystal/RC fuses
+  (DS8160 §31.6.1):** this is a generic fixture/fuse condition, not a
+  chip-specific problem: any HVPP-capable AVR whose RESET pin is disabled by
+  fuse (`RSTDISBL`) or whose clock fuses select External Crystal/RC so
+  qualified XTAL1 entry pulses cannot be applied may not arm with normal
+  XTAL1-pulse entry. The default bare fixture has permanent external target
+  VCC (`drivesVcc=false`, `hasVccSwitch=false`) and cannot apply VCC and
+  +12 V to RESET together. The generic host selector `PARAM_HVPP_ENTRY_ALT`
+  (0x2B = 1) is rejected with `STATUS_CMD_FAILED` and no pin activity on this
+  build. Workarounds: fit the optional D3/PE5 VCC load switch (§1.2,
+  `-DATMEGAPROG_BARE_VCC_SWITCH=1`, active-high default; add
+  `-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1` for an active-low external
+  switch) which enables the alternate sequence, or set the target
+  `CKSEL=0000` (External Clock) via ISP/JTAG before using normal HVPP entry.
+  Alternate entry enforces a generic minimum 10 ms VCC-off delay when the
+  host supplies `powerOffDelay=0` (stock avrdude does not send vendor
+  parameter `0x2B`; set it once via `CMD_SET_PARAMETER` after reboot), and
+  honors `stabDelay` after the >=100 µs VCC/HV wait. The firmware has no
+  chip-specific branch: any part/fuse combination uses the same generic
+  capability/selector path.
 
 The firmware always ENTERs HVPP using this fixed fixture routing (profile 10
 logical placeholders) on bare, setting `currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE`
@@ -385,8 +391,9 @@ HIGH = target VCC ON). An external active-low switch requires compiling with
 `-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1` as well; that macro only inverts
 the D3/PE5 output polarity in `bareVccSwitchWrite()` (`frontendInit()` drives
 LOW = ON, OFF = HIGH; no chip-specific behavior) and must not be used with the
-active-high Q5/Q4 reference circuit above. The ATmega64A HVPP alternate-entry
-bench validation used an active-low switch with both flags set.
+active-high Q5/Q4 reference circuit above. Bench validation of the generic
+alternate-entry path used an active-low switch with both flags set (example
+part: ATmega64A; see [`atmega64a_hvpp_validation.md`](atmega64a_hvpp_validation.md)).
 
 This optional circuit is documented here and in
 [`schematics/bare_vcc_switch.svg`](schematics/bare_vcc_switch.svg) (PNG/PDF

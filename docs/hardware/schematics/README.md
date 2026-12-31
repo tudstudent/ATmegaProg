@@ -10,11 +10,11 @@ spare targets only.
 | Protocol / transport | Schematic | Wiring summary |
 |---|---|---|
 | ISP (STK500v2 / AVR ISP) | [SVG](isp_wiring.svg) · [PNG](isp_wiring.png) · [PDF](isp_wiring.pdf) | Bare D50–D53 + external target VDD; shield IDC06 6-pin header |
-| HVPP (classic AVR high-voltage parallel) | [SVG](hvpp_wiring.svg) · [PNG](hvpp_wiring.png) · [PDF](hvpp_wiring.pdf) | Bare fixed-signal fixture D22–D40 + passive package adapter + external D39/D40 all-MOSFET reset driver + optional D3/PE5 → Q5 N-MOSFET/Q4 P-MOSFET target-VCC switch (shares [`bare_vcc_switch.svg`](bare_vcc_switch.svg)); ATmega64A 64-lead pin map + alternate entry for `lfuse=0xBF`/`CKSEL=1111` shown; bench-validated on ATmega64A HVPP (2026-12-31, stock 115200 + custom 1 Mbaud) |
+| HVPP (classic AVR high-voltage parallel) | [SVG](hvpp_wiring.svg) · [PNG](hvpp_wiring.png) · [PDF](hvpp_wiring.pdf) | Bare fixed-signal fixture D22–D40 + passive package adapter + external D39/D40 all-MOSFET reset driver + optional D3/PE5 → Q5 N-MOSFET/Q4 P-MOSFET target-VCC switch (shares [`bare_vcc_switch.svg`](bare_vcc_switch.svg)). Shows the generic HVPP alternate-entry case (any part with RESET disabled by `RSTDISBL` or External Crystal/RC clock fuses where qualified XTAL1 pulses cannot be applied) and an ATmega64A 64-lead pin map as one worked adapter example; bench-validated on an ATmega64A example (2026-12-31, stock 115200 + custom 1 Mbaud) |
 | HVSP (classic AVR high-voltage serial) | [SVG](hvsp_wiring.svg) · [PNG](hvsp_wiring.png) · [PDF](hvsp_wiring.pdf) | Bare D44–D49/A8 (8-pin profile 12 or 14-pin profile 13) + `HVPP_Reset` driver |
 | TPI (reduced-core tinyAVR, XPROG, default bit-bang) | [SVG](tpi_wiring.svg) · [PNG](tpi_wiring.png) · [PDF](tpi_wiring.pdf) | Bare D41/D42/D43; shield XPROG adapter pins 2/3/4/40; external target VDD |
 | TPI hardware-USART3 fast path (optional, 1 MHz default, baud selectable 50..2000 kHz) | [SVG](tpi_usart_fast_path.svg) · [PNG](tpi_usart_fast_path.png) · [PDF](tpi_usart_fast_path.pdf) | D14/TXD3 + D15/RXD3 via two 220 Ω to TPIDATA, XCK3 (TQFP-100 pin 65) to TPICLK, RESET still on D43 / shield ZIF pin 4; opt-in `XPRG_PARAM_TPI_USART=1`; 5 V target VDD |
-| Optional bare target-VCC load switch (`toggleVtg`) | [SVG](bare_vcc_switch.svg) · [PNG](bare_vcc_switch.png) · [PDF](bare_vcc_switch.pdf) | D3/PE5 → Q5 N-MOSFET → Q4 P-MOSFET gating external target VDD; opt-in `-DATMEGAPROG_BARE_VCC_SWITCH=1` (active-high reference; add `-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1` only for an active-low external switch). Enables HVPP alternate entry (`PARAM_HVPP_ENTRY_ALT=1`, DS8160 §31.6.1) for ATmega64A `lfuse=0xBF`; bench-validated 2026-12-31 on stock 115200 + custom 1 Mbaud |
+| Optional bare target-VCC load switch (`toggleVtg`) | [SVG](bare_vcc_switch.svg) · [PNG](bare_vcc_switch.png) · [PDF](bare_vcc_switch.pdf) | D3/PE5 → Q5 N-MOSFET → Q4 P-MOSFET gating external target VDD; opt-in `-DATMEGAPROG_BARE_VCC_SWITCH=1` (active-high reference; add `-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1` only for an active-low external switch). Enables generic HVPP alternate entry (`PARAM_HVPP_ENTRY_ALT=1`, DS8160 §31.6.1) for any part with `RSTDISBL` or External Crystal/RC fuses; bench-validated on an ATmega64A example (2026-12-31, stock 115200 + custom 1 Mbaud) |
 | PDI (XMEGA, default bit-bang) | [SVG](pdi_wiring.svg) · [PNG](pdi_wiring.png) · [PDF](pdi_wiring.pdf) | Bare D41/D42; shield XPROG pins 2/3/40; external 3.3 V XMEGA VCC + mandatory level-safe adapter |
 | PDI hardware-USART3 fast path (optional, 2 MHz default, baud selectable 50..8000 kHz; 8 MHz ATmega2560 max) | [SVG](pdi_usart_fast_path.svg) · [PNG](pdi_usart_fast_path.png) · [PDF](pdi_usart_fast_path.pdf) | D14/TXD3 + D15/RXD3 via two 220 Ω to PDI_DATA, XCK3 (TQFP-100 pin 65) to PDI_CLK; opt-in `XPRG_PARAM_PDI_USART=1`; external 3.3 V + level-safe adapter |
 | UPDI (tinyAVR 0/1/2, megaAVR 0, AVR-Dx, XPROG) | [SVG](updi_wiring.svg) · [PNG](updi_wiring.png) · [PDF](updi_wiring.pdf) | Bare D42 (XPROG DATA) only; shield XPROG pin 3 + GND pin 40; external target VCC + 4.7–10 kΩ pull-up; built-in 131-signature/140-part table auto-configures geometry at ENTER; level-safe adapter for 3.3 V parts (firmware internal pull-up is on the Mega 5 V rail) |
@@ -34,13 +34,21 @@ The HVPP schematic (`hvpp_wiring.*`) and the optional VCC-switch schematic
 (`bare_vcc_switch.*`) both show the generic extra MOSFET load switch on
 D3/PE5: Q5 logic-level N-MOSFET driven by D3/PE5 through R13, switching Q4
 logic-level P-MOSFET high-side between the external target VDD supply and
-target VCC/AVCC. For ATmega64A with `lfuse=0xBF` (`CKSEL=1111`, no crystal),
-fit this switch and use the generic alternate-entry selector
-`PARAM_HVPP_ENTRY_ALT=1` (DS8160 §31.6.1); the reference Q5/Q4 circuit is
-active-high (D3 HIGH = VCC ON), while the bench-validated active-low switch
-build adds `-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1`. Pin map and circuit
-details: [`../bare_all_protocols_wiring.md`](../bare_all_protocols_wiring.md)
-§1.1–1.2; bench evidence:
+target VCC/AVCC.
+
+**Generic alternate-entry condition:** any HVPP-capable AVR whose RESET pin is
+disabled by `RSTDISBL`, or whose clock fuses select External Crystal/RC so
+qualified XTAL1 entry pulses cannot be applied, may not arm with normal
+XTAL1-pulse entry. Fit this switch and use the generic alternate-entry selector
+`PARAM_HVPP_ENTRY_ALT=1` (DS8160 §31.6.1 alternate VCC+12 V RESET sequence), or
+reprogram the target to External Clock (`CKSEL=0000` via ISP/JTAG) before
+normal HVPP entry. This is a generic fixture/fuse condition and capability
+path, not a part-specific rule. The reference Q5/Q4 circuit is active-high
+(D3 HIGH = VCC ON); an external active-low switch build adds
+`-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1`. ATmega64A (`lfuse=0xBF`,
+`CKSEL=1111`) is one bench-validated example; pin map and circuit details:
+[`../bare_all_protocols_wiring.md`](../bare_all_protocols_wiring.md) §1.1–1.2;
+bench evidence:
 [`../atmega64a_hvpp_validation.md`](../atmega64a_hvpp_validation.md).
 
 ## Format and editing

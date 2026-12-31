@@ -60,7 +60,7 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | XPROG/JTAG (classic AVR variant 1, XMEGA default variant 2) | yes via passive JTAG header on ZIF pins 5/6/7/8 = TCK/TMS/TDI/TDO, GND=40; VCC pin 1 input-only, external target VCC | yes via direct D4/D5/D6/D7 = TCK/TMS/TDI/TDO header; external target VCC only |
 | XPROG/debugWIRE (classic AVR with DWEN fuse programmed) | yes via IDC06 connector RESET J9 pin 5 (logical pin 44/PB4 via 4053 U2 Z1) as open-drain dW/RESET, external target VCC | yes via dedicated D2/PE4 logical pin 39, external target VCC |
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
-| Target VCC switching | yes (ZIF VCC pins, `drivesVcc`) | no by default (external target VDD supply); optional external high-side load switch on free D3/PE5 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, `hasVccSwitch`) honors HVPP/HVSP `toggleVtg`/`powerOffDelay` without the Mega driving VCC directly |
+| Target VCC switching | yes (ZIF VCC pins, `drivesVcc`) | no by default (external target VDD supply); optional external high-side load switch on free D3/PE5 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, `hasVccSwitch`) honors HVPP/HVSP `toggleVtg`/`powerOffDelay` and enables generic HVPP alternate entry (`PARAM_HVPP_ENTRY_ALT=1`, DS8160 §31.6.1) for any part with `RSTDISBL` or External Crystal/RC clock fuses, without the Mega driving VCC directly |
 | Bare aux circuits (`+12 V` reset/HV-UPDI, VCC switch) | n/a | user-supplied external circuits per `docs/hardware/schematics/` (`bare_reset_driver`, `bare_vcc_switch`, `updi_hv_wiring`); Mega never drives target VCC or 3.3 V logic |
 | HV fault sense (`VPP_CSENSE`) | yes | no (fault sense always false) |
 | Programmable clock-out (AVR068 `PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`, STK600 `PARAM2_CLOCK_CONF`) | yes — dedicated D13/PB7 (logical 47) Timer1 OC1C hardware square wave; arbitrary ZIF pins via manual `xtalSetup()` Timer2 ISR fallback | yes — dedicated D13/PB7 (logical 47) Timer1 OC1C hardware square wave; wire to target XTAL1/CLKI |
@@ -159,8 +159,10 @@ setups:
   D3/PE5-controlled external high-side load switch
   (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, see
   [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
-  §1.2) only gates that external supply for HVPP/HVSP `toggleVtg`; the Mega
-  never drives target VCC.
+  §1.2) only gates that external supply for HVPP/HVSP `toggleVtg` and generic
+  HVPP alternate entry (`PARAM_HVPP_ENTRY_ALT=1`) when a part's `RSTDISBL` or
+  External Crystal/RC clock fuses prevent qualified XTAL1 entry pulses; the
+  Mega never drives target VCC.
 - UPDI requires an external target VCC supply (5 V or 3.3 V per part), an
   external pull-up on the single-wire DATA line to target VDD, and level-safe
   wiring for 3.3 V-class parts because Mega I/O is 5 V.
@@ -474,9 +476,15 @@ BOM, netlist, equations and bring-up checks) is in
 [PDF](docs/hardware/bare_reset_driver.pdf)). It is part of this repository and
 does not depend on any other rig schematics.
 
-This matches the classic HVPP (ATmega64A reference datasheet) and ATtiny HVSP entry sequence: VCC present ->
-RESET low -> (HVPP: >= 6 XTAL1 pulses with Prog_enable = 0000; HVSP: SCI sync
-pulses) -> apply 12 V. No 12 V current-sense (`VPP_CSENSE`) feedback exists on
+This matches the classic HVPP (DS8160 §31.6.1 and equivalent classic-AVR
+datasheets) and ATtiny HVSP entry sequence: VCC present -> RESET low ->
+(HVPP: >= 6 XTAL1 pulses with Prog_enable = 0000; HVSP: SCI sync pulses) ->
+apply 12 V. For any HVPP-capable AVR whose `RSTDISBL` fuse disables RESET or
+whose clock fuses select External Crystal/RC (no qualified XTAL1 entry
+pulses), use the generic alternate-entry path: fit the optional D3/PE5 VCC
+switch and set `PARAM_HVPP_ENTRY_ALT=1` to apply VCC and +12 V RESET together,
+or reprogram the target to External Clock (`CKSEL=0000`) via ISP/JTAG first.
+No 12 V current-sense (`VPP_CSENSE`) feedback exists on
 the bare fixture; `frontendHvFault()` returns false. Never connect
 `HVPP_Reset` to a Mega GPIO; select only one target fixture at a time.
 

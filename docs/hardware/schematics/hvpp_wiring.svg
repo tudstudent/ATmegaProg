@@ -152,21 +152,22 @@
 <text x="646" y="690" font-size="11.2" font-weight="bold" text-anchor="start" fill="#111111">VDD / VCC</text>
 <circle cx="766" cy="685" r="5.5" fill="#ffffff" stroke="#8a5a00" stroke-width="1.8"/>
 <text x="778" y="690" font-size="11.2" font-weight="normal" text-anchor="start" fill="#111111">GND (common)</text>
-<rect x="45" y="630" width="520" height="150" rx="6" fill="#f7f2ff" stroke="#5a3a88" stroke-width="2.0"/>
+<rect x="45" y="630" width="520" height="168" rx="6" fill="#f7f2ff" stroke="#5a3a88" stroke-width="2.0"/>
 <text x="57" y="653" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">ATmega64A 64-LEAD HVPP ADAPTER EXAMPLE (DS8160)</text>
 <text x="57" y="674" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">DATA0..7: pins 10-17 (PB0..PB7); PAGEL 32, XA1 31, XA0 30</text>
 <text x="57" y="692" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">BS1 29, BS2 51, OE 27, WR 28, RDY/BSY 26 (input), XTAL1 24</text>
 <text x="57" y="710" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">RESET 20 → HVPP_Reset ONLY; VCC 21,52 + AVCC 64 → target VDD</text>
 <text x="57" y="728" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">GND 22,53,63 common; 100 nF at VCC/AVCC; PEN 1 unconnected</text>
-<text x="57" y="746" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">lfuse=0xBF (CKSEL=1111, no crystal): use D3/PE5 VCC switch +</text>
-<text x="57" y="764" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  PARAM_HVPP_ENTRY_ALT=1 (DS8160 31.6.1); or set CKSEL=0000</text>
+<text x="57" y="746" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Generic alt entry (RSTDISBL or External Crystal/RC fuses, DS8160</text>
+<text x="57" y="764" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  31.6.1): D3/PE5 VCC switch + PARAM_HVPP_ENTRY_ALT=1; or set</text>
+<text x="57" y="782" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  External Clock CKSEL=0000 via ISP/JTAG before normal HVPP entry.</text>
 <rect x="1035" y="445" width="520" height="204" rx="6" fill="#f2f7f2" stroke="#2e5a2e" stroke-width="2.0"/>
 <text x="1047" y="468" font-size="13.5" font-weight="bold" text-anchor="start" fill="#1d3d1d">OPTIONAL TARGET-VCC SWITCH (D3/PE5, HVPP/HVSP toggleVtg)</text>
 <text x="1047" y="489" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Q5 N-MOSFET (2N7002/BSS138/IRLZ44N): G ← D3 via R13 1 kΩ;</text>
 <text x="1047" y="507" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  R14 100 kΩ pull-down; S → GND; D → R16 100 Ω → Q4 gate.</text>
 <text x="1047" y="525" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Q4 P-MOSFET (AO3401A/IRLML6402/IRF9540N/IRF4905):</text>
 <text x="1047" y="543" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  S → external target VDD (+5 V typ.); R15 10 kΩ S-G;</text>
-<text x="1047" y="561" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  D → switched target VCC/AVCC (ATmega64A pins 21, 52, 64).</text>
+<text x="1047" y="561" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  D → switched target VCC/AVCC (example: ATmega64A 21,52,64).</text>
 <text x="1047" y="579" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">Build: -DATMEGAPROG_BARE_VCC_SWITCH=1 (reference is active-high:</text>
 <text x="1047" y="597" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  D3 HIGH = VCC ON); active-low switch adds</text>
 <text x="1047" y="615" font-size="11.3" font-weight="normal" text-anchor="start" fill="#1b2a1b">  -DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1 (D3 LOW = ON).</text>
@@ -175,7 +176,7 @@
 <text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
 <text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Bare HVPP is target-independent: D22-D40 carry fixed fixture signals; optional D3/PE5 drives the external Q5/Q4 target-VCC switch</text>
-<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">(bare_vcc_switch.svg; active-high reference; ACTIVE_LOW macro for active-low boards). ATmega64A pins: block above.</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">(bare_vcc_switch.svg; active-high reference; ACTIVE_LOW macro for active-low boards). 64-lead example: block above.</text>
 <text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Target RESET connects only to HVPP_Reset from the external D39/D40 all-MOSFET reset driver; never connect 12 V, HVPP_Reset or D39/D40 to a Mega GPIO</text>
 <text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">or target logic pin.</text>
@@ -183,8 +184,8 @@
 <text x="74" y="943" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">External target VDD (+5.00 V) is required and never driven by the Mega; with the optional Q5/Q4 switch fitted it feeds target VCC/AVCC through Q4</text>
 <text x="74" y="961" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">drain. The reset driver needs a separate +12 V rail (current limit ~0.10 A). Common ground is mandatory.</text>
 <text x="58" y="983" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
-<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">ATmega64A HVPP bench PASS 2026-12-31 on both P2 stock 115200 and P1 custom 1 Mbaud: Q2.3/Q2.4/Q2.5-HVPP/Q2.10. lfuse=0xBF (CKSEL=1111) requires</text>
-<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">alternate entry PARAM_HVPP_ENTRY_ALT=1 with the D3/PE5 VCC switch; normal entry works with CKSEL=0000/clock.</text>
+<text x="74" y="983" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Generic HVPP alternate entry: RSTDISBL or External Crystal/RC fuses (DS8160 31.6.1) need the D3/PE5 VCC switch + PARAM_HVPP_ENTRY_ALT=1, or External</text>
+<text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Clock CKSEL=0000. Bench example: ATmega64A lfuse=0xBF PASS 2026-12-31 on stock 115200 + custom 1 Mbaud (Q2.3/Q2.4/Q2.5-HVPP/Q2.10).</text>
 <text x="58" y="1023" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Shield HVPP uses its built-in ZIF40 socket, 4053 HV routing, 12 V switch and VCC switching (package profiles 1/2/3/6/7); no external adapter is needed</text>
 <text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">for DIP targets. The shield has no 64-pin ZIF for ATmega64A/64; use the bare fixture or generic ISP wiring.</text>

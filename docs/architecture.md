@@ -349,9 +349,11 @@ write fuse Low BS2=0/BS1=0, High 0/1, Extended 1/0, Ext2 1/1; read fuse Low
 `latchCycles` exactly and rejects target voltage <4.5 V. Failed ENTER (HV
 fault or RDY timeout) returns `STATUS_CMD_FAILED`, clears the session and
 releases HV/reset/bus. `PARAM_HVPP_ENTRY_ALT` (0x2B) selects generic DS8160
-§31.6.1 alternate VCC+12 V entry on `drivesVcc`/`hasVccSwitch` frontends;
-bare default without VCC switching rejects it with no activity (host
-workaround: external D3/PE5 switch or ISP/JTAG `CKSEL=0000`). >64 KiB
+§31.6.1 alternate VCC+12 V entry on `drivesVcc`/`hasVccSwitch` frontends for
+any HVPP-capable AVR with `RSTDISBL` or External Crystal/RC clock fuses
+(normal XTAL1-pulse entry unavailable); bare default without VCC switching
+rejects it with no activity (host workaround: optional D3/PE5 switch or
+ISP/JTAG External Clock `CKSEL=0000`). >64 KiB
 addresses use `CMD_LOAD_ADDRESS` bit31 and reload the stack EXT address byte
 on change; STK600 serial-dialect PP command bytes/responses are identical to
 STK500 PP (USB-native STK600 transport is not emulatable).

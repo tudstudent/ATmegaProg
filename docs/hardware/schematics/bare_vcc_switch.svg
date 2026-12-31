@@ -109,7 +109,7 @@
 <text x="54" y="841" font-size="14" font-weight="bold" text-anchor="start" fill="#5d5210">WIRING NOTES / SAFETY</text>
 <text x="58" y="863" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="863" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Optional circuit: external target-VCC load switch on free D3/PE5 so HVPP/HVSP ENTER honors AVR068 toggleVtg/powerOffDelay and enables generic HVPP</text>
-<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">alternate entry (PARAM_HVPP_ENTRY_ALT=1, DS8160 31.6.1) for ATmega64A lfuse=0xBF.</text>
+<text x="74" y="881" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">alternate entry (PARAM_HVPP_ENTRY_ALT=1, DS8160 31.6.1) for any HVPP AVR with RSTDISBL or External Crystal/RC clock fuses.</text>
 <text x="58" y="903" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="903" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Build: add -DATMEGAPROG_BARE_VCC_SWITCH=1 to bare_mega2560_stock / bare_mega2560_custom build_flags (default 0 leaves D3 untouched,</text>
 <text x="74" y="921" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">hasVccSwitch=false, target VDD permanently on). Reference circuit above (Q5 N-MOSFET + Q4 P-MOSFET) is active-high: D3 HIGH = target VCC ON.</text>
@@ -121,7 +121,7 @@
 <text x="74" y="1001" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">powerOffDelay ms, VCC on; alternate entry applies VCC and +12 V RESET together via D39/D40.</text>
 <text x="58" y="1023" font-size="12" font-weight="bold" text-anchor="start" fill="#111111">•</text>
 <text x="74" y="1023" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">Shield uses ZIF VCC1/VCC2 (drivesVcc=true), not D3. Pin maps: bare_all_protocols_wiring.md 1.2. Host-tested (test_frontend_bare_vcc.cpp) and</text>
-<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">bench-validated for ATmega64A HVPP alternate entry 2026-12-31 on P2 stock 115200 + P1 custom 1 Mbaud.</text>
+<text x="74" y="1041" font-size="11.6" font-weight="normal" text-anchor="start" fill="#3b3412">bench-validated for generic HVPP alternate entry on an ATmega64A example (2026-12-31, P2 stock 115200 + P1 custom 1 Mbaud).</text>
 <text x="40" y="1146" font-size="10.5" font-weight="normal" text-anchor="start" fill="#666666">ATmegaProg fork · docs/hardware/schematics/bare_vcc_switch.svg</text>
 <text x="1560" y="1146" font-size="10.5" font-weight="normal" text-anchor="end" fill="#666666">Reference only; verify against bring-up checklist before power-on</text>
 </svg>

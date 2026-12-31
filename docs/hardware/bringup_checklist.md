@@ -345,10 +345,16 @@ custom 1 Mbaud bridge (`bare_mega2560_custom`) substitute `-b 1000000` and
 The fixture works for any HVPP-capable AVR; wire the chosen spare part through
 a passive adapter per [`bare_all_protocols_wiring.md`](bare_all_protocols_wiring.md)
 section 1.1 and let avrdude send that part's control stack. The commands below
-use a spare ATmega64A as an example. Connect **only the spare target** (never
-the original chip). Ensure external target VDD = 5.00 V and external +12 V
-reset-driver supply present. Use the read-only preflight (`tools/avrdude_preflight.ps1`
-is a manual-only operator helper requiring PowerShell and avrdude on PATH;
+use a spare ATmega64A as an example. **Generic alternate-entry condition:** if
+any HVPP-capable target has `RSTDISBL` programmed or External Crystal/RC clock
+fuses selected (so qualified XTAL1 entry pulses cannot be applied), normal
+XTAL1-pulse entry may not arm; fit the optional D3/PE5 VCC switch and set
+`PARAM_HVPP_ENTRY_ALT=1` (DS8160 §31.6.1), or reprogram the target to External
+Clock (`CKSEL=0000`) via ISP/JTAG before normal HVPP entry. Connect **only the
+spare target** (never the original chip). Ensure external target VDD = 5.00 V
+and external +12 V reset-driver supply present. Use the read-only preflight
+(`tools/avrdude_preflight.ps1` is a manual-only operator helper requiring
+PowerShell and avrdude on PATH;
 it is dry-run by default and is not part of the automated host test suite):
 
 ```powershell
