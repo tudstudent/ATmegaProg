@@ -18,6 +18,7 @@
 #include "programmer/session.h"
 #include "test_runner.h"
 #include "commands_test_utils.h"
+#include "hvpp_test_utils.h"
 
 using cmdtest::countBitTransitions;
 using cmdtest::expectSimpleResponse;
@@ -309,9 +310,16 @@ TEST_CASE(commands_baseline_shield_enter_pp_fault_path) {
   CHECK_EQ((int)hosthal::pinOut(SELA), 1);
   CHECK_EQ((int)hosthal::pinOut(SELB), 1);
   CHECK_EQ((int)hosthal::pinOut(SELC), 0);
-  // Fault path released ZIF pins through setupHVxP(false).
-  for (uint8_t p : {HAL_PORTF, HAL_PORTK, HAL_PORTL, HAL_PORTC, HAL_PORTA}) {
-    CHECK_EQ((int)hosthal::ddrReg(p), 0);
+  // Fault path released ZIF pins through setupHVxP(false), then actively
+  // drives the selected ZIF RESET pin low (failed-entry cleanup).
+  {
+    const hvpptest::PinRef rp = hvpptest::logicalPin(s.currentMCU.RESET);
+    CHECK_EQ((int)(hosthal::ddrReg(rp.port) & rp.mask), (int)rp.mask);
+    CHECK_EQ((int)(hosthal::portReg(rp.port) & rp.mask), 0);
+    for (uint8_t p : {HAL_PORTF, HAL_PORTK, HAL_PORTL, HAL_PORTC, HAL_PORTA, HAL_PORTB}) {
+      const uint8_t expectedDdr = (p == rp.port) ? rp.mask : 0;
+      CHECK_EQ((int)hosthal::ddrReg(p), (int)expectedDdr);
+    }
   }
 }
 

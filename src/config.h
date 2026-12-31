@@ -65,6 +65,21 @@
 #if (ATMEGAPROG_BARE_VCC_SWITCH != 0) && (ATMEGAPROG_BARE_VCC_SWITCH != 1)
 #error "ATMEGAPROG_BARE_VCC_SWITCH must be 0 or 1"
 #endif
+/*
+  Optional bare VCC-switch control polarity (only with
+  ATMEGAPROG_BARE_VCC_SWITCH=1). 0 (default) = active-high: D3/PE5 HIGH turns
+  the external high-side switch on (Q4/Q5 P-MOS design in the wiring doc).
+  1 = active-low: D3/PE5 LOW turns the switch on, HIGH/Hi-Z off (e.g. a PNP
+  high-side switch with base pulled to its emitter by a resistor). Polarity is
+  a board property only; no chip-specific behavior is involved.
+*/
+#ifndef ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW
+#define ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW 0
+#endif
+#if (ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW != 0) && \
+    (ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW != 1)
+#error "ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW must be 0 or 1"
+#endif
 #if (ATMEGAPROG_BARE_HVSP_PACKAGE != 12) && \
     (ATMEGAPROG_BARE_HVSP_PACKAGE != 13)
 #error "ATMEGAPROG_BARE_HVSP_PACKAGE must be 12 (8-pin) or 13 (14-pin)"

@@ -352,11 +352,12 @@ class HvppSimTests(unittest.TestCase):
                                             latch_cycles=6, toggle_vtg=0,
                                             power_off_delay=0, reset_delay_ms=0,
                                             reset_delay_100us=0)
-        # Shield keeps the no-package STATUS_CMD_TOUT behavior.
+        # Shield no-package ENTER returns STATUS_CMD_FAILED (AVR068 5.3.1 /
+        # AVR079 5.1 allow only OK/FAILED for ENTER_PROGMODE_PP).
         with running_sim("shield", "--package=0") as (_t, client, _p):
             frame = client.transact(s.CMD_ENTER_PROGMODE_PP, enter,
-                                    expect_status=s.STATUS_CMD_TOUT)
-            self.assertEqual(frame.status, s.STATUS_CMD_TOUT)
+                                    expect_status=s.STATUS_CMD_FAILED)
+            self.assertEqual(frame.status, s.STATUS_CMD_FAILED)
             client.transact(s.CMD_LEAVE_PROGMODE_PP, b"",
                             expect_status=s.STATUS_CMD_FAILED)
         # Bare always uses the target-independent fixed-signal HVPP fixture
@@ -484,9 +485,16 @@ class HvppSimTests(unittest.TestCase):
                 self.assertTrue(client.transact(
                     s.CMD_PROGRAM_FUSE_PP,
                     s.payload_program_fuse_pp(fuse, 0xA5, 0, 5)).is_ok())
-                frame = client.transact(s.CMD_READ_FUSE_PP,
-                                        s.payload_read_fuse_pp(fuse))
-                self.assertEqual(frame.payload, b"\x5a")
+                if fuse <= 2:
+                    frame = client.transact(s.CMD_READ_FUSE_PP,
+                                            s.payload_read_fuse_pp(fuse))
+                    self.assertEqual(frame.payload, b"\x5a")
+                else:
+                    # Classic HVPP has no documented ext2 fuse-read selector:
+                    # read index 3 is rejected instead of aliasing lock bits.
+                    client.transact(s.CMD_READ_FUSE_PP,
+                                    s.payload_read_fuse_pp(3),
+                                    expect_status=s.STATUS_CMD_FAILED)
             client.transact(s.CMD_READ_FUSE_PP, s.payload_read_fuse_pp(4),
                             expect_status=s.STATUS_CMD_FAILED)
             self.assertTrue(client.transact(

@@ -29,8 +29,8 @@ inline void halDelayUs(uint16_t us) {
   // needs >= 2 us worth of cycles at 16 MHz), so a requested 1 us settle
   // would be a no-op. Use the smallest real delay (2 us) for 1 us requests
   // so HVPP control/XTAL strobe setup, hold and access waits are real.
-  if (us <= 1) delayMicroseconds(2);
-  else delayMicroseconds(us);
+  if (us == 1) delayMicroseconds(2);
+  else if (us > 1) delayMicroseconds(us);
 }
 
 /* ---- port bank ---- */

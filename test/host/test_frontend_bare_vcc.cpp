@@ -30,9 +30,18 @@ namespace {
 
 const uint8_t kPe5Mask = (uint8_t)(1u << BARE_BIT_PE5);
 
-int findDelayMs(uint32_t ms) {
+// Physical D3/PE5 pin level for a logical VCC-switch state.
+inline bool pe5Level(bool on) {
+#if ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW
+  return !on;
+#else
+  return on;
+#endif
+}
+
+int findDelayMs(uint32_t ms, size_t from = 0) {
   const std::vector<hosthal::Event>& ev = hosthal::events();
-  for (size_t i = 0; i < ev.size(); i++) {
+  for (size_t i = from; i < ev.size(); i++) {
     if (ev[i].type == hosthal::EventType::DelayMs && ev[i].a == ms) return (int)i;
   }
   return -1;
@@ -67,7 +76,8 @@ TEST_CASE(bare_vcc_switch_capability_init_and_control) {
   CHECK_EQ(g_frontendCaps.hasVccSwitch, true);
   // Optional switch defaults ON after init (transparent target power).
   CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTE) & kPe5Mask), (int)kPe5Mask);
-  CHECK_EQ((int)(hosthal::portReg(HAL_PORTE) & kPe5Mask), (int)kPe5Mask);
+  CHECK_EQ((int)(hosthal::portReg(HAL_PORTE) & kPe5Mask),
+           pe5Level(true) ? (int)kPe5Mask : 0);
   // Logical VCC placeholder stays unmapped/no-op for TPI/PDI/UPDI/JTAG.
   uint8_t port = 0, mask = 0;
   CHECK(!frontendLogicalPin(19, port, mask));
@@ -75,12 +85,15 @@ TEST_CASE(bare_vcc_switch_capability_init_and_control) {
 
   frontendVccSwitch(false);
   CHECK_EQ((int)(hosthal::ddrReg(HAL_PORTE) & kPe5Mask), (int)kPe5Mask);
-  CHECK_EQ((int)(hosthal::portReg(HAL_PORTE) & kPe5Mask), 0);
+  CHECK_EQ((int)(hosthal::portReg(HAL_PORTE) & kPe5Mask),
+           pe5Level(false) ? (int)kPe5Mask : 0);
   frontendVccSwitch(true);
-  CHECK_EQ((int)(hosthal::portReg(HAL_PORTE) & kPe5Mask), (int)kPe5Mask);
+  CHECK_EQ((int)(hosthal::portReg(HAL_PORTE) & kPe5Mask),
+           pe5Level(true) ? (int)kPe5Mask : 0);
   // Disconnect preserves target-power state like permanent external VCC.
   frontendDisconnect();
-  CHECK_EQ((int)(hosthal::portReg(HAL_PORTE) & kPe5Mask), (int)kPe5Mask);
+  CHECK_EQ((int)(hosthal::portReg(HAL_PORTE) & kPe5Mask),
+           pe5Level(true) ? (int)kPe5Mask : 0);
 }
 
 TEST_CASE(bare_vcc_switch_hvpp_toggle_vtg_and_prog_mode_delay) {
@@ -93,9 +106,9 @@ TEST_CASE(bare_vcc_switch_hvpp_toggle_vtg_and_prog_mode_delay) {
       s, 0x10, {CMD_ENTER_PROGMODE_PP, 1, 2, 6, 1, 3, 0, 0});
   expectSimpleResponse(out, 0x10, CMD_ENTER_PROGMODE_PP, STATUS_CMD_OK);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_HVPP);
-  const int off = findPe5Write(false);
+  const int off = findPe5Write(pe5Level(false));
   const int d3 = findDelayMs(3);
-  const int on = findPe5Write(true, off >= 0 ? (size_t)off + 1 : 0);
+  const int on = findPe5Write(pe5Level(true), off >= 0 ? (size_t)off + 1 : 0);
   CHECK(off >= 0);
   CHECK(d3 > off);
   CHECK(on > d3);
@@ -115,7 +128,7 @@ TEST_CASE(bare_vcc_switch_hvpp_toggle_vtg_and_prog_mode_delay) {
   out = testutil::send(
       s2, 0x11, {CMD_ENTER_PROGMODE_PP, 0, 0, 6, 0, 3, 0, 0});
   expectSimpleResponse(out, 0x11, CMD_ENTER_PROGMODE_PP, STATUS_CMD_OK);
-  CHECK_EQ(findPe5Write(false), -1);
+  CHECK_EQ(findPe5Write(pe5Level(false)), -1);
   CHECK_EQ(findDelayMs(3), -1);
   CHECK_EQ(countDelayMs(3), 0);
 }
@@ -142,13 +155,24 @@ TEST_CASE(bare_vcc_switch_alternate_hvpp_entry_sequence) {
   // VCC off, then VCC on immediately followed by +12 V reset-driver on
   // (bare reset driver keeps its 2 us non-overlap dead time between sink
   // release and 12 V high; VCC turn-on coincides with sink release).
-  const int vccLow = findPe5Write(false);
-  const int vccHigh = findPe5Write(true, vccLow >= 0 ? (size_t)vccLow + 1 : 0);
+  const int vccLow = findPe5Write(pe5Level(false));
+  const int vccHigh = findPe5Write(pe5Level(true), vccLow >= 0 ? (size_t)vccLow + 1 : 0);
   const int hvOn = cmdtest::findPortWrite(HAL_PORTG, 0x06, 0x04);
   CHECK(vccLow >= 0);
   CHECK(vccHigh > vccLow);
   CHECK(hvOn > vccHigh);
   CHECK(ev[hvOn].time_us - ev[vccHigh].time_us <= 2);
+  // Alternate entry enforces a generic minimum 10 ms VCC-off delay when
+  // powerOffDelay=0 (first 10 ms delay, between VCC-off and VCC-on).
+  const int offDelay = findDelayMs(10);
+  CHECK(offDelay >= 0);
+  CHECK(offDelay < vccHigh);
+  CHECK(ev[vccHigh].time_us - ev[vccLow].time_us >= 10000);
+  // Host stabDelay (10 ms in this request) is honored after the >=100 us
+  // HV/VCC wait in alternate entry as well.
+  const int stab = findDelayMs(10, (size_t)hvOn + 1);
+  CHECK(stab > hvOn);
+  CHECK(ev[stab].time_us - ev[hvOn].time_us >= 100);
   // Prog_enable=0000 controls (kInit) held through HV application.
   uint8_t ctrlAtHv = 0xFF;
   for (int i = 0; i < hvOn; i++) {
@@ -184,9 +208,9 @@ TEST_CASE(bare_vcc_switch_hvsp_toggle_vtg_cycles_switch) {
       s, 0x20, {CMD_ENTER_PROGMODE_HVSP, 0, 0, 2, 1, 1, 4, 0, 0});
   expectSimpleResponse(out, 0x20, CMD_ENTER_PROGMODE_HVSP, STATUS_CMD_OK);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_HVSP);
-  const int off = findPe5Write(false);
+  const int off = findPe5Write(pe5Level(false));
   const int d4 = findDelayMs(4);
-  const int on = findPe5Write(true, off >= 0 ? (size_t)off + 1 : 0);
+  const int on = findPe5Write(pe5Level(true), off >= 0 ? (size_t)off + 1 : 0);
   CHECK(off >= 0);
   CHECK(d4 > off);
   CHECK(on > d4);
@@ -198,7 +222,7 @@ TEST_CASE(bare_vcc_switch_hvsp_toggle_vtg_cycles_switch) {
   out = testutil::send(
       s2, 0x21, {CMD_ENTER_PROGMODE_HVSP, 0, 0, 0, 1, 0, 4, 0, 0});
   expectSimpleResponse(out, 0x21, CMD_ENTER_PROGMODE_HVSP, STATUS_CMD_OK);
-  CHECK_EQ(findPe5Write(false), -1);
+  CHECK_EQ(findPe5Write(pe5Level(false)), -1);
   CHECK_EQ(findDelayMs(4), -1);
 }
 

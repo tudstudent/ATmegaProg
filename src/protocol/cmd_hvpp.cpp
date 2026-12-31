@@ -45,9 +45,12 @@
     extended address byte is bits 23..16 of the 31-bit address and is loaded
     through the kLoadAddr EXT stack entry (HVPP_BS_EXT) on demand and reloaded
     when it changes; <=64 KiB behaviour/page caching is unchanged.
-  - Fuse program/read accepts address 0..3 (low, high, ext, ext2) where
-    allowed by the part/device capability; program selectors map 0..3 to
-    LOW/HIGH/EXT/EXT2 byte-select entries.
+  - Fuse program accepts address 0..3 (low, high, ext, ext2) where allowed
+    by the part/device capability; program selectors map 0..3 to
+    LOW/HIGH/EXT/EXT2 byte-select entries. Fuse read accepts address 0..2
+    (low, high, ext) only: classic AVR HVPP has no documented fourth (ext2)
+    fuse-read selector, and index 3 is rejected rather than aliased to the
+    lock-bit selector (lock is read via CMD_READ_LOCK_PP).
   - READ_FLASH_PP/READ_EEPROM_PP load their command once and reload the
     address high byte only when the 256-address page changes.
 */
@@ -115,11 +118,15 @@ bool validatePp(Session& s, uint16_t minLength) {
   return requireLength(s, minLength);
 }
 
-// Failed HVPP entry cleanup: HV off, package/bus pins released, session not
-// active, response FAILED (only OK/FAILED are valid ENTER_PP statuses).
+// Failed HVPP entry cleanup: HV off, package/bus pins released, RESET held
+// low (shield ZIF reset pin must be actively driven low again after the
+// package pins are released; bare frontendDisconnect also asserts D40),
+// session not active, response FAILED (only OK/FAILED are valid ENTER_PP
+// statuses).
 void failPpEntry(Session& s, uint8_t profile) {
   frontendHvOff();
   setupHVxP(s, profile, false);
+  frontendResetLow(s.currentMCU.RESET, true);
   frontendDisconnect();
   s.progMode = STK_PROGMODE_NONE;
   respondFailed(s);
@@ -161,14 +168,14 @@ uint8_t programFuseByteSel(uint8_t fuse) {
 }
 
 // Fuse read byte-select (ATmega64A datasheet read fuse/lock table verified
-// mapping): low=00 (LOW), high=11 (EXT2), ext=10 (EXT). The protocol's
-// fourth fuse address (ext2, address 3) uses the remaining BS01 selector
-// (HIGH); lock bits likewise read on BS01. Existing 0..2 behaviour unchanged.
+// mapping): low=00 (LOW), high=11 (EXT2 selector slot), ext=10 (EXT).
+// Callers accept only fuse addresses 0..2: HVPP has no documented separate
+// fourth (ext2) fuse-read selector, so address 3 is rejected instead of
+// aliasing the lock-bit selector (BS2=0, BS1=1 used by CMD_READ_LOCK_PP).
 uint8_t readFuseByteSel(uint8_t fuse) {
   if (fuse == 0) return HVPP_BS_LOW;
   if (fuse == 1) return HVPP_BS_EXT2;
-  if (fuse == 2) return HVPP_BS_EXT;
-  return HVPP_BS_HIGH;
+  return HVPP_BS_EXT;
 }
 
 }  // namespace
@@ -190,10 +197,11 @@ void handleEnterProgmodePp(Session& s) {
   // preset 12/13 state from a previous session.
   s.currentMCUpackage = profile;
 #endif
-  // On the shield, no ZIF package selected -> timeout. On the bare frontend
-  // the fixed-signal fixture is always available for any HVPP target.
+  // On the shield, no ZIF package selected -> FAILED (AVR068 5.3.1 / AVR079
+  // 5.1 allow only OK/FAILED for ENTER_PROGMODE_PP). On the bare frontend the
+  // fixed-signal fixture is always available for any HVPP target.
   if (!profile) {
-    respondError(s, STATUS_CMD_TOUT);
+    respondFailed(s);
     return;
   }
 
@@ -205,16 +213,6 @@ void handleEnterProgmodePp(Session& s) {
   const bool canSwitchVcc =
       g_frontendCaps.drivesVcc || g_frontendCaps.hasVccSwitch;
   if (altEntry && !canSwitchVcc) {
-    respondFailed(s);
-    return;
-  }
-
-  // HVPP requires a target supply within the parallel-programming range
-  // (DS8160 electrical spec VCC 4.5..5.5 V; STK600 HV target voltage >=4.5 V).
-  // Shield uses the VTG_PIN ADC; bare deterministically returns the
-  // host-configured PARAM_VTARGET value. Reject low/unpowered targets before
-  // any pin activity.
-  if (frontendReadVTarget(s.PARAM_VTARGET_VAL) < 45) {
     respondFailed(s);
     return;
   }
@@ -251,7 +249,12 @@ void handleEnterProgmodePp(Session& s) {
     } else {
       frontendVccSwitch(false);
     }
-    if (s.STKP_powerOffDelay) halDelayMs(s.STKP_powerOffDelay);
+    // Alternate entry requires a real VCC power cycle (OFF -> settle -> ON).
+    // A host such as stock avrdude may supply powerOffDelay=0 (its normal
+    // STK500 toggleVtg=0 fields); enforce a generic minimum off/discharge
+    // time so the target VCC rail actually drops before re-applying VCC
+    // together with +12 V. No chip-specific behavior.
+    halDelayMs(s.STKP_powerOffDelay ? s.STKP_powerOffDelay : 10);
     if (g_frontendCaps.drivesVcc) {
       zifWrite(s.currentMCU.VCC1, true);
       if (s.currentMCU.VCC2) zifWrite(s.currentMCU.VCC2, true);
@@ -261,7 +264,19 @@ void handleEnterProgmodePp(Session& s) {
     frontendHvOn(s.currentMCU.HVPP);
     halDelayUs(10);
     fault = frontendHvFault();
-    if (!fault) halDelayUs(100);  // DS8160: >=100 us with HV applied
+    if (!fault) {
+      halDelayUs(100);             // DS8160: >=100 us with HV/VCC applied
+      // Target-voltage gate runs after VCC is applied (shield VTG_PIN ADC
+      // senses the switched rail; bare returns the host PARAM_VTARGET value).
+      // HVPP requires 4.5..5.5 V (DS8160 / STK600 HV minimum >=4.5 V).
+      if (frontendReadVTarget(s.PARAM_VTARGET_VAL) < 45) {
+        failPpEntry(s, profile);
+        return;
+      }
+      // Stabilization delay requested by the host (ms) after the 100 us wait;
+      // alternate entry has no XTAL entry pulses.
+      if (s.STKP_stabDelay) halDelayMs(s.STKP_stabDelay);
+    }
   } else {
     // Normal AVR068/AVR079 entry.
     //    toggleVtg != 0 (AVR068): switch target VCC off, wait powerOffDelay ms
@@ -297,6 +312,15 @@ void handleEnterProgmodePp(Session& s) {
     // protocol stabDelay (ms) when nonzero (valid wait on both frontends).
     halDelayUs(100);                   // Stabilizácia
     if (s.STKP_stabDelay) halDelayMs(s.STKP_stabDelay);
+
+    // Target-voltage gate runs only after VCC is switched on and allowed to
+    // settle, so the shield VTG_PIN ADC senses the actual target rail (not the
+    // unpowered pin-release state). Reject low/unpowered targets with safe
+    // cleanup before entry pulses/HV. Bare returns PARAM_VTARGET emulation.
+    if (frontendReadVTarget(s.PARAM_VTARGET_VAL) < 45) {
+      failPpEntry(s, profile);
+      return;
+    }
 
     // 2b. HVPP entry XTAL1 pulses while RESET is low and Prog_enable pins are
     //     0000, before +12 V. Honor the host-supplied latchCycles exactly
@@ -661,18 +685,20 @@ void handleProgramFusePp(Session& s) {
 
 void handleReadFusePp(Session& s) {
   if (!validatePp(s, 2)) return;
-  const uint8_t fuse = s.msgBuffer[1];  // 0 low, 1 high, 2 ext, 3 ext2
-  if (fuse > 3 || !legacyFuseAllowed(s, fuse)) {
+  const uint8_t fuse = s.msgBuffer[1];  // 0 low, 1 high, 2 ext
+  // Classic AVR HVPP has no documented separate fourth (ext2) fuse-read
+  // selector; reject index >2 rather than aliasing the lock-bit selector.
+  if (fuse > 2 || !legacyFuseAllowed(s, fuse)) {
     respondFailed(s);
     return;
   }
 
   /*
-    Read Fuse / Lock byte-select (HVPP BS2/BS1 mapping verified with ATmega64A datasheet; stack byteSel):
+    Read Fuse byte-select (HVPP BS2/BS1 mapping verified with ATmega64A
+    datasheet; stack byteSel):
       index 0, Fuse Low  : byteSel 0 (low, 0x6a)   BS2=0, BS1=0
       index 1, Fuse High : byteSel 3 (ext2, 0x7b)  BS2=1, BS1=1
       index 2, Fuse Ext  : byteSel 2 (ext, 0x6b)   BS2=1, BS1=0
-      index 3, Fuse Ext2 : byteSel 1 (high, 0x7a)  BS2=0, BS1=1
       Lock bits          : byteSel 1 (high, 0x7a)  BS2=0, BS1=1
       (values are the default stack kEnableRead patterns, OE=0)
   */

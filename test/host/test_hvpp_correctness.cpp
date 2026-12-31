@@ -37,19 +37,21 @@ TEST_CASE(hvpp_enter_validation_and_package_check) {
     CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
   }
 
-  // Valid 8-byte body with no package: shield keeps STATUS_CMD_TOUT; bare
-  // uses the target-independent fixed-signal HVPP fixture and attempts entry,
-  // but RDY stays low -> failed entry returns STATUS_CMD_FAILED (only OK /
-  // FAILED are valid ENTER_PP statuses per AVR068 5.3.1 / AVR079 5.1), leaves
-  // no active HVPP session, and releases target power/bus safely.
+  // Valid 8-byte body with no package: shield fails before any pin activity
+  // with STATUS_CMD_FAILED (only OK / FAILED are valid ENTER_PP statuses per
+  // AVR068 5.3.1 / AVR079 5.1); bare uses the target-independent fixed-signal
+  // HVPP fixture and attempts entry, but RDY stays low -> failed entry returns
+  // STATUS_CMD_FAILED, leaves no active HVPP session, and releases target
+  // power/bus safely.
   hosthal::clearEvents();
   Session s0 = fresh();
   std::vector<uint8_t> out =
       testutil::send(s0, 0x30, {CMD_ENTER_PROGMODE_PP, 10, 0, 6, 0, 0, 0, 0});
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
-  expectSimpleResponse(out, 0x30, CMD_ENTER_PROGMODE_PP, STATUS_CMD_TOUT);
+  expectSimpleResponse(out, 0x30, CMD_ENTER_PROGMODE_PP, STATUS_CMD_FAILED);
   CHECK_EQ((int)s0.STKError, CMD_ENTER_PROGMODE_PP);
   CHECK(!hasHardwareActivity());
+  CHECK_EQ((int)s0.progMode, (int)STK_PROGMODE_NONE);
 #else
   expectSimpleResponse(out, 0x30, CMD_ENTER_PROGMODE_PP, STATUS_CMD_FAILED);
   CHECK_EQ((int)s0.STKError, CMD_ENTER_PROGMODE_PP);

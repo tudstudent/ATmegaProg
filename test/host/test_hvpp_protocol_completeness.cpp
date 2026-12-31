@@ -196,11 +196,20 @@ TEST_CASE(hvpp01_enter_rdy_timeout_failed_status_cleanup_and_success) {
   CHECK(first10 > hvOn);
   CHECK_EQ(countDelayUsRange(10, (size_t)first10 + 1, ev.size()), 5000);
 
-  // Failed entry leaves target safe: HV off, bus/control bus released.
+  // Failed entry leaves target safe: HV off, RESET held low, bus/control
+  // pins released.
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
   CHECK_EQ((int)hosthal::pinOut(HVxP_ON_12V), (int)HAL_HIGH);  // 12 V off
-  for (uint8_t p : {HAL_PORTF, HAL_PORTK, HAL_PORTL, HAL_PORTC, HAL_PORTA}) {
-    CHECK_EQ((int)hosthal::ddrReg(p), 0);
+  // Shield cleanup explicitly drives the selected ZIF RESET pin low after
+  // releasing the package pins (logical pin s.currentMCU.RESET).
+  {
+    const PinRef rp = logicalPin(s.currentMCU.RESET);
+    CHECK_EQ((int)(hosthal::ddrReg(rp.port) & rp.mask), (int)rp.mask);
+    CHECK_EQ((int)(hosthal::portReg(rp.port) & rp.mask), 0);
+    for (uint8_t p : {HAL_PORTF, HAL_PORTK, HAL_PORTL, HAL_PORTC, HAL_PORTA, HAL_PORTB}) {
+      const uint8_t expectedDdr = (p == rp.port) ? rp.mask : 0;
+      CHECK_EQ((int)hosthal::ddrReg(p), (int)expectedDdr);
+    }
   }
 #else
   CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x02);  // D39=0, D40=1 reset low
@@ -926,11 +935,13 @@ TEST_CASE(hvpp08_fuse_ext2_program_and_read_selectors) {
     expectLevelsNow(0x6e);
   }
 
-  // Read fuse addresses 0..3: verified m64 read table low=00, high=11,
-  // ext=10, and ext2(3)=remaining BS01 selector; final idle restored and
-  // data bus cleaned up to output/idle 0.
-  const uint8_t readPattern[4] = {0x6a, 0x7b, 0x6b, 0x7a};
-  for (uint8_t fuse = 0; fuse < 4; fuse++) {
+  // Read fuse addresses 0..2: verified m64 read table low=00, high=11,
+  // ext=10; final idle restored and data bus cleaned up to output/idle 0.
+  // Classic AVR HVPP has no documented fourth (ext2) fuse-read selector:
+  // index 3 is rejected with STATUS_CMD_FAILED and no pin activity rather
+  // than aliasing the lock-bit selector (lock uses CMD_READ_LOCK_PP).
+  const uint8_t readPattern[3] = {0x6a, 0x7b, 0x6b};
+  for (uint8_t fuse = 0; fuse < 3; fuse++) {
     Session s = preparedPp(true);
     const uint8_t value = (uint8_t)(0x20 + fuse);
     driveDataBus(value);
@@ -951,9 +962,15 @@ TEST_CASE(hvpp08_fuse_ext2_program_and_read_selectors) {
                      (uint8_t)(kLpData0 + i)));
     }
   }
+  {
+    // Address 3 (unsupported ext2 read) is rejected before any pin activity,
+    // even when no legacy device parameters were loaded.
+    Session r = preparedPp(true);
+    expectFailedNoActivity(r, 0x12F, {CMD_READ_FUSE_PP, 3}, CMD_READ_FUSE_PP);
+  }
 
-  // Legacy device-parameter fuse count bounds ext2 (fuseBytes=3 -> index 3
-  // rejected with no activity).
+  // Legacy device-parameter fuse count bounds program ext2 and read index 3
+  // (fuseBytes=3 -> index 3 rejected with no activity).
   Session l = fresh();
   l.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;
   frontendInit();
@@ -1125,7 +1142,7 @@ TEST_CASE(hvpp11_stk600_serial_dialect_pp_parity_and_general_commands) {
       {CMD_PROGRAM_FLASH_PP, 0x00, 0x04, 0x81, 5, 0x11, 0x22, 0x33, 0x44},
       {CMD_READ_FLASH_PP, 0x00, 0x04},
       {CMD_PROGRAM_FUSE_PP, 3, 0x5A, 0, 5},
-      {CMD_READ_FUSE_PP, 3},
+      {CMD_READ_FUSE_PP, 2},
       {CMD_PROGRAM_LOCK_PP, 0, 0xFC, 0, 5},
       {CMD_READ_LOCK_PP, 0},
       {CMD_READ_SIGNATURE_PP, 0},
@@ -1187,14 +1204,18 @@ TEST_CASE(hvpp11_stk600_serial_dialect_pp_parity_and_general_commands) {
   }
 
   // STK600/DS8160 HV target voltage minimum >=4.5 V enforced generically at
-  // HVPP ENTER (before any pin activity).
+  // HVPP ENTER, AFTER target VCC is switched on and allowed to settle (the
+  // shield VTG_PIN ADC senses the switched target rail). With the rail low
+  // the handler must still perform setup/VCC switching, then reject and clean
+  // up safely (not fail before VCC switching). Once the rail reads >=4.5 V,
+  // entry succeeds.
   Session low = fresh();
   low.currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE;
   frontendInit();
   hosthal::clearEvents();
   driveRdy(true);
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
-  hosthal::setAnalogValue(VTG_PIN, 880);  // raw/20 = 4.4 V < 4.5 V
+  hosthal::setAnalogValue(VTG_PIN, 0);  // VCC rail initially off/0 V
 #else
   low.PARAM_VTARGET_VAL = 44;  // 4.4 V emulated
 #endif
@@ -1202,11 +1223,31 @@ TEST_CASE(hvpp11_stk600_serial_dialect_pp_parity_and_general_commands) {
   out = sendPp(
       low, 0x1F0, {CMD_ENTER_PROGMODE_PP, 0, 0, 6, 0, 0, 0, 0});
   expectResp(out, 0x1F0, CMD_ENTER_PROGMODE_PP, STATUS_CMD_FAILED);
+  CHECK_EQ((int)low.STKError, CMD_ENTER_PROGMODE_PP);
   CHECK_EQ((int)low.progMode, (int)STK_PROGMODE_NONE);
-  CHECK(!cmdtest::hasHardwareActivity());
+  // VCC switching/pin setup happened before the voltage gate rejected it.
+  CHECK(cmdtest::hasHardwareActivity());
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
+  // Failed entry cleanup: 12 V off and selected ZIF RESET pin driven low.
+  CHECK_EQ((int)hosthal::pinOut(HVxP_ON_12V), (int)HAL_HIGH);
+  {
+    const PinRef rp = logicalPin(low.currentMCU.RESET);
+    CHECK_EQ((int)(hosthal::ddrReg(rp.port) & rp.mask), (int)rp.mask);
+    CHECK_EQ((int)(hosthal::portReg(rp.port) & rp.mask), 0);
+  }
+  hosthal::setAnalogValue(VTG_PIN, 880);  // raw/20 = 4.4 V < 4.5 V
+  hosthal::clearEvents();
+  out = sendPp(
+      low, 0x1F0, {CMD_ENTER_PROGMODE_PP, 0, 0, 6, 0, 0, 0, 0});
+  expectResp(out, 0x1F0, CMD_ENTER_PROGMODE_PP, STATUS_CMD_FAILED);
+  CHECK_EQ((int)low.progMode, (int)STK_PROGMODE_NONE);
+  CHECK(cmdtest::hasHardwareActivity());
   hosthal::setAnalogValue(VTG_PIN, 900);  // raw/20 = 4.5 V
 #else
+  // Bare failed-entry cleanup: 12 V off, D40 reset-low sink on, bus released.
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x02);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTA), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTC), 0);
   low.PARAM_VTARGET_VAL = 45;
 #endif
   out = sendPp(
