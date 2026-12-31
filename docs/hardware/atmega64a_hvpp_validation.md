@@ -189,9 +189,14 @@ avrdude build at `...\avrdude-pr-build\src\avrdude.exe` with `-A -c stk500pp
   signature `1E 96 02`, `lfuse=0xBF`, `hfuse=0x97`, `efuse=0xFF`,
   `lock=0xFF`.
 - **Restore:** after validation the Mega bench firmware was restored to the
-  production build (`bare_mega2560_stock`, default flags without the temp
-  active-low VCC switch) as recorded in the checklist/plan; target supplies
-  and HVPP wiring remain in safe idle.
+  production build (`bare_mega2560_stock` from merged `feature/16u2-1mbaud`
+  @ `026fd4e`, default flags without the temp active-low VCC switch): 97,318 B
+  flash / 1,344 B RAM uploaded and verified via COM7, serial smoke
+  `tools/serial_smoke.py --port COM7 --baud 115200` **8/8 PASS**; target
+  supplies and HVPP wiring remain in safe idle. The host/build/size gate also
+  passed for the final branch (C++ 375 bare / 371 shield / 4 bare VCC / 1
+  custom-1M, Python 32, tools 63; all four env size/symbol PASS; log
+  `hvpp_host_gate_final4_20261231.log` SHA-256 `7c252a47…`).
 
 ## 5. Source URLs
 
