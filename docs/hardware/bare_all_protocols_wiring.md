@@ -1,13 +1,17 @@
 # Bare Mega 2560 all-protocol direct-wire wiring and circuits
 
-**Status: reference design — ATmega64A ISP wiring below is bench-validated
-(2026-12-25); other target wiring circuits are not yet bench-validated.** One
-bare Mega 2560 R3 has been bench-tested for the custom-bridge fixed 1 Mbaud
-STK500v2 link and 115200 bootloader upload, restored-stock 115200 link/upload,
-and full ATmega64A ISP validation (stock COM7, 115200, 64 KiB flash + 2 KiB
-EEPROM program/verify/raw readback exact, D13 ~8 MHz clock, ISP data on PE0
-pin 2/PE1 pin 3; evidence:
-[`atmega64a_isp_validation.md`](atmega64a_isp_validation.md)). See
+**Status: reference design — ATmega64A ISP wiring (2026-12-25) and ATmega64A
+HVPP incl. the optional D3/PE5 Q5/Q4 VCC switch + alternate entry (2026-12-31)
+are bench-validated; other target wiring circuits are not yet
+bench-validated.** One bare Mega 2560 R3 has been bench-tested for the
+custom-bridge fixed 1 Mbaud STK500v2 link and 115200 bootloader upload,
+restored-stock 115200 link/upload, and full ATmega64A ISP validation (stock
+COM7, 115200, 64 KiB flash + 2 KiB EEPROM program/verify/raw readback exact,
+D13 ~8 MHz clock, ISP data on PE0 pin 2/PE1 pin 3; evidence:
+[`atmega64a_isp_validation.md`](atmega64a_isp_validation.md)). ATmega64A HVPP
+Q2.3/Q2.4/Q2.5-HVPP/Q2.10 passed on both stock 115200 and custom 1 Mbaud
+profiles; evidence:
+[`atmega64a_hvpp_validation.md`](atmega64a_hvpp_validation.md). See
 [`bringup_checklist.md`](bringup_checklist.md) Current bench status. This
 document defines and logs the circuits for using the **bare Mega
 2560** (`bare_mega2560` frontend) without the stock ZIF/4053 shield to
@@ -374,9 +378,21 @@ VCC placeholder 19
 stays a no-op, so 3.3 V protocols remain safe. External target VDD current
 limit and 100 nF decoupling still apply. On the shield, the built-in ZIF
 `VCC1`/`VCC2` switching (`drivesVcc=true`) is used instead and D3 is not part
-of the shield pin map. This optional circuit is documented here and in
+of the shield pin map.
+
+Control polarity: the reference Q5/Q4 circuit above is **active-high** (D3
+HIGH = target VCC ON). An external active-low switch requires compiling with
+`-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1` as well; that macro only inverts
+the D3/PE5 output polarity in `bareVccSwitchWrite()` (`frontendInit()` drives
+LOW = ON, OFF = HIGH; no chip-specific behavior) and must not be used with the
+active-high Q5/Q4 reference circuit above. The ATmega64A HVPP alternate-entry
+bench validation used an active-low switch with both flags set.
+
+This optional circuit is documented here and in
 [`schematics/bare_vcc_switch.svg`](schematics/bare_vcc_switch.svg) (PNG/PDF
-alongside).
+alongside); the generic HVPP fixture diagram
+[`schematics/hvpp_wiring.svg`](schematics/hvpp_wiring.svg) also shows the
+D3/PE5 Q5/Q4 switch block and the ATmega64A 64-lead pin map.
 
 ### 1.3 Programmable clock output (D13/PB7, logical 47)
 

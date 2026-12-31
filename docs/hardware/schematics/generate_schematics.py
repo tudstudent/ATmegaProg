@@ -1015,8 +1015,8 @@ def draw_debugwire():
 
 
 def draw_hvpp():
-    svg = Svg("HVPP wiring \u2014 target-independent bare fixture D22-D40",
-              "Fixed-signal parallel programming fixture for any HVPP-capable AVR via a user-built passive adapter + external all-MOSFET RESET driver")
+    svg = Svg("HVPP wiring \u2014 target-independent bare fixture D22-D40 + optional VCC switch",
+              "Fixed-signal parallel fixture for any HVPP-capable AVR via a user-built passive adapter + external all-MOSFET RESET driver + optional D3/PE5 Q5/Q4 target-VCC switch")
     connector(svg, 45, 140, 520, "MEGA 2560 \u2014 BARE HVPP FIXTURE SIGNALS", ["Mega pin", "Fixture signal / net", "Shield equivalent"], [
         ("D22-D29 (PA0-PA7)", "DATA0-DATA7", "ZIF profiles 1/3/6/7 via 4053"),
         ("D36 (PC1)", "PAGEL", "same"),
@@ -1028,9 +1028,10 @@ def draw_hvpp():
         ("D32 (PC5)", "WR", "same"),
         ("D30 (PC7)", "RDY/BSY (input)", "same"),
         ("D38 (PD7)", "XTAL1", "same"),
+        ("D3 (PE5, Arduino D3)", "VCC_SWITCH_EN (optional)", "\u2192 Q5/Q4 load switch (see right)"),
         ("D39 (PG2)", "RESET_12V_EN", "\u2192 reset driver Q2/Q1"),
         ("D40 (PG1)", "RESET_SINK_EN", "\u2192 reset driver Q3"),
-        ("\u2014", "VDD_5V (external target)", "shield switched 5 V"),
+        ("\u2014", "VDD_5V (external target)", "direct or via Q5/Q4 switch"),
         ("GND", "GND (common)", "shield common ground"),
     ], [0.29, 0.33, 0.38])
     connector(svg, 1035, 140, 520, "TARGET ADAPTER \u2014 HVPP TARGET", ["Adapter net", "Target DIP / package pin", "Notes"], [
@@ -1040,7 +1041,8 @@ def draw_hvpp():
         ("RDY/BSY", "target RDY/BSY", "Mega input"),
         ("XTAL1", "target XTAL1", "pulsed during entry"),
         ("RESET \u2192 HVPP_Reset", "target RESET", "from D39/D40 reset driver ONLY"),
-        ("VCC / GND", "target VCC / GND", "external 5 V / common"),
+        ("VCC / AVCC", "target VCC / AVCC", "external 5 V or Q4 drain"),
+        ("GND", "target GND", "common ground"),
     ], [0.30, 0.30, 0.40])
     block(svg, 610, 145, 380, "ALL-MOSFET RESET DRIVER (external)", [
         "Q1 IRF9540N/IRF4905 P-MOSFET high-side:",
@@ -1057,17 +1059,36 @@ def draw_hvpp():
         "Profile 2/3: DIP20 (ATtiny2313/4313, ATtiny26/261/461/861;",
         "  shared PAGEL/BS1 and XA1/BS2 pads)",
         "Profile 6/7: DIP40 (ATmega16/32/8535/164/324/644/1284,",
-        "  ATmega162/8515); ATmega64A/64 64-lead tables in docs.",
+        "  ATmega162/8515); ATmega64A/64 64-lead pins in left block.",
         "Host must upload the part-specific 32-byte pp_controlstack.",
     ], fill="#f7f2ff", stroke="#5a3a88", line_h=18)
-    supply(svg, 610, 595, 380, 105, "+5 V / +12 V", "External target VDD (+5 V) + separate +12 V reset rail (max 0.10 A).")
+    supply(svg, 610, 595, 380, 105, "+5 V / +12 V", "External target VDD (+5 V, direct or via Q5/Q4 switch) + separate +12 V reset rail (max 0.10 A).")
+    block(svg, 45, 630, 520, "ATmega64A 64-LEAD HVPP ADAPTER EXAMPLE (DS8160)", [
+        "DATA0..7: pins 10-17 (PB0..PB7); PAGEL 32, XA1 31, XA0 30",
+        "BS1 29, BS2 51, OE 27, WR 28, RDY/BSY 26 (input), XTAL1 24",
+        "RESET 20 \u2192 HVPP_Reset ONLY; VCC 21,52 + AVCC 64 \u2192 target VDD",
+        "GND 22,53,63 common; 100 nF at VCC/AVCC; PEN 1 unconnected",
+        "lfuse=0xBF (CKSEL=1111, no crystal): use D3/PE5 VCC switch +",
+        "  PARAM_HVPP_ENTRY_ALT=1 (DS8160 31.6.1); or set CKSEL=0000",
+    ], fill="#f7f2ff", stroke="#5a3a88", line_h=18)
+    block(svg, 1035, 445, 520, "OPTIONAL TARGET-VCC SWITCH (D3/PE5, HVPP/HVSP toggleVtg)", [
+        "Q5 N-MOSFET (2N7002/BSS138/IRLZ44N): G \u2190 D3 via R13 1 k\u03a9;",
+        "  R14 100 k\u03a9 pull-down; S \u2192 GND; D \u2192 R16 100 \u03a9 \u2192 Q4 gate.",
+        "Q4 P-MOSFET (AO3401A/IRLML6402/IRF9540N/IRF4905):",
+        "  S \u2192 external target VDD (+5 V typ.); R15 10 k\u03a9 S-G;",
+        "  D \u2192 switched target VCC/AVCC (ATmega64A pins 21, 52, 64).",
+        "Build: -DATMEGAPROG_BARE_VCC_SWITCH=1 (reference is active-high:",
+        "  D3 HIGH = VCC ON); active-low switch adds",
+        "  -DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1 (D3 LOW = ON).",
+        "C1 100 nF at target VCC/AVCC; full schematic: bare_vcc_switch.svg",
+    ], line_h=18)
     finish("hvpp_wiring", svg, "HVPP", [
-        "Bare HVPP is target-independent: D22-D40 carry fixed fixture signals (DATA0-7, PAGEL/XA1/XA0/BS1/BS2/OE/WR/RDY, XTAL1); any HVPP-capable AVR connects through a passive adapter using the DIP20/28/40 tables in docs/hardware/bare_all_protocols_wiring.md \u00a71.1.",
-        "Target RESET must connect only to the HVPP_Reset output of the external D39/D40 all-MOSFET reset driver; never connect 12 V, HVPP_Reset or D39/D40 to a Mega GPIO or directly to a target logic pin.",
-        "External target VDD (+5.00 V) is required on bare and is never driven by the Mega; the reset driver needs a separate external +12 V rail (current limit ~0.10 A; worst-case overlap ~27 mA). Common ground is mandatory.",
+        "Bare HVPP is target-independent: D22-D40 carry fixed fixture signals; optional D3/PE5 drives the external Q5/Q4 target-VCC switch (bare_vcc_switch.svg; active-high reference; ACTIVE_LOW macro for active-low boards). ATmega64A pins: block above.",
+        "Target RESET connects only to HVPP_Reset from the external D39/D40 all-MOSFET reset driver; never connect 12 V, HVPP_Reset or D39/D40 to a Mega GPIO or target logic pin.",
+        "External target VDD (+5.00 V) is required and never driven by the Mega; with the optional Q5/Q4 switch fitted it feeds target VCC/AVCC through Q4 drain. The reset driver needs a separate +12 V rail (current limit ~0.10 A). Common ground is mandatory.",
+        "ATmega64A HVPP bench PASS 2026-12-31 on both P2 stock 115200 and P1 custom 1 Mbaud: Q2.3/Q2.4/Q2.5-HVPP/Q2.10. lfuse=0xBF (CKSEL=1111) requires alternate entry PARAM_HVPP_ENTRY_ALT=1 with the D3/PE5 VCC switch; normal entry works with CKSEL=0000/clock.",
         "Shield HVPP uses its built-in ZIF40 socket, 4053 HV routing, 12 V switch and VCC switching (package profiles 1/2/3/6/7); no external adapter is needed for DIP targets. The shield has no 64-pin ZIF for ATmega64A/64; use the bare fixture or generic ISP wiring.",
-        "Host supplies the part-specific 32-byte pp_controlstack (CMD_SET_CONTROL_STACK / avrdude stk500pp); the built-in default is ATmega8/64/328. One target on HVPP_Reset at a time (shared with HVSP); verify D39/D40/HVPP_Reset with a scope before connecting a target.",
-        "Reference: docs/hardware/bare_reset_driver.md, docs/hardware/bare_all_protocols_wiring.md \u00a71, docs/hardware/bringup_checklist.md. Host-tested only; real-chip bring-up pending.",
+        "Host supplies the part-specific 32-byte pp_controlstack (avrdude stk500pp); one target on HVPP_Reset at a time; scope-check D39/D40/HVPP_Reset first. Refs: bare_reset_driver.md, bare_all_protocols_wiring.md 1, atmega64a_hvpp_validation.md, bringup_checklist.md.",
     ])
 
 
@@ -1124,34 +1145,37 @@ def draw_hvsp():
 
 def draw_bare_vcc_switch():
     svg = Svg("Bare optional target-VCC load switch \u2014 D3/PE5 (HVPP/HVSP toggleVtg)",
-              "External all-MOSFET high-side switch gating the external target VDD supply; build with -DATMEGAPROG_BARE_VCC_SWITCH=1")
+              "External all-MOSFET high-side switch gating the external target VDD supply; -DATMEGAPROG_BARE_VCC_SWITCH=1 (active-high reference; ACTIVE_LOW macro for active-low switch)")
     connector(svg, 45, 140, 520, "MEGA 2560 \u2014 CONTROL AND SUPPLY NETS", ["Mega pin", "Signal / net", "Notes"], [
-        ("D3 (PE5, Arduino D3)", "VCC_SWITCH_EN", "Free pin; optional build drives output HIGH at init (= switch on)"),
-        ("GND", "GND (common)", "Mega GND, Q5 source, external target VDD supply GND"),
-        ("\u2014", "VDDU_EXT", "External target VDD (+5 V typical); current limit ~0.10 A"),
-        ("\u2014", "VCC_TGT_SW", "Switched target VCC/AVCC (Q4 drain) + 100 nF decoupling"),
-    ], [0.28, 0.27, 0.45])
+        ("D3 (PE5)", "VCC_SWITCH_EN", "Arduino D3; optional; polarity via ACTIVE_LOW"),
+        ("GND", "GND (common)", "Mega GND, Q5 source, external VDD supply GND"),
+        ("\u2014", "VDDU_EXT", "External target VDD (+5 V); limit ~0.10 A"),
+        ("\u2014", "VCC_TGT_SW", "Switched VCC/AVCC (Q4 drain) + 100 nF C1"),
+    ], [0.24, 0.24, 0.52])
     connector(svg, 1035, 140, 520, "LOAD SWITCH \u2014 REFDES / CONNECTIONS", ["Ref", "Part / value", "Connections"], [
-        ("Q5", "2N7002 / BSS138 / IRLZ44N", "N-MOSFET: G \u2190 R13/D3; S \u2192 GND; D \u2192 R16"),
-        ("Q4", "AO3401A / IRLML6402 / IRF9540N", "P-MOSFET: S \u2192 VDDU_EXT; G \u2190 R15 & R16; D \u2192 VCC_TGT_SW"),
+        ("Q5", "2N7002 / BSS138 / IRLZ44N", "N-MOSFET: G\u2190R13/D3; S\u2192GND; D\u2192R16"),
+        ("Q4", "AO3401A/IRLML6402/IRF9540N", "P-MOS: S\u2192VDDU_EXT; G\u2190R15/R16; D\u2192VCC"),
         ("R13", "1 k\u03a9", "D3 (PE5) \u2192 Q5 gate"),
-        ("R14", "100 k\u03a9", "Q5 gate pull-down to GND (Q5/Q4 off when D3 Hi-Z)"),
+        ("R14", "100 k\u03a9", "Q5 gate pull-down (off when D3 Hi-Z)"),
         ("R15", "10 k\u03a9", "Q4 gate-source pull-up to VDDU_EXT"),
         ("R16", "100 \u03a9", "Q5 drain \u2192 Q4 gate"),
-        ("C1", "100 nF ceramic", "Target VCC_TGT_SW \u2192 GND, close to target VCC/AVCC"),
-    ], [0.14, 0.35, 0.51])
+        ("C1", "100 nF ceramic", "VCC_TGT_SW\u2192GND near target VCC/AVCC"),
+    ], [0.11, 0.33, 0.56])
     block(svg, 610, 145, 380, "OPERATION (FIRMWARE + HARDWARE)", [
         "Default build: hasVccSwitch=false, D3 untouched,",
         "logical VCC 19 stays a no-op placeholder.",
-        "Optional build -DATMEGAPROG_BARE_VCC_SWITCH=1:",
-        "  frontendInit(): D3 output HIGH -> Q5 on -> Q4 on.",
+        "Reference build -DATMEGAPROG_BARE_VCC_SWITCH=1",
+        "  is active-high: frontendInit() D3 HIGH -> Q5/Q4 on.",
         "  HVPP/HVSP ENTER toggleVtg != 0:",
-        "    D3 LOW -> target VCC off -> powerOffDelay ms",
-        "    -> D3 HIGH -> target VCC on.",
+        "    D3 LOW (VCC off) -> powerOffDelay ms -> D3 HIGH (on).",
         "  toggleVtg == 0: VCC stays on (no off pulse).",
-        "D3 LOW/input -> Q4 off; Mega never drives VCC directly.",
+        "Active-low external switch: add",
+        "  -DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1",
+        "  (init/ON = D3 LOW; OFF = D3 HIGH; do NOT use with",
+        "  the active-high Q5/Q4 circuit above).",
+        "D3 off/Hi-Z -> Q4 off; Mega never drives VCC directly.",
     ], line_h=18)
-    block(svg, 610, 350, 380, "SAFETY / LIMITS", [
+    block(svg, 610, 435, 380, "SAFETY / LIMITS", [
         "External target VDD remains the ONLY target power source;",
         "the Mega only switches Q5/Q4 gate drive on D3/PE5.",
         "Choose Q4 logic-level with VGS >= max target VDD and",
@@ -1159,17 +1183,17 @@ def draw_bare_vcc_switch():
         "Do NOT route this switch output to 12 V RESET/HVPP_Reset.",
         "For 3.3 V targets use a level-safe P-MOSFET/load switch",
         "and keep common ground; never connect target VCC to D3.",
-        "Default off when D3 is Hi-Z via R14/R15; init turns it on.",
+        "Active-high: off when D3 Hi-Z (R14/R15); init turns it on.",
         "Logical XPROG/TPI/PDI/UPDI/JTAG VCC 19 remains a no-op.",
     ], fill="#fff7f0", stroke="#8a4a1a", line_h=18)
-    supply(svg, 610, 565, 380, 115, "+5 V ext. target VDD",
+    supply(svg, 610, 670, 380, 115, "+5 V ext. target VDD",
            "Switched to VCC_TGT_SW by Q4 (drain); use level-safe parts for 3.3 V targets.")
     finish("bare_vcc_switch", svg, "VCC switch (optional)", [
-        "This circuit is optional: it gives the bare Mega 2560 an external target-VCC load switch on free pin D3/PE5 so HVPP/HVSP ENTER can honor AVR068 toggleVtg and powerOffDelay.",
-        "Build flag: add -DATMEGAPROG_BARE_VCC_SWITCH=1 to the bare_mega2560_stock / bare_mega2560_custom build_flags (default 0 leaves D3 untouched and keeps external target VDD permanently on).",
-        "Behavior: frontendInit() drives D3 HIGH (switch on). HVPP/HVSP ENTER with toggleVtg != 0 drives D3 LOW, waits powerOffDelay ms, then drives D3 HIGH again; toggleVtg == 0 leaves target VCC on.",
-        "The logical VCC placeholder 19 remains a no-op for TPI/PDI/UPDI/JTAG safety; the switch only gates the external target-VDD supply and never connects a Mega pin directly to target VCC.",
-        "Shield frontend: uses ZIF VCC1/VCC2 pins (drivesVcc=true); no D3 switch is used. Full pin maps/circuit notes: docs/hardware/bare_all_protocols_wiring.md \u00a71.2; host-tested with test_frontend_bare_vcc.cpp, hardware bring-up pending.",
+        "Optional circuit: external target-VCC load switch on free D3/PE5 so HVPP/HVSP ENTER honors AVR068 toggleVtg/powerOffDelay and enables generic HVPP alternate entry (PARAM_HVPP_ENTRY_ALT=1, DS8160 31.6.1) for ATmega64A lfuse=0xBF.",
+        "Build: add -DATMEGAPROG_BARE_VCC_SWITCH=1 to bare_mega2560_stock / bare_mega2560_custom build_flags (default 0 leaves D3 untouched, hasVccSwitch=false, target VDD permanently on). Reference circuit above (Q5 N-MOSFET + Q4 P-MOSFET) is active-high: D3 HIGH = target VCC ON.",
+        "Active-low external switch: also add -DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1 (firmware D3 LOW = ON, HIGH = OFF); use it only with an active-low switch, never with the active-high Q5/Q4 circuit above. The Mega never drives target VCC directly.",
+        "Behavior: frontendInit() turns the switch ON (transparent for ISP/TPI/PDI/UPDI/JTAG and HVPP/HVSP toggleVtg=0). ENTER with toggleVtg!=0: VCC off, powerOffDelay ms, VCC on; alternate entry applies VCC and +12 V RESET together via D39/D40.",
+        "Shield uses ZIF VCC1/VCC2 (drivesVcc=true), not D3. Pin maps: bare_all_protocols_wiring.md 1.2. Host-tested (test_frontend_bare_vcc.cpp) and bench-validated for ATmega64A HVPP alternate entry 2026-12-31 on P2 stock 115200 + P1 custom 1 Mbaud.",
     ])
 
 
