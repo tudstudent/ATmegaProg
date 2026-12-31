@@ -207,7 +207,7 @@ void appShieldPoll(Session& s) {
   // light the heartbeat LED
   uiHeartbeat();
 
-  if (halSerialAvailable()) {
+  while (halSerialAvailable()) {
     stk500v2Process(s, halSerialRead());
   }
 }

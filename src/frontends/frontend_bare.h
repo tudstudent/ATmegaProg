@@ -363,3 +363,32 @@ inline bool frontendFastDataRead(const uint8_t dataPins[8], uint8_t& value) {
   value = halPinGet(HAL_PORTA);
   return true;
 }
+
+/*
+  Atomic HVPP control fast path. The bare fixed-signal fixture wires all
+  seven control signals to PORTC bits 0..6:
+    PC0=BS2(13), PC1=PAGEL(9), PC2=XA1(10), PC3=XA0(11),
+    PC4=BS1(12), PC5=WR(15), PC6=OE(14); PC7=RDY input.
+  Only the exact fixed control-pin list qualifies (ctrlPins ordered
+  {BS2, BS1, XA0, XA1, PAGEL, OE, WR}); any other session mapping falls back
+  to the ordered per-pin writes. The whole control byte is updated in one
+  PORTC write so no intermediate strobe/byte-select state is ever emitted.
+*/
+inline bool frontendFastControlWrite(const uint8_t ctrlPins[7], uint8_t pattern) {
+  if (ctrlPins[0] != BARE_LP_BS2 || ctrlPins[1] != BARE_LP_BS1 ||
+      ctrlPins[2] != BARE_LP_XA0 || ctrlPins[3] != BARE_LP_XA1 ||
+      ctrlPins[4] != BARE_LP_PAGEL || ctrlPins[5] != BARE_LP_OE ||
+      ctrlPins[6] != BARE_LP_WR) {
+    return false;
+  }
+  const uint8_t v = (uint8_t)(
+      ((pattern & 0x01) ? 0x01 : 0x00) |  // BS2   -> PC0
+      ((pattern & 0x80) ? 0x02 : 0x00) |  // PAGEL -> PC1
+      ((pattern & 0x40) ? 0x04 : 0x00) |  // XA1   -> PC2
+      ((pattern & 0x20) ? 0x08 : 0x00) |  // XA0   -> PC3
+      ((pattern & 0x10) ? 0x10 : 0x00) |  // BS1   -> PC4
+      ((pattern & 0x08) ? 0x20 : 0x00) |  // WR    -> PC5
+      ((pattern & 0x04) ? 0x40 : 0x00));  // OE    -> PC6
+  halPortSet(HAL_PORTC, v);
+  return true;
+}

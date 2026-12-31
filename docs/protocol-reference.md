@@ -38,6 +38,7 @@ Compared with the upstream single-header implementation, the request limit is ti
   - `PARAM_DISCHARGEDELAY` (`0xA4`, default 0, ms): switched external 510 Ω reset-line pre-discharge time (discharge-only shunt while RESET is released; not a series resistance in the subsequent push-pull RESET drive). On every TPI RESET toggle with delay != 0 the engine releases the RESET drive, asserts the external discharge sink via `frontendDischarge(true)` on D17/PH0, waits delay ms, releases the sink, then drives the new RESET level. Delay 0 bypasses the sink/delay. TPI reset node: shield `XPROG_PIN_RESET` = ZIF pin 4/PF4/logical 4; bare D43; never IDC06 reset or 12 V `HVPP_Reset`. Circuit in `docs/hardware/schematics/discharge_sink.svg` and `docs/hardware/bare_all_protocols_wiring.md`.
   - `PARAM_RESET` (`0xB4`, values 0/1, default 1): drives the target reset line directly high/low while `progMode == NONE` (shield: active ZIF RESET pin if a package is selected, else IDC06 RESET; bare: direct IDC06 RESET D53/PB0); ignored (no pin activity, stored level unchanged) while in programming mode (AVR079 11.22); other values fail.
   - `PARAM_SCRATCHMONKEY_STATUS_LEDS` (`0x2A`, vendor): bit0 RDY, bit1 PGM, bit2 VFY, bit3 ERR; shield UI maps PGM/ERR/RDY/VFY onto its LEDs, bare has no UI.
+  - `PARAM_HVPP_ENTRY_ALT` (`0x2B`, vendor, default 0; values 0/1, others rejected): generic host-selectable HVPP alternate entry selector (DS8160 §31.6.1) for any HVPP-capable AVR whose RESET is disabled by `RSTDISBL` or whose clock fuses select External Crystal/RC so qualified XTAL1 entry pulses cannot be applied; it is not a chip-specific problem or parameter. `0` = normal AVR068 entry; `1` = alternate entry with Prog_enable=0000 controls (`kInit`), target VCC and +12 V RESET applied together and a ≥100 µs wait, without XTAL1 entry pulses or an inserted RSTDELAY. Alternate entry requires a frontend that can switch target VCC (`drivesVcc` shield ZIF VCC or `hasVccSwitch` optional bare D3/PE5 switch); on a VCC-less frontend (bare default permanent external VCC) HVPP ENTER with the selector set fails with `STATUS_CMD_FAILED` and no pin activity. The selector is not chip-specific: with external permanent VCC use the host workaround (reprogram the target to External Clock `CKSEL=0000` via ISP/JTAG or use the optional D3/PE5 switch). GET returns the stored 0/1.
   - Unknown parameters return `STATUS_CMD_FAILED`.
   - **Programmable oscillator (`PARAM_OSC_PSCALE` / `PARAM_OSC_CMATCH`):** the two raw bytes are stored as sent (GET returns the raw stored value) and applied live on every SET to the AVR068/STK500 clock output. Because `SIGN_ON` identifies the firmware as `STK500_2`, the published AVR068/STK500 reference is fsys = 7.3728 MHz (avrdude `stk500v2` with `STK500_2` uses `my.xtal = 7,372,800`, not 16 MHz; only `-c scratchmonkey` assumes 16 MHz): `f_avr068 = 7,372,800 / (ps * (cmatch + 1) * 2)`, with effective `ps` masked `& 0x07` selecting `/1, /8, /32, /64, /128, /256, /1024` for 1..7 (raw 8 masks to 0 and stops; default 1/80 = **45,511.1 Hz**). The raw bytes are retained verbatim for GET; the firmware converts them to the closest ATmega2560 Timer1 divider at F_CPU = 16 MHz (total divider `ps_hw * n_hw ≈ ps * (cmatch+1) * 16,000,000/7,372,800 = ps*(cmatch+1)*625/288`; hardware prescaler selected from /1,/8,/64,/256,/1024 with 16-bit OCR1A = n_hw-1 to minimise the error; default 1/80 -> /1 cmatch 175 = 45,454.5 Hz, -0.12%; representative settings are within <0.5%, with the usual integer-divider quantisation at the very highest >1.8 MHz rates). Boot leaves the clock off until a host SET (avrdude sends pscale then cmatch) or the shield UI manual toggle; setting cmatch alone with stored effective pscale 0 does not restart it. The dedicated clock-out pin is **D13/PB7** (logical 47 on both frontends; Timer1 CTC toggle OC1C on compare match with `OCR1C = OCR1A` and no interrupt; `/32` and `/128` pscale aliases are implemented by scaled OCR on /8 and /64). On the shield, manual `xtalSetup(p)` on other ZIF logical pins uses a Timer2 CTC ISR fallback that toggles once per compare match; its `OCR2A` is clamped to 8 bits (`0..255`) and upward so `prescaler * (OCR2A + 1) >= 32` CPU cycles (manual arbitrary-pin fallback only, not the PB7 hardware path). `PARAM2_CLOCK_CONF` updates the same D13/PB7 clock path using the STK600 16 MHz target formula; a later `PARAM_OSC_*` SET takes over again. The user wires the clock-out pin to the target XTAL1/CLKI (3.3 V-class targets need a level-safe adapter).
 - **`CMD_GET_PARAMETER` (`0x03`):** 1-byte values return `[cmd, OK, value]`; recognized 2-byte IDs (`PARAM2_SCK_DURATION 0xC0`, `PARAM2_CLOCK_CONF 0xC1`, `PARAM2_AREF0/1 0xC2/0xC3`, `PARAM2_RC_ID_TABLE_REV 0xC8`, `PARAM2_EC_ID_TABLE_REV 0xC9`) return `[cmd, OK, hi, lo]`. Implemented read-only/status values:
@@ -91,24 +92,25 @@ Implemented commands: `CMD_ENTER_PROGMODE_ISP` (`0x10`), `CMD_LEAVE_PROGMODE_ISP
 
 Implemented commands: `CMD_ENTER_PROGMODE_PP` (`0x20`), `CMD_LEAVE_PROGMODE_PP` (`0x21`), `CMD_CHIP_ERASE_PP` (`0x22`), `CMD_PROGRAM_FLASH_PP` (`0x23`), `CMD_READ_FLASH_PP` (`0x24`), `CMD_PROGRAM_EEPROM_PP` (`0x25`), `CMD_READ_EEPROM_PP` (`0x26`), `CMD_PROGRAM_FUSE_PP` (`0x27`), `CMD_READ_FUSE_PP` (`0x28`), `CMD_PROGRAM_LOCK_PP` (`0x29`), `CMD_READ_LOCK_PP` (`0x2A`), `CMD_READ_SIGNATURE_PP` (`0x2B`), `CMD_READ_OSCCAL_PP` (`0x2C`), plus the general `CMD_SET_CONTROL_STACK` (`0x2D`).
 
-**Control-stack engine.** HVPP bus cycles are driven by the 32-byte AVR068/avrdude `pp_controlstack` control stack: 8 operation groups (`kLoadAddr`, `kLoadData`, `kLoadCommand`, `kDone`, `kCommitData`, `kEnableRead`, `kPageLoad`, `kInit`) × 4 byte-select entries (low, high, ext, ext2). The built-in default is the standard ATmega8/64/ATmega328 table `0e 1e 0f 1f 2e 3e 2f 3f 4e 5e 4f 5f 6e 7e 6f 7f 66 76 67 77 6a 7a 6b 7b be fd 00 01 00 00 00 00`. A 32-byte stack uploaded via `CMD_SET_CONTROL_STACK` overrides the default. Stack bits are signal levels (bit0 BS2, bit2 OE, bit3 WR, bit4 BS1, bit5 XA0, bit6 XA1, bit7 PAGEL; bit1 unused); byte-select and address lines are applied first, then OE/WR strobes, with a 1 µs settling delay. Load operations pulse XTAL high/low with 1 µs phases; `readByte()` loads the data pattern, enables read (OE low), waits 1 µs for target access, reads the 8-bit bus and returns to the Done pattern. The `kInit` pattern is not applied on ENTER because the default all-zero init would assert active control lines.
+**Control-stack engine.** HVPP bus cycles are driven by the 32-byte AVR068/avrdude `pp_controlstack` control stack: 8 operation groups (`kLoadAddr`, `kLoadData`, `kLoadCommand`, `kDone`, `kCommitData`, `kEnableRead`, `kPageLoad`, `kInit`) × 4 byte-select entries (low, high, ext, ext2). The built-in default is the standard ATmega8/64/ATmega328 table `0e 1e 0f 1f 2e 3e 2f 3f 4e 5e 4f 5f 6e 7e 6f 7f 66 76 67 77 6a 7a 6b 7b be fd 00 01 00 00 00 00`. A 32-byte stack uploaded via `CMD_SET_CONTROL_STACK` overrides the default. Stack bits are signal levels (bit0 BS2, bit2 OE, bit3 WR, bit4 BS1, bit5 XA0, bit6 XA1, bit7 PAGEL; bit1 unused). Control updates are strobe-safe/phased: any active strobe from the previous pattern is released first while holding BS/XA, non-strobe BS/XA fields are updated with all strobes inactive, then new strobes are asserted; every phase settles with a real ≥1 µs delay (the AVR `halDelayUs(1)` wrapper uses a real 2 µs minimum because Arduino `delayMicroseconds(1)` is a no-op). The bare fixed-signal fixture updates all seven controls (PORTC bits 0..6) in one atomic port write per phase via `frontendFastControlWrite()`; the shield and nonstandard pin maps fall back to ordered per-pin writes (BS2, BS1, XA0, XA1 first, then PAGEL, OE, WR). This covers DS8160 Table 32-7 setup/hold/width minima for standard and custom stacks (including BS1 changes during EEPROM `pageLoad(low)`). Load operations pulse XTAL1 with data/control setup ≥1 µs, high width ≥1 µs, low/hold ≥1 µs (covers tDVXH/tXHXL/tXLXH/tXLDX). `readByte()` tri-states DATA, loads the data pattern, enables read (OE low), waits ≥1 µs for target access (covers tOLDV), reads the 8-bit bus, returns to the Done pattern (≥1 µs release covers tOHDZ), and restores DATA to output/idle 0x00. `kInit` is applied during entry before HV with DATA tri-stated; `kDone` low is applied as the post-entry idle pattern. `controlStack` remains opaque 32-byte data (AVR068 §5.3.14); the group convention matches ScratchMonkey/avrdude.
 
-**Enter (`0x20`) and leave (`0x21`) timing.** ENTER requires body length ≥ 8. On the shield an active ZIF package profile must be selected (otherwise `STATUS_CMD_TOUT`); on the bare frontend HVPP always uses the target-independent fixed-signal fixture (D22–D40, profile 10 routing) and selects profile 10 as the active session package (`Session::currentMCUpackage = 10`) so virtual card/status queries deterministically report the fixture profile (RC `0x05`/SC `0xF1`) and stale HVSP preset 12/13 state never carries over; a host-selected target package is not required. It captures `stabDelay` (ms), `progModeDelay` (ms), `latchCycles`, `toggleVtg` (0 = no, nonzero = yes), `powerOffDelay` (ms), `resetDelayMs` and `resetDelayUs` (units of 0.1 ms, implemented as ×10 µs). Sequence: set up package pins (or the bare fixed-signal fixture), drive data bus 0, hold target RESET low; when `toggleVtg != 0` and the frontend can switch target VCC, power-cycle VCC off → delay `powerOffDelay` ms (if nonzero) → on, using the shield ZIF VCC pins (`drivesVcc`, package `VCC1`/`VCC2`) or the optional bare D3/PE5 external load switch (`hasVccSwitch`, build `-DATMEGAPROG_BARE_VCC_SWITCH=1`); when `toggleVtg == 0` VCC is simply powered on with no off pulse; bare without the optional switch has permanent external VCC and ignores the toggle (no switch control pin). Wait 100 µs plus `stabDelay` ms, pulse XTAL1 `max(latchCycles, 6)` times (minimum six cycles for classic HVPP entry while RESET is low and Prog_enable is 0000, as specified in the ATmega64A datasheet and HVPP-capable ATmega/ATtiny datasheets), apply 12 V through the frontend, wait 10 µs, check `frontendHvFault()` (shield `VPP_CSENSE`; bare always false) and on fault power down/disconnect/return `STATUS_CMD_FAILED`, honor `resetDelayMs` + `resetDelayUs * 10 µs`, drive WR/OE high, wait up to 50 ms (5000 × 10 µs) for RDY high; on successful RDY-ready entry honor `progModeDelay` ms before responding OK, otherwise return `STATUS_RDY_BSY_TOUT` (setting `progMode = HVPP` as before). The target-specific HVPP signalling is taken from the 32-byte control stack (built-in default or uploaded via `CMD_SET_CONTROL_STACK`, typically avrdude's `pp_controlstack` for the selected part). LEAVE requires an active HVPP session; body `[cmd, stabDelay ms, resetDelayMs ms]` (short frames default missing fields to 0): `stabDelay` ms before shutdown when present, then HV off/disconnect (on bare: D39 12 V off → 2 µs dead time → D40 reset-low sink on; on shield: 12 V switch off and pins released), clear `progMode`, optionally wait `resetDelayMs` from body byte 2 and return OK.
+**Enter (`0x20`) and leave (`0x21`) timing.** ENTER requires body length ≥ 8. On the shield an active ZIF package profile must be selected (otherwise `STATUS_CMD_FAILED`); on the bare frontend HVPP always uses the target-independent fixed-signal fixture (D22–D40, profile 10 routing) and selects profile 10 as the active session package (`Session::currentMCUpackage = 10`) so virtual card/status queries deterministically report the fixture profile (RC `0x05`/SC `0xF1`) and stale HVSP preset 12/13 state never carries over; a host-selected target package is not required. It captures `stabDelay` (ms), `progModeDelay` (ms), `latchCycles`, `toggleVtg` (0 = no, nonzero = yes), `powerOffDelay` (ms), `resetDelayMs` and `resetDelayUs` (units of 0.1 ms, implemented as ×10 µs). After switching/settling target VCC (and before XTAL1 entry pulses/HV on the normal path, or after the simultaneous VCC+HV wait on alternate entry), HVPP ENTER rejects a target voltage below 4.5 V (shield VTG_PIN ADC senses the switched rail; bare emulated `PARAM_VTARGET`) with `STATUS_CMD_FAILED` and safe cleanup (DS8160 VCC 4.5–5.5 V / STK600 HV minimum). Sequence (normal path): set up package pins (or the bare fixed-signal fixture), tri-state the data bus and apply stack `kInit` (default 0x00 = Prog_enable 0000), hold target RESET low; when `toggleVtg != 0` and the frontend can switch target VCC, power-cycle VCC off → delay `powerOffDelay` ms (if nonzero) → on, using the shield ZIF VCC pins (`drivesVcc`, package `VCC1`/`VCC2`) or the optional bare D3/PE5 external load switch (`hasVccSwitch`, build `-DATMEGAPROG_BARE_VCC_SWITCH=1`; active-high default, `-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1` for an active-low external switch); when `toggleVtg == 0` VCC is simply powered on with no off pulse; bare without the optional switch has permanent external VCC and ignores the toggle (no switch control pin). Wait 100 µs plus `stabDelay` ms, pulse XTAL1 exactly `latchCycles` times (host-supplied count honored exactly, including 0/1/5/6/255; hosts supply each part's required minimum, e.g. 6 for ATmega64A and 5 for ATmega8 family), then honor RSTDELAY (`resetDelayMs` + `resetDelayUs * 10 µs`) **before** RESET goes high — i.e. between VTG on/XTAL pulses and the RESET-high/+12 V transition (AVR068 Table 5-33 / AVR079 Table 5-1); apply 12 V through the frontend, wait 10 µs, check `frontendHvFault()` (shield `VPP_CSENSE`; bare false), apply stack `kDone` low idle and restore DATA output 0, wait up to 50 ms (5000 × 10 µs) for RDY high. On an HV fault or RDY timeout failed entry returns `STATUS_CMD_FAILED` (AVR068 §5.3.1 / AVR079 §5.1 allow only OK/FAILED for ENTER_PP), sets `STKError`, leaves `progMode = NONE`, and releases HV/reset/bus via the safe cleanup path; on successful entry honor `progModeDelay` ms before responding OK. Alternate entry (`PARAM_HVPP_ENTRY_ALT=1`, VCC-switch frontend only) turns VCC off, applies VCC and +12 V to RESET together with `kInit` controls (no XTAL1 entry pulses, no inserted RSTDELAY), waits ≥100 µs, then shares `kDone`/RDY/progModeDelay completion. The target-specific HVPP signalling is taken from the 32-byte control stack (built-in default or uploaded via `CMD_SET_CONTROL_STACK`, typically avrdude's `pp_controlstack` for the selected part). LEAVE requires an active HVPP session; body `[cmd, stabDelay ms, resetDelayMs ms]` (short frames default missing fields to 0): `stabDelay` ms before shutdown when present, then HV off/disconnect (on bare: D39 12 V off → 2 µs dead time → D40 reset-low sink on; on shield: 12 V switch off and pins released), clear `progMode`, optionally wait `resetDelayMs` from body byte 2 and return OK.
 
 **Memory and fuse commands:**
 
 - **Chip erase (`0x22`):** body length ≥ 3 (`pulseWidth`, `pollTimeout` ms); loads command `0x80`, pulses WR for `pulseWidth` ms (or 1 µs when 0) and polls RDY with `ppWaitReady()`. A `pollTimeout` of 0 skips polling and succeeds; otherwise the wait is bounded to exactly the requested milliseconds with a 10 µs check interval, returning `STATUS_RDY_BSY_TOUT` on expiry.
-- **Program flash (`0x23`):** body length ≥ 5; size must be even and fit the body; the start address is captured before loading; `loadCommand(0x10)` enters flash mode. **Word/byte mode (`mode & 0x01 == 0`, e.g. ATtiny28 with `page_size=2`):** per ATtiny28 datasheet "Programming the Flash", loads the high address byte initially and on each 256-word boundary, then for each word loads the low address byte, data low byte, pulses WR with BS low (`kDone`/`kCommitData` low), loads data high byte and pulses WR with BS high; `mode & 0x80` gates the WR writes, `pollTimeout` polls RDY after each byte write, `STKP_address` advances by `size/2` words, and command `0x00` is always loaded at the end. **Page mode (`mode & 0x01 == 1`):** for each word it loads the low address byte (`start + i`, low byte), the low and high data bytes (low/high byte selects never touch BS2) and pulses PAGEL via the page-load/done stack patterns. If `mode & 0x80` (write page), it loads the high address byte from the **start** address and commits with WR low; `ppWaitReady(pollTimeout)` follows. `STKP_address` advances by `size / 2` words. The firmware always loads command `0x00` to leave flash programming mode (the mode bit `0x40` last-page hint is accepted for compatibility but no longer gates this).
-- **Read flash (`0x24`):** body length ≥ 3; even size, at most **272 bytes**; zero-size is a bus no-op. It loads command `0x02` once, reloads the high address byte only when the 256-address page changes, loads the low address byte and reads the low and high data bytes per word using the low/high byte selects; `STKP_address` advances by words. Response is `[cmd, OK, data..., OK]`.
-- **Program EEPROM (`0x25`):** body length ≥ 5; size must fit the body; mode must have page-load (`0x01`) or commit (`0x80`) set (this also accepts the buggy `0xC0` commit-only mode from some hosts). It loads command `0x11`, loads the high address byte once, then per byte loads the low address byte, loads data and pulses PAGEL (low byte select), advancing the byte address. On commit (`mode & 0x80`) it pulses WR and waits with `ppWaitReady(pollTimeout)`. It always exits with command `0x00`.
-- **Read EEPROM (`0x26`):** body length ≥ 3; size ≤ 272; loads command `0x03` once, caches the high page byte and reads one data byte per address, returning data plus trailing OK.
-- **Program fuse (`0x27`):** body length ≥ 5; indices 0..2 = fuse low/high/extended (index > 2 rejected). Loads command `0x40`, loads the value on the low byte select, commits with the fuse write byte select (low: `BS2=0, BS1=0`; high: `0,1`; extended: `1,0`), restores the idle Done pattern so BS1/BS2 return to 0 after the write as required by the datasheet, and waits with `ppWaitReady(pollTimeout)`.
-- **Read fuse (`0x28`):** body length ≥ 2; indices 0..2 only. Loads command `0x04` and reads using the fuse/lock read byte selects: low `0,0`; high `1,1` (EXT2 select); extended `1,0`. Returns `[cmd, OK, value]`.
+- **Extended address (>64 KiB, AVR068 §5.1.5 / AVR079 §3.5):** `CMD_LOAD_ADDRESS` bit31 marks a following read/write on memory >64 KiB: the low 16 bits are the low/high word/byte address and bits 23..16 are the extended address byte. `STKP_address` preserves bit31 across command address increments. PP flash/EEPROM program/read sequences load the extended byte through the stack `kLoadAddr` EXT entry (`HVPP_BS_EXT`) on demand and reload it whenever it changes (including crossing a 64 KiB window/0x1FFFF→0x20000 boundary); ≤64 KiB (bit31 clear, e.g. ATmega64A) keeps the existing byte traces and page caching unchanged.
+- **Program flash (`0x23`):** body length ≥ 5; size must be even and fit the body; the start address is captured before loading; `loadCommand(0x10)` enters flash mode. **Word/byte mode (`mode & 0x01 == 0`, e.g. ATtiny28 with `page_size=2`):** per ATtiny28 datasheet "Programming the Flash", loads the high address byte initially and on each 256-word boundary (and the extended byte when >64 KiB), then for each word loads the low address byte, data low byte, pulses WR with BS low (`kDone`/`kCommitData` low), loads data high byte and pulses WR with BS high; `mode & 0x80` gates the WR writes, `pollTimeout` polls RDY after each byte write, `STKP_address` advances by `size/2` words, and command `0x00` is always loaded at the end. **Page mode (`mode & 0x01 == 1`):** for each word it loads the low address byte (`start + i`, low byte) with ext-byte reload when needed, the low and high data bytes and pulses PAGEL via the page-load/done stack patterns. If `mode & 0x80` (write page), it reloads the page start ext byte/high address from the **start** address and commits with WR low; `ppWaitReady(pollTimeout)` follows. `STKP_address` advances by `size / 2` words. The firmware always loads command `0x00` to leave flash programming mode (the mode bit `0x40` last-page hint is accepted for compatibility but no longer gates this).
+- **Read flash (`0x24`):** body length ≥ 3; even size, at most **272 bytes**; zero-size is a bus no-op. It loads command `0x02` once, reloads the extended byte when the >64 KiB window changes and the high address byte only when the 256-address page changes, loads the low address byte and reads the low and high data bytes per word using the low/high byte selects; `STKP_address` advances by words (bit31 preserved). Response is `[cmd, OK, data..., OK]`.
+- **Program EEPROM (`0x25`):** body length ≥ 5; size must fit the body; mode must have page-load (`0x01`) or commit (`0x80`) set (this also accepts the buggy `0xC0` commit-only mode from some hosts). It loads command `0x11`, then per byte reloads the extended byte/high address byte when they change, loads the low address byte, loads data and pulses PAGEL (low byte select), advancing the byte address. On commit (`mode & 0x80`) it pulses WR and waits with `ppWaitReady(pollTimeout)`. It always exits with command `0x00`.
+- **Read EEPROM (`0x26`):** body length ≥ 3; size ≤ 272; loads command `0x03` once, caches the extended byte and high page byte, reads one data byte per address, returning data plus trailing OK.
+- **Program fuse (`0x27`):** body length ≥ 5; indices 0..3 = fuse low/high/ext/ext2 (AVR068 Table 5-47 / AVR079 Table 5-15; other indices rejected, and legacy `deviceFuseBytes` bounds apply when device parameters are loaded). Loads command `0x40`, loads the value on the low byte select, commits with the stack byte select low/high/ext/ext2 (`BS2/BS1` = 00/01/10/11), restores the idle Done pattern so BS1/BS2 return to 0 after the write as required by the datasheet, and waits with `ppWaitReady(pollTimeout)`.
+- **Read fuse (`0x28`):** body length ≥ 2; indices 0..2 only (low/high/ext; bounded by `deviceFuseBytes` when legacy parameters are loaded); index 3 is rejected with `STATUS_CMD_FAILED` and no pin activity instead of aliasing the lock-bit selector (lock is read with `0x2A`). Loads command `0x04` and reads using the fuse read byte selects: low `00` (byteSel low), high `11` (byteSel ext2 slot), ext `10` (byteSel ext). Returns `[cmd, OK, value]`.
 - **Program lock (`0x29`):** body length ≥ 5; uses data byte 2, pulse width byte 3, poll timeout byte 4 (byte 1 is ignored, matching upstream/AVR068); loads command `0x20`, low-byte data, commits with the low byte select and polls RDY.
 - **Read lock (`0x2A`):** body length ≥ 2; loads command `0x04`, selects `BS2=0, BS1=1` (high byte select) and returns `[cmd, OK, value]`.
 - **Read signature (`0x2B`) and OSCCAL (`0x2C`):** body length ≥ 2 (address byte). Signature loads command `0x08`, loads the low address byte, reads on the low byte select and stores `signature[addr]` for `addr <= 2`; OSCCAL uses the same command/address path but reads on the high byte select. Both return `[cmd, OK, value]`.
-- **Bus fast path:** when the session's data pins are the bare fixture's logical 1..8, `dataMode`, `dataWrite` and `dataRead` use single atomic PORTA/DDR operations; other layouts (shield, nonstandard profiles) fall back to per-pin logical pin operations. This keeps byte writes glitch-free on the bare bus.
-- **Gating and validation:** all PP data/control commands and LEAVE require `progMode == HVPP`; ENTER validates length and, on shield, an active ZIF package; every handler validates lengths, sizes, modes and index ranges before any pin activity and rejects malformed requests with `STATUS_CMD_FAILED` without changing state.
+- **Bus/control fast paths:** when the session's data pins are the bare fixture's logical 1..8, `dataMode`, `dataWrite` and `dataRead` use single atomic PORTA/DDR operations; other layouts (shield, nonstandard profiles) fall back to per-pin logical pin operations. When the seven HVPP controls are the bare fixture logical set, `applyHvppControls()` writes the whole control byte atomically to PORTC (PC0=BS2, PC1=PAGEL, PC2=XA1, PC3=XA0, PC4=BS1, PC5=WR, PC6=OE; PC7 remains RDY input); other layouts use the ordered per-pin phased fallback. RDY is always input/no-pull-up; an external 10 kΩ RDY pulldown is recommended on the bare fixture so a missing/disabled target does not float the input (failure path returns FAILED and never relies on floating RDY for success).
+- **Gating and validation:** all PP data/control commands and LEAVE require `progMode == HVPP`; ENTER validates length, target voltage ≥4.5 V, legacy parallel mode, alternate-entry VCC capability and (shield) an active ZIF package; every handler validates lengths, sizes, modes and index ranges before any pin activity and rejects malformed requests with `STATUS_CMD_FAILED` without changing state.
 
 ### HVSP — High-Voltage Serial Programming (`0x30`–`0x3C`, STK600 `0x3D`/`0x3E`)
 
@@ -127,8 +129,8 @@ Implemented commands: `CMD_ENTER_PROGMODE_HVSP` (`0x30`, plus STK600 alias `0x3D
 
 XPROG commands are accepted on the shield through the fixed XPROG adapter pins (or the IDC06 RESET pin for debugWIRE) and on the bare frontend through the direct XPROG/debugWIRE headers. `CMD_XPROG_SETMODE` (`0x51`) selects PDI (`XPRG_MODE_PDI = 0`), JTAG (`XPRG_MODE_JTAG = 1`), TPI (`XPRG_MODE_TPI = 2`), UPDI (`XPRG_MODE_UPDI = 3`) or debugWIRE (`XPRG_MODE_DEBUGWIRE = 4`); unknown modes are rejected with `STATUS_CMD_FAILED`. `CMD_XPROG` (`0x50`) responses use XPROG framing `[0x50, subcmd, xprog_status, data...]`, where `xprog_status` is `XPRG_ERR_OK` (0), `XPRG_ERR_FAILED` (1), `XPRG_ERR_COLLISION` (2), `XPRG_ERR_TIMEOUT` (3), `XPRG_ERR_ILLEGAL_PARAM` (4), `XPRG_ERR_LOCKED` (5) or `XPRG_ERR_CRC` (6). A request with no subcommand echoes subcommand 0 with FAILED.
 - **Subcommands:** `XPRG_CMD_ENTER_PROGMODE` (`0x01`), `XPRG_CMD_LEAVE_PROGMODE` (`0x02`), `XPRG_CMD_ERASE` (`0x03`), `XPRG_CMD_WRITE_MEM` (`0x04`), `XPRG_CMD_READ_MEM` (`0x05`), `XPRG_CMD_CRC` (`0x06`), `XPRG_CMD_SET_PARAM` (`0x07`), the JTAG vendor extension `XPRG_CMD_JTAG_GET_IDCODE` (`0x10`, JTAG mode only, response `[0x50, 0x10, status, idcode_be32]` while a JTAG session is active), the per-device-table query extension `XPRG_CMD_GET_DEVICE` (`0x11`, accepted in any active XPROG programming mode and also during an active classic boundary-scan session when `progMode == NONE`; request must be exactly `[0x50, 0x11]`, response `[0x50, 0x11, OK, kind, index_be16, name[20]]` = 26-byte body where `kind` is `1` XMEGA, `2` UPDI, `3` debugWIRE or `4` classic AVR JTAG, `index` is the big-endian table row index and `name` is the NUL-padded 20-byte table name; returns `XPRG_ERR_FAILED` with a 3-byte body when no table row is selected or no session is active), and the classic AVR JTAG boundary-scan (`0x30`?`0x34`: `BS_ENTER/LOAD_IR/SCAN_DR/SCAN_IR/LEAVE`) and OCD debugger (`0x40`?`0x4F`: `OCD_ENTER/LEAVE/GET_STATUS/HALT/CONTINUE/STEP/RESET/READ_PC/WRITE_PC/RUN_TO/SET_HWBP/GET_HWBP/READ_OCD_REG/WRITE_OCD_REG/EXEC_INSTR/WAIT_STOP`) vendor extensions documented in the classic AVR boundary-scan/OCD sections below.
-- **`XPRG_CMD_SET_PARAM` (`0x07`):** shared across modes with exact body lengths validated before storing: `NVMBASE` (`0x01`, 4-byte big-endian, total body length 7, default `0x010001C0`), `EEPPAGESIZE` (`0x02`, 2-byte big-endian, body length 5, default 32), `NVMCMD` register address (`0x03`, 1 byte, body length 4, default `0x33` for TPI), `NVMCSR` register address (`0x04`, 1 byte, body length 4, default `0x32` for TPI), `FLPAGESIZE` (`0x05`, 2-byte big-endian, body length 5, default 64; legacy AVR Studio id `UNKNOWN_1` now stores this value), `NVMCMD_ADDRX` (`0x06`, 2-byte big-endian UPDI NVMCTRL base, body length 5, default `0x1000`), `12V_UPDI_ACTIVATION` (`0x07`, 1 byte, body length 4: 0 clears / 1 arms a one-shot 12 V HV-UPDI pulse for the next UPDI ENTER, other values `XPRG_ERR_ILLEGAL_PARAM`; the flag is consumed by ENTER and cleared on LEAVE/cleanup), `CHIP_ERASE_TO_ENTER` (`0x08`, 1 byte, body length 4: 0 clears / 1 sets a one-shot unlock flag, other values `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_VARIANT` (`0x09`, 1 byte, body length 4: `1` = classic AVR JTAG, `2` = XMEGA JTAG default; other values `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_PAGESIZE` (`0x0A`, 2-byte big-endian classic AVR flash page size, body length 5, default `256`; must be a power of two `1..256`, otherwise `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_CHAIN_LEN` (`0x0B`, 1 byte, body length 4, valid `1..16`, default `1`; zero/`>16` returns `XPRG_ERR_ILLEGAL_PARAM`, and a new length `<=` the current `JTAG_CHAIN_POS` is also rejected with `XPRG_ERR_ILLEGAL_PARAM` so `0 <= pos < len` always holds), `JTAG_CHAIN_POS` (`0x0C`, 1 byte, body length 4, valid `0..chainLen-1`, default `0`; position is counted from TDO, so `0` is the device closest to TDO whose data is shifted out first; out-of-range returns `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_PAGE_MODE` (`0x0D`, 1 byte, body length 4: `1` = ATmega128/64/32/16/162-class virtual `PROG_PAGELOAD`/`PROG_PAGEREAD` page registers (default), `2` = ATmega16U4/32U4/AT90USB-class 8-bit Flash Data Byte Register; any other value returns `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_HALF_US` (`0x0E`, 1 byte, body length 4, valid `1..50` µs TCK half-period, default `2` (~250 kHz); zero or `>50` returns `XPRG_ERR_ILLEGAL_PARAM`), debugWIRE `DW_DWDR_ADDR` (`0x10`, 1-byte I/O address 0..0x3F, body length 4), `DW_SPMCSR_ADDR` (`0x11`, 1-byte I/O address 0..0x3F, body length 4), `DW_EEPROM_REGS` (`0x12`, 4 bytes `[EEARH, EEARL, EECR, EEDR]` each <=0x3F, body length 7), `DW_SPM_PC` (`0x13`, 2-byte big-endian full 16-bit word PC 0..0xFFFF, body length 5; 0 is stored but rejected as unconfigured for flash page writes), `DW_RAMPZ_ADDR` (`0x14`, 1-byte I/O address 0..0x3F, body length 4: 0 clears/disables RAMPZ and is the 64 KiB-only default, 1..0x3F stores the part's RAMPZ I/O address for >64 KiB flash, >0x3F returns `XPRG_ERR_ILLEGAL_PARAM`), `DW_SPM_DELAY_MS` (`0x15`, 1 byte post-SPM delay 0..50 ms, body length 4, default 5), `DW_EEPROM_DELAY_MS` (`0x16`, 1 byte EEPROM settle/poll interval 0..50 ms, body length 4, default 5), `DW_EEPROM_PAGE_SIZE` (`0x17`, 2-byte big-endian EEPROM page size 0..256 power of two, body length 5, default 1 = byte fallback), `DW_EEPROM_MODE` (`0x1F`, 1 byte EEPM mode 0=atomic/1=erase-only/2=write-only, body length 4, default 0), `DW_EEPROM_READY_TIMEOUT_MS` (`0xE7`, 2-byte big-endian EEPE ready poll timeout 0..60000 ms, body length 5, default 20; 0 = delay-only), UPDI section geometry `UPDI_APP_BASE` (`0x18`), `UPDI_APP_SIZE` (`0x19`), `UPDI_BOOT_BASE` (`0x1A`), `UPDI_BOOT_SIZE` (`0x1B`), `UPDI_FLASH_BASE` (`0x1C`) and `UPDI_FLASH_SIZE` (`0x1D`) (each 4-byte big-endian, body length 7, default 0 = unset; stored verbatim and validated at CRC/erase use before pin activity), `UPDI_HV_PULSE_US` (`0x1E`, 2-byte big-endian 12 V HV-UPDI pulse width 100..1000 us, body length 5, default 500; outside range `XPRG_ERR_ILLEGAL_PARAM`), and vendor transport-timing parameters `PDI_USART` (`0xE0`, 1 byte, body length 4: 0 = default bit-bang PDI transport, 1 = optional ATmega2560 USART3 synchronous fast path; other values `XPRG_ERR_ILLEGAL_PARAM`), `PDI_BIT_US` (`0xE1`, 1 byte PDI bit-bang half-bit delay 1..50 us, body length 4, default 1 = ~500 kHz), `PDI_USART_BAUD_KHZ` (`0xE2`, 2-byte big-endian USART3 synchronous PDI baud 50..8000 kHz, body length 5, default 2000 = 2 MHz), `UPDI_BIT_US` (`0xE3`, 1 byte UPDI 8E2 bit time 4..100 us, body length 4, default 10 = ~100 kbaud) and `TPI_DELAY_US` (`0xE4`, 1 byte TPI bit-bang phase delay 1..20 us, body length 4, default 1 = ~333 kbit/s), `TPI_USART` (`0xE5`, 1 byte, body length 4: 0 = default bit-bang TPI transport, 1 = optional ATmega2560 USART3 synchronous fast path; other values `XPRG_ERR_ILLEGAL_PARAM`) and `TPI_USART_BAUD_KHZ` (`0xE6`, 2-byte big-endian USART3 synchronous TPI baud 50..2000 kHz, body length 5, default 1000 = 1 MHz), plus classic AVR JTAG boundary-scan/OCD parameters `JTAG_OCDR_ADDR` (`0x20`) .. `JTAG_EEPROM_READY_TIMEOUT_MS` (`0x2C`) and `JTAG_BSDL_IR_LEN` (`0x30`) .. `JTAG_BSDL_PART` (`0x33`) (payloads, ranges and defaults in the classic AVR boundary-scan/OCD sections below). Unknown parameters or wrong lengths return `XPRG_ERR_FAILED`; out-of-range values return `XPRG_ERR_ILLEGAL_PARAM` without changing the stored value.
-- **Built-in per-device tables and host override precedence:** the firmware ships PROGMEM tables (`src/targets/prog_device_db.*`, generated by `tools/gen_device_tables.py`) for XMEGA PDI/JTAG (38 unique signatures / 50 avrdude parts), UPDI (131 / 140), debugWIRE (54 / 87) and classic AVR JTAG programming/boundary-scan/OCD (55 / 81, of which 54 rows / 80 parts carry BSR/IR/opcodes and ATmega406 stores `bs_bsr_bits = 0`; BSDL/IR/opcode/page-mode metadata from the cited `tools/classic_jtag_bsdl.json` manifest plus `avrdude.conf.in`/`avrintel.c` register maps). At `ENTER_PROGMODE` (and for classic JTAG also at `BS_ENTER`/`OCD_ENTER`) the firmware identifies the target by signature/IDCODE/SIB and calls `progDbApply*()` (`src/targets/prog_device_apply.cpp`) to populate the relevant Session parameters without any host `SET_PARAM` traffic: memory geometry/page sizes/page mode, register addresses, SPM PC, EEPROM mode/page size and classic BSDL BSR/IR/opcodes (including the extended data-space SPMCSR for ATmega64/128 accessed with `STS`). Every accepted `XPRG_CMD_SET_PARAM` sets a 64-bit per-parameter bit in `Session::xprogParamOverrides` (classic JTAG page size/mode, OCD register addresses, SPM PC/delays/pages and BSDL IR/BSR/opcode bits included); table application writes only fields whose bit is clear, so **host overrides always win** (including an explicit host `DW_DWDR_ADDR`, host-cleared EEPROM registers, section geometry, `FLPAGESIZE`, classic JTAG `JTAG_PAGESIZE`/`JTAG_PAGE_MODE` or a host `USERCODE` opcode). Transport/variant/chain parameters (`PDI_BIT_US`, `PDI_USART*`, `UPDI_BIT_US`, `JTAG_VARIANT`, `JTAG_CHAIN_*`, `JTAG_HALF_US`, delays and EEPROM ready timeout) are never overwritten by the table. Unknown signatures, unknown Atmel IDCODE part numbers, and UPDI signatures whose SIB NVM version does not match the table row leave the table selection empty (`XPRG_CMD_GET_DEVICE` -> `FAILED`) and preserve the legacy family-level defaults plus host-supplied parameters. Selection clears on `LEAVE` and failed enters.
+- **`XPRG_CMD_SET_PARAM` (`0x07`):** shared across modes with exact body lengths validated before storing: `NVMBASE` (`0x01`, 4-byte big-endian, total body length 7, default `0x010001C0`), `EEPPAGESIZE` (`0x02`, 2-byte big-endian, body length 5, default 32), `NVMCMD` register address (`0x03`, 1 byte, body length 4, default `0x33` for TPI), `NVMCSR` register address (`0x04`, 1 byte, body length 4, default `0x32` for TPI), `FLPAGESIZE` (`0x05`, 2-byte big-endian, body length 5, default 64; legacy AVR Studio id `UNKNOWN_1` now stores this value), `NVMCMD_ADDRX` (`0x06`, 2-byte big-endian UPDI NVMCTRL base, body length 5, default `0x1000`), `12V_UPDI_ACTIVATION` (`0x07`, 1 byte, body length 4: 0 clears / 1 arms a one-shot 12 V HV-UPDI pulse for the next UPDI ENTER, other values `XPRG_ERR_ILLEGAL_PARAM`; the flag is consumed by ENTER and cleared on LEAVE/cleanup), `CHIP_ERASE_TO_ENTER` (`0x08`, 1 byte, body length 4: 0 clears / 1 sets a one-shot unlock flag, other values `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_VARIANT` (`0x09`, 1 byte, body length 4: `1` = classic AVR JTAG, `2` = XMEGA JTAG default; other values `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_PAGESIZE` (`0x0A`, 2-byte big-endian classic AVR flash page size, body length 5, default `256`; must be a power of two `1..256`, otherwise `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_CHAIN_LEN` (`0x0B`, 1 byte, body length 4, valid `1..16`, default `1`; zero/`>16` returns `XPRG_ERR_ILLEGAL_PARAM`, and a new length `<=` the current `JTAG_CHAIN_POS` is also rejected with `XPRG_ERR_ILLEGAL_PARAM` so `0 <= pos < len` always holds), `JTAG_CHAIN_POS` (`0x0C`, 1 byte, body length 4, valid `0..chainLen-1`, default `0`; position is counted from TDO, so `0` is the device closest to TDO whose data is shifted out first; out-of-range returns `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_PAGE_MODE` (`0x0D`, 1 byte, body length 4: `1` = ATmega128/64/32/16/162-class virtual `PROG_PAGELOAD`/`PROG_PAGEREAD` page registers (default), `2` = ATmega16U4/32U4/AT90USB-class 8-bit Flash Data Byte Register; any other value returns `XPRG_ERR_ILLEGAL_PARAM`), `JTAG_HALF_US` (`0x0E`, 1 byte, body length 4, valid `1..50` µs TCK half-period, default `2` (~250 kHz); zero or `>50` returns `XPRG_ERR_ILLEGAL_PARAM`), debugWIRE `DW_DWDR_ADDR` (`0x10`, 1-byte I/O address 0..0x3F, body length 4), `DW_SPMCSR_ADDR` (`0x11`, 1-byte I/O address 0..0x3F, body length 4), `DW_EEPROM_REGS` (`0x12`, 4 bytes `[EEARH, EEARL, EECR, EEDR]` each <=0x3F, body length 7), `DW_SPM_PC` (`0x13`, 2-byte big-endian full 16-bit word PC 0..0xFFFF, body length 5; 0 is stored but rejected as unconfigured for flash page writes), `DW_RAMPZ_ADDR` (`0x14`, 1-byte I/O address 0..0x3F, body length 4: 0 clears/disables RAMPZ and is the 64 KiB-only default, 1..0x3F stores the part's RAMPZ I/O address for >64 KiB flash, >0x3F returns `XPRG_ERR_ILLEGAL_PARAM`), `DW_SPM_DELAY_MS` (`0x15`, 1 byte post-SPM delay 0..50 ms, body length 4, default 5), `DW_EEPROM_DELAY_MS` (`0x16`, 1 byte EEPROM settle/poll interval 0..50 ms, body length 4, default 5), `DW_EEPROM_PAGE_SIZE` (`0x17`, 2-byte big-endian EEPROM page size 0..256 power of two, body length 5, default 1 = byte fallback), `DW_EEPROM_MODE` (`0x1F`, 1 byte EEPM mode 0=atomic/1=erase-only/2=write-only, body length 4, default 0), `DW_EEPROM_READY_TIMEOUT_MS` (`0xE7`, 2-byte big-endian EEPE ready poll timeout 0..60000 ms, body length 5, default 20; 0 = delay-only), UPDI section geometry `UPDI_APP_BASE` (`0x18`), `UPDI_APP_SIZE` (`0x19`), `UPDI_BOOT_BASE` (`0x1A`), `UPDI_BOOT_SIZE` (`0x1B`), `UPDI_FLASH_BASE` (`0x1C`) and `UPDI_FLASH_SIZE` (`0x1D`) (each 4-byte big-endian, body length 7, default 0 = unset; stored verbatim and validated at CRC/erase use before pin activity), `UPDI_HV_PULSE_US` (`0x1E`, 2-byte big-endian 12 V HV-UPDI pulse width 100..1000 us, body length 5, default 500; outside range `XPRG_ERR_ILLEGAL_PARAM`), and vendor transport-timing parameters `PDI_USART` (`0xE0`, 1 byte, body length 4: 0 = default bit-bang PDI transport, 1 = optional ATmega2560 USART3 synchronous fast path; other values `XPRG_ERR_ILLEGAL_PARAM`), `PDI_BIT_US` (`0xE1`, 1 byte PDI bit-bang half-bit delay 1..50 us, body length 4, default 1 = ~500 kHz), `PDI_USART_BAUD_KHZ` (`0xE2`, 2-byte big-endian USART3 synchronous PDI baud 50..8000 kHz, body length 5, default 2000 = 2 MHz), `UPDI_BIT_US` (`0xE3`, 1 byte UPDI 8E2 bit time 4..100 us, body length 4, default 10 = ~100 kbaud) and `TPI_DELAY_US` (`0xE4`, 1 byte TPI bit-bang phase delay 1..20 us, body length 4, default 1 = ~333 kbit/s), `TPI_USART` (`0xE5`, 1 byte, body length 4: 0 = default bit-bang TPI transport, 1 = optional ATmega2560 USART3 synchronous fast path; other values `XPRG_ERR_ILLEGAL_PARAM`) and `TPI_USART_BAUD_KHZ` (`0xE6`, 2-byte big-endian USART3 synchronous TPI baud 50..2000 kHz, body length 5, default 1000 = 1 MHz), plus classic AVR JTAG `JTAG_OCD_REVISION` (`0x2D`, 1 byte, body length 4: `0` = auto/use generated device table, `1..4` = explicit classic JTAG OCD revision override, `>4` returns `XPRG_ERR_ILLEGAL_PARAM`) and classic AVR JTAG boundary-scan/OCD parameters `JTAG_OCDR_ADDR` (`0x20`) .. `JTAG_EEPROM_READY_TIMEOUT_MS` (`0x2C`) and `JTAG_BSDL_IR_LEN` (`0x30`) .. `JTAG_BSDL_PART` (`0x33`) (payloads, ranges and defaults in the classic AVR boundary-scan/OCD sections below). Unknown parameters or wrong lengths return `XPRG_ERR_FAILED`; out-of-range values return `XPRG_ERR_ILLEGAL_PARAM` without changing the stored value.
+- **Built-in per-device tables and host override precedence:** the firmware ships PROGMEM tables (`src/targets/prog_device_db.*`, generated by `tools/gen_device_tables.py`) for XMEGA PDI/JTAG (38 unique signatures / 50 avrdude parts), UPDI (131 / 140), debugWIRE (54 / 87) and classic AVR JTAG programming/boundary-scan/OCD (55 / 81, of which 54 rows / 80 parts carry BSR/IR/opcodes and ATmega406 stores `bs_bsr_bits = 0`; BSDL/IR/opcode/page-mode metadata from the cited `tools/classic_jtag_bsdl.json` manifest plus `avrdude.conf.in`/`avrintel.c` register maps). At `ENTER_PROGMODE` (and for classic JTAG also at `BS_ENTER`/`OCD_ENTER`) the firmware identifies the target by signature/IDCODE/SIB and calls `progDbApply*()` (`src/targets/prog_device_apply.cpp`) to populate the relevant Session parameters without any host `SET_PARAM` traffic: memory geometry/page sizes/page mode, register addresses, SPM PC, EEPROM mode/page size, classic JTAG OCD revision (`ocdRev`) and classic BSDL BSR/IR/opcodes (including the extended data-space SPMCSR for ATmega64/128, written in the OCD debug path with one-word `LDI r27/r26` + `ST X,r16`). Every accepted `XPRG_CMD_SET_PARAM` sets a 64-bit per-parameter bit in `Session::xprogParamOverrides` (classic JTAG page size/mode, OCD register addresses, SPM PC/delays/pages and BSDL IR/BSR/opcode bits included); table application writes only fields whose bit is clear, so **host overrides always win** (including an explicit host `DW_DWDR_ADDR`, host-cleared EEPROM registers, section geometry, `FLPAGESIZE`, classic JTAG `JTAG_PAGESIZE`/`JTAG_PAGE_MODE` or a host `USERCODE` opcode). Transport/variant/chain parameters (`PDI_BIT_US`, `PDI_USART*`, `UPDI_BIT_US`, `JTAG_VARIANT`, `JTAG_CHAIN_*`, `JTAG_HALF_US`, delays and EEPROM ready timeout) are never overwritten by the table. Unknown signatures, unknown Atmel IDCODE part numbers, and UPDI signatures whose SIB NVM version does not match the table row leave the table selection empty (`XPRG_CMD_GET_DEVICE` -> `FAILED`) and preserve the legacy family-level defaults plus host-supplied parameters. Selection clears on `LEAVE` and failed enters.
 - **Memory and erase type codes:** memory types are `DATA` (0, UPDI direct data-space access / debugWIRE SRAM), `APPL` (1), `BOOT` (2), `EEPROM` (3), `FUSE` (4), `LOCKBITS` (5), `USERSIG` (6), `FACTORY_CALIBRATION` (7, read-only), `SIB` (8, UPDI read-only System Information Block), `DEBUGWIRE_ID` (`0x09`, debugWIRE 3-byte signature/ID), `DEBUGWIRE_REGS` (`0x0A`, debugWIRE CPU r0..r31) and `JTAG_REGS` (`0x0B`, classic AVR JTAG OCD CPU r0..r31; during active OCD `DATA` addresses the AVR data space and `APPL`/`BOOT`/`EEPROM` route to the OCD engine). Erase types are `CHIP` (1), `APP` (2), `BOOT` (3), `EEPROM` (4), `APP_PAGE` (5), `BOOT_PAGE` (6), `EEPROM_PAGE` (7), `USERSIG` (8) and `CONFIG` (9, TPI only). Write-mode bits are `XPRG_WRITE_MODE_ERASE = 1 << 0` (erase page buffer) and `XPRG_WRITE_MODE_WRITE = 1 << 1` (write/commit page). CRC types are `APP` (1), `BOOT` (2) and `FLASH` (3).
 - **Gating:** TPI `ERASE`/`WRITE_MEM`/`READ_MEM` require `progMode == TPI`; PDI `WRITE_MEM`/`READ_MEM`/`CRC`/`LEAVE` require `progMode == PDI`; UPDI `ERASE`/`WRITE_MEM`/`READ_MEM`/`CRC` require `progMode == UPDI` (and an active NVM session), while UPDI `LEAVE` is idempotent and pin-silent without an active session; JTAG `ERASE`/`WRITE_MEM`/`READ_MEM`/`CRC`/`LEAVE`/`GET_IDCODE` require `progMode == JTAG` (with active OCD, debug `READ_MEM`/`WRITE_MEM` route to the OCD engine and `ERASE`/`CRC` are rejected; `OCD_LEAVE` and `LEAVE_PROGMODE` clean-leave the OCD session); classic JTAG boundary-scan (`BS_*` 0x30–0x34) and OCD (`OCD_*` 0x40–0x4F) commands require an active boundary/OCD session (`BS_ENTER`/`OCD_ENTER` require `progMode == NONE`, no overlapping session), and `BS_LEAVE`/`OCD_LEAVE` are idempotent/pin-silent when inactive; debugWIRE data commands require `progMode == DEBUGWIRE` and active debugWIRE LEAVE sends `0x06` (inactive LEAVE is idempotent/pin-silent). `ENTER` is not gated. `GET_DEVICE` requires `progMode != NONE` or an active classic boundary-scan session (`jtagBsActive`). Malformed/truncated/out-of-range requests are rejected before pin activity with `XPRG_ERR_FAILED`; XPROG errors do not modify `STKError`.
 
@@ -203,7 +205,7 @@ For v0/v3/v5 flash pages larger than the 256-byte XPROG transfer limit (AVR-Dx-c
 
 ### JTAG — classic AVR and XMEGA through XPROG mode 1
 
-`CMD_XPROG_SETMODE` mode `1` enables the JTAG engine (`src/targets/jtag_tap.*`, `jtag.*`, `classic_jtag.*`) on both frontends (`FrontendCaps.hasJtag = true`). JTAG uses four signals plus ground (shield logical ZIF pins 5 TCK/PF5, 6 TMS/PF6, 7 TDI/PF7, 8 TDO/PK0 input, 40 GND; bare D4 TCK/PG5, D5 TMS/PE3, D6 TDI/PH3, D7 TDO/PH4 input). Target VCC is never driven: shield logical VCC pin 1 and bare VCC placeholder 19 are forced input/no-op, and the target requires an external supply (3.3 V XMEGA, 5 V classic AVR). Wiring and level-safety rules are in [`hardware/jtag_adapter.md`](hardware/jtag_adapter.md).
+`CMD_XPROG_SETMODE` mode `1` enables the JTAG engine (`src/targets/jtag_tap.*`, `jtag.*`, `classic_jtag.*`) on both frontends (`FrontendCaps.hasJtag = true`). JTAG uses four signals plus ground (shield logical ZIF pins 5 TCK/PF5, 6 TMS/PF6, 7 TDI/PF7, 8 TDO/PK0 input, 40 GND; bare D4 TCK/PG5, D5 TMS/PE3, D6 TDI/PH3, D7 TDO/PH4 input). Target VCC is never driven: shield logical VCC pin 1 and bare VCC placeholder 19 are forced input/no-op, and the target requires an external supply (3.3 V XMEGA, 5 V classic AVR). Wiring and level-safety rules are in [`hardware/jtag_adapter.md`](hardware/jtag_adapter.md) and [`hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md). **Required bias:** a 10 kΩ pull-up from target TDO to target VDD (TDO is tri-stated outside Shift-IR/Shift-DR and has no internal pull-up; without it standalone Mega JTAG IDCODE entry fails). Optional 10 kΩ pull-ups on TMS/TDI to target VDD; optional 10 kΩ pull-down on TCK to GND (not a pull-up). For 3.3 V XMEGA pull TDO to 3.3 V or the level-shifter 3.3 V side, never 5 V.
 
 **Common TAP layer.** The bit-banged IEEE 1149.1 TAP uses `XPRG_PARAM_JTAG_HALF_US` as the TCK half-period (default 2 µs, ~250 kHz; 1..50 µs, rejected out of range with `XPRG_ERR_ILLEGAL_PARAM`), TCK idle low, TMS/TDI changed before the rising edge and TDO sampled at the rising edge. Every TAP operation (reset, IR/DR/stream scans, IDCODE, classic and XMEGA engines) uses the configured half-period. `ENTER` forces VCC input, GND low, drives TCK/TMS/TDI idle, leaves TDO input, holds TMS high for at least 5 TCK cycles plus one idle cycle (Test-Logic-Reset → Run-Test/Idle), then reads the default 32-bit IDCODE data register without loading IR (both AVR and XMEGA select IDCODE as the default instruction after TAP reset). The IDCODE must have LSB=1 and Atmel manufacturer ID `0x01F` in bits 11:1; otherwise `ENTER` releases the pins and returns `XPRG_ERR_FAILED` with `progMode = NONE`. The captured value is stored in `Session::jtagIdcode` and returned by vendor `XPRG_CMD_JTAG_GET_IDCODE`. `XPRG_PARAM_JTAG_VARIANT` selects the engine: default `2` = XMEGA (standard STK600 XPROG JTAG behavior used by avrdude `stk600_xprog_program_enable()` with `is_xmegajtag(p)`), `1` = classic AVR (host must send this parameter before `ENTER`). For XMEGA variant `2`, after the Atmel IDCODE validation the engine maps IDCODE part bits 27:12 (revision bits 31:28 ignored) to the shared XMEGA per-device table (`progDbFindXmegaByJtagPart`; 16 JTAG-flagged rows) and applies `NVMBASE`/`EEPPAGESIZE`/`FLPAGESIZE` with zero per-device `SET_PARAM` calls; host `SET_PARAM` overrides win, and an unknown Atmel IDCODE part keeps the host/default fallback. The XMEGA IDCODE part number is `DEVID1:DEVID2 = (sig[1] << 8) | sig[2]` (not byte-swapped; e.g. ATxmega128A1 sig `1E 97 4C` -> BSDL IDCODE part `0x974C`/IDCODE `0xX974C03F`, ATxmega128A1revD sig `1E 97 41` -> `0x9741`, ATxmega64A1 -> `0x964E`, ATxmega128A3 -> `0x9742`, ATxmega256A3 -> `0x9842`). On success `progMode = JTAG`.
 
@@ -217,7 +219,7 @@ For v0/v3/v5 flash pages larger than the 256-byte XPROG transfer limit (AVR-Dx-c
 
 **XMEGA JTAG (variant 2).** The 4-bit IR is loaded with `PDICOM = 0x7` (IDCODE is `0x3`, BYPASS `0xF`; LSB first). The PDICOM data register is the 9-bit PDI communication register: 8 data bits LSB-first plus one even-parity bit (bit 8 = XOR of the 8 data bits). Each DR scan exchanges one frame full-duplex on TDI/TDO; target TDO changes on falling TCK and is sampled on rising TCK. Special frames with inverted parity are `BREAK = 0xBB+P1` (frame `0x1BB`), `EMPTY = 0xEB+P1` (`0x1EB`, PDI in RX mode/no response pending) and `DELAY = 0xDB+P1` (`0x1DB`, target TX response not ready). `ENTER` loads IR=PDICOM, sends two BREAK frames to synchronize the PDI controller in RX mode, then runs the normal PDI-programming sequence: `STCS RESET (0x01) <- 0x59`, `STCS CTRL (0x02) <- 0x02` (guard time 32), `KEY (0xE0)` + key `FF 88 D8 CD 45 AB 89 12`, then `LDCS STATUS` (`NVMEN` bit 1) polling. Transmit frames carry command/operand bytes; after a load instruction the receive loop scans dummy `0x00` frames, retries `DELAY` frames up to 256 attempts/50 ms without retransmitting the instruction, returns `XPRG_ERR_FAILED` on `EMPTY` or parity/framing errors, and sends two BREAK frames to resynchronize on failure/timeout (`XPRG_ERR_TIMEOUT` after 50 ms). Because the PDI controller byte protocol is identical to the PDI physical layer, the shared `xmega_nvm` engine is reused over JTAG: `NVMBASE`/`EEPPAGESIZE` parameters, `READ_MEM`/`WRITE_MEM` for APPL/BOOT/EEPROM/FUSE/LOCKBITS/USERSIG (256-byte max), all PDI erase types (CHIP/APP/BOOT/EEPROM/APP_PAGE/BOOT_PAGE/EEPROM_PAGE/USERSIG), and `CRC` (APP/BOOT/FLASH with LUFA byte order) behave as documented in the PDI section above. `LEAVE` runs the bounded PDI reset-clear/NVM-ready sequence, resets the TAP and releases all JTAG pins (GND stays low, VCC input). Primary sources: XMEGA A/AU Manual sections 28/29 (doc8077 / Atmel-8331: JTAG IR/IDCODE/PDICOM, 9-bit frame format, special characters, timing, BREAK resync) and avrdude `stk500v2.c`.
 
-**Classic AVR JTAG (variant 1).** Uses the 4-bit IR with AVR instructions `IDCODE = 0x1`, `PROG_ENABLE = 0x4`, `PROG_COMMANDS = 0x5`, `PROG_PAGELOAD = 0x6`, `PROG_PAGEREAD = 0x7`, `AVR_RESET = 0xC`, `BYPASS = 0xF` (LSB first). `ENTER` (after TAP reset/IDCODE validation) applies the generated classic JTAG table row matching IDCODE part number `idcode[27:12]` (`progDbApplyJtag`: flash page size, page mode, EEPROM page size, OCD register map, SPM PC and BSDL geometry/opcodes; explicit host `SET_PARAM` override bits win, unknown IDCODE leaves the host-supplied defaults and no table selection), then loads `AVR_RESET` with a 1-bit DR value 1 (holds the target in reset) and `PROG_ENABLE` with the 16-bit magic `0xA370`. `LEAVE` enters `PROG_COMMANDS`, issues the two NOP words `0x2300` and `0x3300`, clears `PROG_ENABLE` (`0x0000`, 16 bits), clears `AVR_RESET` (0, 1 bit), resets the TAP, releases the pins and clears the table selection. Programming commands use the 15-bit `PROG_COMMANDS` register (LSB first): `0x2300|cmd` enters a command (`0x02` flash read, `0x03` EEPROM read, `0x04` fuse/lock read, `0x08` signature/calibration read, `0x10` flash write, `0x11` EEPROM write, `0x20` lock write, `0x40` fuse write, `0x80` chip erase), `0x0B00|b`/`0x0700|b`/`0x0300|b` load address high/mid/low bytes, `0x1300|b` loads data low byte, and the four-word write trigger sequences are `0x3700,0x3500,0x3700,0x3700` (flash page / fuse high), `0x3300,0x3100,0x3300,0x3300` (EEPROM page / fuse low / lock) and `0x3B00,0x3900,0x3B00,0x3B00` (fuse extended). Completion polling scans the same instruction and waits for result bit 9 (`0x0200`) with a 50 ms deadline and 1000-attempt cap (`XPRG_ERR_TIMEOUT`). XPROG memory mapping:
+**Classic AVR JTAG (variant 1).** Uses the 4-bit IR with AVR instructions `IDCODE = 0x1`, `PROG_ENABLE = 0x4`, `PROG_COMMANDS = 0x5`, `PROG_PAGELOAD = 0x6`, `PROG_PAGEREAD = 0x7`, `AVR_RESET = 0xC`, `BYPASS = 0xF` (LSB first). `ENTER` (after TAP reset/IDCODE validation) applies the generated classic JTAG table row matching IDCODE part number `idcode[27:12]` (`progDbApplyJtag`: flash page size, page mode, EEPROM page size, OCD revision, OCD register map, SPM PC and BSDL geometry/opcodes; explicit host `SET_PARAM` override bits win, unknown IDCODE leaves the host-supplied defaults and no table selection), then loads `AVR_RESET` with a 1-bit DR value 1 (holds the target in reset) and `PROG_ENABLE` with the 16-bit magic `0xA370`. `LEAVE` enters `PROG_COMMANDS`, issues the two NOP words `0x2300` and `0x3300`, clears `PROG_ENABLE` (`0x0000`, 16 bits), clears `AVR_RESET` (0, 1 bit), resets the TAP, releases the pins and clears the table selection. Programming commands use the 15-bit `PROG_COMMANDS` register (LSB first): `0x2300|cmd` enters a command (`0x02` flash read, `0x03` EEPROM read, `0x04` fuse/lock read, `0x08` signature/calibration read, `0x10` flash write, `0x11` EEPROM write, `0x20` lock write, `0x40` fuse write, `0x80` chip erase), `0x0B00|b`/`0x0700|b`/`0x0300|b` load address high/mid/low bytes, `0x1300|b` loads data low byte, and the four-word write trigger sequences are `0x3700,0x3500,0x3700,0x3700` (flash page / fuse high), `0x3300,0x3100,0x3300,0x3300` (EEPROM page / fuse low / lock) and `0x3B00,0x3900,0x3B00,0x3B00` (fuse extended). Completion polling scans the same instruction and waits for result bit 9 (`0x0200`) with a 50 ms deadline and 1000-attempt cap (`XPRG_ERR_TIMEOUT`). XPROG memory mapping:
 
 - **`APPL` (1) — flash.** `WRITE_MEM` requires `writeMode` bit 1 (`XPRG_WRITE_MODE_WRITE`), nonzero `len <= pageSize`, `address` aligned to the configured `JTAG_PAGESIZE` (power of two 1..256; pre-enter default 256, table-filled from avrdude flash page_size for the detected IDCODE), pads the page to `pageSize` with `0xFF`, enters flash write (`0x2310`), loads the flash word address (`address >> 1`), selects `PROG_PAGELOAD`, loads the page, returns to `PROG_COMMANDS`, triggers the page write (`0x3700,0x3500,0x3700,0x3700`) and polls `0x3700`. `READ_MEM` rejects `len > pageSize` or a range crossing the page boundary; it loads flash read (`0x2302`) with the page base word address, selects `PROG_PAGEREAD`, reads and returns the requested slice from the page. Zero-length read returns OK without pin activity. Chip erase (below) is required before programming a page.
   - **Page mode 1 (default, `XPRG_PARAM_JTAG_PAGE_MODE=1`) — ATmega128/64/32/16/162-class virtual page registers.** `PROG_PAGELOAD` is one continuous DR scan of `pageSize*8` bits (LSB-first byte stream); `PROG_PAGEREAD` is one continuous scan of `pageSize*8 + 8` bits where the first 8 bits are ignored (virtual page-read register latency, ATmega128 datasheet Table 130). Per doc2467 pp. 306–307 these virtual registers can only be used when the AVR is the **first device in the scan chain (closest to TDI, `chainPos == chainLen-1`)**; the firmware rejects mode-1 `WRITE_MEM`/`READ_MEM` with `XPRG_ERR_FAILED` before pin activity for any other chain position, while first-in-chain streaming emits the page bits from stream index 0 and extracts TDO at offset `chainPos`. The built-in classic JTAG table classifies ATmega16/16A/32/32A/64/64A/128/128A/S128/162 and ATmega324PB as mode 1 (datasheet virtual flash page registers), so mode 1 is selected automatically for these IDCODEs.
@@ -301,55 +303,130 @@ implements the complete debugger surface built on those instructions: attach,
 halt/run/single-step/reset, word PC read/write, the four hardware comparators
 (two program, two data/range) with change-of-flow/step/software-BREAK stop
 causes, raw OCD register access, one-word instruction execution, and data
-space/SRAM/CPU-register/flash/EEPROM memory access through AVR instructions
-plus OCDR. It is selected with `XPROG_MODE_JTAG` (mode 1) and
-`XPRG_PARAM_JTAG_VARIANT=1`; `XPRG_MODE_JTAG` variant `2` (XMEGA) returns
-`XPRG_ERR_FAILED`.
+space/SRAM/CPU-register/EEPROM memory access through AVR instructions plus
+OCDR, and direct IR `0x0A` flash-word reads. It is selected with
+`XPROG_MODE_JTAG` (mode 1) and `XPRG_PARAM_JTAG_VARIANT=1`;
+`XPRG_MODE_JTAG` variant `2` (XMEGA) returns `XPRG_ERR_FAILED`.
 
-**OCD register wire protocol (IR `0x0B`).** A write is one 21-bit DR scan
-LSB-first: bit 20 = RW `1`, bits 19..16 = register address, bits 15..0 =
-data. A read is a 5-bit DR scan latching the address (bit 4 = RW `0`, bits
-3..0 = address) followed by a 16-bit DR scan returning the register value.
-Register map: `0x0` PSB0 comparator, `0x1` PSB1 comparator, `0x2` PDMSB
-(X comparator / PDSB range mask), `0x3` PDSB (Y comparator), `0x8` BCR
-(Break Control Register), `0x9` BSR (Break Status Register), `0xC` OCDR
-(readback high byte of the last `out OCDR`), `0xD` Control/Status (bit 15
-`EN_OCDR`). The raw `READ_OCD_REG`/`WRITE_OCD_REG` commands expose this
-16-bit register interface directly (register address 0..0xF; other addresses
-are passed through untouched, for host experimentation).
+**OCD revision profiles (1..4).** The engine is generic and keyed only by
+the OCD revision number (`ProgJtagDevice::ocdRev`, generated from the vendored
+avrdude/ATDF `ocdrev` metadata; host override `JTAG_OCD_REVISION` `0x2D`),
+with no device-name or part-number branches. The classic JTAG table row is
+resolved and applied **immediately after Atmel IDCODE validation and before
+any Force Break/OCD-register/PC wire operation** at `OCD_ENTER`; explicit
+host `SET_PARAM` overrides always win. An unknown IDCODE with no valid
+explicit revision override fails cleanly (pins released, no table selection,
+no revision-2 assumption). Revision is never derived from IDCODE silicon
+version bits or flash size.
 
-**PC and instruction execution.** `readPcHardware` selects IR `0x0A` and
-performs a 32-bit DR scan with TDI `0xFFFF0000`; the low 16 TDO bits are the
-word program counter (FreeICE/Cornell measured sequence). A PC write is the
-2-word AVR `JMP` (`0x940C`, word address) executed via IR `0x0A` as a 32-bit
-DR scan, which reaches the full 16-bit word PC without changing any CPU
-register or flag. Single-word debug instructions use a 16-bit IR `0x0A`
-scan. The classic-JTAG OCD references cited in this repository document a
-16-bit word PC read path; AVR060 pp. 4–5 (repo-cited) states the JTAG ICE
-Program Counter is 16 bits wide (high byte ignored on write, 0x00 on read),
-and the FreeICE measured raw-OCD notes give IR `0x0A` SDR `0xFFFF0000`
-as the PC read. BCR bit 14 is recorded by FreeICE as a break PC-read
-increment selector (+4 vs +2); that is a repo-cited measurement, not
-independently re-verified in this audit, and the firmware does not implement
-a 24-bit PC/EIND extension. The ATmega2560 datasheet §27.6 (repo-cited)
-documents PRIVATE0..3 only as "Private JTAG instruction for accessing
-On-chip Debug system" (no register map or PC width); EIND is documented for
-EIJMP/EICALL, not as an OCD PC high byte. PyAvrOCD `jtag1backend.py`
-likewise limits `MKI_PARTS` to 16-bit-PC parts and excludes ATmega2560.
-Whether any undocumented 24-bit PC/EIND OCD mechanism exists on silicon is
-not verified here. Consequently parts with more than 64K words are outside
-this implemented 16-bit PC model; the vendor XPROG extension's PC/status
-fields are 16-bit (`uint16_t`), and the built-in table sets
-`JTAG_SPM_PC = 0` for >128 KiB parts so debug flash writes fail cleanly
-before pin activity. (The AVR `JMP` instruction itself encodes up to 22
-bits, but the raw JTAG OCD PC read path above has no documented high bits.)
+| Profile | IR `0x0A` execute / field | PC field | Flash read | PC write | BCR idle / step | Software BREAK | Evidence |
+|---|---|---|---|---|---|---|---|
+| 1 | 16-bit opcode, exact RTI cycle counts (rev2-like) | 16-bit; PC+1 bias after stop | 32-bit two-scan pipeline, high half `0x0000`, low half word address | `LDI Z=PC-2`, `IJMP`, restore Z | rev2-like (no implicit upper bits; step `0x2000`) | rejected by `EXEC_INSTR`; running `BREAK` does not stop (ATmega128[A] cannot use `BREAK` software breakpoints) | experimental, rev2-like; **no hardware validation** |
+| 2 | 16-bit opcode, exact RTI cycle counts | 16-bit; PC+1 bias after stop | 32-bit two-scan pipeline, high half `0x0000`, low half word address | `LDI Z=PC-2`, `IJMP`, restore Z | rev2-validated bits (no implicit upper bits; step `0x2000` + timers) | supported | **hardware-validated on ATmega64A** |
+| 3 | 32-bit: opcode bits 31..16, field bits 15..0 | 16-bit; PC+1 at stop; PC write ends with field = PC | two IR `0x0A` scans with nonzero field; word 0 via flash-size-in-words alias | `Z=PC-11`, `LDI r31/r30`, `WDR`, `LDI r16`+`OUT EIND`, `EIJMP`, then 5 restore instructions | idle `0xC000`; keep mask `0x9FFC`; step `0xA000` | supported | OpenMUPP rev3 hardware evidence; this firmware is host-model-tested only |
+| 4 | 38-bit: opcode bits 37..22, field bits 21..0 | 22-bit field; same OpenMUPP rules | two IR `0x0A` scans; full 22-bit flash-word addresses | same rev3 sequence over the 22-bit field mask | idle `0xC000`; keep mask `0x9FFC`; step `0xA000` | supported | OpenMUPP rev4 hardware evidence; this firmware is host-model-tested only |
+
+Only revision 2 has firmware bench evidence (ATmega64A, see
+`docs/hardware/atmega64a_jtag_validation.md`). Revision 1 is an experimental
+rev2-like profile, and revisions 3/4 follow the OpenMUPP reference sequences
+with strict host fake-model tests.
+
+**OCD register wire protocol (IR `0x0B`).** The DR is 21 bits LSB-first:
+bit 20 = RW (`1` write, `0` read), bits 19..16 = register address, bits
+15..0 = data. A write is one 21-bit scan with RW=1. A read is two 21-bit
+scans: the first sends the read command (register in bits 19..16, bit 20=0);
+each scan returns the result of the scan before it, so the second scan
+returns `register << 16 | data` in TDO and the engine validates the register
+echo. After reading register `0xC` (OCDR) the second scan uses register 0 so
+a pending OCDR read is not left armed (the firmware never emits the
+AVR-Studio-style 5-bit read latch). Register map: `0x0` PSB0 comparator,
+`0x1` PSB1 comparator, `0x2` PDMSB (X comparator / PDSB range mask), `0x3`
+PDSB (Y comparator), `0x4..0x7` rev4-only breakpoint address bits 23..16 for
+regs 0..3 (writes store the low byte; reads return `0x00xx`; rev1..3 have no
+such registers and read 0), `0x8` BCR (Break Control Register), `0x9` BSR
+(Break Status Register), `0xC` OCDR (readback high byte of the last
+`out OCDR`), `0xD` Control/Status (bit 2 stopped, bit 4 OCDR full, bit 15
+`EN_OCDR` on rev1/2 writes). All non-execute OCD scans stay in
+Update-DR/Update-IR, so no Run-Test/Idle TCK is clocked. Raw
+`READ_OCD_REG`/`WRITE_OCD_REG` expose this 16-bit register interface directly
+(register address 0..0xF).
+
+**Revision 1/2 execution and PC handling.** IR `0x0A` selects a 16-bit
+instruction-execute DR; the opcode occupies TDI bits 15..0 and TDO bits
+15..0 return the PC field. The core executes the queued opcode during
+Run-Test/Idle TCK cycles using the exact AVR cycle count: 1-cycle
+LDI/MOV/OUT/IN, 2-cycle LD/ST/ADIW/IJMP, 4-cycle SPM. The firmware supplies
+the exact cycle count and keeps all other scans in Update-xR; extra RTI
+clocks after completion would advance the stopped PC by one word. A rev1/2
+PC write uses only one-word instructions: `LDI r31`, `LDI r30`, 2-cycle
+`IJMP` to `PC-2`, then `LDI r31/r30` to restore Z and land at the requested
+16-bit word PC (no 2-word `JMP` path). PC read performs a 32-bit IR `0x0A`
+scan with TDI `0xFFFF0000`; the low 16 TDO bits are the word PC field.
+After a RUN/breakpoint/step/Force Break stop this field is architectural
+PC+1; the firmware tracks the bias and debugger PC writes clear it. This was
+verified on ATmega64A hardware: single-step from word `0x100` reports
+`0x101`, then `0x102`, etc., with context reads not shifting PC. On rev1/2,
+flash is read directly through two 32-bit IR `0x0A` scans with high half
+`0x0000` and low half word address: TDO bits 31..16 return the previous
+scan's flash word and bits 15..0 the PC field; `0xFFFF0000` stays reserved
+for the PC read. Injected `LPM`/`ELPM` is never used for flash reads.
+
+**Revision 3/4 execution, PC field and flash reads (OpenMUPP).** IR `0x0A`
+selects a 32-bit (rev3: opcode bits 31..16, field bits 15..0) or 38-bit
+(rev4: opcode bits 37..22, field bits 21..0) DR. A field of 0 executes the
+16-bit opcode in Run-Test/Idle: exactly one RTI TCK executes one injected
+instruction and the next scan leaves RTI; all other scans stay
+Update-DR/Update-IR. At a stop the first IR `0x0A` scan's PC field is PC+1;
+each injected instruction adds 2 to the PC field; every extra RTI TCK of the
+stopped core also drifts the PC field by +2 (so TAP hygiene is critical).
+`READ_PC` uses one nonzero-field IR `0x0A` scan (staying in Update-DR) to
+return the raw field, then applies the tracked stop bias (PC = field-1 after
+stop) or exact field after a PC write; if the core was already stopped on
+attach, the two RTI clocks of the IDCODE/first-register attach scans are
+compensated (4 field units). A rev3/4 PC write follows OpenMUPP exactly:
+`Z = (PC - 11) & fieldMask`, `LDI r31`, `LDI r30`, `WDR`, `LDI r16` +
+`OUT EIND (0x3C)`, `EIJMP`, then the five restore instructions `LDI r31`,
+`LDI r30`, `LDI r16` + `OUT EIND`, `LDI r16`; the five instructions after
+`EIJMP` add 10 to `Z+1` so the final PC field equals the target word PC and
+the core starts at the PC field on RUN/STEP. Before every rev3/4
+RUN/STEP/flash-SPM writeback the engine re-writes the cached architectural
+PC (normalizing attach compensation and injected-instruction field drift);
+the context save/restore also preserves EIND.
+
+Rev3/4 flash reads use two IR `0x0A` scans per word, both ending in
+Update-DR. Scan 1 sends a nonzero field equal to the word address (word 0 is
+sent as the flash size in words because field 0 executes) with instruction
+bits `0xFFFF`; its TDO field is the current PC field. Scan 2 sends the
+captured PC field (or the address again if it is 0) and returns the requested
+word in the high 16 TDO instruction bits. No instruction executes and no PC
+field drift occurs; injected `LPM`/`ELPM` is never used (on rev3 an injected
+`LPM` reads a byte of its own opcode, OpenMUPP hardware test). Rev3 has a
+16-bit field: word addresses above `0xFFFF` cannot be read, and a 128 KiB
+rev3 part (64K words) cannot represent its word-0 alias `0x10000` — those
+reads fail cleanly before pin activity (OpenMUPP issue #105, unverified
+upstream). Rev3/4 flash reads are range-checked against the table flash size
+and reject out-of-range addresses instead of silently aliasing; rev4 uses
+the full 22-bit word address and does not truncate words above `0xFFFF`.
+Known OpenMUPP issue #123 (stop on the last flash word wraps the PC field)
+remains an upstream limitation; the 22-bit PC field wrap is handled modulo
+the field mask.
+
+The vendor XPROG extension's PC/status fields remain 16-bit (`uint16_t`) for
+all profiles, so on >64K-word parts (rev4 ATmega2560/2561/256RFR2/2564RFR2)
+the top boot page cannot be addressed through the 16-bit PC/SPM_PC API and
+the table keeps `JTAG_SPM_PC = 0` so debug flash writes fail cleanly; rev4
+flash reads still address the full 22-bit flash word range. BCR bit 14 is
+recorded by FreeICE (rev2 traces) as a break PC-read offset selector (+4/+2,
+repo-cited measurement, not independently re-verified); OpenMUPP treats BCR
+bits 15/14 as opaque upper bits written by the reference debugger (idle
+`0xC000`, step `0xA000`, keep mask `0x9FFC`).
 
 **Break Control Register (`0x8`) and Break Status Register (`0x9`).**
 
 | BCR bit | Mask | Meaning |
 |---|---|---|
-| 15 | `0x8000` | `RUNTIMER`: timers run while the CPU is stopped (debug flag `XPRG_JTAG_FLAG_TIMERS`) |
-| 14 | `0x4000` | Recorded by FreeICE as break PC-read offset selector (`+4` vs `+2` for two-word instructions); repo-cited measurement, not independently re-verified. Accepted raw through `WRITE_OCD_REG` only; firmware itself uses 16-bit word PCs and does not use this bit for PC width. |
+| 15 | `0x8000` | `RUNTIMER` on rev1/2 (timers run while stopped; debug flag `XPRG_JTAG_FLAG_TIMERS`). Rev3/4 OpenMUPP writes it as part of the opaque idle/step upper bits (idle `0xC000`, step `0xA000`). |
+| 14 | `0x4000` | Recorded by FreeICE (rev2 traces) as break PC-read offset selector (`+4` vs `+2`, repo-cited measurement, not independently re-verified). Rev3/4 OpenMUPP: opaque upper bit written by the reference debugger (set in idle, cleared for step; preserved via keep mask `0x9FFC`), not a PC-width selector. |
 | 13 | `0x2000` | `EN_STEP`: single-step mode |
 | 12 | `0x1000` | `EN_FLOW`: break on change of program flow (debug flag `XPRG_JTAG_FLAG_FLOW`) |
 | 11 | `0x0800` | `EN_PSB0` comparator enable |
@@ -387,12 +464,17 @@ range modes on slot 3 while slot 2 is enabled).
 `[state, cause, pc_hi, pc_lo]`: `state` = `0` STOPPED or `1` RUNNING;
 `cause` = `0` STOP, `1` SW_BREAK, `2` HWBP, `3` RESET, `4` STEP, `5` FLOW,
 `6` FORCE; `pc` = cached 16-bit big-endian word PC (refreshed on attach,
-stop events, reset, PC read/write and `EXEC_INSTR`). Debug flags are a
-bitmask: `0x01` TIMERS (`BCR.RUNTIMER`), `0x02` FLOW (`BCR.EN_FLOW`); unknown
-bits are rejected with `XPRG_ERR_ILLEGAL_PARAM`. All `wait_ms` fields are
-16-bit big-endian milliseconds `0..60000`, where `0` means "return
-immediately without polling" (except `HALT`, which has its own 1000 ms
-timeout).
+stop events, reset, PC read/write and `EXEC_INSTR`; the wire PC field is
+16 bits on rev1..3 and 22 bits on rev4, but the vendor status/PC API remains
+16-bit). Debug flags are a bitmask: `0x01` TIMERS (`BCR.RUNTIMER`), `0x02`
+FLOW (`BCR.EN_FLOW`); unknown bits are rejected with
+`XPRG_ERR_ILLEGAL_PARAM`. All `wait_ms` fields are 16-bit big-endian
+milliseconds `0..60000`, where `0` means "return immediately without
+polling" (except `HALT`, which has its own 1000 ms timeout; profile stop
+timeouts are 1000 ms halt, 2000 ms step and 1000 ms reset, adequate for
+~70 ms FORCE_BREAK and ~140 ms step at 200 kHz). Stop polling is BSR-based
+on rev1/2 (bench-validated rev2) and Control/Status bit 2 + BSR cause on
+rev3/4 (OpenMUPP), always in Update-xR scans without RTI clocks.
 
 **OCD configuration parameters (`SET_PARAM`).** Classic AVR I/O addresses
 are 0..0x3F. For all 55 tabulated classic JTAG signatures (81 avrdude parts)
@@ -400,21 +482,23 @@ the firmware fills these fields automatically at `OCD_ENTER` from the row
 selected by IDCODE (`progDbApplyJtag`), so no per-device `SET_PARAM` is
 needed: OCDR (`idr` = 0x22 on ATmega128/64 vs 0x31 on most others), SREG/SP,
 SPL/SPH, SPMCSR (low-I/O register number via `OUT`, or the extended
-data-space address e.g. 0x68 on ATmega64/128 written with `STS`), RAMPZ,
-EEARH/EEARL/EECR/EEDR, SPM PC (top flash page word address; 0 for >128 KiB
-flash parts because the raw JTAG OCD PC read path and this vendor extension's
-PC fields are 16-bit, so the >64K-word top boot page cannot be addressed
-through the 16-bit PC model — see "PC and instruction execution" above) and
-the EEPROM page size. Explicit host `SET_PARAM` values set the corresponding
-override bit and always win; an explicit `JTAG_SPMCSR_ADDR` clears any
-tabulated extended-data address. Unknown/custom Atmel IDCODEs leave the
-selection empty and use the pre-enter/default and host-supplied values.
-Invalid values return `XPRG_ERR_ILLEGAL_PARAM`, wrong lengths
-`XPRG_ERR_FAILED`:
+data-space address e.g. 0x68 on ATmega64/128 written with one-word
+`LDI r27/r26` + `ST X,r16`, never 2-word `STS`), RAMPZ, EEARH/EEARL/EECR/EEDR,
+SPM PC (top flash page word address; 0 for >128 KiB flash parts because the
+vendor XPROG PC/status/SPM_PC API is 16-bit and the >64K-word top boot page
+cannot be addressed through it — see "OCD revision profiles" above), the
+EEPROM page size, and the OCD revision (`ocdRev`, from avrdude/ATDF
+`ocdrev`). Explicit host `SET_PARAM` values set the corresponding override
+bit and always win; an explicit `JTAG_SPMCSR_ADDR` clears any tabulated
+extended-data address. For an unknown Atmel IDCODE the classic JTAG table
+selection stays empty, but `OCD_ENTER` additionally requires an explicit
+valid `JTAG_OCD_REVISION` override (`1..4`) or fails cleanly before any wire
+operation; classic programming/BSDL unknown fallback is unchanged. Invalid
+values return `XPRG_ERR_ILLEGAL_PARAM`, wrong lengths `XPRG_ERR_FAILED`:
 
 | Param | Name | Payload / validation | Pre-enter default / table-filled |
 |---|---|---|---|
-| `0x20` | `JTAG_OCDR_ADDR` | 1 byte I/O addr `0..0x3F`; `0` = unset (required for all CPU/memory access) | `0`; table `idr` (e.g. 0x22 ATmega128, 0x31 ATmega16/32/64/328-class) |
+| `0x20` | `JTAG_OCDR_ADDR` | 1 byte I/O addr `0..0x3F`; `0` = unset (required for all CPU/memory access) | `0`; table `idr` (e.g. 0x22 ATmega64/ATmega128, 0x31 ATmega16/32/328-class) |
 | `0x21` | `JTAG_SREG_ADDR` | 1 byte I/O addr `1..0x3F` | `0x3F`; table 0x3F |
 | `0x22` | `JTAG_SPL_ADDR` | 1 byte I/O addr `1..0x3F` | `0x3D`; table 0x3D |
 | `0x23` | `JTAG_SPH_ADDR` | 1 byte I/O addr `0..0x3F`; `0` = 8-bit SP (no SPH) | `0x3E`; table 0x3E |
@@ -427,27 +511,28 @@ Invalid values return `XPRG_ERR_ILLEGAL_PARAM`, wrong lengths
 | `0x2A` | `JTAG_EEPROM_PAGE_SIZE` | 2 bytes BE `0..256`, `0` or power of two; host-configured page grouping boundary for EEPROM writes (`0`/`1` = per-byte fallback; chunks split at page boundaries and are committed byte-by-byte through EECR because the CPU EEPROM interface has no page buffer) | `1`; table avrdude `eeprom` page size (4/8) |
 | `0x2B` | `JTAG_EEPROM_MODE` | 1 byte EEPM `0` atomic (`00`), `1` erase-only (`01`), `2` write-only (`10`) | `0` |
 | `0x2C` | `JTAG_EEPROM_READY_TIMEOUT_MS` | 2 bytes BE `0..60000` ms EEPE poll timeout; `0` = legacy delay only | `20` (host/default; not table-overwritten) |
+| `0x2D` | `JTAG_OCD_REVISION` | 1 byte: `0` = auto/use generated device table, `1..4` = explicit classic JTAG OCD revision override; `>4` rejected | `0`; table `ocdRev` generated from vendored avrdude/ATDF `ocdrev` for classic JTAG parts |
 
 **OCD debugger commands (`[0x50, subcmd, payload...]`).**
 
 | Subcmd | Name | Request payload | Response data | Behavior / gating |
 |---|---|---|---|---|
-| `0x4E` | `OCD_ENTER` | none | 4-byte status | Requires variant `1`, `progMode == NONE`, no active BS/OCD session, Atmel IDCODE. Enters TAP pins, asserts Force Break (`IR 0x08`), sets Control/Status `EN_OCDR` bit 15 (preserving low 4 bits), clears BCR and all four comparator address registers (PSB0/PSB1/PDMSB/PDSB=0), reads BSR and PC. On success applies the matching classic JTAG table row by IDCODE (`progDbApplyJtag`; host override bits respected) so OCDR/SP/SPMCSR/RAMPZ/EEPROM/SPM_PC/EEPROM page size are populated with zero per-device `SET_PARAM`. Sets `progMode = JTAG`, classic variant; `GET_DEVICE` returns kind 4. Failure releases pins and clears session/table selection. |
-| `0x4F` | `OCD_LEAVE` | none | none | Idempotent pin-silent when no OCD session is active. Otherwise, if running, issues Force Break and waits for BSR; writes BCR=0, clears Control/Status bit 15 (`EN_OCDR`), issues Run (`IR 0x09`) so the target is left running, resets the TAP, releases pins and clears session/progMode/table selection. `LEAVE_PROGMODE` (`0x04`) routes to the same clean leave while OCD is active. |
+| `0x4E` | `OCD_ENTER` | none | 4-byte status | Requires variant `1`, `progMode == NONE`, no active BS/OCD session, Atmel IDCODE. After IDCODE validation it applies the matching classic JTAG table row (`progDbApplyJtag`; host override bits respected), resolving the OCD revision and all OCD/SPMCSR/RAMPZ/EEPROM/SPM_PC/flash-size metadata **before any Force Break/register/PC wire operation**; unknown IDCODE requires explicit `JTAG_OCD_REVISION` else fails cleanly (pins released, table selection cleared). Rev1/2: asserts Force Break (`IR 0x08`), sets Control/Status bit 15 (`EN_OCDR`), writes BCR=0 and clears PSB0/PSB1/PDMSB/PDSB. Rev3/4: reads Control/Status, Force Break, polls bit 2 bounded by the 1000 ms halt timeout, writes BCR idle `0xC000` (no reg-D enable write), clears PSB0..PDSB and rev4 regs 4..7, compensates already-stopped attach PC-field drift. Reads BSR and PC, sets `progMode = JTAG`, classic variant; `GET_DEVICE` returns kind 4. Failure releases pins and clears session/table selection. |
+| `0x4F` | `OCD_LEAVE` | none | none | Idempotent pin-silent when no OCD session is active. Otherwise, if running, issues Force Break and waits for stop (BSR on rev1/2; Control/Status bit 2 on rev3/4); writes BCR=0, clears Control/Status bit 15 on rev1/2 only, issues Run (`IR 0x09`) so the target is left running, resets the TAP, releases pins and clears session/progMode/table selection/flash-size metadata. `LEAVE_PROGMODE` (`0x04`) routes to the same clean leave while OCD is active. |
 | `0x40` | `OCD_GET_STATUS` | none | 4-byte status | Active session only (all commands below require an active session; exact payload lengths are enforced). |
-| `0x41` | `OCD_HALT` | none | 4-byte status | If running: Force Break, poll BSR until nonzero (1000 ms -> `XPRG_ERR_TIMEOUT`), update cause/PC. If already stopped: returns current status. |
-| `0x42` | `OCD_CONTINUE` | `flags` (1), `wait_ms` (2 BE) | 4-byte status | Fails if already running. Programs comparator registers/BCR from persistent Session state plus flags, issues Run, sets state RUNNING. `wait_ms=0` returns status RUNNING immediately; otherwise polls BSR until stop or timeout. On stop updates cause/PC and returns RUNNING after deadline. |
-| `0x43` | `OCD_STEP` | `flags` (1, TIMERS only) | 4-byte status | Fails if running. Writes BCR = `EN_STEP` (+ `RUNTIMER` if flagged; comparators disabled during the step), issues Run and waits up to 2000 ms for a BSR step stop (`XPRG_ERR_TIMEOUT` if still running), then restores the persistent comparator configuration. Cause is normally STEP (4). |
-| `0x44` | `OCD_RESET` | none | 4-byte status | If running, halts first. Asserts `AVR_RESET` (`IR 0x0C`, 1-bit DR = 1), writes PSB0=0 and BCR=`EN_PSB0`, releases reset (1-bit DR = 0), polls BSR up to 1000 ms for the reset-vector breakpoint, reports state STOPPED/cause RESET with PC read back, and restores persistent comparator configuration. |
-| `0x45` | `OCD_READ_PC` | none | 2 bytes BE word PC | Stopped only; reads PC through IR `0x0A` (`0xFFFF0000`, 32-bit DR) and updates the cached PC. |
-| `0x46` | `OCD_WRITE_PC` | 2 bytes BE word PC | none | Stopped only; executes 2-word `JMP word_pc` (`0x940C`) via IR `0x0A`, updates cached PC. |
+| `0x41` | `OCD_HALT` | none | 4-byte status | If running: rev1/2 Force Break and poll BSR until nonzero (1000 ms -> `XPRG_ERR_TIMEOUT`); rev3/4 read BCR, write `(BCR & 0x9FFC) | 0x4000`, Force Break, poll Control/Status bit 2 (1000 ms), clear BCR bits 9..5 then write idle `0xC000`, read BSR cause/PC. If already stopped: returns current status. |
+| `0x42` | `OCD_CONTINUE` | `flags` (1), `wait_ms` (2 BE) | 4-byte status | Fails if already running. Rev3/4 re-write cached PC first (normalizing field drift); programs comparator registers/BCR from persistent Session state plus flags (rev3/4 idle baseline `0xC000`; rev4 also loads regs 4..7 high bytes, always 0 from the 16-bit API), issues Run, sets state RUNNING. `wait_ms=0` returns status RUNNING immediately; otherwise polls for stop (BSR on rev1/2; Control/Status bit 2 then BSR cause on rev3/4) until stop or deadline. On stop updates cause/PC and returns RUNNING after deadline. |
+| `0x43` | `OCD_STEP` | `flags` (1, TIMERS only) | 4-byte status | Fails if running. Rev1/2 write BCR = `EN_STEP` `0x2000` (+ `RUNTIMER` if flagged); rev3/4 re-write cached PC and write BCR step `0xA000` (keep mask `0x9FFC`; bit 14 clear, bit 13 set). Comparators are disabled during the step; Run and wait up to 2000 ms (BSR on rev1/2; Control/Status bit 2 on rev3/4; `XPRG_ERR_TIMEOUT` if still running), then restore the persistent comparator configuration. Cause is normally STEP (4). |
+| `0x44` | `OCD_RESET` | none | 4-byte status | If running, halts first. Rev1/2: assert `AVR_RESET`, PSB0=0, BCR=`EN_PSB0`, release reset, poll BSR up to 1000 ms for reset-vector breakpoint. Rev3/4 (OpenMUPP): BCR idle `0xC000`, assert reset, BCR reset-break `0xC298` (mask mode + reg3 mode 3), reg2=reg3=0 (and rev4 reg6=7=0), release reset, poll Control/Status bit 2 up to 1000 ms, write BCR idle. Reports STOPPED/cause RESET with PC read back and restores persistent comparator configuration. |
+| `0x45` | `OCD_READ_PC` | none | 2 bytes BE word PC | Stopped only; rev1/2 32-bit IR `0x0A` `0xFFFF0000` scan; rev3/4 nonzero-field IR `0x0A` scan (Update-DR, no drift), applying tracked bias/attach compensation; cached PC updated. API result remains 16-bit even though the rev4 wire field is 22-bit. |
+| `0x46` | `OCD_WRITE_PC` | 2 bytes BE word PC | none | Stopped only; rev1/2 one-word `LDI Z=PC-2` + `IJMP` + Z restore; rev3/4 OpenMUPP `Z=PC-11`, `LDI r31/r30`, `WDR`, `LDI r16`+`OUT EIND`, `EIJMP`, five restore instructions (preserves r16/r30/r31/EIND; 22-bit field wrap on rev4). Updates cached PC; wire field ends equal to the word PC (stop bias cleared). |
 | `0x47` | `OCD_RUN_TO` | `flags` (1), `word` (2 BE), `wait_ms` (2 BE) | 4-byte status | Stopped only. Flags TIMERS/FLOW only. Borrows the first free comparator slot (mode OFF; PDMSB is skipped when slot 3 range mode is using it as mask), programs it temporarily as a program breakpoint at `word`, runs and waits like CONTINUE. Fails (`XPRG_ERR_FAILED`) if all four slots are busy. Restores persistent Session breakpoint state; if the target stopped, persistent hardware BCR is restored, while if still running the temporary comparator remains in hardware until a later run/stop rewrites BCR (documented behavior). |
 | `0x48` | `OCD_SET_HWBP` | `slot` (1), `mode` (1), `addr` (2 BE), `mask` (2 BE) | none | Stopped only. Slots `0` PSB0 / `1` PSB1 accept modes `0` OFF or `1` PROGRAM only and require `mask=0`. Slot `2` PDMSB accepts modes `0..4` with `mask=0` and cannot be enabled while slot `3` is in a range mode. Slot `3` PDSB accepts modes `0..8`; range modes `5` PROGRAM_RANGE, `6` DATA_READ_RANGE, `7` DATA_WRITE_RANGE, `8` DATA_ACCESS_RANGE require slot `2` OFF and use `mask`; non-range modes require `mask=0`. Modes `2`/`3`/`4` are DATA_READ/DATA_WRITE/DATA_ACCESS. Writes comparators and BCR immediately (flags TIMERS/FLOW are supplied per run command, not stored in BCR here). |
 | `0x49` | `OCD_GET_HWBP` | `slot` (1) | 5 bytes: `mode`, `addr` (2 BE), `mask` (2 BE) | Reads persistent Session comparator state; `mask` is returned only for slot 3 in a range mode, otherwise 0. |
-| `0x4A` | `OCD_READ_OCD_REG` | `reg` (1, 0..0xF) | 2 bytes BE value | Stopped only; raw IR `0x0B` read-latch + 16-bit read. |
+| `0x4A` | `OCD_READ_OCD_REG` | `reg` (1, 0..0xF) | 2 bytes BE value | Stopped only; raw IR `0x0B` two 21-bit read scans (register echo validated; reg 0 second scan after OCDR); rev4 regs 4..7 return low byte, rev1..3 read 0. |
 | `0x4B` | `OCD_WRITE_OCD_REG` | `reg` (1, 0..0xF), `value` (2 BE) | none | Stopped only; raw IR `0x0B` 21-bit write (bit 20 = 1). |
-| `0x4C` | `OCD_EXEC_INSTR` | `opcode` (2 BE) | 4-byte status | Stopped only. Rejects `BREAK` (`0x9598`) and two-word opcodes (LDS/STS/LDD/STD/JMP/CALL families; the second word would be fetched from flash at the debug PC) with `XPRG_ERR_ILLEGAL_PARAM`. Executes one 16-bit instruction via IR `0x0A`, reads back PC, updates cached PC, sets state STOPPED/cause STOP and returns status. |
-| `0x4D` | `OCD_WAIT_STOP` | `wait_ms` (2 BE) | 4-byte status | Polls BSR for a running target up to `wait_ms`; when already stopped or `wait_ms=0` returns current status immediately. |
+| `0x4C` | `OCD_EXEC_INSTR` | `opcode` (2 BE) | 4-byte status | Stopped only. Rejects `BREAK` (`0x9598`) on every profile (rev1 has no BREAK software-breakpoint support) and two-word opcodes (LDS/STS/LDD/STD/JMP/CALL families; the second word would be fetched from flash at the debug PC) with `XPRG_ERR_ILLEGAL_PARAM`. Rev1/2 execute the one-word opcode via 16-bit IR `0x0A` with exact cycle counts; rev3/4 use 32/38-bit IR `0x0A`, field 0, exactly one RTI TCK, and follow the OpenMUPP PC-field rules (an injected instruction adds 2 to the PC field, so the reported PC follows the field; flash/scan drift is normalized by later PC writes). Reads back PC, updates cached PC, sets state STOPPED/cause STOP and returns status. |
+| `0x4D` | `OCD_WAIT_STOP` | `wait_ms` (2 BE) | 4-byte status | Polls for a running target up to `wait_ms` (BSR on rev1/2; Control/Status bit 2 then BSR cause on rev3/4); when already stopped or `wait_ms=0` returns current status immediately. |
 
 **Debug memory access (`READ_MEM` `0x05` / `WRITE_MEM` `0x04`) while OCD is
 active.** The standard XPROG commands are routed to the OCD engine instead of
@@ -465,35 +550,45 @@ accepted without extra gating for these debug memory types.
 
 - **CPU context preservation.** Except for `JTAG_REGS` (which reads/writes
   `r0..r31` directly and restores the PC), data/flash/EEPROM operations save
-  PC, all 32 general registers, SREG, SP (SPL/SPH as configured), and RAMPZ
-  (if configured) through `out OCDR`/`IN` and restore them afterwards with
-  `LDI`/`MOV`/`OUT` and the 2-word `JMP` PC write. A `DATA` write to
-  r0..r31/SREG/SPL/SPH/RAMPZ updates the saved context so the requested
-  register/SP change persists while everything else is restored; other I/O
-  and SRAM bytes are written using `OUT`/`ST X,r16` debug instructions.
-- **Flash.** Reads use `LPM r0,Z+` for addresses `<= 0xFFFF` and
-  `ELPM r0,Z+` with RAMPZ reloaded per 64 KiB chunk when a RAMPZ address is
-  configured and the range exceeds 64 KiB (chunking at the 64 KiB boundary).
-  Flash writes require a configured `SPMCSR` address (low-I/O register
-  number written with `OUT`, or an extended data-space address such as 0x68
-  on ATmega64/128 written with `STS`) and nonzero `SPM_PC`, `JTAG_PAGESIZE`
-  (2..256, power of two) and a request lying entirely inside one page (byte
-  address aligned to `JTAG_PAGESIZE` on the page base; `len` 1..pageSize).
-  Full-page writes erase/program directly; partial/unaligned in-page writes
-  read the existing page via LPM/ELPM and merge first (read-modify-write).
-  Programming moves the debug PC to `SPM_PC`, executes
-  `SPMCSR=SPMEN|PGERS; SPM`, fills the temporary page buffer with
-  `r1:r0` words (`SPMCSR=SPMEN; SPM; ADIW r30,2`), writes with
+  PC, all 32 general registers, SREG, SP (SPL/SPH as configured), RAMPZ (if
+  configured), and on rev3/4 EIND (`0x3C`) through `OUT OCDR`/`IN` and
+  restore them afterwards with `LDI`/`MOV`/`OUT` and the profile PC write
+  (rev1/2 `LDI Z=PC-2` + `IJMP` + Z restore; rev3/4 `Z=PC-11`, `WDR`,
+  `EIND`, `EIJMP`, five restore instructions). `JTAG_REGS` read on rev3/4
+  also preserves r16/EIND around its PC restore. A `DATA` write to
+  r0..r31/SREG/SPL/SPH/RAMPZ/EIND updates the saved context so the requested
+  register/SP/EIND change persists while everything else is restored; other
+  I/O and SRAM bytes are written using `OUT`/`ST X,r16` debug instructions.
+- **Flash.** Reads use the profile's IR `0x0A` flash-read path described
+  above (rev1/2 direct 32-bit pipeline; rev3/4 two nonzero-field scans, no
+  injected `LPM`/`ELPM`), range-checked against the 24-bit/RAMPZ bounds, the
+  table flash size and the profile word-address field; rev4 widens the
+  internal word address to 22 bits so >`0xFFFF` words never alias, while rev3
+  rejects words above its 16-bit field and the unrepresentable word-0 alias of
+  128 KiB rev3 parts. Flash writes require a configured `SPMCSR` address
+  (low-I/O register number written with `OUT`, or an extended data-space
+  address such as 0x68 on ATmega64/128 written with one-word `LDI r27/r26` +
+  `ST X,r16`) and nonzero `SPM_PC`, `JTAG_PAGESIZE` (2..256, power of two)
+  and a request lying entirely inside one page (byte address aligned to
+  `JTAG_PAGESIZE` on the page base; `len` 1..pageSize). Full-page writes
+  erase/program directly; partial/unaligned in-page writes read the existing
+  page through the profile flash-read path and merge first
+  (read-modify-write). Programming moves the debug PC to `SPM_PC`, executes
+  `SPMCSR=SPMEN|PGERS; SPM`, fills the temporary page buffer with `r1:r0`
+  words (`SPMCSR=SPMEN; SPM; ADIW r30,2` on rev1/2; per-word PC/Z reload on
+  rev3/4 because each injected instruction drifts the PC field), writes with
   `SPMCSR=SPMEN|PGWRT; SPM`, re-enables the RWW section with
   `SPMCSR=SPMEN|RWWSRE; SPM` (with the configured post-SPM delay around the
   operations and RAMPZ written when configured), then restores the full CPU
   context and PC. `SpmPc` must point into a section from which SPM can
-  execute (boot/NRWW section) on the real part. For the >128 KiB flash parts
-  (ATmega2560/2561/256RFR2/2564RFR2) the raw JTAG OCD PC read path and this
-  extension's PC fields are 16-bit (see "PC and instruction execution" above),
+  execute (boot/NRWW section) on the real part; rev3/4 re-issue the PC write
+  before each SPM so the field stays inside the boot page. For the >128 KiB
+  flash parts (ATmega2560/2561/256RFR2/2564RFR2) the vendor XPROG PC/status
+  and `JTAG_SPM_PC` fields remain 16-bit (see "OCD revision profiles" above),
   so the table sets `JTAG_SPM_PC = 0` and flash writes fail cleanly before pin
-  activity (flash reads and other debug operations still work; the host may
-  still supply `JTAG_SPM_PC` explicitly, e.g. for a different mapping).
+  activity (rev4 flash reads still work over the full 22-bit word range; the
+  host may still supply `JTAG_SPM_PC` explicitly, e.g. for a different
+  mapping).
 - **EEPROM.** Requires all four `JTAG_EEPROM_REGS` addresses nonzero. Each
   byte waits for `EECR.EEPE` clear (bounded by `JTAG_EEPROM_READY_TIMEOUT_MS`
   polling at `JTAG_EEPROM_DELAY_MS`; timeout 0 skips polling and uses only
@@ -529,18 +624,31 @@ Communication Protocol" (2524B-AVR-12/03) pp. 4–5, 14–15 (16-bit PC, compara
 roles/range mask, data read/write/access/program modes); FreeICE
 "AVR-OCD-Documentation" (2003) and JOSMA/JTAGICE traces
 (`Results-030401` etc.: IR `0x08`/`0x09`/`0x0A`/`0x0B`/`0x0C` sequences,
-21-bit OCD register write, 5-bit read latch + 16-bit read, `0xFFFF0000` PC
-read, `out OCDR` OCDR readback high byte, Control/Status bit 15); Cornell
-University ATmega644 JTAG Debugger (same PC/OCD sequences and word-PC
-scaling); PyAvrOCD `jtag1backend.py` (measured BSR bits X=bit2, Y=bit3,
-PSB0=bit5, step=bit7; `MKI_PARTS` scope = 16-bit-PC parts, ATmega2560
-excluded) and AVR Studio/JTAGICE traces for BCR/BSR layout; AVR instruction
-set/datasheets for `LPM`/`ELPM`/`SPM`/`JMP`/`OUT`/`IN`/`LD`/`ST` and
+21-bit OCD register write, raw AVR-Studio 5-bit read-latch/16-bit traces
+(not emitted by this firmware, which uses the 21-bit two-scan read),
+`0xFFFF0000` PC read, `out OCDR` OCDR readback high byte, Control/Status bit
+15); Cornell University ATmega644 JTAG Debugger (same PC/OCD sequences and
+word-PC scaling; its 16-bit rev3 execute claim conflicts with OpenMUPP);
+PyAvrOCD `jtag1backend.py` (measured BSR bits X=bit2, Y=bit3, PSB0=bit5,
+step=bit7; `MKI_PARTS` scope = 16-bit-PC parts, ATmega2560 excluded) and AVR
+Studio/JTAGICE traces for BCR/BSR layout. Rev3/4 protocol facts and the
+OpenMUPP sequences (32/38-bit IR `0x0A`, 22-bit rev4 field, regs 4..7,
+nonzero-field flash reads, word-0 alias, OCdr second scan reg0, PC-11
+`WDR`/`EIND`/`EIJMP` + 5-instruction writeback, idle/step BCR values, BREAK
+and flash-write sequences) are from the local OpenMUPP clone's
+`docs/avr-jtag-ocd.md` and `src/avr/AvrJtagOcd.h`/`AvrJtagDebug.h`
+(hardware-tested on ATmega2560/ATmega32U4 by OpenMUPP; verified here only
+against the strict host model). OpenMUPP open issues #105 (rev3 128 KiB
+word 0) and #123 (stop on last flash word PC wrap) are recorded limitations;
+Cornell's 16-bit rev3 scan report remains an unresolved conflict. OpenOCD has
+no classic AVR JTAG OCD implementation and is not a protocol source. AVR
+instruction set/datasheets for `SPM`/`OUT`/`IN`/`LD`/`ST`/`EIJMP` and
 SPMCSR/EEPROM semantics. The generated classic JTAG per-device table is
 sourced from `avrdude.conf.in` (signature, IDCODE part number
 `sig[1]:sig[2] = (sig[1]<<8)|sig[2]` for both classic AVR and XMEGA,
 `idr`, `spmcr`, `eecr`, `rampz`, memory sizes/page sizes) and `avrintel.c`
-(OCDR/SREG/SP/SPMCSR/EEPROM/RAMPZ register maps), cross-checked with
+(OCDR/SREG/SP/SPMCSR/EEPROM/RAMPZ register maps and `ocdrev` OCD revision),
+cross-checked with
 `tools/classic_jtag_bsdl.json` (19 primary-source groups covering all 55
 unique signatures / 81 avrdude `PM_JTAG` classic parts): Atmel AVR BSDL
 files (AT90CAN32/64/128, ATmega16/32/64/128/162/164P/165/165P/169/324P/325/
@@ -561,15 +669,17 @@ page-power-of-two invariants, extended SPMCSR and >64K-word invariants, and
 manifest/source equality. **Genuine limits:** four comparator slots with
 PDMSB/range-mask mutual exclusion; OCDEN fuse must be programmed and lock bits
 clear for OCD to operate (ATmega128 datasheet p. 250: otherwise Force
-Break/OCD are disabled); the raw classic-JTAG OCD PC read path and this
-vendor extension cover a 16-bit word PC (≤64K words; repo-cited AVR060
-pp. 4–5 16-bit JTAG ICE PC; FreeICE measured IR 0x0A SDR 0xFFFF0000 read;
-BCR bit14 recorded by FreeICE as the +4/+2 break PC-read selector; these
-measurements were not independently re-verified here and no 24-bit PC/EIND
-extension is implemented), so for the >128 KiB parts
-ATmega2560/2561/256RFR2/2564RFR2 the last/top boot page is addressed outside
-the 16-bit PC model and OCD flash writes fail cleanly because
-`JTAG_SPM_PC = 0`; flash reads and other debug operations still work;
+Break/OCD are disabled); the classic AVR JTAG OCD engine is generic over OCD
+revisions 1..4 (only revision 2 is hardware-validated on ATmega64A; rev1 is
+experimental rev2-like with no BREAK software breakpoints; rev3/4 follow
+OpenMUPP host-model test sequences; OpenMUPP issues #105 rev3 128 KiB word 0
+and #123 last-word PC wrap remain documented); the vendor XPROG PC/status and
+`JTAG_SPM_PC` API remains 16-bit, so for the >64K-word parts
+ATmega2560/2561/256RFR2/2564RFR2 the top boot page cannot be addressed
+through the PC/SPM_PC API and OCD flash writes fail cleanly because
+`JTAG_SPM_PC = 0`, while rev4 flash reads use the full 22-bit wire word
+address and do not alias; rev3 flash reads reject word addresses above its
+16-bit field (and word 0 of 128 KiB rev3 parts);
 USERCODE opcode and BSDL cell-to-pin mapping are not defined by the cited AVR
 BSDL/datasheet sources and remain host-supplied/raw scans; boundary scans
 are capped at 1024 bits; ATmega406 row stores `bs_bsr_bits = 0` (its cited
@@ -603,13 +713,15 @@ the built-in table for all 55 tabulated signatures / 81 parts (the optional
 `GET_DEVICE` query logs the selected table name). Optional CLI overrides
 (`--flash-page`, `--ocdr`, `--sreg`, `--spl`, `--sph`, `--eeprom-regs`,
 `--spmcsr`, `--rampz`, `--spm-pc`, `--spm-delay-ms`, `--eep-delay-ms`,
-`--eep-page-size`, `--eep-mode`, `--eep-timeout-ms`) default to unset and are
-sent with `SET_PARAM` before `OCD_ENTER` only when explicitly supplied, for
-unknown/custom parts or deliberate overrides; `--flash-size` (default 32768;
-pass `131072` for ATmega128) only sizes the host GDB flash map. The ATmega128
-example uses `--flash-size 131072` WITHOUT a `--spmcsr` override because the
-ATmega128 table SPMCSR is the extended data-space address `0x68` (`STS`), not
-low-I/O `0x37`. Hardware mode requires `--allow-debug` plus `--port` and
+`--eep-page-size`, `--eep-mode`, `--eep-timeout-ms`, `--ocd-revision 1..4`)
+default to unset and are sent with `SET_PARAM` before `OCD_ENTER` only when
+explicitly supplied, for unknown/custom parts or deliberate overrides (an
+unknown IDCODE additionally requires `--ocd-revision` /
+`XPRG_PARAM_JTAG_OCD_REVISION`; table-covered parts need none); `--flash-size` (default 32768; pass `131072` for ATmega128) only sizes
+the host GDB flash map. The ATmega128 example uses `--flash-size 131072`
+WITHOUT a `--spmcsr` override because the ATmega128 table SPMCSR is the
+extended data-space address `0x68` (written with the one-word `ST X,r16`
+workaround), not low-I/O `0x37`. Hardware mode requires `--allow-debug` plus `--port` and
 host-side memory-map options where needed. Incoming RSP packets validate
 framing, maximum length and checksum (bad/oversized frames receive `-`
 NACK/retransmit request); malformed/negative/overflowing packet arguments
@@ -1040,9 +1152,10 @@ through USB JTAGICE3/Dragon programmer types only.
 
 ### Hardware notes and stock-avrdude host tooling
 
-- **Stock avrdude 8.3 cannot select XPROG over a serial `STK500_2` identity** (`stk500v2_use_xprog()` only enables XPROG for its USB STK600/AVRISP-MKII/JTAGICE-MKII programmer types); this applies to TPI, PDI, UPDI, JTAG and debugWIRE. Generic STK600-over-serial support is proposed upstream in [avrdudes/avrdude PR #2260](https://github.com/avrdudes/avrdude/pull/2260) (pending, not merged). The read-only PDI helper [`tools/xprog_pdi_smoke.py`](../tools/xprog_pdi_smoke.py) (requires `--allow-pdi-read`) provides a documented read-only hardware check, and exact invocations are in [`docs/hardware/bringup_checklist.md`](hardware/bringup_checklist.md). UPDI, JTAG and debugWIRE are affected by the same stock-avrdude XPROG-selection gap. Classic AVR JTAG and debugWIRE have dedicated host-side GDB RSP stub/XPROG helpers (`tools/avr_jtag_gdbstub.py`, `tools/avr_dw_gdbstub.py`, with offline `--self-test`); **only UPDI** has no dedicated read-only helper yet, so UPDI hardware checks need a custom/generic STK500v2/XPROG client.
+- **Stock avrdude 8.3 cannot select XPROG over a serial `STK500_2` identity** (`stk500v2_use_xprog()` only enables XPROG for its USB STK600/AVRISP-MKII/JTAGICE-MKII programmer types); this applies to TPI, PDI, UPDI, JTAG and debugWIRE. Generic STK600-over-serial support was merged upstream in [avrdudes/avrdude PR #2260](https://github.com/avrdudes/avrdude/pull/2260) (merged 2026-12-30; use the merged mainline/PR build for serial STK600/XPROG support). The read-only PDI helper [`tools/xprog_pdi_smoke.py`](../tools/xprog_pdi_smoke.py) (requires `--allow-pdi-read`) provides a documented read-only hardware check, and exact invocations are in [`docs/hardware/bringup_checklist.md`](hardware/bringup_checklist.md). UPDI, JTAG and debugWIRE are affected by the same stock-avrdude XPROG-selection gap. Classic AVR JTAG and debugWIRE have dedicated host-side GDB RSP stub/XPROG helpers (`tools/avr_jtag_gdbstub.py`, `tools/avr_dw_gdbstub.py`, with offline `--self-test`); **only UPDI** has no dedicated read-only helper yet, so UPDI hardware checks need a custom/generic STK500v2/XPROG client.
 - **Bare frontend:** all protocol engines are available through the direct-wire headers (HVPP fixed-signal fixture D22-D40, ISP D50-D53, XPROG D41-D43 including UPDI on D42 only, HVSP D44-D49/A8), see [`docs/hardware/bare_all_protocols_wiring.md`](hardware/bare_all_protocols_wiring.md). Any HVPP-capable target/package can be wired to the fixed D22-D40 signals through a passive adapter; any HVSP-capable part can be wired to the D44-D49/A8 header matching the selected wiring preset. The package/HVxP tables are pin-routing presets, not target restrictions. Target VCC is never generated by the Mega: all interfaces require external VCC; XMEGA PDI and 3.3 V-class UPDI parts require external 3.3 V plus level-safe wiring because Mega I/O is 5 V; UPDI also needs an external DATA pull-up.
-- **Hardware validation status:** host-side verification covers all engines/tests; physical bring-up on real chips is still pending per [`docs/hardware/bringup_checklist.md`](hardware/bringup_checklist.md). Numeric helpers follow AVR068/XPROG frame sizes: ISP/HVPP/HVSP reads are capped at 272 data bytes and XPROG TPI/PDI/UPDI/JTAG/debugWIRE reads/writes at 256 bytes per request (XPROG protocol frame limit).
+- **Hardware validation status:** host-side verification covers all engines/tests; bench evidence is on one bare Mega 2560 R3: **ATmega64A ISP full end-to-end validation on both stock 16U2 (115200) and custom fixed-1 Mbaud 16U2 (1,000,000), 3/3 back-to-back cycles each (2026-12-25/26)**, classic AVR JTAG read/write/verify/boundary-scan/OCD + fuse/lock PASS, and **ATmega64A HVPP Q2.3 read-only/full verify, Q2.4 erase/blank/full flash+EEPROM write/verify, Q2.5-HVPP fuses + locks `EF`/`FE`/`FC`, and Q2.10 PR-vs-baseline `-c stk600pp` PASS (2026-12-30/31, generic alternate entry for `lfuse=0xBF` + normal entry validated, on both P2 stock 115200 and P1 custom 1 Mbaud profiles; current bench left on P1 custom 1 Mbaud)** — see [`docs/hardware/atmega64a_hvpp_validation.md`](hardware/atmega64a_hvpp_validation.md), [`docs/hardware/atmega64a_isp_validation.md`](hardware/atmega64a_isp_validation.md), [`docs/hardware/atmega64a_jtag_validation.md`](hardware/atmega64a_jtag_validation.md). XMEGA JTAG read/write PASS; XMEGA PDI and other physical bring-up remain pending per [`docs/hardware/bringup_checklist.md`](hardware/bringup_checklist.md). Numeric helpers follow AVR068/XPROG frame sizes: ISP/HVPP/HVSP reads are capped at 272 data bytes and XPROG TPI/PDI/UPDI/JTAG/debugWIRE reads/writes at 256 bytes per request (XPROG protocol frame limit).
+- **STK600 transport/dialect boundary:** the firmware enumerates only as a serial STK500v2 (`STK500_2`) device over the 16U2 COM port; USB-native STK600 enumeration (Atmel VID/PID and raw USB bulk endpoints) is **not emulatable** on this hardware and is not claimed. Serial STK600-dialect PP uses the identical AVR068/AVR079 Chapter 5 command bytes/fields/statuses as stk500pp (verified by host response/event parity tests); `stk600pp`/`stk600` over serial needs a host/avrdude build with STK600-over-serial support (stock avrdude 8.3 uses `stk500pp` for HVPP). Physical STK600-only facilities (below) are outside emulation.
 - **STK600 board-management facilities** (physical socket/routing/expansion cards, relay rails, programmable VCC/AREF regulators, card/status/short-circuit sensors) do not exist on the shield or bare fixture. Firmware emulation covers the protocol-visible state: deterministic virtual card IDs/periphery versions derived from the package profile, `CMD_LOAD_RC_ID_TABLE`/`CMD_LOAD_EC_ID_TABLE` validated table revisions, `PARAM2_AREF0/1` validated <=550 virtual values, `PARAM2_CLOCK_CONF` OCT/DAC mapped to the real D13/PB7 Timer1 clock output (closest setting <= target frequency, ~30.5 Hz lower limit), `PARAM_RESET` idle line control, `PARAM_DATA` live HVPP bus, `PARAM_STATUS` (PROGMODE bit + shield ADC-derived VTG error bit) and `PARAM_STATUS_TGT_CONN`/`CMD_CHECK_TARGET_CONNECTION` using the shield VTG_PIN ADC conversion (`raw / 20`, same as `uiShowVTarget()`) with a 2.0 V powered threshold, or bare's documented deterministic emulation from `PARAM_VTARGET_VAL` (no ADC on bare). `PARAM_VTARGET`/`PARAM_VADJUST` remain host-commanded compatibility values (target VCC is switched 5 V on shield ZIF or external on bare; bare optional D3/PE5 load switch only gates that external supply; no programmable regulator circuit). `PARAM_TOPCARD_DETECT` reads 0 (no STK500 expansion top card). `PARAM_DISCHARGEDELAY` drives a real external switched 510 Ω discharge-only shunt on D17/PH0 (pre-discharge while RESET is released; see schematic/wiring docs); `frontendDischarge(false)`/`frontendInit()` keep the control input/low when inactive.
 
 ### Primary source references for the full-protocol branch

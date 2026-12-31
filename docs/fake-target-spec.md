@@ -173,7 +173,7 @@ uint64_t ready_at_us;        // when busy ends; 0 = ready
 
 Configurable knobs (test constructor/`--target-opt`): `readyAfterUs` (per op or default e.g. 100 µs), `neverReady`,
 `entryReadyUs` (default 100 µs after 12 V), `ignoreProgramEnable` (never enables -> RDY stays low),
-`minXtalPulses` (default 6; can be set to 7 to test clamp), `page_words` (default 128), `prog_enable_ok` (default all
+`minXtalPulses` (default 6; host `latchCycles` is honored exactly, no firmware clamp minimum), `page_words` (default 128), `prog_enable_ok` (default all
 zero on DATA+control), `vdd_present` (external target VDD 5 V; default true), `hv12_present` (external +12 V reset-driver supply; if false target never
 enables), `fuse_write_map` (see §1.6), `chip_erase_eeprom` (default true), `drive_data_when_disabled` (default false).
 
@@ -183,8 +183,8 @@ The target observes physical pins continuously. Expected valid entry (bare):
 
 1. VDD present (external target VDD 5 V; fixture knob).
 2. Control/data bus driven low (Prog_enable = 0000). Per the ATmega64A datasheet (DS8160 Table 31-10)
-   Prog_enable is PAGEL/XA1/XA0/BS1 all 0; on the firmware this is the data bus plus the control lines.
-   Model rule (matches firmware `setupHVxP` + `dataWrite(0x00)`): `prog_enable_ok = (PORTA==0 && control XA1/XA0/BS1/BS2/PAGEL==0)`.
+   Prog_enable is PAGEL/XA1/XA0/BS1 all 0; on the firmware these are the `kInit` control-stack controls (default 0x00) applied before VCC/HV, and DATA is tri-stated (input) during the HV transition to avoid OE/data-bus contention.
+   Model rule (matches firmware `setupHVxP` + `kInit` apply): `prog_enable_ok = (control XA1/XA0/BS1/BS2/PAGEL==0 && data bus is not driven by the programmer)`.
 3. RESET held low (bare D40==1 -> sink on); XTAL1 (PD7) pulsed ≥ `minXtalPulses` (6) full rising edges while RESET low
    and 12 V off. Count rising edges only; each edge separating high/low widths are recorded (firmware `toggleXTAL` 1 µs/1 µs).
 4. 12 V applied: bare D40 transitions 1→0 (sink released), wait ≥ `HV_DEADTIME_MIN_US` (firmware 2 µs), then D39
@@ -194,8 +194,8 @@ The target observes physical pins continuously. Expected valid entry (bare):
    - if valid: `prog_enabled=true`, `cmd=0x00`, clear latches, schedule `rdy_high` at `now + entryReadyUs`
      (RDY held **LOW** from 12 V rise until then; firmware `CMD_ENTER_PROGMODE_PP` polls `while(RDY==LOW)` with
      50 ms timeout). Emit `target op=entry_ok`.
-   - if invalid: `prog_enabled=false`, RDY stays **LOW** until 12 V removed (firmware returns `STATUS_RDY_BSY_TOUT`
-     after 50 ms). Emit `violation` with reason (`TOO_FEW_XTAL_PULSES`, `PROG_ENABLE_NOT_ZERO`, `NO_RESET_LOW_BEFORE_HV`,
+   - if invalid: `prog_enabled=false`, RDY stays **LOW** until 12 V removed (firmware ENTER returns `STATUS_CMD_FAILED`
+     after the bounded 50 ms RDY wait, clears `progMode` and releases HV/reset/bus). Emit `violation` with reason (`TOO_FEW_XTAL_PULSES`, `PROG_ENABLE_NOT_ZERO`, `NO_RESET_LOW_BEFORE_HV`,
      `IGNORE_PROGRAM_ENABLE`, `HV_LOST`).
 6. Reset/latches on 12 V removal (D39 0→1→0? i.e. D39 falls) or D40 rising while 12 V on: `prog_enabled=false`,
    `cmd=0`, RDY low/high per `rdy_when_disabled` (default high after reset release? For leave/enter tests: when 12 V
@@ -291,14 +291,19 @@ The mapping below is verified against the ATmega64A datasheet and implemented/te
 |---|---|---|---|---|
 | Write fuse (`0x40`) | Fuse low (index 0) | 0 | 0 | `CMD_PROGRAM_FUSE_PP` index 0 |
 | Write fuse (`0x40`) | Fuse high (index 1) | 0 | 1 | index 1; BS1=BS2=0 restored after write |
-| Write fuse (`0x40`) | Extended fuse (index 2) | 1 | 0 | index 2; index 3/ext2 rejected FAILED |
+| Write fuse (`0x40`) | Extended fuse (index 2) | 1 | 0 | index 2; BS1=BS2=0 restored after write |
+| Write fuse (`0x40`) | Extended fuse 2 (index 3) | 1 | 1 | index 3 (byteSel ext2; HVPP-08); other indices rejected FAILED |
 | Write lock (`0x20`) | Lock bits | 0 | 0 | `CMD_PROGRAM_LOCK_PP`; value from data low |
 | Read fuse (`0x04`) | Fuse low (index 0) | 0 | 0 | `CMD_READ_FUSE_PP` index 0 |
 | Read fuse (`0x04`) | Fuse high (index 1) | 1 | 1 | `CMD_READ_FUSE_PP` index 1 |
 | Read fuse (`0x04`) | Extended fuse (index 2) | 1 | 0 | `CMD_READ_FUSE_PP` index 2 |
+| Read fuse (`0x04`) | Extended fuse 2 (index 3) | — | — | rejected `STATUS_CMD_FAILED` with no pin activity (classic HVPP has no documented ext2 fuse-read selector; lock bits use 01 via `CMD_READ_LOCK_PP`) |
 | Read lock (`0x04`) | Lock bits | 0 | 1 | `CMD_READ_LOCK_PP` |
 
-Fuse index range is 0..2 (ext2/index 3 is rejected with `STATUS_CMD_FAILED` and no pin activity).
+Program-fuse index range is 0..3 and read-fuse index range is 0..2 (read index 3 and any
+index >3 are rejected with `STATUS_CMD_FAILED` and no pin activity; legacy `deviceFuseBytes`
+bounds apply when `CMD_SET_DEVICE_PARAMETERS` is loaded). Tests are host-side only:
+`test_hvpp_program_sequences.cpp` + `test_hvpp_protocol_completeness.cpp` (no bench result claimed here).
 Host tests assert raw BS2/BS1 levels at the WR commit edge for programming and at OE low for reads,
 plus the post-write restore to BS2=BS1=0. HVSP uses its own instruction-pair selection for fuse
 addresses 0/1/2 (`test_hvsp_mem.cpp`) and likewise rejects out-of-range fuse indices.
@@ -309,7 +314,7 @@ addresses 0/1/2 (`test_hvsp_mem.cpp`) and likewise rejects out-of-range fuse ind
   `while (zifRead(HVPP.RDY) == LOW && timeout > 0)` (`stk500v2.h:999-1002,1051-1054,1129-1132,1178-1181,1222-1225`).
 - On commit: immediately set RDY low and `ready_at_us = now_us + readyAfterUs` (per command knob; default e.g. 100 µs;
   `neverReady` leaves low forever). `tick(now_us)` releases RDY high at `ready_at_us` and emits `target op=rdy_high`.
-- On invalid entry or reset glitch: RDY low until 12 V removed (entry timeout 50 ms); document `rdy_when_disabled`.
+- On invalid entry or reset glitch: RDY low until 12 V removed; firmware ENTER times out after the bounded 50 ms wait and returns `STATUS_CMD_FAILED` with session cleanup/safe pins (HVPP-01). External 10 kΩ RDY pulldown recommended on bare hardware; firmware never relies on floating RDY for success.
 - Firmware timeout unit: `timeout = 100 * pollByte` iterations × 10 µs ≈ `pollByte` ms (`stk500v2.h:995-1001` etc.).
   Tests choose `readyAfterUs` inside/outside this window (e.g. 5 ms vs 50 ms for erase pollByte=10) and `neverReady`
   for timeout status `STATUS_RDY_BSY_TOUT` (0x81). For pollByte=0 baseline immediately reports timeout (vector
@@ -591,37 +596,56 @@ mapped VCC pin is never output (`vccEverOutput()`).
   `FakeJtagChain`; adds a configurable-length EXTEST/SAMPLE_PRELOAD boundary
   register with input vector, Update-DR latch and EXTEST pin drive, USERCODE
   opcode/value, and AVR_RESET 1-bit register. Models the classic AVR private
-  OCD instructions: `0x08` Force Break, `0x09` Run, `0x0A` Execute AVR
-  Instruction (16-bit, 32-bit two-word, and `0xFFFF0000` PC read), `0x0B`
-  Access OCD Registers (21-bit write bit20=RW/addr/data, 5-bit read latch +
-  16-bit read), `0x0C` AVR_RESET. OCD register map: PSB0/PSB1/PDMSB/PDSB,
-  BCR (RUNTIMER/bit14 modeled as the repo-cited FreeICE break PC-read +4/+2
-  offset selector and not used for PC width; old PC24 label)/EN_STEP/EN_FLOW/EN_PSB0/EN_PSB1/BMASK/EN_PDMSB/EN_PDSB/
+  OCD instructions **strictly per OCD revision 1..4** (`setOcdRevision(rev)`
+  for raw tests; `applyDevice(ProgJtagDevice)` selects `d.ocdRev`): `0x08`
+  Force Break, `0x09` Run, `0x0A` Execute AVR Instruction (rev1/2 16-bit
+  opcode with exact RTI cycle counts and 32-bit `0xFFFF0000` PC read / high
+  half 0x0000 flash pipeline; rev3 32-bit and rev4 38-bit opcode-high/field
+  layout with nonzero-field flash reads, word wrap/alias, one-RTI-TCK
+  execute and OpenMUPP PC-field +2 drift; wrong scan widths/layouts and 5-bit
+  latches are recorded as `protocolErrors()` and do not fake success), `0x0B`
+  Access OCD Registers (strict 21-bit two-scan reads/writes, register-echo
+  pipeline, OCDR second-scan/reg-D bit4 and pending-read model, rev4 regs
+  4..7 low-byte high-address storage, rev1..3 read 0), `0x0C` AVR_RESET.
+  OCD register map: PSB0/PSB1/PDMSB/PDSB (+rev4 high regs 4..7), BCR
+  (RUNTIMER/bit14/EN_STEP/EN_FLOW/EN_PSB0/EN_PSB1/BMASK/EN_PDMSB/EN_PDSB/
   mode bits), BSR (SOFT/FORCE/PDMSB/PDSB/PSB1/PSB0/FLOW/STEP), OCDR readback
-  high byte, Control/Status bit15 EN_OCDR. A compact AVR CPU interpreter
-  executes the instructions used by the firmware (LDI/MOV/OUT/IN/LD/ST X/
-  LPM/ELPM/SPM/ADIW/JMP/RJMP/IJMP/NOP/BREAK, plus 2-word LDS/STS in the
-  debug execute path for extended-data SPMCSR access) with 0x20000-byte flash
-  (for RAMPZ/ELPM), 64 KiB SRAM, EEPROM and SPM page buffer; configurable
-  default I/O addresses (OCDR 0x31, SREG 0x3F, SPL 0x3D, SPH 0x3E, SPMCSR
-  0x37, RAMPZ 0x3B, EEARH/EEARL/EECR/EEDR 0x1F/0x1E/0x1C/0x1D) and extended
-  data-space SPMCSR (`setExtendedSpmcsrAddr`, e.g. 0x68 on ATmega64/128).
-  EEPROM models EEMPE/EEPE, EERE, EEPM modes 0 (atomic), 1 (erase only) and
-  2 (write only), plus EEPE busy polling (`setEepromBusyPolls(n)` returns
-  EEPE busy for n EECR reads; `setEepromStuckBusy(true)` holds EEPE forever;
+  high byte, dynamic Control/Status (stopped bit2, running bit0 from BCR
+  bit14, OCDR full bit4). RTI clocks drive pending rev1/2 instruction cycle
+  counts (extra cycles drift PC) and rev3/4 one-instruction execution/field
+  drift (unlike the old fake, which ignored RTI cycles); rev1 treats BREAK as
+  a non-stopping no-op and rejects injected BREAK as a protocol error.
+  A compact AVR CPU interpreter executes the instructions used by the
+  firmware (LDI/MOV/OUT/IN/LD/ST X/SPM/ADIW/JMP/RJMP/IJMP/EIJMP/NOP/BREAK,
+  plus 2-word LDS/STS in the running path); rev3 LPM reads its own opcode
+  byte (OpenMUPP), rev4 reads flash; no 2-word STS is used for extended-data
+  SPMCSR (one-word LDI X + ST X works). Memory model: configurable flash size
+  (default 0x20000 bytes, widened to 256 KiB via `applyDevice`/`setFlashSize`),
+  64 KiB SRAM, EEPROM and SPM page buffer (rev3/4 enforce boot-page SPM,
+  PGERS keeps the page buffer, RWWSRE clears it, SPMCSR command bits
+  self-clear); configurable I/O addresses (OCDR 0x31, SREG 0x3F, SPL 0x3D,
+  SPH 0x3E, SPMCSR 0x37, RAMPZ 0x3B, EEARH/EEARL/EECR/EEDR
+  0x1F/0x1E/0x1C/0x1D) and extended data-space SPMCSR
+  (`setExtendedSpmcsrAddr`, e.g. 0x68 on ATmega64/128). EEPROM models
+  EEMPE/EEPE, EERE with the 4-instruction-cycle read latency (EEDR updates
+  only after the four NOP cycles; `eereCompletions()` observation), EEPM
+  modes 0 (atomic), 1 (erase only) and 2 (write only), plus EEPE busy polling
+  (`setEepromBusyPolls(n)`, `setEepromStuckBusy(true)`,
   `eepromProgramCount()`/`lastEepromMode()`/`eepromBusyPollsSeen()`/
-  `eepromBusy()` observations) for `test_jtag_ocd.cpp` ready-poll and timeout
-  tests.
-  `applyDevice(ProgJtagDevice)` configures IDCODE, flash/EEPROM sizes, the
-  complete I/O map, extended SPMCSR address, boundary length and IR width from
-  a generated classic JTAG table row for all-entry auto-config tests. Four
-  hardware comparators implement program/data read/write/access modes and the
-  PDMSB-mask PDSB range mode; events include change-of-flow, single-step,
-  software BREAK, reset and Force Break. Observations/setters cover boundary
-  latch/input bits, PC/running/reset, BCR/BSR, OCD registers, I/O bytes,
-  flash/SRAM/EEPROM, force-break/run/extest counts and VCC/pin safety
-  (FakeJtagTap also supports optional variable IR width via `setIrBits`,
-  default 4).
+  `eepromBusy()`).
+  `applyDevice(ProgJtagDevice)` configures IDCODE, OCD revision, flash/EEPROM
+  sizes, the complete I/O map, extended SPMCSR address, boot-page SPM start,
+  boundary length and IR width from a generated classic JTAG table row for
+  all-entry auto-config tests. Four hardware comparators implement
+  program/data read/write/access modes, one-shot reg0 clear, rev4 high-byte
+  matching, and the PDMSB-mask PDSB range mode (1 bits in the mask compare
+  address bits, fixed strict semantics); events include change-of-flow,
+  single-step (clears BCR bit13), software BREAK, reset and Force Break.
+  Observations/setters cover boundary latch/input bits, PC/running/reset,
+  BCR/BSR, OCD registers, I/O bytes, flash/SRAM/EEPROM, last RUN BCR,
+  force-break/run/extest counts, protocol errors, RTI edge count and VCC/pin
+  safety (FakeJtagTap also supports optional variable IR width via
+  `setIrBits`, default 4).
 
 ## 3c. debugWIRE fake target (`test/host/fake_debugwire_target.h`)
 
@@ -682,13 +706,13 @@ open-drain and VCC-never-driven rules on both frontends.
 - [ ] Bare HVPP entry detector counts XTAL rising edges while D40=1 and D39=0, checks ≥6 and bus-zero before D39 rise; models RDY low→high after `entryReadyUs`; invalid entry holds RDY low forever.
 - [ ] Never-both-high and dead-time checks over every trace event; violation injection knobs listed in §1.2.
 - [ ] Full HVPP command decode per §1.4 with configurable page_words (128 default), flash 64 KiB, eeprom 2 KiB, signature 1E 96 02, osccal 0x7F, fuse defaults; per-op `readyAfterUs` / `neverReady`.
-- [x] ATmega64A fuse/lock selector mapping resolved and verified in `test_hvpp_program_sequences.cpp` (write 00/01/10; read 00/11/10; lock read 01; index >2 rejected).
+- [x] ATmega64A fuse/lock selector mapping resolved and verified in `test_hvpp_program_sequences.cpp` and `test_hvpp_protocol_completeness.cpp` (program 0..3 = 00/01/10/11; read 0..2 = 00/11/10 for low/high/ext; lock read 01; read index 3 and index >3 rejected; legacy `deviceFuseBytes` bound). Host tests only; no bench result claimed here.
 - [ ] Read bus drive only during OE low with firmware DDRA=input; contention violation detected.
 - [ ] ISP full memory model not linked; host ISP tests use scripted HAL SPI responses / event traces per §2.
 - [x] HVSP fake target per §3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).
 - [x] UPDI fake target per §3a implemented in `test/host/fake_updi_target.h` (virtual-time 8E2 UART, BREAK/double-BREAK, Data Link instructions, SIB/key/lock/NVMCTRL v0/v2..v6, error injection; used by `test_updi_*.cpp` on both frontends).
 - [x] JTAG fake targets per §3b implemented in `test/host/fake_jtag_tap.h` (TAP + classic AVR) and `test/host/fake_xmega_jtag_target.h` (XMEGA PDICOM/NVM) (used by `test_jtag_tap_classic.cpp` / `test_jtag_xmega.cpp` on both frontends; VCC never-driven and pin-map safety covered).
-- [x] Classic AVR JTAG boundary-scan + OCD fake target implemented in `test/host/fake_jtag_ocd_target.h` (used by `test_jtag_boundary.cpp`, `test_jtag_ocd.cpp` and the classic-JTAG auto-config tests in `test_prog_device_auto.cpp` on both frontends, incl. boundary register, OCD instruction/register protocol, CPU interpreter with LDS/STS, extended-data SPMCSR, four comparators/range mask, flash/EEPROM/SPM including EEPROM EEPM modes and EEPE busy/stuck-busy ready polling, `applyDevice(ProgJtagDevice)` and clean leave).
+- [x] Classic AVR JTAG boundary-scan + OCD fake target implemented in `test/host/fake_jtag_ocd_target.h` (used by `test_jtag_boundary.cpp`, `test_jtag_ocd.cpp` and the classic-JTAG auto-config tests in `test_prog_device_auto.cpp` on both frontends, incl. boundary register, strict revision-parameterized OCD rev 1..4 protocol with IR 0x0A width/field/RTI/PC-drift and flash pipeline models, 21-bit two-scan register access, rev4 regs 4..7, CPU interpreter with LDS/STS, extended-data SPMCSR, four comparators/range mask/one-shot, EERE 4-cycle latency, flash/EEPROM/SPM including EEPROM EEPM modes and EEPE busy/stuck-busy ready polling, `applyDevice(ProgJtagDevice)` selecting `d.ocdRev`, strict `protocolErrors()` checks and clean leave).
 ### Debugger/OCD and EEPROM ready model (extension v1 tests)
 
 The fake debugWIRE target models the debugger wire commands and EEPROM busy state

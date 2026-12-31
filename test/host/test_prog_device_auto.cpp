@@ -848,6 +848,7 @@ TEST_CASE(prog_auto_jtag_all_entries_ocd_and_boundary_scan) {
       CHECK_EQ((int)s.jtagOcdEepRegs[3], (int)d.eedrAddr);
       CHECK_EQ((int)s.jtagOcdSpmPc, (int)d.spmPc);
       CHECK_EQ((int)s.jtagOcdEepPageSize, (int)d.eepPage);
+      CHECK_EQ((int)s.jtagOcdRevision, (int)d.ocdRev);
       QueryResult q = queryDevice(s, seq++);
       CHECK_EQ((int)q.status, (int)XPRG_ERR_OK);
       CHECK_EQ((int)q.kind, (int)PROG_DEV_KIND_JTAG);
@@ -899,7 +900,7 @@ TEST_CASE(prog_auto_jtag_all_entries_ocd_and_boundary_scan) {
 }
 
 TEST_CASE(prog_auto_jtag_classic_ocd_operations_without_set_param) {
-  const char* names[] = {"ATmega128", "ATmega16", "ATmega16U4",
+  const char* names[] = {"ATmega128", "ATmega16", "ATmega64", "ATmega16U4",
                          "ATmega324PB", "ATmega1280"};
   for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++) {
     uint16_t idx = 0;
@@ -924,26 +925,42 @@ TEST_CASE(prog_auto_jtag_classic_ocd_operations_without_set_param) {
         jtagtest::readMem(s, seq++, XPRG_MEM_TYPE_JTAG_REGS, 0, 32);
     CHECK_EQ((int)regs[5], 0x5A);
 
-    // Flash page write/read: ATmega128 uses extended-data SPMCSR (0x68),
-    // others use low-I/O SPMCSR.
+    // Flash page write/read one page above word 0: rev3 parts with >=128 KiB
+    // flash cannot read word 0 through the 16-bit field (OpenMUPP #105), so
+    // use an aligned non-zero page. ATmega128/ATmega64 use extended-data
+    // SPMCSR (0x68), others low-I/O SPMCSR.
+    const uint32_t flashAddr = d.flashPage;
     std::vector<uint8_t> page = pattern((uint16_t)d.flashPage, 0x40);
-    expectWrite(s, seq++, XPRG_MEM_TYPE_APPL, 0, 0x0000, page);
-    expectRead(s, seq++, XPRG_MEM_TYPE_APPL, 0x0000,
+    expectWrite(s, seq++, XPRG_MEM_TYPE_APPL, 0, flashAddr, page);
+    expectRead(s, seq++, XPRG_MEM_TYPE_APPL, flashAddr,
                (uint16_t)d.flashPage, page);
-    CHECK_EQ((int)t.flashByte(0), (int)page[0]);
+    CHECK_EQ((int)t.flashByte(flashAddr), (int)page[0]);
+    if (d.ocdRev == 3 && (d.flashSize / 2u) > 0xFFFFu) {
+      // Word 0 alias does not fit the 16-bit rev3 field: reject cleanly
+      // instead of truncating/executing (issue #105).
+      hosthal::clearEvents();
+      std::vector<uint8_t> out = testutil::send(
+          s, seq++, jtagtest::readBody(XPRG_MEM_TYPE_APPL, 0x0000, 2));
+      expectXprog(out, (uint8_t)(seq - 1), XPRG_CMD_READ_MEM,
+                  XPRG_ERR_FAILED);
+      CHECK(!hasHardwareActivity());
+    }
 
     // EEPROM write/read using table-populated EEARH/L/EECR/EEDR + page size.
     const uint16_t eplen = d.eepPage;
     std::vector<uint8_t> ee = pattern(eplen, 0x80);
     expectWrite(s, seq++, XPRG_MEM_TYPE_EEPROM, 0, 0x0010, ee);
     expectRead(s, seq++, XPRG_MEM_TYPE_EEPROM, 0x0010, eplen, ee);
+    CHECK_EQ((int)t.protocolErrors(), 0);
 
     expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_LEAVE, XPRG_ERR_OK);
     CHECK_EQ((int)s.xprogDevKind, (int)PROG_DEV_KIND_NONE);
   }
 
-  // >64K-word parts (ATmega2560): 16-bit PC cannot reach a top boot page,
-  // so no SPM_PC is tabulated and flash writes fail cleanly (reads work).
+  // >64K-word parts (ATmega2560, rev4): 16-bit PC cannot reach a top boot
+  // page, so no SPM_PC is tabulated and flash writes fail cleanly. The
+  // rev4 38-bit/22-bit-field wire protocol still reads full 22-bit flash
+  // word addresses without truncating to 16 bits (no silent aliasing).
   {
     uint16_t idx = 0;
     CHECK(findJtagName("ATmega2560", &idx));
@@ -952,14 +969,32 @@ TEST_CASE(prog_auto_jtag_classic_ocd_operations_without_set_param) {
     Session s = fresh();
     FakeJtagOcdTarget t;
     t.applyDevice(d);
+    t.setPc(0x1234);
+    t.setFlashByte(0x00200u, 0xA5);
+    t.setFlashByte(0x00201u, 0x5A);
+    t.setFlashByte(0x20200u, 0x11);
+    t.setFlashByte(0x20201u, 0x22);
     t.attach();
     uint8_t seq = 0x20;
     setModeClassicJtag(s, seq);
     seq = (uint8_t)(seq + 2);
     expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_ENTER, XPRG_ERR_OK, {},
                     {XPRG_JTAG_STATE_STOPPED, XPRG_JTAG_CAUSE_FORCE,
-                     0x00, 0x00});
+                     0x12, 0x34});
     CHECK_EQ((int)s.jtagOcdSpmPc, 0);
+    CHECK_EQ((int)s.jtagOcdRevision, 4);
+    // Low word 0x100 and high word 0x10100 (byte 0x20200) read differently;
+    // a 16-bit truncation bug would alias 0x10100 to 0x0100.
+    expectRead(s, seq++, XPRG_MEM_TYPE_APPL, 0x00200, 2,
+               (std::vector<uint8_t>{0xA5, 0x5A}));
+    expectRead(s, seq++, XPRG_MEM_TYPE_APPL, 0x20200, 2,
+               (std::vector<uint8_t>{0x11, 0x22}));
+    // Word 0 uses the flash-size-in-words alias (0x20000) for rev4.
+    t.setFlashByte(0x00000u, 0x77);
+    t.setFlashByte(0x00001u, 0x88);
+    expectRead(s, seq++, XPRG_MEM_TYPE_APPL, 0x00000, 2,
+               (std::vector<uint8_t>{0x77, 0x88}));
+    CHECK_EQ((int)t.protocolErrors(), 0);
     hosthal::clearEvents();
     std::vector<uint8_t> bad = jtagtest::writeBody(
         XPRG_MEM_TYPE_APPL, 0, 0, std::vector<uint8_t>(2, 0xAA));
@@ -982,11 +1017,22 @@ TEST_CASE(prog_auto_jtag_classic_host_overrides_and_unknown_fallback) {
     Session s = fresh();
     FakeJtagOcdTarget t;
     t.applyDevice(d);
+    // Host override selects the rev3 wire protocol and OCDR/SPMCSR I/O
+    // addresses, so the fake target must speak that same revision/map.
+    t.setOcdRevision(3);
+    const uint8_t eep0[4] = {0, 0, 0, 0};
+    t.setIoAddrConfig(0x30, 0x3F, 0x3D, 0x3E, 0x35, 0x3B, eep0);
     t.setPc(0x0040);
     t.attach();
     uint8_t seq = 0x10;
     setModeClassicJtag(s, seq);
     seq = (uint8_t)(seq + 2);
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_OCD_REVISION, {}, XPRG_ERR_FAILED);
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_OCD_REVISION, {0x01, 0x02},
+                   XPRG_ERR_FAILED);
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_OCD_REVISION, {0x05},
+                   XPRG_ERR_ILLEGAL_PARAM);
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_OCD_REVISION, {0x03});
     expectSetParam(s, seq, XPRG_PARAM_JTAG_PAGESIZE, {0x00, 0x40});
     expectSetParam(s, seq, XPRG_PARAM_JTAG_PAGE_MODE, {0x01});
     expectSetParam(s, seq, XPRG_PARAM_JTAG_OCDR_ADDR, {0x30});
@@ -997,8 +1043,10 @@ TEST_CASE(prog_auto_jtag_classic_host_overrides_and_unknown_fallback) {
     expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_ENTER, XPRG_ERR_OK, {},
                     {XPRG_JTAG_STATE_STOPPED, XPRG_JTAG_CAUSE_FORCE,
                      0x00, 0x40});
+    CHECK_EQ((int)t.protocolErrors(), 0);
     CHECK_EQ((int)s.xprogJtagPageSize, 64);
     CHECK_EQ((int)s.xprogJtagPageMode, 1);
+    CHECK_EQ((int)s.jtagOcdRevision, 3);
     CHECK_EQ((int)s.jtagOcdOcdrAddr, 0x30);
     CHECK_EQ((int)s.jtagOcdSpmcsrAddr, 0x35);
     CHECK_EQ((int)s.jtagOcdSpmcsrData, 0);
@@ -1008,6 +1056,26 @@ TEST_CASE(prog_auto_jtag_classic_host_overrides_and_unknown_fallback) {
     CHECK_EQ((int)s.jtagOcdSregAddr, 0x3F);
     CHECK_EQ((int)s.jtagOcdRampzAddr, 0x3B);
     CHECK_EQ((int)s.jtagOcdEepPageSize, 8);
+    expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_LEAVE, XPRG_ERR_OK);
+  }
+
+  // Explicit host revision 0 clears the override so the table row applies.
+  {
+    Session s = fresh();
+    FakeJtagOcdTarget t;
+    t.applyDevice(d);
+    t.setPc(0x0040);
+    t.attach();
+    uint8_t seq = 0x20;
+    setModeClassicJtag(s, seq);
+    seq = (uint8_t)(seq + 2);
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_OCD_REVISION, {0x04});
+    expectSetParam(s, seq, XPRG_PARAM_JTAG_OCD_REVISION, {0x00});
+    CHECK((s.xprogParamOverrides & XPRG_OVR_JTAG_OCD_REVISION) == 0);
+    expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_ENTER, XPRG_ERR_OK, {},
+                    {XPRG_JTAG_STATE_STOPPED, XPRG_JTAG_CAUSE_FORCE,
+                     0x00, 0x40});
+    CHECK_EQ((int)s.jtagOcdRevision, (int)d.ocdRev);
     expectXprogCall(s, seq, XPRG_CMD_JTAG_OCD_LEAVE, XPRG_ERR_OK);
   }
 
@@ -1034,8 +1102,9 @@ TEST_CASE(prog_auto_jtag_classic_host_overrides_and_unknown_fallback) {
     expectXprogCall(s, seq, XPRG_CMD_JTAG_BS_LEAVE, XPRG_ERR_OK);
   }
 
-  // Unknown Atmel IDCODE: BSDL and OCD host fallback paths still work with
-  // no table selection (GET_DEVICE -> FAILED).
+  // Unknown Atmel IDCODE: BSDL host fallback still works with no table
+  // selection (GET_DEVICE -> FAILED); OCD requires an explicit revision
+  // override because no table row can supply the OCD revision.
   {
     const uint32_t unknownId = (0x9601u << 12) | (0x01Fu << 1) | 1u;
     Session s = fresh();
@@ -1054,6 +1123,8 @@ TEST_CASE(prog_auto_jtag_classic_host_overrides_and_unknown_fallback) {
     CHECK_EQ((int)q.status, (int)XPRG_ERR_FAILED);
     expectXprogCall(s, seq, XPRG_CMD_JTAG_BS_LEAVE, XPRG_ERR_OK);
 
+    // Unknown IDCODE and no explicit revision override: ENTER fails cleanly
+    // without assuming rev2 and releases the pins.
     Session s2 = fresh();
     FakeJtagOcdTarget t2;
     t2.applyDevice(d);
@@ -1063,14 +1134,39 @@ TEST_CASE(prog_auto_jtag_classic_host_overrides_and_unknown_fallback) {
     setModeClassicJtag(s2, seq);
     seq = (uint8_t)(seq + 2);
     expectSetParam(s2, seq, XPRG_PARAM_JTAG_OCDR_ADDR, {0x31});
-    expectXprogCall(s2, seq, XPRG_CMD_JTAG_OCD_ENTER, XPRG_ERR_OK, {},
-                    {XPRG_JTAG_STATE_STOPPED, XPRG_JTAG_CAUSE_FORCE,
-                     0x00, 0x00});
-    CHECK_EQ((int)s2.jtagOcdOcdrAddr, 0x31);
+    expectXprogCall(s2, seq, XPRG_CMD_JTAG_OCD_ENTER, XPRG_ERR_FAILED);
+    CHECK_EQ((int)s2.jtagOcdActive, 0);
+    CHECK_EQ((int)s2.progMode, STK_PROGMODE_NONE);
     CHECK_EQ((int)s2.xprogDevKind, (int)PROG_DEV_KIND_NONE);
-    QueryResult q2 = queryDevice(s2, seq++);
+    CHECK(!xprogtest::pinDdrBit(JTAG_PIN_TCK));
+    CHECK(!xprogtest::pinDdrBit(JTAG_PIN_TMS));
+    CHECK(!xprogtest::pinDdrBit(JTAG_PIN_TDI));
+    CHECK(!xprogtest::pinDdrBit(JTAG_PIN_TDO));
+
+    // Same unknown IDCODE with an explicit valid revision override: host
+    // fallback works, fake speaks the overridden rev2 profile, selection
+    // remains empty (GET_DEVICE -> FAILED).
+    Session s3 = fresh();
+    FakeJtagOcdTarget t3;
+    t3.applyDevice(d);
+    t3.setIdcode(unknownId);
+    t3.setOcdRevision(2);
+    t3.setPc(0x0042);
+    t3.attach();
+    seq = 0x70;
+    setModeClassicJtag(s3, seq);
+    seq = (uint8_t)(seq + 2);
+    expectSetParam(s3, seq, XPRG_PARAM_JTAG_OCD_REVISION, {0x02});
+    expectSetParam(s3, seq, XPRG_PARAM_JTAG_OCDR_ADDR, {0x31});
+    expectXprogCall(s3, seq, XPRG_CMD_JTAG_OCD_ENTER, XPRG_ERR_OK, {},
+                    {XPRG_JTAG_STATE_STOPPED, XPRG_JTAG_CAUSE_FORCE,
+                     0x00, 0x42});
+    CHECK_EQ((int)s3.jtagOcdRevision, 2);
+    CHECK_EQ((int)s3.jtagOcdOcdrAddr, 0x31);
+    CHECK_EQ((int)s3.xprogDevKind, (int)PROG_DEV_KIND_NONE);
+    QueryResult q2 = queryDevice(s3, seq++);
     CHECK_EQ((int)q2.status, (int)XPRG_ERR_FAILED);
-    expectXprogCall(s2, seq, XPRG_CMD_JTAG_OCD_LEAVE, XPRG_ERR_OK);
+    expectXprogCall(s3, seq, XPRG_CMD_JTAG_OCD_LEAVE, XPRG_ERR_OK);
   }
 
   // Unknown Atmel IDCODE: classic JTAG programming host fallback.

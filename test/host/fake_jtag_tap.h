@@ -61,6 +61,7 @@ class FakeJtagTap {
   uint8_t ir() const { return ir_; }
   State tapState() const { return state_; }
   int tckRisingEdges() const { return tckEdges_; }
+  int rtiRisingEdges() const { return rtiClocks_; }
   // Optional variable IR width for generic boundary-scan tests (1..8 bits).
   // Default 4 preserves the existing AVR/XMEGA TAP models.
   void setIrBits(uint8_t n) {
@@ -160,6 +161,10 @@ class FakeJtagTap {
   // e.g. PROG_PAGELOAD, starts on the first Shift-DR clock it receives).
   void coreRise(bool tms, bool tdi) {
     const State cur = state_;
+    if (cur == RTI) {
+      rtiClocks_++;
+      onRtiClock();
+    }
     if (cur == CAP_IR) {
       shift_ = 0x1;  // IEEE 1149.1 capture pattern low bits "01"
       input_ = 0;
@@ -218,6 +223,10 @@ class FakeJtagTap {
   virtual void onTapReset() {}
   virtual void onIrCapture() {}
   virtual void onIrUpdate(uint8_t ir) { (void)ir; }
+  // Rising TCK edge while the TAP is in Run-Test/Idle (before the state
+  // transition). OCD models use this for injected-instruction execution and
+  // PC-field drift.
+  virtual void onRtiClock() {}
   virtual void drCapture() = 0;
   virtual void drShiftBit(bool tdiBit, uint32_t index) = 0;
   virtual bool drTdoBit() = 0;
@@ -238,6 +247,7 @@ class FakeJtagTap {
   bool prevTck_ = false;
   bool vccEverOutput_ = false;
   int tckEdges_ = 0;
+  int rtiClocks_ = 0;
 };
 
 // Multi-device IEEE 1149.1 chain. Devices are added in TDO-to-TDI order:

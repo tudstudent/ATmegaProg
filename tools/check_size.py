@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Firmware size + symbol regression gate for the two PlatformIO environments.
+"""Firmware size + symbol regression gate for the four PlatformIO environments.
 
 Checks the existing build artifacts (.pio/build/<env>/firmware.elf) unless
---build is given, in which case `pio run -e shield -e bare_mega2560` is
-executed first. Offline, standard library only.
+--build is given, in which case
+`pio run -e shield_stock -e shield_custom -e bare_mega2560_stock -e bare_mega2560_custom`
+is executed first. Offline, standard library only.
 
 Budgets are relative to the accepted refactor baseline `b12558f` with
 documented per-branch baseline updates (never silent; see BASELINE_HISTORY):
-    shield         109,264 B flash / 2,445 B RAM (see BASELINE_HISTORY)
-    bare_mega2560  89,624 B flash / 1,180 B RAM (see BASELINE_HISTORY)
+    shield_stock           109,264 B flash / 2,445 B RAM
+    shield_custom          109,268 B flash / 2,445 B RAM
+    bare_mega2560_stock     89,624 B flash / 1,180 B RAM
+    bare_mega2560_custom    89,628 B flash / 1,180 B RAM
+(see BASELINE_HISTORY). The *_stock envs are the stock-16U2 115200 profile;
+the *_custom envs differ only in ATMEGAPROG_BAUDRATE=1000000UL (custom
+1 Mbaud full-duplex 16U2 bridge).
 with a +5% tolerance over baseline (override with --tolerance) and the hard
 Mega2560 limits (253,952 B flash / 8,192 B RAM). Also asserts that the bare
 ELF stays free of UI/U8g2/Wire/signature-table/Timer2 symbols while the
@@ -377,19 +383,89 @@ TOLERANCE_DEFAULT = 0.05
 #     89,624/1,180 (bare); new +5% limits int(109264*1.05)=114,727 B flash /
 #     int(2445*1.05)=2,567 B RAM (shield), int(89624*1.05)=94,105 B flash /
 #     int(1180*1.05)=1,239 B RAM (bare). Bare still has no Timer2 symbols.
+#
+#   feature/16u2-1mbaud (base 888231f): splits the two frontend envs into
+#     explicit stock-16U2 (115200) and custom-16U2 (1 Mbaud) serial profiles:
+#     shield_stock, shield_custom, bare_mega2560_stock, bare_mega2560_custom.
+#     Only src/config.h's ATMEGAPROG_BAUDRATE changes (115200 default legacy
+#     value vs 1000000UL custom): no protocol code changes. Exact measured
+#     sizes: shield_stock 109,264 B flash (108,846 text / 418 data / 2,027
+#     bss) / 2,445 B RAM; shield_custom 109,268 B flash (108,850 text / 418
+#     data / 2,027 bss) / 2,445 B RAM (+4 B flash for the 1,000,000 constant
+#     in Serial.begin setup); bare_mega2560_stock 89,624 B flash (89,496 text
+#     / 128 data / 1,052 bss) / 1,180 B RAM; bare_mega2560_custom 89,628 B
+#     flash (89,500 text / 128 data / 1,052 bss) / 1,180 B RAM (+4 B flash).
+#     Stock sizes are unchanged from the previous shield/bare baselines.
+#     Explicit baseline update for the new env keys: shield_stock
+#     109,264/2,445; shield_custom 109,268/2,445; bare_mega2560_stock
+#     89,624/1,180; bare_mega2560_custom 89,628/1,180; new +5% limits
+#     int(109264*1.05)=114,727 / 2,567 (shield_stock),
+#     int(109268*1.05)=114,731 / 2,567 (shield_custom),
+#     int(89624*1.05)=94,105 / 1,239 (bare_mega2560_stock),
+#     int(89628*1.05)=94,109 / 1,239 (bare_mega2560_custom).
+#
+#   feature/16u2-1mbaud bench fixes (2026-12-26, after ATmega64A ISP validation):
+#     - EEPROM non-paged per-byte termination fix (cmd_isp.cpp): +390 B flash
+#       all envs (within existing +5% flash limits; baselines unchanged).
+#     - 1 Mbaud custom-16U2 receive path: drain UART every poll in app.cpp/
+#       app_shield.cpp and define SERIAL_RX_BUFFER_SIZE=256 for the custom envs
+#       only (stock envs stay at the Arduino 64 B RX ring). A 266-byte
+#       STK500v2 PROGRAM_FLASH page frame overflowed the 64 B ring at 1 Mbaud;
+#       256 B RX ring adds +192 B RAM: shield_custom 2,445 -> 2,637 B and
+#       bare_mega2560_custom 1,180 -> 1,372 B. Explicit custom RAM baseline
+#       update: shield_custom 2,637 (limit int(2637*1.05)=2,768),
+#       bare_mega2560_custom 1,372 (limit int(1372*1.05)=1,440); stock RAM
+#       baselines unchanged (2,445 / 1,180). Stock flash 90,056 / shield stock
+#       expected within existing +5% flash limits.
+#
+#   feature/16u2-1mbaud generic revision-aware classic JTAG OCD (2026-12-27):
+#     replaces the implicit rev2-only OCD protocol with generated ocdRev data
+#     from avrdude/ATDF and revision profiles 1..4 (rev2 preserved/bench-
+#     validated; rev1/rev3/rev4 host-model-tested). Exact measured sizes:
+#     shield_stock 116,028 B flash (115,456 text + 572 data) / 2,606 B RAM;
+#     shield_custom 115,964 B flash (115,392 + 572) / 2,798 B RAM;
+#     bare_mega2560_stock 96,316 B flash (96,034 + 282) / 1,341 B RAM;
+#     bare_mega2560_custom 96,306 B flash (96,024 + 282) / 1,533 B RAM.
+#     Explicit combined baseline update for the generic feature: new +5%
+#     limits int(116028*1.05)=121,829 / int(2606*1.05)=2,736 (shield_stock),
+#     int(115964*1.05)=121,762 / int(2798*1.05)=2,937 (shield_custom),
+#     int(96316*1.05)=101,131 / int(1341*1.05)=1,408 (bare_mega2560_stock),
+#     int(96306*1.05)=101,121 / int(1533*1.05)=1,609 (bare_mega2560_custom).
+#     All four environments remain well within hard Mega2560 limits
+#     (253,952 B flash / 8,192 B RAM) and required/forbidden symbols pass.
+#
+#   feature/hvpp-protocol-completeness: HVPP protocol completeness (failed
+#     ENTER status/cleanup, RSTDELAY before RESET high, exact latchCycles,
+#     kInit/kDone, strobe-safe atomic/phased controls + real >=1 us delays,
+#     PARAM_HVPP_ENTRY_ALT generic alternate entry, >64 KiB ext address,
+#     fuse ext2, readByte DATA cleanup, STK600 serial PP parity, tests/docs).
+#     Exact measured sizes: shield_stock 116,926 B flash (116,354 text + 572
+#     data) / 2,609 B RAM; shield_custom 116,916 B flash (116,344 + 572) /
+#     2,801 B RAM; bare_mega2560_stock 97,270 B flash (96,988 + 282) / 1,344 B
+#     RAM; bare_mega2560_custom 97,260 B flash (96,978 + 282) / 1,536 B RAM
+#     (+898/+952 flash, +3 B RAM over the generic JTAG OCD baseline). Within
+#     existing +5% limits; no baseline update required.
 
 ENVS = {
-    "shield": {
-        "baseline_flash": 109264,  # fix/firmware-audit-findings merged integration/complete (see BASELINE_HISTORY)
-        "baseline_ram": 2445,  # fix/firmware-audit-findings merged integration/complete (see BASELINE_HISTORY)
+    "shield_stock": {
+        "baseline_flash": 116028,  # generic revision-aware JTAG OCD feature baseline (see BASELINE_HISTORY)
+        "baseline_ram": 2606,  # generic revision-aware JTAG OCD feature baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [],
         "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
     },
-    "bare_mega2560": {
-        "baseline_flash": 89624,  # fix/firmware-audit-findings merged integration/complete (see BASELINE_HISTORY)
-        "baseline_ram": 1180,  # fix/firmware-audit-findings merged integration/complete (see BASELINE_HISTORY)
+    "shield_custom": {
+        "baseline_flash": 115964,  # generic revision-aware JTAG OCD feature custom profile (see BASELINE_HISTORY)
+        "baseline_ram": 2798,  # includes +192 B SERIAL_RX_BUFFER_SIZE=256 for 1 Mbaud page frames
+        "max_flash": 253952,
+        "max_ram": 8192,
+        "forbidden_symbols": [],
+        "required_symbols": ["signatureTable", "display", "u8g2_font_lubB14_tr", "__vector_39"],
+    },
+    "bare_mega2560_stock": {
+        "baseline_flash": 96316,  # generic revision-aware JTAG OCD feature baseline (see BASELINE_HISTORY)
+        "baseline_ram": 1341,  # generic revision-aware JTAG OCD feature baseline (see BASELINE_HISTORY)
         "max_flash": 253952,
         "max_ram": 8192,
         "forbidden_symbols": [
@@ -398,6 +474,18 @@ ENVS = {
             # uses Timer4); all protocol engines
             # (ISP/HVPP/HVSP/TPI/PDI/UPDI/JTAG/XPROG) are now linked on bare
             # and are therefore NOT forbidden.
+            "u8g2", "U8G2", "u8x8", r"\bdisplay\b", r"\bWire\b", "TwoWire", r"\btwi_",
+            "signatureTable", "TIMER2_COMPA_vect", "__vector_39", r"\bfindDevice\b",
+            r"\bdetectMCUsize\b",
+        ],
+        "required_symbols": ["packageTable", "HVxPpinsTable"],
+    },
+    "bare_mega2560_custom": {
+        "baseline_flash": 96306,  # generic revision-aware JTAG OCD feature custom profile (see BASELINE_HISTORY)
+        "baseline_ram": 1533,  # includes +192 B SERIAL_RX_BUFFER_SIZE=256 for 1 Mbaud page frames
+        "max_flash": 253952,
+        "max_ram": 8192,
+        "forbidden_symbols": [
             "u8g2", "U8G2", "u8x8", r"\bdisplay\b", r"\bWire\b", "TwoWire", r"\btwi_",
             "signatureTable", "TIMER2_COMPA_vect", "__vector_39", r"\bfindDevice\b",
             r"\bdetectMCUsize\b",
@@ -438,7 +526,8 @@ def run_pio_build() -> bool:
     if not pio:
         print("ERROR: PlatformIO CLI not found in PATH (set PIO or run without --build)", file=sys.stderr)
         return False
-    cmd = [pio, "run", "-e", "shield", "-e", "bare_mega2560"]
+    cmd = [pio, "run", "-e", "shield_stock", "-e", "shield_custom",
+           "-e", "bare_mega2560_stock", "-e", "bare_mega2560_custom"]
     print("Building firmware: " + " ".join(cmd))
     proc = run(cmd, cwd=ROOT, capture=True)
     if proc.returncode != 0:
@@ -495,7 +584,8 @@ def check_symbols(names: list[str], forbidden: list[str], required: list[str]) -
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--build", action="store_true",
-                    help="run `pio run -e shield -e bare_mega2560` before checking")
+                    help="run `pio run -e shield_stock -e shield_custom "
+                         "-e bare_mega2560_stock -e bare_mega2560_custom` before checking")
     ap.add_argument("--tolerance", type=float, default=TOLERANCE_DEFAULT,
                     help=f"allowed growth over baseline (default {TOLERANCE_DEFAULT:.0%})")
     args = ap.parse_args()
@@ -513,7 +603,7 @@ def main() -> int:
 
     failures: list[str] = []
     print(f"Firmware size gate (baseline b12558f, tolerance +{args.tolerance:.1%})")
-    header = (f"{'env':<15} {'text':>6} {'data':>5} {'bss':>5} | {'flash':>7} {'limit':>7} "
+    header = (f"{'env':<22} {'text':>6} {'data':>5} {'bss':>5} | {'flash':>7} {'limit':>7} "
               f"{'delta':>7} | {'ram':>6} {'limit':>6} {'delta':>6} | status")
     print(header)
     print("-" * len(header))
@@ -545,7 +635,7 @@ def main() -> int:
         failures.extend(f"{env}: {p}" for p in env_problems)
 
         status = "PASS" if not env_problems else "FAIL"
-        print(f"{env:<15} {text:>6} {data:>5} {bss:>5} | {flash:>7} {flash_limit:>7} "
+        print(f"{env:<22} {text:>6} {data:>5} {bss:>5} | {flash:>7} {flash_limit:>7} "
               f"{flash - cfg['baseline_flash']:>+7} | {ram:>6} {ram_limit:>6} "
               f"{ram - cfg['baseline_ram']:>+6} | {status}")
 
@@ -554,7 +644,7 @@ def main() -> int:
         for f in failures:
             print("  - " + f)
         return 1
-    print("\nSize/symbol gate PASSED (symbols OK for both envs).")
+    print("\nSize/symbol gate PASSED (symbols OK for all four envs).")
     return 0
 
 

@@ -206,12 +206,12 @@ def supply(svg: Svg, x, y, w, h, voltage, note):
 
 
 def block(svg: Svg, x, y, w, title, lines, fill="#f2f7f2", stroke="#2e5a2e",
-          line_h=19):
+          line_h=19, title_fill="#1d3d1d", line_fill="#1b2a1b"):
     h = 34 + len(lines) * line_h + 8
     svg.rect(x, y, w, h, fill, stroke, 2.0)
-    svg.text(x + 12, y + 23, title, 13.5, weight="bold", fill="#1d3d1d")
+    svg.text(x + 12, y + 23, title, 13.5, weight="bold", fill=title_fill)
     for i, line in enumerate(lines):
-        svg.text(x + 12, y + 44 + i * line_h, line, 11.3, fill="#1b2a1b")
+        svg.text(x + 12, y + 44 + i * line_h, line, 11.3, fill=line_fill)
     return h
 
 
@@ -704,21 +704,22 @@ def draw_jtag():
         ("GND", "GND (common)", "ZIF logical pin 40"),
     ], [0.31, 0.29, 0.40])
     connector(svg, 1035, 140, 520, "TARGET \u2014 JTAG DEVICE", ["Target pin", "Net / connect", "Notes"], [
-        ("TCK", "JTAG_TCK", "clock input"),
-        ("TMS", "JTAG_TMS", "mode select"),
-        ("TDI", "JTAG_TDI", "data in"),
-        ("TDO", "JTAG_TDO", "data out \u2192 Mega input"),
+        ("TCK", "JTAG_TCK", "clock input; opt. 10 k\u03a9 pull-down"),
+        ("TMS", "JTAG_TMS", "mode select; opt. 10 k\u03a9 pull-up"),
+        ("TDI", "JTAG_TDI", "data in; opt. 10 k\u03a9 pull-up"),
+        ("TDO", "JTAG_TDO", "data out; 10 k\u03a9 pull-up required"),
         ("VCC / AVCC", "VCC_TGT", "5 V classic / 3.3 V XMEGA external"),
         ("GND", "GND", "common ground"),
     ], [0.25, 0.29, 0.46])
-    block(svg, 610, 150, 380, "SERIES / LEVEL-SAFE ADAPTER", [
-        "Classic 5 V AVR JTAG: optional 33-100 \u03a9",
-        "series resistors on TCK/TMS/TDI (direct 5 V).",
-        "XMEGA JTAG (3.3 V): do NOT connect 5 V",
-        "directly to TCK/TMS/TDI; use a 3.3 V buffer/",
-        "level shifter powered from external 3.3 V and",
-        "make TDO level-safe back to the Mega input.",
-    ])
+    block(svg, 610, 150, 380, "TAP BIAS / SERIES / LEVEL-SAFE ADAPTER", [
+        "TDO: 10 k\u03a9 pull-up to target VDD",
+        "  REQUIRED (tri-stated outside shift states).",
+        "TMS/TDI: optional 10 k\u03a9 pull-up to VDD;",
+        "TCK: optional 10 k\u03a9 pull-down to GND.",
+        "Classic 5 V AVR: optional 33-100 \u03a9 series",
+        "  R on TCK/TMS/TDI; XMEGA is 3.3 V: use",
+        "  a level shifter on TCK/TMS/TDI + TDO.",
+    ], line_h=18)
     for nm, yy, arrow in [("JTAG_TCK", 350, "to target"), ("JTAG_TMS", 410, "to target"),
                           ("JTAG_TDI", 470, "to target"), ("JTAG_TDO", 530, "from target (input)")]:
         tw = net_tag(svg, 635, yy, nm)
@@ -730,11 +731,245 @@ def draw_jtag():
     supply(svg, 610, 625, 380, 105, "5 V / 3.3 V", "External target VDD; XMEGA requires 3.3 V + level-safe adapter.")
     finish("jtag_wiring", svg, "JTAG", [
         "Bare: wire D4=TCK, D5=TMS, D6=TDI, D7=TDO (Mega input) and common GND; target VCC is always external and never driven by the Mega. Shield: passive header on logical ZIF pins 5/6/7/8/40, with VCC pin 1 input-only.",
-        "Classic 5 V AVR JTAG can be wired directly (optional 33-100 \u03a9 series resistors). XMEGA JTAG is 3.3 V: use a 3.3 V buffer/level shifter on TCK/TMS/TDI and level-safe TDO wiring; never apply 5 V or 12 V to JTAG pins.",
+        "MANDATORY BIAS: 10 k\u03a9 pull-up from TDO (target pin / Mega D7) to target VDD. TDO is tri-stated outside Shift-IR/Shift-DR and has no internal pull-up (ATmega64A DS8160 \u00a714.8.7/\u00a729.3); without it standalone Mega JTAG IDCODE entry fails. Optional 10 k\u03a9 pull-ups on TMS/TDI to target VDD; optional 10 k\u03a9 pull-down on TCK to GND (NOT a pull-up). Do not fit pull-downs on TDO/TMS/TDI. For XMEGA pull TDO up to 3.3 V / the level-shifter 3.3 V side, never 5 V.",
+        "Classic 5 V AVR JTAG can be wired directly (optional 33-100 \u03a9 series resistors on TCK/TMS/TDI; ATmega64A pins: 57 TCK, 56 TMS, 54 TDI, 55 TDO, RESET 20 unconnected). XMEGA JTAG is 3.3 V: use a 3.3 V buffer/level shifter on TCK/TMS/TDI and level-safe TDO wiring; never apply 5 V or 12 V to JTAG pins.",
         "Runtime TCK half-period JTAG_HALF_US (1..50 us, default 2 us ~ 250 kHz) and multi-device scan chains 1..16 (JTAG_CHAIN_LEN/JTAG_CHAIN_POS, others BYPASS). XPROG mode 1 defaults to XMEGA variant 2 (PDICOM 9-bit frames); classic AVR hosts set XPRG_PARAM_JTAG_VARIANT=1.",
         "XMEGA JTAG requires Fuse Byte 4 JTAGEN programmed and MCUCR.JTAGD clear. Classic AVR JTAG auto-applies its IDCODE-matched row from the built-in 55-signature/81-part table (flash page size and page mode 1 virtual page registers or 2 8-bit Flash Data Byte Register, EEPROM page size, OCDR/SREG/SP/SPMCSR/RAMPZ/EEPROM addresses, SPM PC, BSDL BSR/IR/opcodes for 54 rows/80 parts; ATmega406 stores bsBsrBits=0 and needs a host BSR length) with zero per-device SET_PARAM; host overrides win and unknown parts keep host parameters.",
-        "Classic AVR JTAG also implements full IEEE 1149.1 boundary scan (BS_* 0x30-0x34), the classic AVR JTAG OCD debugger (OCD_* 0x40-0x4F) and the GDB RSP stub tools/avr_jtag_gdbstub.py. XMEGA JTAG IDCODE auto-selects the shared XMEGA table (16 JTAG rows / 21 parts).",
-        "Use short leads, common ground and 100 nF decoupling at target VCC. One target at a time. Reference: docs/hardware/jtag_adapter.md and docs/protocol-reference.md; host-tested only, hardware bring-up pending.",
+        "Classic AVR JTAG also implements full IEEE 1149.1 boundary scan (BS_* 0x30-0x34), the classic AVR JTAG OCD debugger (OCD_* 0x40-0x4F) and the GDB RSP stub tools/avr_jtag_gdbstub.py. XMEGA JTAG IDCODE auto-selects the shared XMEGA table (16 JTAG rows / 21 parts). Classic AVR JTAG hardware-validated on ATmega64A (read/write/boundary scan, standalone with the TDO pull-up); XMEGA JTAG, multi-device chains, OCD and shield frontend still pending.",
+        "Use short leads, common ground and 100 nF decoupling at target VCC. One target at a time. Reference: docs/hardware/jtag_adapter.md, docs/hardware/bare_all_protocols_wiring.md, docs/hardware/atmega64a_jtag_validation.md and docs/protocol-reference.md.",
+    ])
+
+
+
+TXS0108E_SUPPLY_LINES = [
+    "VCCA (A-side) = XM64 3.3 V rail (JP7.3-5 / SV1.2);",
+    "  never Mega 5 V. VCCB (B-side) = Mega 5V pin only",
+    "  (not XM64). A side must be \u2264 B side (3.3 V \u2264 5 V).",
+    "OE \u2192 VCCA 3.3 V via 10 k\u03a9 pull-up or module pull-up;",
+    "  hold low until both rails stable if power sequencing.",
+    "GND common: Mega GND \u2194 XM64 GND (JP7.6-8 / SV1.6).",
+    "100 nF at VCCA + 100 nF at VCCB (if bare chip/module).",
+    "Auto-direction (no DIR pin). Labels A1..A8 / B1..B8 /",
+    "VCCA / VCCB / OE / GND on the module are authoritative;",
+    "chip pin numbers vary by package.",
+]
+
+
+def txs0108e_chip(svg: Svg, x, y, w, rows, footer_lines):
+    """Compact TXS0108E block: B-side (Mega 5 V) left, A-side (XM64 3.3 V) right."""
+    top_h, row_h, foot_h = 32, 24, 14
+    h = top_h + len(rows) * row_h + len(footer_lines) * foot_h + 10
+    svg.rect(x, y, w, h, "#eef5ff", "#334466", 2.0)
+    svg.rect(x, y, w, top_h, "#dfe7fa", "#334466", 2.0)
+    svg.text(x + w / 2, y + 21, "TXS0108E", 13.5, weight="bold",
+             fill="#1d2f4d", anchor="middle")
+    svg.text(x + w - 8, y + 21, "auto-dir", 10.2, fill="#445577",
+             anchor="end")
+    ry = y + top_h
+    for b_lbl, a_lbl, sym, b_tag, a_tag in rows:
+        cy = ry + row_h / 2
+        bw = max(58, 8 * len(b_tag) + 18)
+        net_tag(svg, x - 14 - bw, cy, b_tag)
+        svg.line(x - 14, cy, x, cy, "#111111", 2)
+        svg.line(x + w, cy, x + w + 14, cy, "#111111", 2)
+        net_tag(svg, x + w + 14, cy, a_tag)
+        svg.text(x + 9, cy + 4, b_lbl, 11.5, weight="bold", fill="#223355")
+        svg.text(x + w / 2, cy + 4, sym, 13, weight="bold", fill="#1d4e89",
+                 anchor="middle")
+        svg.text(x + w - 9, cy + 4, a_lbl, 11.5, weight="bold",
+                 fill="#223355", anchor="end")
+        ry += row_h
+    for i, line in enumerate(footer_lines):
+        svg.text(x + w / 2, ry + 13 + i * foot_h, line, 10.4,
+                 fill="#3b3412", anchor="middle")
+    return h
+
+
+def draw_xm64_pdi():
+    svg = Svg("XM64 PDI wiring \u2014 Barion XM64 (ATxmega128A3U) SV1 2x3 via BSS138/2N7002 DATA shifter",
+              "Bare Mega 2560 XPROG header D41=PDI_CLK (3.3 V-safe shifter), D42=PDI_DATA (BSS138/2N7002 pass-MOSFET + 10 k\u03a9 pull-ups), GND + XM64 3.3 V rail")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 BARE XPROG / PDI SIGNALS", ["Mega pin", "Signal / net", "Notes"], [
+        ("D41 (PG0, logical 21)", "PDI_CLK (5 V output)", "1k/2k or 74LVC125 (or TXS Ch1) \u2192 SV1.5"),
+        ("D42 (PL7, logical 22)", "PDI_DATA (5 V bidir)", "BSS138 drain + 10k to 5V \u2194 SV1.1"),
+        ("D43 (PL6, logical 23)", "unused", "leave unconnected"),
+        ("GND", "GND (common)", "Mega/adapter/XM64 GND (JP7.6-8/SV1.6)"),
+        ("Mega 5V pin", "5 V reference only", "BSS138 drain pull-up / TXS VCCB (not XM64)"),
+    ], [0.27, 0.27, 0.46])
+    connector(svg, 1035, 140, 520, "BARION XM64 \u2014 SV1 PDI HEADER (2x3)", ["SV1 pin", "Net / target", "XM64 / notes"], [
+        ("SV1 pin 1", "PDI_DATA \u2192 ATxmega pin 56", "BSS138 source + 10k to 3.3 V rail"),
+        ("SV1 pin 2", "VCC 3.3 V rail", "Gate / 10k / TXS VCCA ref; Mega never drives"),
+        ("SV1 pin 3", "NC", "no connection"),
+        ("SV1 pin 4", "NC", "no connection"),
+        ("SV1 pin 5", "RESET/PDI_CLK \u2192 pin 57", "R2 10k + S1; PDI_CLK shifter output"),
+        ("SV1 pin 6", "GND (common)", "continuity to JP7 GND (6-8) / USB shell"),
+    ], [0.18, 0.37, 0.45])
+    block(svg, 610, 140, 380, "PDI_DATA SHIFTER \u2014 BSS138 / 2N7002 (REQUIRED)", [
+        "Gate \u2192 XM64 3.3 V rail (JP7.3-5 / SV1.2).",
+        "Source \u2192 SV1 pin 1 (PDI_DATA, MCU pin 56).",
+        "  + 10 k\u03a9 from SV1.1 / source to 3.3 V rail.",
+        "Drain \u2192 Mega D42 (PL7, logical 22).",
+        "  + 10 k\u03a9 from D42 / drain to Mega 5 V pin.",
+        "Common GND: Mega \u2194 SV1.6 / JP7.6-8.",
+        "Bidirectional pass-MOSFET shifter; keep leads short.",
+        "Never direct-wire PDI_DATA to 5 V; never use TXS.",
+    ], fill="#eef5ff", stroke="#334466", line_h=17, title_fill="#1d2f4d",
+       line_fill="#1b2a3f")
+    block(svg, 610, 342, 380, "PDI_CLK \u2014 D41 \u2192 SV1 pin 5 (3.3 V-safe)", [
+        "Option A: 1 k\u03a9 series from D41 + 2 k\u03a9 to GND",
+        "  (\u22483.3 V) \u2192 SV1.5; verify \u22643.3 V (max 3.6 V).",
+        "Option B: 74LVC125 / 74LVC1T45 on XM64 3.3 V rail",
+        "  (5 V-tolerant input) \u2192 SV1.5.",
+        "Option C: TXS0108E Ch1 B1\u2194D41 / A1\u2194SV1.5",
+        "  (unidirectional CLK ONLY; never Ch2 for DATA).",
+        "SV1.5 = RESET/PDI_CLK, MCU pin 57 (R2 10k + S1).",
+    ], fill="#eef5ff", stroke="#334466", line_h=17, title_fill="#1d2f4d",
+       line_fill="#1b2a3f")
+    block(svg, 610, 540, 380, "TXS0108E \u2014 NOT FOR PDI_DATA", [
+        "Evidence: direct mkII PDI works (Vtarget 3.3 V,",
+        "  signature 1E 97 42); ATmegaProg with TXS on DATA",
+        "  failed (RSP_FAILED / timeout), even at 3.3/3.3 V",
+        "  and after OE/channel checks.",
+        "Datasheet: internal smart pull-ups \u22484 k\u03a9 high /",
+        "  40 k\u03a9 low active whenever OE=1; edge",
+        "  accelerators (~30 ns); auto-direction translator.",
+        "Always-on 4 k\u03a9 pull-up fights the XMEGA PDI_DATA",
+        "  bus keeper; unsuitable for half-duplex PDI_DATA.",
+        "TXS0108E only for JTAG (Ch3-6) or optional PDI_CLK",
+        "  (Ch1). If used: VCCA=3.3 V rail, VCCB=Mega 5 V,",
+        "  OE\u2192VCCA, 100 nF at VCCA + VCCB, GND common.",
+    ], fill="#fff1f1", stroke="#8a1a1a", line_h=16, title_fill="#5a1515",
+       line_fill="#3b1111")
+    block(svg, 45, 360, 520, "SV1 DMM CONTINUITY VERIFICATION (board unpowered)", [
+        "1. Board unpowered; DMM in continuity / buzzer mode.",
+        "2. SV1 pin 6 \u2194 JP7 GND (pins 6-8) / USB shell: continuity.",
+        "3. SV1 pin 2 \u2194 JP7 pins 3-5 (VCC 3.3 V rail) / JP8.2.",
+        "4. SV1 pin 5 \u2194 RESET button S1 / 10 k\u03a9 R2 / MCU pin 57.",
+        "5. SV1 pin 1 = remaining connected pin (PDI_DATA, MCU pin 56).",
+        "6. SV1 pins 3 and 4 = NC (no continuity to anything).",
+        "7. Authority: vendor PDF/crop + XM64/docs/programming/README.md \u00a72.3;",
+        "   old XM64_pinmap.md was right. Local KiCad netlist (hardware_schematics/",
+        "   Barion_XM64) swaps SV1 pin 2/6 \u2014 do NOT use for physical wiring.",
+        "8. Vendor PDF 2x3 orientation: left col top\u2192bottom = 6 (GND),",
+        "   4 (NC), 2 (3V3 VCC); right col = 5 (RESET/PDI_CLK), 3 (NC), 1 (DATA).",
+        "9. PDI_DATA: Q1 gate \u2194 SV1.2/3.3 V rail; source \u2194 SV1.1;",
+        "   drain \u2194 Mega D42; 10 k\u03a9 to 3.3 V (source) and Mega 5 V (drain).",
+        "10. PDI_CLK: D41 \u2192 divider/74LVC125/TXS Ch1 \u2192 SV1.5 (3.3 V-safe).",
+    ], fill="#fff7f0", stroke="#8a4a1a", line_h=18)
+    block(svg, 45, 706, 520, "TEST ORDER / STOP RULES (docs/hardware/xm64_wiring.md)", [
+        "1. PDI read-only smoke first; back up firmware before any write.",
+        "2. Optional full PDI write/erase/CRC only on spare with recovery.",
+        "3. Then JTAG IDCODE/read-only; only one interface at a time.",
+        "4. Keep leads short; common GND; no fuse/lock writes without recovery.",
+        "5. Stop on overcurrent, heat, signal >3.6 V or identity mismatch.",
+    ], fill="#f5f5ff", stroke="#444488", line_h=18)
+    block(svg, 1035, 386, 520, "XM64 POWER / GROUND \u2014 JP7 (8-pin) / JP8 (2-pin)", [
+        "JP7.1-2 = +5 V (USB VBUS/1117 in); JP7.3-5 = VCC 3.3 V rail",
+        "JP7.6-8 = GND (common); JP8.1 = 1117 out \u2192 JP8.2 = VCC rail",
+        "Recommended: XM64 Mini-USB power (5 V \u2192 onboard 1117 \u2192 3.3 V),",
+        "keep JP8 fitted. OR external current-limited 3.3 V on JP7.3-5/GND",
+        "with JP8 removed (no backfeed). Never connect USB 5 V and",
+        "external 3.3 V together; never connect Mega 5 V/VCC to XM64.",
+    ], fill="#fff7f0", stroke="#8a4a1a")
+    supply(svg, 1035, 556, 520, 118, "+3.3 V (XM64 VCC rail)",
+           "XM64 Mini-USB power (5 V \u2192 onboard 1117 LDO \u2192 3.3 V, JP8 fitted) or external current-limited 3.3 V on JP7 pins 3-5/GND with JP8 removed. Feeds BSS138 gate/3.3 V pull-up and optional TXS0108E VCCA/OE; common GND; never Mega 5 V on VCCA.")
+    finish("xm64_pdi_wiring", svg, "XM64 PDI", [
+        "Target: Barion XM64, ATxmega128A3U (3.3 V). IDs: sig 1E 97 42, avrdude -p x128a3u, JTAG part 0x9742. Direct mkII PDI verified (Vtarget 3.3 V, sig 1E 97 42); ATmegaProg PDI pending BSS138/2N7002 DATA shifter.",
+        "PDI_DATA PRIMARY: BSS138/2N7002 pass-MOSFET; gate = XM64 3.3 V rail (JP7.3-5 / SV1.2), source = SV1 pin 1 (PDI_DATA, MCU 56) + 10 k\u03a9 to 3.3 V, drain = Mega D42 + 10 k\u03a9 to Mega 5 V, common GND. Verify target side \u22643.3 V (max 3.6 V).",
+        "PDI_CLK (D41 \u2192 SV1 pin 5, MCU 57): 1 k\u03a9 + 2 k\u03a9 divider to GND (~3.3 V), or 74LVC125/74LVC1T45 on XM64 3.3 V rail, or TXS0108E Ch1 ONLY (B1\u2194D41, A1\u2194SV1.5; VCCA=3.3 V, VCCB=Mega 5 V, OE\u2192VCCA, 100 nF each).",
+        "NEVER use TXS0108E on PDI_DATA: hardware PDI via TXS on DATA failed (RSP_FAILED/timeout) even at 3.3/3.3 V and after OE/channel checks; direct mkII works. TXS smart pull-up (\u22484 k\u03a9 high while OE=1) + edge accelerators fight the XMEGA bus keeper. TXS only for JTAG or PDI_CLK.",
+        "SV1 verified vs vendor PDF + XM64/docs/programming/README.md \u00a72.3 (local KiCad netlist hardware_schematics/Barion_XM64 swaps 2/6 \u2014 do not use): 1=PDI_DATA, 2=VCC 3.3 V, 3/4=NC, 5=RESET/PDI_CLK, 6=GND; left col top\u2192bottom 6,4,2; right 5,3,1. Bit-bang ~500 kHz; smoke: python tools\\xprog_pdi_smoke.py --port COMx --baud <BAUD> --allow-pdi-read; sig read --address 0x01000090 --length 3 = 1e9742. Back up before writes; never 12 V. Ref: docs/hardware/xm64_wiring.md.",
+    ])
+
+
+def draw_xm64_jtag():
+    svg = Svg("XM64 JTAG wiring \u2014 Barion XM64 (ATxmega128A3U) JP3 Port B header via TXS0108E",
+              "Bare Mega 2560 JTAG header D4=TCK, D5=TMS, D6=TDI, D7=TDO + TXS0108E level shifter for JTAG (VCCA=XM64 3.3 V, VCCB=Mega 5 V; NEVER PDI_DATA) + XM64 3.3 V rail")
+    connector(svg, 45, 140, 520, "MEGA 2560 \u2014 BARE JTAG HEADER D4-D7", ["Mega pin", "Signal / net", "Notes"], [
+        ("D4 (PG5, logical 41)", "JTAG_TCK (5 V output)", "B3 in; A3 \u2192 JP3.7 PB6 (MCU pin 12)"),
+        ("D5 (PE3, logical 42)", "JTAG_TMS (5 V output)", "B4 in; A4 \u2192 JP3.5 PB4 (MCU pin 10)"),
+        ("D6 (PH3, logical 43)", "JTAG_TDI (5 V output)", "B5 in; A5 \u2192 JP3.6 PB5 (MCU pin 11)"),
+        ("D7 (PH4, logical 44)", "JTAG_TDO (Mega input)", "B6 out; A6 \u2190 JP3.8 PB7 (MCU pin 13)"),
+        ("GND", "GND (common)", "Mega/TXS0108E/XM64 GND (JP7.6-8)"),
+        ("Mega 5V pin", "5 V reference", "TXS0108E VCCB only (not XM64)"),
+    ], [0.26, 0.27, 0.47])
+    connector(svg, 1035, 140, 520, "BARION XM64 \u2014 JP3 PORT B (bottom edge, rightmost 8-pin)", ["JP3 pin", "Port pin", "JTAG signal / ATxmega128A3U pin"], [
+        ("JP3 pin 1", "PB0", "not used for JTAG \u2014 leave unconnected"),
+        ("JP3 pin 2", "PB1", "not used for JTAG \u2014 leave unconnected"),
+        ("JP3 pin 3", "PB2", "not used for JTAG \u2014 leave unconnected"),
+        ("JP3 pin 4", "PB3", "not used for JTAG \u2014 leave unconnected"),
+        ("JP3 pin 5", "PB4", "JTAG TMS (A4) \u2192 ATxmega pin 10"),
+        ("JP3 pin 6", "PB5", "JTAG TDI (A5) \u2192 ATxmega pin 11"),
+        ("JP3 pin 7", "PB6", "JTAG TCK (A3) \u2192 ATxmega pin 12"),
+        ("JP3 pin 8", "PB7", "JTAG TDO (A6) \u2192 ATxmega pin 13"),
+    ], [0.18, 0.16, 0.66])
+    block(svg, 610, 140, 380, "TXS0108E \u2014 SUPPLY / REFERENCE / OE", [
+        "VCCA (A-side) = XM64 3.3 V rail (JP7.3-5 / SV1.2);",
+        "  never Mega 5 V. VCCB (B-side) = Mega 5V pin only",
+        "  (not XM64). A side must be \u2264 B side (3.3 V \u2264 5 V).",
+        "OE \u2192 VCCA 3.3 V via 10 k\u03a9 pull-up or module pull-up;",
+        "  hold low until both rails stable if power sequencing.",
+        "GND common: Mega GND \u2194 XM64 GND (JP7.6-8 / SV1.6).",
+        "100 nF at VCCA + 100 nF at VCCB (if bare chip/module).",
+        "TXS0108E is for JTAG (and optional PDI_CLK Ch1) ONLY;",
+        "  NEVER use TXS0108E on PDI_DATA (use BSS138/2N7002).",
+    ], fill="#eef5ff", stroke="#334466", line_h=17, title_fill="#1d2f4d",
+       line_fill="#1b2a3f")
+    block(svg, 610, 364, 380, "TXS0108E \u2014 JTAG CHANNEL MAP", [
+        "Ch3: B3 \u2194 Mega D4 (TCK 5 V) \u2192 A3 \u2192 JP3.7 PB6/MCU 12",
+        "Ch4: B4 \u2194 Mega D5 (TMS 5 V) \u2192 A4 \u2192 JP3.5 PB4/MCU 10",
+        "Ch5: B5 \u2194 Mega D6 (TDI 5 V) \u2192 A5 \u2192 JP3.6 PB5/MCU 11",
+        "Ch6: A6 \u2194 JP3.8 PB7/TDO (MCU 13, 3.3 V out) \u2194 B6",
+        "  \u2194 Mega D7 (TDO input, shifted to 5 V).",
+        "JP3 pins 1-4 (PB0-PB3) unused; GND common.",
+        "Ch1 optional PDI_CLK; Ch2 NEVER PDI_DATA (BSS138).",
+    ], fill="#eef5ff", stroke="#334466", line_h=17, title_fill="#1d2f4d",
+       line_fill="#1b2a3f")
+    block(svg, 610, 537, 380, "FALLBACK ONLY \u2014 DISCRETE SHIFTERS", [
+        "JTAG: 74LVC125/74LVC244 on XM64 3.3 V (5 V-tol.",
+        "inputs); TDO direct or 74AHCT125 (5 V); clamp alt.",
+        "Valid fallback only; TXS0108E above is recommended.",
+        "PDI_DATA is separate: BSS138/2N7002 (see PDI sheet).",
+    ], fill="#f5f5ff", stroke="#444488", line_h=17)
+    txs0108e_chip(svg, 710, 642, 190, [
+        ("B3", "A3", "\u2192", "D4 TCK 5V", "JP3.7 TCK"),
+        ("B4", "A4", "\u2192", "D5 TMS 5V", "JP3.5 TMS"),
+        ("B5", "A5", "\u2192", "D6 TDI 5V", "JP3.6 TDI"),
+        ("B6", "A6", "\u2190", "D7 TDO in", "JP3.8 TDO"),
+    ], ["Ch1 optional PDI_CLK; Ch2 NEVER PDI_DATA; Ch7-8 spare"])
+    block(svg, 45, 386, 520, "MEGA 2560 \u2014 JTAG ROLES / ENABLE CONDITION", [
+        "D4 (PG5) TCK output \u2192 B3 \u2192 A3 \u2192 JP3.7 / PB6 (ATxmega pin 12)",
+        "D5 (PE3) TMS output \u2192 B4 \u2192 A4 \u2192 JP3.5 / PB4 (ATxmega pin 10)",
+        "D6 (PH3) TDI output \u2192 B5 \u2192 A5 \u2192 JP3.6 / PB5 (ATxmega pin 11)",
+        "D7 (PH4) TDO input  \u2190 B6 \u2190 A6 \u2190 JP3.8 / PB7 (ATxmega pin 13)",
+        "Mega I/O 5 V \u2192 XM64 3.3 V: TXS0108E for JTAG; NEVER PDI_DATA.",
+        "JTAGEN (Fuse Byte 4) programmed + MCUCR.JTAGD clear (factory default).",
+        "If JTAG is disabled use PDI; do not casually change fuses.",
+    ])
+    block(svg, 45, 575, 520, "JP3 PHYSICAL ORIENTATION + CHECKS", [
+        "JP3 = bottom edge, rightmost 8-pin header.",
+        "Silkscreen 0 at left, 7 at right; left\u2192right PB0..PB7 = JP3 pins 1..8.",
+        "JTAG uses pins 5-8 only (PB4=TMS, PB5=TDI, PB6=TCK, PB7=TDO).",
+        "Pins 1-4 (PB0..PB3) unused for JTAG \u2014 leave unconnected.",
+        "DMM (unpowered): JP3.5-8 \u2194 MCU pins 10-13 / PB4-PB7; JP7.3-5 =",
+        "3.3 V rail; JP7.6-8 = GND; verify orientation before plugging.",
+        "Default JTAG half-period 2 us (~250 kHz); XMEGA variant 2 (PDICOM).",
+    ], fill="#fff7f0", stroke="#8a4a1a")
+    block(svg, 1035, 440, 520, "XM64 POWER / GROUND \u2014 JP7 (8-pin) / JP8 (2-pin)", [
+        "JP7.1-2 = +5 V (USB VBUS/1117 in); JP7.3-5 = VCC 3.3 V rail",
+        "JP7.6-8 = GND (common); JP8.1 = 1117 out \u2192 JP8.2 = VCC rail",
+        "Recommended: XM64 Mini-USB power (5 V \u2192 onboard 1117 \u2192 3.3 V),",
+        "keep JP8 fitted. OR external current-limited 3.3 V on JP7.3-5/GND",
+        "with JP8 removed (no backfeed). Never connect USB 5 V and",
+        "external 3.3 V together; never connect Mega 5 V/VCC to XM64.",
+    ], fill="#fff7f0", stroke="#8a4a1a")
+    supply(svg, 1035, 610, 520, 118, "+3.3 V (XM64 VCC rail)",
+           "XM64 Mini-USB power (5 V \u2192 onboard 1117 LDO \u2192 3.3 V, JP8 fitted) or external current-limited 3.3 V on JP7 pins 3-5/GND with JP8 removed. Feeds TXS0108E VCCA/OE (JTAG only); common GND; never Mega 5 V on VCCA.")
+    finish("xm64_jtag_wiring", svg, "XM64 JTAG", [
+        "Target: Barion XM64, ATxmega128A3U (3.3 V). IDs: sig 1E 97 42, avrdude -p x128a3u, JTAG part 0x9742, IDCODE 0x?974203F. XMEGA JTAG programming/read + IDCODE only; no classic OCD/boundary scan; ATmegaProg target validation pending.",
+        "TXS0108E (JTAG / optional PDI_CLK ONLY): VCCA = XM64 3.3 V rail (JP7.3-5 / SV1.2); VCCB = Mega 5V pin only; OE \u2192 VCCA 3.3 V (10 k\u03a9 pull-up); GND common; 100 nF at VCCA + VCCB; module labels authoritative. NEVER use TXS0108E on PDI_DATA; PDI_DATA uses BSS138/2N7002 (xm64_pdi_wiring).",
+        "JTAG channels: Ch3 B3\u2194D4 (TCK)/A3\u2194JP3.7 PB6 (MCU 12); Ch4 B4\u2194D5 (TMS)/A4\u2194JP3.5 PB4 (MCU 10); Ch5 B5\u2194D6 (TDI)/A5\u2194JP3.6 PB5 (MCU 11); Ch6 A6\u2194JP3.8 PB7 (TDO, MCU 13)/B6\u2194D7 (TDO in, 5 V). JP3 = bottom-edge rightmost 8-pin header, silkscreen 0\u21927 = PB0..PB7 = pins 1..8; pins 1-4 unused.",
+        "Power: XM64 Mini-USB (JP8 fitted, 1117\u21923.3 V) OR external current-limited 3.3 V on JP7.3-5/GND with JP8 removed; never both; never Mega 5 V/VCC to XM64; never 12 V; common GND. Enable: Fuse Byte 4 JTAGEN programmed + MCUCR.JTAGD clear (factory default; else use PDI).",
+        "~250 kHz default (2 us), variant 2 (PDICOM). Custom client (SETMODE JTAG(1), ENTER, GET_IDCODE 0x50 0x10, READ_MEM, LEAVE) or verified AVRDUDE PR #2260 -c stk600jtag -p x128a3u; back up first; no fuse/lock writes without recovery. TXS serves JTAG Ch3-6 + optional PDI_CLK Ch1 (5/8); Ch2 NEVER PDI_DATA; test PDI first, one protocol at a time. Ref: docs/hardware/xm64_wiring.md.",
     ])
 
 
@@ -780,8 +1015,8 @@ def draw_debugwire():
 
 
 def draw_hvpp():
-    svg = Svg("HVPP wiring \u2014 target-independent bare fixture D22-D40",
-              "Fixed-signal parallel programming fixture for any HVPP-capable AVR via a user-built passive adapter + external all-MOSFET RESET driver")
+    svg = Svg("HVPP wiring \u2014 target-independent bare fixture D22-D40 + optional VCC switch",
+              "Fixed-signal parallel fixture for any HVPP-capable AVR via a user-built passive adapter + external all-MOSFET RESET driver + optional D3/PE5 Q5/Q4 target-VCC switch")
     connector(svg, 45, 140, 520, "MEGA 2560 \u2014 BARE HVPP FIXTURE SIGNALS", ["Mega pin", "Fixture signal / net", "Shield equivalent"], [
         ("D22-D29 (PA0-PA7)", "DATA0-DATA7", "ZIF profiles 1/3/6/7 via 4053"),
         ("D36 (PC1)", "PAGEL", "same"),
@@ -793,9 +1028,10 @@ def draw_hvpp():
         ("D32 (PC5)", "WR", "same"),
         ("D30 (PC7)", "RDY/BSY (input)", "same"),
         ("D38 (PD7)", "XTAL1", "same"),
+        ("D3 (PE5, Arduino D3)", "VCC_SWITCH_EN (optional)", "\u2192 Q5/Q4 load switch (see right)"),
         ("D39 (PG2)", "RESET_12V_EN", "\u2192 reset driver Q2/Q1"),
         ("D40 (PG1)", "RESET_SINK_EN", "\u2192 reset driver Q3"),
-        ("\u2014", "VDD_5V (external target)", "shield switched 5 V"),
+        ("\u2014", "VDD_5V (external target)", "direct or via Q5/Q4 switch"),
         ("GND", "GND (common)", "shield common ground"),
     ], [0.29, 0.33, 0.38])
     connector(svg, 1035, 140, 520, "TARGET ADAPTER \u2014 HVPP TARGET", ["Adapter net", "Target DIP / package pin", "Notes"], [
@@ -805,7 +1041,8 @@ def draw_hvpp():
         ("RDY/BSY", "target RDY/BSY", "Mega input"),
         ("XTAL1", "target XTAL1", "pulsed during entry"),
         ("RESET \u2192 HVPP_Reset", "target RESET", "from D39/D40 reset driver ONLY"),
-        ("VCC / GND", "target VCC / GND", "external 5 V / common"),
+        ("VCC / AVCC", "target VCC / AVCC", "external 5 V or Q4 drain"),
+        ("GND", "target GND", "common ground"),
     ], [0.30, 0.30, 0.40])
     block(svg, 610, 145, 380, "ALL-MOSFET RESET DRIVER (external)", [
         "Q1 IRF9540N/IRF4905 P-MOSFET high-side:",
@@ -822,17 +1059,37 @@ def draw_hvpp():
         "Profile 2/3: DIP20 (ATtiny2313/4313, ATtiny26/261/461/861;",
         "  shared PAGEL/BS1 and XA1/BS2 pads)",
         "Profile 6/7: DIP40 (ATmega16/32/8535/164/324/644/1284,",
-        "  ATmega162/8515); ATmega64A/64 64-lead tables in docs.",
+        "  ATmega162/8515); ATmega64A/64 64-lead pins in left block.",
         "Host must upload the part-specific 32-byte pp_controlstack.",
     ], fill="#f7f2ff", stroke="#5a3a88", line_h=18)
-    supply(svg, 610, 595, 380, 105, "+5 V / +12 V", "External target VDD (+5 V) + separate +12 V reset rail (max 0.10 A).")
+    supply(svg, 610, 595, 380, 105, "+5 V / +12 V", "External target VDD (+5 V, direct or via Q5/Q4 switch) + separate +12 V reset rail (max 0.10 A).")
+    block(svg, 45, 630, 520, "ATmega64A 64-LEAD HVPP ADAPTER EXAMPLE (DS8160)", [
+        "DATA0..7: pins 10-17 (PB0..PB7); PAGEL 32, XA1 31, XA0 30",
+        "BS1 29, BS2 51, OE 27, WR 28, RDY/BSY 26 (input), XTAL1 24",
+        "RESET 20 \u2192 HVPP_Reset ONLY; VCC 21,52 + AVCC 64 \u2192 target VDD",
+        "GND 22,53,63 common; 100 nF at VCC/AVCC; PEN 1 unconnected",
+        "Generic alt entry (RSTDISBL or External Crystal/RC fuses, DS8160",
+        "  31.6.1): D3/PE5 VCC switch + PARAM_HVPP_ENTRY_ALT=1; or set",
+        "  External Clock CKSEL=0000 via ISP/JTAG before normal HVPP entry.",
+    ], fill="#f7f2ff", stroke="#5a3a88", line_h=18)
+    block(svg, 1035, 445, 520, "OPTIONAL TARGET-VCC SWITCH (D3/PE5, HVPP/HVSP toggleVtg)", [
+        "Q5 N-MOSFET (2N7002/BSS138/IRLZ44N): G \u2190 D3 via R13 1 k\u03a9;",
+        "  R14 100 k\u03a9 pull-down; S \u2192 GND; D \u2192 R16 100 \u03a9 \u2192 Q4 gate.",
+        "Q4 P-MOSFET (AO3401A/IRLML6402/IRF9540N/IRF4905):",
+        "  S \u2192 external target VDD (+5 V typ.); R15 10 k\u03a9 S-G;",
+        "  D \u2192 switched target VCC/AVCC (example: ATmega64A 21,52,64).",
+        "Build: -DATMEGAPROG_BARE_VCC_SWITCH=1 (reference is active-high:",
+        "  D3 HIGH = VCC ON); active-low switch adds",
+        "  -DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1 (D3 LOW = ON).",
+        "C1 100 nF at target VCC/AVCC; full schematic: bare_vcc_switch.svg",
+    ], line_h=18)
     finish("hvpp_wiring", svg, "HVPP", [
-        "Bare HVPP is target-independent: D22-D40 carry fixed fixture signals (DATA0-7, PAGEL/XA1/XA0/BS1/BS2/OE/WR/RDY, XTAL1); any HVPP-capable AVR connects through a passive adapter using the DIP20/28/40 tables in docs/hardware/bare_all_protocols_wiring.md \u00a71.1.",
-        "Target RESET must connect only to the HVPP_Reset output of the external D39/D40 all-MOSFET reset driver; never connect 12 V, HVPP_Reset or D39/D40 to a Mega GPIO or directly to a target logic pin.",
-        "External target VDD (+5.00 V) is required on bare and is never driven by the Mega; the reset driver needs a separate external +12 V rail (current limit ~0.10 A; worst-case overlap ~27 mA). Common ground is mandatory.",
+        "Bare HVPP is target-independent: D22-D40 carry fixed fixture signals; optional D3/PE5 drives the external Q5/Q4 target-VCC switch (bare_vcc_switch.svg; active-high reference; ACTIVE_LOW macro for active-low boards). 64-lead example: block above.",
+        "Target RESET connects only to HVPP_Reset from the external D39/D40 all-MOSFET reset driver; never connect 12 V, HVPP_Reset or D39/D40 to a Mega GPIO or target logic pin.",
+        "External target VDD (+5.00 V) is required and never driven by the Mega; with the optional Q5/Q4 switch fitted it feeds target VCC/AVCC through Q4 drain. The reset driver needs a separate +12 V rail (current limit ~0.10 A). Common ground is mandatory.",
+        "Generic HVPP alternate entry: RSTDISBL or External Crystal/RC fuses (DS8160 31.6.1) need the D3/PE5 VCC switch + PARAM_HVPP_ENTRY_ALT=1, or External Clock CKSEL=0000. Bench example: ATmega64A lfuse=0xBF PASS 2026-12-31 on stock 115200 + custom 1 Mbaud (Q2.3/Q2.4/Q2.5-HVPP/Q2.10).",
         "Shield HVPP uses its built-in ZIF40 socket, 4053 HV routing, 12 V switch and VCC switching (package profiles 1/2/3/6/7); no external adapter is needed for DIP targets. The shield has no 64-pin ZIF for ATmega64A/64; use the bare fixture or generic ISP wiring.",
-        "Host supplies the part-specific 32-byte pp_controlstack (CMD_SET_CONTROL_STACK / avrdude stk500pp); the built-in default is ATmega8/64/328. One target on HVPP_Reset at a time (shared with HVSP); verify D39/D40/HVPP_Reset with a scope before connecting a target.",
-        "Reference: docs/hardware/bare_reset_driver.md, docs/hardware/bare_all_protocols_wiring.md \u00a71, docs/hardware/bringup_checklist.md. Host-tested only; real-chip bring-up pending.",
+        "Host supplies the part-specific 32-byte pp_controlstack (avrdude stk500pp); one target on HVPP_Reset at a time; scope-check D39/D40/HVPP_Reset first. Refs: bare_reset_driver.md, bare_all_protocols_wiring.md 1, atmega64a_hvpp_validation.md, bringup_checklist.md.",
     ])
 
 
@@ -889,34 +1146,37 @@ def draw_hvsp():
 
 def draw_bare_vcc_switch():
     svg = Svg("Bare optional target-VCC load switch \u2014 D3/PE5 (HVPP/HVSP toggleVtg)",
-              "External all-MOSFET high-side switch gating the external target VDD supply; build with -DATMEGAPROG_BARE_VCC_SWITCH=1")
+              "External all-MOSFET high-side switch gating the external target VDD supply; -DATMEGAPROG_BARE_VCC_SWITCH=1 (active-high reference; ACTIVE_LOW macro for active-low switch)")
     connector(svg, 45, 140, 520, "MEGA 2560 \u2014 CONTROL AND SUPPLY NETS", ["Mega pin", "Signal / net", "Notes"], [
-        ("D3 (PE5, Arduino D3)", "VCC_SWITCH_EN", "Free pin; optional build drives output HIGH at init (= switch on)"),
-        ("GND", "GND (common)", "Mega GND, Q5 source, external target VDD supply GND"),
-        ("\u2014", "VDDU_EXT", "External target VDD (+5 V typical); current limit ~0.10 A"),
-        ("\u2014", "VCC_TGT_SW", "Switched target VCC/AVCC (Q4 drain) + 100 nF decoupling"),
-    ], [0.28, 0.27, 0.45])
+        ("D3 (PE5)", "VCC_SWITCH_EN", "Arduino D3; optional; polarity via ACTIVE_LOW"),
+        ("GND", "GND (common)", "Mega GND, Q5 source, external VDD supply GND"),
+        ("\u2014", "VDDU_EXT", "External target VDD (+5 V); limit ~0.10 A"),
+        ("\u2014", "VCC_TGT_SW", "Switched VCC/AVCC (Q4 drain) + 100 nF C1"),
+    ], [0.24, 0.24, 0.52])
     connector(svg, 1035, 140, 520, "LOAD SWITCH \u2014 REFDES / CONNECTIONS", ["Ref", "Part / value", "Connections"], [
-        ("Q5", "2N7002 / BSS138 / IRLZ44N", "N-MOSFET: G \u2190 R13/D3; S \u2192 GND; D \u2192 R16"),
-        ("Q4", "AO3401A / IRLML6402 / IRF9540N", "P-MOSFET: S \u2192 VDDU_EXT; G \u2190 R15 & R16; D \u2192 VCC_TGT_SW"),
+        ("Q5", "2N7002 / BSS138 / IRLZ44N", "N-MOSFET: G\u2190R13/D3; S\u2192GND; D\u2192R16"),
+        ("Q4", "AO3401A/IRLML6402/IRF9540N", "P-MOS: S\u2192VDDU_EXT; G\u2190R15/R16; D\u2192VCC"),
         ("R13", "1 k\u03a9", "D3 (PE5) \u2192 Q5 gate"),
-        ("R14", "100 k\u03a9", "Q5 gate pull-down to GND (Q5/Q4 off when D3 Hi-Z)"),
+        ("R14", "100 k\u03a9", "Q5 gate pull-down (off when D3 Hi-Z)"),
         ("R15", "10 k\u03a9", "Q4 gate-source pull-up to VDDU_EXT"),
         ("R16", "100 \u03a9", "Q5 drain \u2192 Q4 gate"),
-        ("C1", "100 nF ceramic", "Target VCC_TGT_SW \u2192 GND, close to target VCC/AVCC"),
-    ], [0.14, 0.35, 0.51])
+        ("C1", "100 nF ceramic", "VCC_TGT_SW\u2192GND near target VCC/AVCC"),
+    ], [0.11, 0.33, 0.56])
     block(svg, 610, 145, 380, "OPERATION (FIRMWARE + HARDWARE)", [
         "Default build: hasVccSwitch=false, D3 untouched,",
         "logical VCC 19 stays a no-op placeholder.",
-        "Optional build -DATMEGAPROG_BARE_VCC_SWITCH=1:",
-        "  frontendInit(): D3 output HIGH -> Q5 on -> Q4 on.",
+        "Reference build -DATMEGAPROG_BARE_VCC_SWITCH=1",
+        "  is active-high: frontendInit() D3 HIGH -> Q5/Q4 on.",
         "  HVPP/HVSP ENTER toggleVtg != 0:",
-        "    D3 LOW -> target VCC off -> powerOffDelay ms",
-        "    -> D3 HIGH -> target VCC on.",
+        "    D3 LOW (VCC off) -> powerOffDelay ms -> D3 HIGH (on).",
         "  toggleVtg == 0: VCC stays on (no off pulse).",
-        "D3 LOW/input -> Q4 off; Mega never drives VCC directly.",
+        "Active-low external switch: add",
+        "  -DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1",
+        "  (init/ON = D3 LOW; OFF = D3 HIGH; do NOT use with",
+        "  the active-high Q5/Q4 circuit above).",
+        "D3 off/Hi-Z -> Q4 off; Mega never drives VCC directly.",
     ], line_h=18)
-    block(svg, 610, 350, 380, "SAFETY / LIMITS", [
+    block(svg, 610, 435, 380, "SAFETY / LIMITS", [
         "External target VDD remains the ONLY target power source;",
         "the Mega only switches Q5/Q4 gate drive on D3/PE5.",
         "Choose Q4 logic-level with VGS >= max target VDD and",
@@ -924,17 +1184,17 @@ def draw_bare_vcc_switch():
         "Do NOT route this switch output to 12 V RESET/HVPP_Reset.",
         "For 3.3 V targets use a level-safe P-MOSFET/load switch",
         "and keep common ground; never connect target VCC to D3.",
-        "Default off when D3 is Hi-Z via R14/R15; init turns it on.",
+        "Active-high: off when D3 Hi-Z (R14/R15); init turns it on.",
         "Logical XPROG/TPI/PDI/UPDI/JTAG VCC 19 remains a no-op.",
     ], fill="#fff7f0", stroke="#8a4a1a", line_h=18)
-    supply(svg, 610, 565, 380, 115, "+5 V ext. target VDD",
+    supply(svg, 610, 670, 380, 115, "+5 V ext. target VDD",
            "Switched to VCC_TGT_SW by Q4 (drain); use level-safe parts for 3.3 V targets.")
     finish("bare_vcc_switch", svg, "VCC switch (optional)", [
-        "This circuit is optional: it gives the bare Mega 2560 an external target-VCC load switch on free pin D3/PE5 so HVPP/HVSP ENTER can honor AVR068 toggleVtg and powerOffDelay.",
-        "Build flag: add -DATMEGAPROG_BARE_VCC_SWITCH=1 to the bare_mega2560 build_flags (default 0 leaves D3 untouched and keeps external target VDD permanently on).",
-        "Behavior: frontendInit() drives D3 HIGH (switch on). HVPP/HVSP ENTER with toggleVtg != 0 drives D3 LOW, waits powerOffDelay ms, then drives D3 HIGH again; toggleVtg == 0 leaves target VCC on.",
-        "The logical VCC placeholder 19 remains a no-op for TPI/PDI/UPDI/JTAG safety; the switch only gates the external target-VDD supply and never connects a Mega pin directly to target VCC.",
-        "Shield frontend: uses ZIF VCC1/VCC2 pins (drivesVcc=true); no D3 switch is used. Full pin maps/circuit notes: docs/hardware/bare_all_protocols_wiring.md \u00a71.2; host-tested with test_frontend_bare_vcc.cpp, hardware bring-up pending.",
+        "Optional circuit: external target-VCC load switch on free D3/PE5 so HVPP/HVSP ENTER honors AVR068 toggleVtg/powerOffDelay and enables generic HVPP alternate entry (PARAM_HVPP_ENTRY_ALT=1, DS8160 31.6.1) for any HVPP AVR with RSTDISBL or External Crystal/RC clock fuses.",
+        "Build: add -DATMEGAPROG_BARE_VCC_SWITCH=1 to bare_mega2560_stock / bare_mega2560_custom build_flags (default 0 leaves D3 untouched, hasVccSwitch=false, target VDD permanently on). Reference circuit above (Q5 N-MOSFET + Q4 P-MOSFET) is active-high: D3 HIGH = target VCC ON.",
+        "Active-low external switch: also add -DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1 (firmware D3 LOW = ON, HIGH = OFF); use it only with an active-low switch, never with the active-high Q5/Q4 circuit above. The Mega never drives target VCC directly.",
+        "Behavior: frontendInit() turns the switch ON (transparent for ISP/TPI/PDI/UPDI/JTAG and HVPP/HVSP toggleVtg=0). ENTER with toggleVtg!=0: VCC off, powerOffDelay ms, VCC on; alternate entry applies VCC and +12 V RESET together via D39/D40.",
+        "Shield uses ZIF VCC1/VCC2 (drivesVcc=true), not D3. Pin maps: bare_all_protocols_wiring.md 1.2. Host-tested (test_frontend_bare_vcc.cpp) and bench-validated for generic HVPP alternate entry on an ATmega64A example (2026-12-31, P2 stock 115200 + P1 custom 1 Mbaud).",
     ])
 
 
@@ -1007,6 +1267,8 @@ def main():
         ("updi_wiring", draw_updi),
         ("updi_hv_wiring", draw_updi_hv),
         ("jtag_wiring", draw_jtag),
+        ("xm64_pdi_wiring", draw_xm64_pdi),
+        ("xm64_jtag_wiring", draw_xm64_jtag),
         ("debugwire_wiring", draw_debugwire),
         ("discharge_sink", draw_discharge_sink),
     ]

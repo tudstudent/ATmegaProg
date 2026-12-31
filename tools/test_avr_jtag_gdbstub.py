@@ -468,6 +468,8 @@ class CliTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertIn("JTAG GDB", proc.stdout)
+        self.assertIn("115200", proc.stdout)
+        self.assertIn("1000000", proc.stdout)
 
     def _run_main_with_fake_fw(self, extra_args):
         fw = _PseudoFirmware()
@@ -496,11 +498,13 @@ class CliTests(unittest.TestCase):
     def test_main_explicit_overrides_sent_before_enter(self) -> None:
         fw = self._run_main_with_fake_fw(
             ["--flash-page", "256", "--ocdr", "0x22",
-             "--eeprom-regs", "0x1F,0x1E,0x1C,0x1D"])
+             "--eeprom-regs", "0x1F,0x1E,0x1C,0x1D",
+             "--ocd-revision", "3"])
         self.assertEqual(fw.params[g.XPRG_PARAM_JTAG_PAGESIZE], _u16be(256))
         self.assertEqual(fw.params[g.XPRG_PARAM_JTAG_OCDR_ADDR], b"\x22")
         self.assertEqual(fw.params[g.XPRG_PARAM_JTAG_EEPROM_REGS],
                          b"\x1f\x1e\x1c\x1d")
+        self.assertEqual(fw.params[g.XPRG_PARAM_JTAG_OCD_REVISION], b"\x03")
         self.assertNotIn(g.XPRG_PARAM_JTAG_SPMCSR_ADDR, fw.params)
         enter_idx = next(i for i, (c, b) in enumerate(fw.commands)
                          if c == s.CMD_XPROG and len(b) > 1 and

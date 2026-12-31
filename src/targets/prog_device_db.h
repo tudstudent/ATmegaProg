@@ -125,6 +125,7 @@ struct ProgJtagDevice {
   uint8_t flags;           /* PROG_JTAG_FLAG_* */
   uint16_t jtagPart;       /* IDCODE bits 27:12 = sig[1]:sig[2] */
   uint8_t pageMode;        /* XPRG_JTAG_PAGE_MODE_VIRTUAL/FDBR */
+  uint8_t ocdRev;          /* classic AVR JTAG OCD revision (avrdude ocdrev 1..4) */
   uint16_t flashPage;      /* XPRG_PARAM_JTAG_PAGESIZE */
   uint32_t flashSize;
   uint16_t eepPage;        /* avrdude.conf eeprom page_size */

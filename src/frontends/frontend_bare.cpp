@@ -69,6 +69,23 @@ static void releaseExtendedPins() {
 
 // --- frontend hooks ---------------------------------------------------------
 
+#if ATMEGAPROG_BARE_VCC_SWITCH
+// Drive the optional D3/PE5 external VCC-switch control pin. The logical
+// request is board-independent; ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW selects
+// whether a LOW or HIGH level turns the external switch on.
+static void bareVccSwitchWrite(bool on) {
+  const uint8_t bit = (uint8_t)(1u << BARE_BIT_PE5);
+#if ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW
+  const bool levelHigh = !on;
+#else
+  const bool levelHigh = on;
+#endif
+  if (levelHigh) halPortSet(HAL_PORTE, halPortGet(HAL_PORTE) | bit);
+  else           halPortSet(HAL_PORTE, halPortGet(HAL_PORTE) & ~bit);
+  halDdrSet(HAL_PORTE, halDdrGet(HAL_PORTE) | bit);
+}
+#endif
+
 void frontendInit() {
   // Optional PARAM_DISCHARGEDELAY 510 ohm discharge sink control (D17/PH0)
   // starts input low -> external switch off. Do this before the other port
@@ -86,9 +103,9 @@ void frontendInit() {
   // Optional external high-side load switch on D3/PE5 defaults ON after init
   // so an installed switch is transparent for ISP/TPI/PDI/UPDI/JTAG and for
   // HVPP/HVSP entries with toggleVtg=0. HVPP/HVSP ENTER with toggleVtg!=0
-  // pulses it off for powerOffDelay and back on.
-  halPortSet(HAL_PORTE, halPortGet(HAL_PORTE) | (1 << BARE_BIT_PE5));
-  halDdrSet(HAL_PORTE, halDdrGet(HAL_PORTE) | (1 << BARE_BIT_PE5));
+  // pulses it off for powerOffDelay and back on. The active level follows
+  // ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW.
+  bareVccSwitchWrite(true);
 #endif
 
   // Bus/control/XTAL and all extended protocol pins start as inputs, low
@@ -198,9 +215,7 @@ uint8_t frontendReadVTarget(uint8_t configuredX10) {
 
 void frontendVccSwitch(bool on) {
 #if ATMEGAPROG_BARE_VCC_SWITCH
-  halDdrSet(HAL_PORTE, halDdrGet(HAL_PORTE) | (1 << BARE_BIT_PE5));
-  if (on) halPortSet(HAL_PORTE, halPortGet(HAL_PORTE) | (1 << BARE_BIT_PE5));
-  else    halPortSet(HAL_PORTE, halPortGet(HAL_PORTE) & ~(1 << BARE_BIT_PE5));
+  bareVccSwitchWrite(on);
 #else
   (void)on;
 #endif

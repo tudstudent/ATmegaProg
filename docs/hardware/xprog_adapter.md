@@ -6,10 +6,12 @@ tinyAVRs), the PDI/XMEGA engine, the UPDI engine (tinyAVR 0/1/2, megaAVR 0,
 AVR-Dx and related parts) and the classic-AVR debugWIRE engine (mode `4`) are
 implemented and compiled for shield and bare.
 
-- **Shield** (`shield` env, this document): XPROG adapter wired to fixed
-  logical ZIF40 positions (`src/frontends/frontend_shield.h` `XPROG_PIN_*`:
-  VCC=1, CLK=2, DATA=3, RESET=4, GND=40).
-- **Bare Mega 2560** (`bare_mega2560` env): direct D41/D42/D43 header
+- **Shield** (shield frontend, `shield_stock` / `shield_custom` envs; this
+  document): XPROG adapter wired to fixed logical ZIF40 positions
+  (`src/frontends/frontend_shield.h` `XPROG_PIN_*`: VCC=1, CLK=2, DATA=3,
+  RESET=4, GND=40).
+- **Bare Mega 2560** (bare frontend, `bare_mega2560_stock` /
+  `bare_mega2560_custom` envs): direct D41/D42/D43 header
   (`src/frontends/frontend_bare.h` `XPROG_PIN_CLK=21`, `XPROG_PIN_DATA=22`,
   `XPROG_PIN_RESET=23`); `XPROG_PIN_VCC=19` / `XPROG_PIN_GND=20` are no-op
   placeholders (external target supply/common GND). **XMEGA PDI on bare
@@ -451,9 +453,11 @@ adapter powered from the target 3.3 V rail, or a BSS138/74LVC1T45-based
 open-drain-compatible circuit, between the Mega UPDI DATA/clamp side and the
 target UPDI pin. Ensure the 12 V pulse branch is still designed for the
 target's 12 V-override input and that the clamp/translator protects every
-Mega and target pin. The same wiring principle applies to PDI/JTAG/TPI on 3.3 V
-devices. Hardware testing of the HV pulse and level-shifter wiring is still
-pending.
+Mega and target pin. For **push-pull JTAG and SPI/ISP lines on any 3.3 V
+target**, TXS0108E is a generic 5 V↔3.3 V solution; **TXS0108E is NOT
+applicable to PDI** (PDI_DATA requires BSS138/2N7002 pass-MOSFET + pull-ups;
+PDI_CLK uses a divider or 74LVC buffer). Hardware testing of the HV pulse and
+level-shifter wiring is still pending.
 
 ## debugWIRE direct-wire pin and wiring
 
@@ -471,13 +475,13 @@ DebugWIRE host protocol (XPROG mode 4, vendor `SET_PARAM` IDs, memory types and 
 
 ## Frontend scope
 
-* **Shield** (`shield` env): `hasTpi = true`, `hasPdi = true`, `hasUpdi = true`,
+* **Shield** (`shield_stock` / `shield_custom` envs): `hasTpi = true`, `hasPdi = true`, `hasUpdi = true`,
   `hasDebugWire = true`; XPROG/TPI, PDI/XMEGA and UPDI commands are handled
   through the ZIF adapter pins described above (UPDI uses pin 3 DATA only,
   external VCC, never drives pin 1); debugWIRE uses the IDC06 RESET J9 pin 5
   (logical 44/PB4/D10 via 4053) with external pull-up/target VCC and never drives VCC or the dW pin
   high.
-* **Bare Mega 2560** (`bare_mega2560` env): `hasTpi = true`, `hasPdi = true`,
+* **Bare Mega 2560** (`bare_mega2560_stock` / `bare_mega2560_custom` envs): `hasTpi = true`, `hasPdi = true`,
   `hasUpdi = true`, `hasDebugWire = true`; XPROG/TPI, PDI/XMEGA and UPDI
   commands are handled through direct D41 (CLK/PG0), D42 (DATA/PL7), D43 (TPI
   RESET/PL6); UPDI uses D42 only, D41/D43 stay inputs; debugWIRE uses the

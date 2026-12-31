@@ -18,11 +18,15 @@ Per-protocol wiring schematics for every protocol are indexed in
 
 ## Why this circuit
 
-HVPP entry (for example ATmega64A datasheet DS8160 section 31.6.1 and classic
-HVPP parts) requires the target RESET pin to be **held at 0 V while XTAL1 is
-pulsed at least 6 times**, and then raised to **12 V**. HVSP entry uses the same
-reset driver output raised to 12 V after the SCI synchronization pulses. A high-side
-switch alone can only apply 12 V or release RESET to the 5 V pull-up; it cannot
+HVPP normal entry (classic HVPP parts; see e.g. DS8160 §31.6.1 and equivalent
+datasheets) requires the target RESET pin to be **held at 0 V while XTAL1 is
+pulsed at least 6 times**, and then raised to **12 V**. For any HVPP-capable
+AVR whose `RSTDISBL` fuse disables RESET or whose clock fuses select External
+Crystal/RC (qualified XTAL1 pulses unavailable), the generic alternate-entry
+sequence applies VCC and +12 V RESET together through the same driver; see
+`bare_all_protocols_wiring.md` §1.1. HVSP entry uses the same reset driver
+output raised to 12 V after the SCI synchronization pulses. A high-side switch
+alone can only apply 12 V or release RESET to the 5 V pull-up; it cannot
 pull RESET low. This design uses:
 
 - **Q1 (IRF9540N, P-channel MOSFET; alternative IRF4905)**: high-side switch

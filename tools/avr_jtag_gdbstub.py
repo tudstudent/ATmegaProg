@@ -15,7 +15,9 @@ GDB RSP packets to the firmware protocol.
 Wire protocol details and primary references are in docs/protocol-reference.md.
 This tool is host-side only; it never accesses firmware internals.  Hardware
 use requires an explicit --allow-debug flag because debugging can write flash
-(breakpoint opcodes) and control target execution.
+(breakpoint opcodes) and control target execution. Serial opens keep DTR/RTS
+deasserted before open; --baud defaults to 115200 for stock 16U2 firmware,
+or pass --baud 1000000 for the custom 1 Mbaud full-duplex 16U2 bridge.
 
 Examples:
   python tools/avr_jtag_gdbstub.py --self-test
@@ -116,6 +118,7 @@ XPRG_PARAM_JTAG_EEPROM_DELAY_MS = 0x29
 XPRG_PARAM_JTAG_EEPROM_PAGE_SIZE = 0x2A
 XPRG_PARAM_JTAG_EEPROM_MODE = 0x2B
 XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS = 0x2C
+XPRG_PARAM_JTAG_OCD_REVISION = 0x2D
 
 XPRG_ERR_OK = 0
 BREAK_OPCODE = 0x9598
@@ -211,7 +214,8 @@ class XprogJtagOcdSession:
                   eep_delay_ms: int | None = None,
                   eep_page_size: int | None = None,
                   eep_mode: int | None = None,
-                  eep_timeout_ms: int | None = None) -> None:
+                  eep_timeout_ms: int | None = None,
+                  ocd_revision: int | None = None) -> None:
         """Send only explicitly supplied register/page overrides before
         ENTER; None leaves the firmware IDCODE auto-detection table value
         untouched. Variant 1 (classic AVR) is always selected."""
@@ -248,6 +252,9 @@ class XprogJtagOcdSession:
         if eep_timeout_ms is not None:
             self.set_param(XPRG_PARAM_JTAG_EEPROM_READY_TIMEOUT_MS,
                            _u16be(eep_timeout_ms))
+        if ocd_revision is not None:
+            self.set_param(XPRG_PARAM_JTAG_OCD_REVISION,
+                           bytes((ocd_revision,)))
 
     def enter(self) -> None:
         self.setmode()
@@ -1278,7 +1285,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--self-test", action="store_true",
                         help="run the in-memory fake-target GDB stub test")
     parser.add_argument("--port", help="serial port (COMx / /dev/ttyUSBx)")
-    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument("--baud", type=int, default=115200,
+                        help="serial baud rate: 115200 stock 16U2 (default) "
+                             "or 1000000 custom 1 Mbaud 16U2 bridge; serial "
+                             "opens keep DTR/RTS deasserted")
     parser.add_argument("--tcp", type=int, default=3333,
                         help="GDB TCP listen port (default 3333)")
     parser.add_argument("--allow-debug", action="store_true",
@@ -1293,8 +1303,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--flash-page", type=int, default=None,
                         help="override JTAG_PAGESIZE (default: firmware table)")
     parser.add_argument("--ocdr", type=lambda x: int(x, 0), default=None,
-                        help="override OCDR I/O address (table: ATmega128 "
-                             "0x22, ATmega16/32/64 0x31)")
+                        help="override OCDR I/O address (table: ATmega64/"
+                             "ATmega128 0x22, ATmega16/32 0x31)")
     parser.add_argument("--sreg", type=lambda x: int(x, 0), default=None,
                         help="override SREG data-space address (I/O 0x3F + "
                              "0x20; host default 0x5F)")
@@ -1324,6 +1334,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="override JTAG_EEPROM_MODE")
     parser.add_argument("--eep-timeout-ms", type=int, default=None,
                         help="override JTAG_EEPROM_READY_TIMEOUT_MS")
+    parser.add_argument("--ocd-revision", type=int, choices=(1, 2, 3, 4),
+                        default=None,
+                        help="override JTAG_OCD_REVISION 1..4 (required for "
+                             "an unknown Atmel IDCODE; default: table)")
     args = parser.parse_args(argv)
 
     if args.self_test:
@@ -1374,6 +1388,8 @@ def main(argv: list[str] | None = None) -> int:
             overrides["eep_mode"] = args.eep_mode
         if args.eep_timeout_ms is not None:
             overrides["eep_timeout_ms"] = args.eep_timeout_ms
+        if args.ocd_revision is not None:
+            overrides["ocd_revision"] = args.ocd_revision
         if overrides:
             session.configure(**overrides)
         session.enter()

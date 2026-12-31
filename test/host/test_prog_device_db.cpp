@@ -366,6 +366,7 @@ TEST_CASE(prog_db_known_debugwire_entries) {
 TEST_CASE(prog_db_jtag_integrity_and_uniqueness) {
   const uint16_t n = progDbJtagCount();
   CHECK_EQ((int)n, 55);
+  int revCounts[5] = {0, 0, 0, 0, 0};
   for (uint16_t i = 0; i < n; i++) {
     ProgJtagDevice d;
     CHECK(progDbGetJtag(i, &d));
@@ -373,6 +374,8 @@ TEST_CASE(prog_db_jtag_integrity_and_uniqueness) {
     CHECK((d.flags & PROG_JTAG_FLAG_OCD) != 0);
     CHECK_EQ((int)d.jtagPart, ((int)d.sig[1] << 8) | (int)d.sig[2]);
     CHECK(d.pageMode == 1 || d.pageMode == 2);
+    CHECK(d.ocdRev >= 1 && d.ocdRev <= 4);
+    revCounts[d.ocdRev]++;
     CHECK(isPow2(d.flashPage) && d.flashPage <= 256);
     CHECK(d.flashSize >= 512 && (d.flashSize % d.flashPage) == 0);
     CHECK(isPow2(d.eepPage) && d.eepPage <= 256);
@@ -418,6 +421,10 @@ TEST_CASE(prog_db_jtag_integrity_and_uniqueness) {
       CHECK(d.jtagPart != e.jtagPart);
     }
   }
+  CHECK_EQ(revCounts[1], 1);
+  CHECK_EQ(revCounts[2], 6);
+  CHECK_EQ(revCounts[3], 44);
+  CHECK_EQ(revCounts[4], 4);
 }
 
 TEST_CASE(prog_db_known_jtag_entries) {
@@ -426,6 +433,7 @@ TEST_CASE(prog_db_known_jtag_entries) {
   CHECK(findJtagSig(0x1E, 0x97, 0x02, &d));
   CHECK_EQ(std::string(d.name), std::string("ATmega128"));
   CHECK_EQ((int)d.jtagPart, 0x9702);
+  CHECK_EQ((int)d.ocdRev, 1);
   CHECK_EQ((int)d.flashPage, 256);
   CHECK_EQ((int)d.pageMode, 1);
   CHECK_EQ((int)d.eepPage, 8);
@@ -447,9 +455,15 @@ TEST_CASE(prog_db_known_jtag_entries) {
   CHECK_EQ((int)d.bsOpcode[3], 0xF);
   CHECK_EQ((int)d.bsOpcode[5], 0xC);
 
-  // ATmega16U4/32U4: FDBR page mode, 89-bit chain (datasheet, no BSDL file).
+  // ATmega64/64A: rev2 OCD, shared signature.
+  CHECK(findJtagSig(0x1E, 0x96, 0x02, &d));
+  CHECK_EQ(std::string(d.name), std::string("ATmega64"));
+  CHECK_EQ((int)d.ocdRev, 2);
+
+  // ATmega16U4/32U4: FDBR page mode, rev3 OCD, 89-bit chain (no BSDL file).
   CHECK(findJtagPart(0x9488, &d));
   CHECK_EQ(std::string(d.name), std::string("ATmega16U4"));
+  CHECK_EQ((int)d.ocdRev, 3);
   CHECK_EQ((int)d.flashPage, 128);
   CHECK_EQ((int)d.pageMode, 2);
   CHECK_EQ((int)d.bsBsrBits, 89);
@@ -476,6 +490,7 @@ TEST_CASE(prog_db_known_jtag_entries) {
   // ATmega2560/256RFR2: >64K words; 16-bit PC cannot reach top page.
   CHECK(findJtagPart(0x9801, &d));
   CHECK_EQ(std::string(d.name), std::string("ATmega2560"));
+  CHECK_EQ((int)d.ocdRev, 4);
   CHECK((d.flags & PROG_JTAG_FLAG_FLASH_GT_64K_WORDS) != 0);
   CHECK_EQ((int)d.spmPc, 0);
   CHECK_EQ((int)d.bsBsrBits, 165);
@@ -521,17 +536,20 @@ TEST_CASE(prog_db_apply_precedence_direct) {
   j.xprogParamOverrides = XPRG_OVR_JTAG_OCDR_ADDR |
                           XPRG_OVR_JTAG_BSDL_BSR_LEN |
                           XPRG_OVR_JTAG_PAGESIZE |
-                          XPRG_OVR_JTAG_BSDL_OPCODE(4);
+                          XPRG_OVR_JTAG_BSDL_OPCODE(4) |
+                          XPRG_OVR_JTAG_OCD_REVISION;
   j.jtagOcdOcdrAddr = 0x31;
   j.jtagBsBsrBits = 64;
   j.xprogJtagPageSize = 64;
   j.jtagBsOpcode[4] = 0x8;
   j.jtagBsOpcodeValid = 0x3F;
+  j.jtagOcdRevision = 3;
   CHECK(progDbApplyJtag(j, jidx));
   CHECK_EQ((int)j.jtagOcdOcdrAddr, 0x31);     // host override kept
   CHECK_EQ((int)j.jtagBsBsrBits, 64);         // host override kept
   CHECK_EQ((int)j.xprogJtagPageSize, 64);     // host override kept
   CHECK_EQ((int)j.jtagBsOpcode[4], 0x8);      // host USERCODE kept
+  CHECK_EQ((int)j.jtagOcdRevision, 3);        // host revision override kept
   CHECK_EQ((int)j.jtagOcdSregAddr, 0x3F);     // table fills others
   CHECK_EQ((int)j.jtagOcdSpmcsrAddr, 0);      // ATmega128 extended SPMCSR
   CHECK_EQ((int)j.jtagOcdSpmcsrData, 0x68);
@@ -542,4 +560,12 @@ TEST_CASE(prog_db_apply_precedence_direct) {
   CHECK_EQ((int)j.xprogJtagPageMode, 1);
   CHECK_EQ((int)j.xprogDevKind, (int)PROG_DEV_KIND_JTAG);
   CHECK_EQ((int)j.xprogDevIndex, (int)jidx);
+
+  // Without a host revision override the table rev4 value is applied.
+  Session jr;
+  sessionInitDefaults(jr);
+  uint16_t jridx = 0;
+  CHECK(progDbFindJtagByPart(0x9801, &jridx));
+  CHECK(progDbApplyJtag(jr, jridx));
+  CHECK_EQ((int)jr.jtagOcdRevision, 4);
 }

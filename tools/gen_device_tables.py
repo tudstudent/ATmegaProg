@@ -11,8 +11,8 @@ to the vendored snapshot.
 
 Sources:
   avrdude.conf.in       part definitions (signature, nvm_base, family_id,
-                        prog_modes, memory geometries/offsets/page sizes,
-                        boot_section_size)
+                        prog_modes, ocdrev, memory geometries/offsets/page
+                        sizes, boot_section_size)
   avrintel.c            register files per classic AVR part (EEPROM/SPM/
                         RAMPZ/DWDR I/O addresses)
   pickit5_lut_dw.c      Microchip debugWIRE scripts per part; the
@@ -271,6 +271,17 @@ def classic_jtag_regs(desc, dev_rgf, rgf):
             return rgf[dev_rgf[cand]]
     return {}
 
+def classic_jtag_ocd_rev(p, desc):
+    """Return the classic JTAG OCD revision from avrdude's ocdrev field."""
+    raw = p.get('ocdrev')
+    if raw is None or str(raw).strip() == '':
+        raise RuntimeError('missing ocdrev for classic JTAG part ' + desc)
+    value = ival(raw)
+    if value is None or not (1 <= value <= 4):
+        raise RuntimeError('invalid ocdrev for classic JTAG part %s: %r '
+                           '(expected 1..4)' % (desc, raw))
+    return value
+
 def extract_classic_jtag(parts, dev_rgf, rgf, manifest_by_part):
     out = []
     for pid, p in sorted(parts.items(), key=lambda kv: kv[1].get('_order', 0)):
@@ -282,6 +293,7 @@ def extract_classic_jtag(parts, dev_rgf, rgf, manifest_by_part):
         desc = p.get('desc', '')
         if desc.startswith('ATxmega'):
             continue
+        ocd_rev = classic_jtag_ocd_rev(p, desc)
         jtag_part = (sig[1] << 8) | sig[2]
         grp = manifest_by_part.get(jtag_part)
         if grp is None:
@@ -419,6 +431,7 @@ def extract_classic_jtag(parts, dev_rgf, rgf, manifest_by_part):
             'jtag_part': jtag_part,
             'flags': flags,
             'page_mode': grp['page_mode'],
+            'ocd_rev': ocd_rev,
             'flash_page': fl_p,
             'flash_size': fl_s,
             'eep_page': ee_p,
@@ -733,6 +746,9 @@ def merge_entries(entries, kind, key_fields):
                     ambiguity_notes.append((kind, sig, k, a, b, base[k]))
                 elif k == 'flags':
                     base[k] = a | b
+                elif k == 'ocd_rev':
+                    raise RuntimeError('conflicting ocdrev for %s: %s vs %s' %
+                                       (base['name'], a, b))
                 elif k == 'eearh' and (a == 0 or b == 0) and base.get('eep_size', 0) <= 256:
                     # One source omits EEARH for <=256-byte EEPROM parts;
                     # skipping the high-byte write is safe for both.
@@ -954,9 +970,9 @@ def emit_cpp(data):
         L.append('    %s, {%s, %s, %s}, %s, %s,' % (
             cstr(e['name']), u8(e['sig'][0]), u8(e['sig'][1]), u8(e['sig'][2]),
             u8(e['flags']), u16(e['jtag_part'])))
-        L.append('    %s, %s, %s, %s, %s,' % (
-            u8(e['page_mode']), u16(e['flash_page']), u32(e['flash_size']),
-            u16(e['eep_page']), u16(e['eep_size'])))
+        L.append('    %s, %s, %s, %s, %s, %s,' % (
+            u8(e['page_mode']), u8(e['ocd_rev']), u16(e['flash_page']),
+            u32(e['flash_size']), u16(e['eep_page']), u16(e['eep_size'])))
         L.append('    %s, %s, %s, %s, %s, %s, %s,' % (
             u8(e['ocdr']), u8(e['sreg']), u8(e['spl']), u8(e['sph']),
             u8(e['spmcsr']), u8(e['spmcsr_data']), u8(e['rampz'])))

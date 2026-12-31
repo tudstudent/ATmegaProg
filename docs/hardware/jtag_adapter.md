@@ -14,19 +14,24 @@ see [`../protocol-reference.md`](../protocol-reference.md)):
   **complete classic AVR JTAG OCD debugger** (`OCD_*` vendor commands
   `0x40`–`0x4F`: enter/leave, halt/continue/single-step/reset/run-to/
   wait-stop, word PC read/write, CPU registers/SREG/SP/SRAM/data space, flash
-  LPM/ELPM+SPM page read/write, EEPROM EECR access, four hardware comparators
-  with PDMSB/PDSB range-mask mutual exclusion, change-of-flow/step/
-  software-BREAK stop causes, raw OCD register access, one-word `EXEC_INSTR`),
+  profile-specific IR `0x0A` reads and SPM page write, EEPROM EECR access,
+  four hardware comparators with PDMSB/PDSB range-mask mutual exclusion,
+  change-of-flow/step/software-BREAK stop causes, raw OCD register access,
+  one-word `EXEC_INSTR`), generic over classic OCD revisions 1..4 (rev2
+  hardware-validated on ATmega64A, rev1 experimental rev2-like without
+  BREAK software breakpoints, rev3/4 OpenMUPP sequences host-model-tested
+  only; unknown IDCODE requires an explicit `JTAG_OCD_REVISION` override),
   plus the host GDB RSP stub helper `tools/avr_jtag_gdbstub.py`. A built-in
   PROGMEM table covers all **55 unique signatures / 81 avrdude `PM_JTAG`
   classic parts** (cited sources in `tools/classic_jtag_bsdl.json`): at
   programming/BS/OCD ENTER the IDCODE part number selects the row and
-  auto-populates flash page size/mode, EEPROM page size, OCDR/SREG/SP/SPMCSR
-  (incl. extended-data `STS` address for ATmega64/128)/RAMPZ/EEPROM I/O
-  addresses, SPM PC and (for the 54 rows / 80 parts that carry them)
-  BSR/IR/opcodes with zero per-device `SET_PARAM`;
+  auto-populates flash page size/mode, EEPROM page size, OCD revision,
+  OCDR/SREG/SP/SPMCSR (incl. extended-data address for ATmega64/128, written
+  with one-word `LDI r27/r26` + `ST X,r16` in the OCD debug path)/RAMPZ/
+  EEPROM I/O addresses, SPM PC and (for the 54 rows / 80 parts that carry
+  them) BSR/IR/opcodes with zero per-device `SET_PARAM`;
   explicit host `SET_PARAM` overrides win and unknown/custom parts keep the
-  host-supplied path. Of the 55 rows / 81 parts, 54 rows / 80 parts carry
+  host-supplied path (OCD additionally needs an explicit revision). Of the 55 rows / 81 parts, 54 rows / 80 parts carry
   BSR/IR/opcodes; `USERCODE` remains host-supplied (not defined by the cited
   AVR BSDL/datasheets), ATmega406 stores `bsBsrBits=0` (the cited datasheet
   2548F §26/§28.7.5 in `tools/classic_jtag_bsdl.json` records no
@@ -51,8 +56,31 @@ JTAG needs four signals plus ground:
 | TCK | output | test clock, idles LOW; firmware bit-bang half period is set by `XPRG_PARAM_JTAG_HALF_US` (1..50 µs, default 2 µs ≈ 250 kHz) |
 | TMS | output | test mode select, idles HIGH; TAP reset = 5 TCK edges with TMS HIGH |
 | TDI | output | test data in, LSB first |
-| TDO | input | test data out; high-Z input on the Mega, target drives it on falling TCK |
+| TDO | input | test data out; high-Z input on the Mega, **10 kΩ pull-up to target VDD required** (target drives it on falling TCK and tri-states it otherwise) |
 | GND | reference | common ground with the target supply |
+
+### TAP bias / pull-up and pull-down requirements
+
+| Signal | Bias to fit | Why |
+|---|---|---|
+| **TDO** | **10 kΩ pull-up to target VDD (required)** | TDO is tri-stated outside `Shift-IR`/`Shift-DR` and has **no internal pull-up**. The ATmega64A datasheet (DS8160 §14.8.7, §29.3) explicitly says TDO must be connected to a pull-up resistor (or the next device's pulled-up TDI). It also keeps the Mega input from floating and avoids extra current. |
+| **TMS** | optional 10 kΩ pull-up to target VDD | Target has an internal pull-up when JTAG is enabled; firmware drives idle HIGH. External pull-up keeps the TAP input HIGH when undriven. |
+| **TDI** | optional 10 kΩ pull-up to target VDD | Target has an internal pull-up when JTAG is enabled; firmware drives idle HIGH. External pull-up keeps the input HIGH when undriven. |
+| **TCK** | optional 10 kΩ pull-down to GND (recommended board default) | Firmware drives TCK LOW while active; the target has an internal pull-up, so a pull-down keeps TCK LOW and quiet while the Mega pins are Hi-Z/reset. Do **not** fit a pull-up on TCK. |
+| **Series** | **220–330 Ω (330 Ω recommended) in series on each of D4–D7** | **Required for final/reused wiring.** Limits clamp-diode back-feed current if a powered target drives a line while the Mega is unpowered/reset/bootloader. Fit the TDO series resistor after the TDO pull-up (target side). |
+
+Values of 1 kΩ–10 kΩ are normally acceptable for bias resistors; 10 kΩ is
+the usual default.
+On 3.3 V XMEGA targets fit TDO/TMS/TDI biases to the **target 3.3 V rail** (or
+through the level-safe adapter), never to 5 V; do not enable a 5 V Mega
+internal pull-up on a 3.3 V TDO net. For a multi-device chain only the final
+TDO returning to the Mega needs the programmer-side pull-up; each upstream
+TDO is pulled up by the next device's TDI.
+
+The TDO pull-up was the missing item in earlier bench wiring: without it the
+standalone Mega ATmega64A JTAG path failed IDCODE entry. With a 10 kΩ TDO
+pull-up the standalone ATmega64A classic JTAG read/write/boundary-scan run
+passed (`atmega64a_jtag_validation.md`).
 
 There is no TRST pin on AVR/XMEGA; TAP reset is done with TMS HIGH for five
 TCK cycles. Classic AVR uses the `AVR_RESET` JTAG instruction (not a separate
@@ -105,6 +133,23 @@ header (D50–D53), so all interfaces can stay wired. `frontendInit()` and
 `frontendDisconnect()` release D4–D7 to inputs/low along with the other
 extended pins. Target VCC is always external and never driven by the Mega.
 
+**Classic ATmega64A (64-lead) target-side wiring example (bench-verified):**
+
+| ATmega64A signal | Pin | Mega pin | External passive part |
+|---|---:|---|---|
+| PF4 / TCK | 57 | D4 / PG5 | optional 10 kΩ pull-down to GND; optional 33–100 Ω series |
+| PF5 / TMS | 56 | D5 / PE3 | optional 10 kΩ pull-up to target +5 V; optional 33–100 Ω series |
+| PF7 / TDI | 54 | D6 / PH3 | optional 10 kΩ pull-up to target +5 V; optional 33–100 Ω series |
+| PF6 / TDO | 55 | D7 / PH4 | **10 kΩ pull-up to target +5 V (required)** |
+| RESET | 20 | leave unconnected | internal pull-up; JTAG reset is TMS HIGH for 5 TCK clocks |
+| VDD / AVCC | 21, 52, 64 | external +5 V only | common ground on pins 22, 53, 63 |
+| XTAL1 | 24 | D13 / PB7 if fuses require external clock | ~8 MHz Timer1 clock; set `PARAM2_CLOCK_CONF=0xD000` once per Mega boot |
+
+Fit R_TDO at the target TDO pin (before any optional series resistor), so
+the tri-stated target output and the Mega input are both pulled HIGH when
+not shifting. ATmega64A internal pull-ups exist on TCK/TMS/TDI only, not on
+TDO; the external TDO pull-up is what makes standalone Mega JTAG work.
+
 ## Multi-device JTAG scan chains
 
 For a chain of `N` devices (1..16), daisy-chain the JTAG data path while
@@ -151,19 +196,24 @@ The Mega 2560 I/O is 5 V logic.
   reduce ringing and fault current. The target must have a JTAG-capable
   clock/fuse configuration (JTAGEN programmed; for some parts the JTD bit
   must be clear or RESET pulsed as described in the datasheet).
-- **XMEGA JTAG**: XMEGA is a 3.3 V-class device (VCC max 3.6 V) and its TAP
-  pins are not 5 V-tolerant. Do **not** wire Mega outputs directly to XMEGA
-  TCK/TMS/TDI at 5 V. Use a level-safe adapter: a 3.3 V buffer such as
-  74LVC125/74LVC244 powered from the target 3.3 V rail (5 V-tolerant inputs,
-  3.3 V outputs), a resistive divider (for example 1 kΩ series + 2 kΩ to
-  target GND, giving ~3.3 V from 5 V) plus a Schottky clamp, or a BSS138
-  level-shifter stage for each of TCK/TMS/TDI. TDO is driven by the XMEGA at
-  3.3 V, which exceeds the Mega's 0.6×VCC ≈ 3.0 V VIH, but a 74AHCT125
-  powered from 5 V (TTL input thresholds accept 3.3 V, output 5 V) can be
-  used to restore full 5 V noise margin. Power any shifter from the same
-  external target supply so no pin is driven above its rail. **Never**
-  connect XMEGA VCC to the shield's switched VCC pin or any Mega output;
-  **never** connect 12 V to JTAG pins.
+- **3.3 V-class JTAG targets (any family)**: target I/O is 3.3 V-class and
+  not 5 V-tolerant. Do **not** wire Mega outputs directly to TCK/TMS/TDI at
+  5 V. **Generic solution: TXS0108E auto-direction level converter** on
+  TCK/TMS/TDI/TDO — VCCA = target 3.3 V rail, VCCB = Mega 5 V, OE high to
+  VCCA, common GND, 100 nF at VCCA and VCCB; target-side signals ≤3.3 V
+  (never >3.6 V), pull TDO up to target 3.3 V side. The same TXS0108E is a
+  generic solution for push-pull SPI/ISP lines on 3.3 V targets. **TXS0108E
+  is NOT applicable to PDI** (PDI_DATA needs BSS138/2N7002 pass-MOSFET +
+  pull-ups; PDI_CLK uses divider/74LVC). Fallback level-safe options: a
+  3.3 V buffer such as 74LVC125/74LVC244 powered from the target 3.3 V rail
+  (5 V-tolerant inputs, 3.3 V outputs), or a resistive divider (1 kΩ series
+  + 2 kΩ to target GND) plus a Schottky clamp, or a BSS138 stage per line.
+  TDO driven at 3.3 V exceeds the Mega's 0.6×VCC ≈ 3.0 V VIH, so use the
+  TXS0108E TDO channel or a 5 V-powered 74AHCT125 (TTL-compatible input) for
+  full 5 V margin. Power any shifter from the same external target supply so
+  no pin is driven above its rail. **Never** connect target VCC to the
+  shield's switched VCC pin or any Mega output; **never** connect 12 V to
+  JTAG pins.
 - Before connecting, power the target from an external supply, verify 3.3 V
   (XMEGA) or 5 V (classic AVR) at the target, and check common ground.
   Do not hot-plug the JTAG cable while the Mega is actively driving pins.
@@ -175,9 +225,10 @@ The Mega 2560 I/O is 5 V logic.
   clear (factory default). If JTAG is disabled, use the PDI engine instead
   (PDI is available on all XMEGA parts; JTAG only on JTAG-capable ones).
 - Use short wires (preferably ≤ 10–15 cm) for TCK and keep the ground return
-  adjacent. Optional 10 kΩ pull-ups to target VDD on TMS/TDI are harmless
+  adjacent. **Fit the required 10 kΩ TDO pull-up to target VDD** (see “TAP
+  bias” above). Optional 10 kΩ pull-ups to target VDD on TMS/TDI are harmless
   but not required (the TAP pins have internal pull-ups on enabled XMEGA
-  devices).
+  devices); an optional 10 kΩ TCK pull-down to GND keeps TCK idle LOW.
 
 ## Host interface and mode distinction
 
@@ -323,29 +374,33 @@ host flow:
   Force Break).
 - **Memory:** while stopped, `READ_MEM`/`WRITE_MEM` accept `DATA` (data space,
   ≤256 bytes), `JTAG_REGS` (`0x0B`, r0..r31), `APPL`/`BOOT` (byte-address
-  flash, LPM/ELPM reads, SPM page erase/program with partial-page
-  read-modify-write and optional RAMPZ) and `EEPROM` (byte-wise EECR with
-  EEPM modes and EEPE ready polling). CPU context (PC, r0..r31, SREG, SP,
-  RAMPZ) is saved and restored around access. Fuses/lockbits/signature are
-  not available during debug; leave OCD and use classic JTAG programming.
-- **Limits (genuine):** classic JTAGICE/Avr060 debug uses a 16-bit word PC
-  (`0x0000..0xFFFF`; repo-cited AVR060 pp. 4–5 / FreeICE measured IR `0x0A`
-  PC read; parts above 64K words such as ATmega2560 are outside this model and
-  excluded from PyAvrOCD `MKI_PARTS`). BCR bit 14 is recorded by FreeICE as
-  the +4/+2 break PC-read offset selector (repo-cited measurement, not
-  independently re-verified); no 24-bit PC/EIND extension is implemented, and
-  whether an undocumented mechanism exists on silicon is unverified. For the
-  >128 KiB flash parts (ATmega2560/2561/256RFR2/2564RFR2) the table sets
-  `JTAG_SPM_PC = 0` because the top boot page is unreachable with the 16-bit
-  PC/JMP; OCD flash writes therefore fail cleanly before pin activity, while
-  flash reads and other debug operations still work. Four comparators with
-  the PDMSB/range-mask exclusion; classic AVR CPU EEPROM has no page buffer,
-  so EEPROM is byte-programmed via EECR with EEPM modes and EEPE ready
-  polling, while `JTAG_EEPROM_PAGE_SIZE` (table-filled from avrdude EEPROM
-  page size, host overridable) groups/splits write chunks at the configured
-  page boundaries and commits each chunk byte-by-byte (CPU interface has no
-  page register; page buffer exists only in parallel/SPI/JTAG programming
-  interfaces). `USERCODE` opcode and cell-to-pin mapping remain
+  flash through the profile IR `0x0A` read path, SPM page erase/program with
+  partial-page read-modify-write and optional RAMPZ; no injected LPM/ELPM)
+  and `EEPROM` (byte-wise EECR with EEPM modes, EERE 4-cycle latency and
+  EEPE ready polling). CPU context (PC, r0..r31, SREG, SP, RAMPZ and EIND on
+  rev3/4) is saved and restored around access using the profile PC write.
+  Fuses/lockbits/signature are not available during debug; leave OCD and use
+  classic JTAG programming.
+- **Limits (genuine):** only OCD revision 2 has firmware hardware evidence
+  (ATmega64A bench validation); rev1 is experimental rev2-like without BREAK
+  software breakpoints; rev3/4 follow the OpenMUPP hardware-tested
+  sequences but are host-model-tested only in this firmware. Rev3/4 wire
+  fields are 16/22 bits (PC-11 WDR/EIND/EIJMP writeback, nonzero-field
+  flash reads, rev4 regs 4..7, idle 0xC000/step 0xA000 BCR; OpenMUPP issues
+  #105 rev3 128 KiB word 0 and #123 last-word PC wrap remain). The vendor
+  XPROG PC/status and `JTAG_SPM_PC` API is 16-bit, so for the >64K-word
+  flash parts (ATmega2560/2561/256RFR2/2564RFR2) the table sets
+  `JTAG_SPM_PC = 0` and OCD flash writes fail cleanly before pin activity,
+  while rev4 flash reads use the full 22-bit wire word address without
+  aliasing. BCR bit 14 is FreeICE's recorded rev2 break PC-read offset
+  selector; OpenMUPP rev3/4 treat bits 15/14 as opaque idle/step upper bits
+  with keep mask 0x9FFC. Four comparators with the PDMSB/range-mask
+  exclusion; classic AVR CPU EEPROM has no page buffer, so EEPROM is
+  byte-programmed via EECR with EEPM modes and EEPE ready polling, while
+  `JTAG_EEPROM_PAGE_SIZE` (table-filled from avrdude EEPROM page size, host
+  overridable) groups/splits write chunks at the configured page boundaries
+  and commits each chunk byte-by-byte (CPU interface has no page register;
+  page buffer exists only in parallel/SPI/JTAG programming interfaces). `USERCODE` opcode and cell-to-pin mapping remain
   host-supplied/raw scans; ATmega406 stores `bsBsrBits=0` and needs a host
   `JTAG_BSDL_BSR_LEN` (cited datasheet 2548F §26/§28.7.5 records no
   boundary-scan chain/BSDL; repo-cited, not independently re-checked); all
@@ -364,7 +419,12 @@ host flow:
 
 ## Primary sources
 
-- IEEE 1149.1 TAP state machine and scan conventions (4-bit IR, LSB first).
+- IEEE 1149.1 TAP state machine and scan conventions (4-bit IR, LSB first);
+  TDO changes only on falling TCK and is tri-stated outside shift states.
+- ATmega64A datasheet DS8160 §14.8.7 (“The TDO pin is left floating … must
+  therefore be connected to a pull-up resistor”), §18.3.6/Table 18-19
+  (internal pull-ups on PF7/TDI, PF5/TMS, PF4/TCK; none on PF6/TDO) and
+  §29.3. Hardware validation: [`atmega64a_jtag_validation.md`](atmega64a_jtag_validation.md).
 - Microchip/Atmel XMEGA A/AU Manual (doc8077 / Atmel-8331) sections
   28 (IEEE 1149.1 JTAG: IR 4-bit, IDCODE 0x3, PDICOM 0x7, 9-bit PDICOM data
   register) and 29 (PDI physical layer / JTAG frames: 8 data bits LSB-first
@@ -388,12 +448,21 @@ host flow:
   PC, comparator roles/range mask, data read/write/access/program modes);
   FreeICE "AVR-OCD-Documentation" (2003) + JOSMA/JTAGICE traces
   (`Results-030401`: IR 0x08/0x09/0x0A/0x0B/0x0C, 21-bit OCD register write,
-  5-bit read latch + 16-bit read, `0xFFFF0000` PC read, OCDR readback, control
-  bit 15) and FreeICE JAM `scanlen = 141` for ATmega16; Cornell ATmega644
-  JTAG Debugger; PyAvrOCD `jtag1backend.py` measured BSR bits (X=bit2,
-  Y=bit3, PSB0=bit5, step=bit7) and `MKI_PARTS` 16-bit-PC scope (ATmega2560
-  excluded); AVR instruction set/datasheets for LPM/ELPM/SPM/JMP/OUT/IN/LD/ST
-  and SPMCSR/EEPROM semantics; IEEE 1149.1 for TAP/boundary scan.
+  raw AVR-Studio 5-bit read-latch/16-bit traces — not emitted by this
+  firmware — `0xFFFF0000` PC read, OCDR readback, control bit 15) and FreeICE
+  JAM `scanlen = 141` for ATmega16; Cornell ATmega644 JTAG Debugger (16-bit
+  rev3 execute claim conflicts with OpenMUPP); OpenMUPP
+  `docs/avr-jtag-ocd.md` + `src/avr/AvrJtagOcd.h`/`AvrJtagDebug.h` (rev3/4
+  hardware-tested 32/38-bit IR 0x0A, 22-bit rev4 field, regs 4..7,
+  nonzero-field flash reads/word-0 alias, OCDR second-scan/reg-D caveat,
+  PC-11 WDR/EIND/EIJMP + five-instruction writeback, idle/step BCR, BREAK
+  and flash-write sequences; open issues #105/#123; OpenOCD has no classic
+  AVR JTAG OCD implementation and is not a source); PyAvrOCD
+  `jtag1backend.py` measured BSR bits (X=bit2, Y=bit3, PSB0=bit5, step=bit7)
+  and `MKI_PARTS` 16-bit-PC scope (ATmega2560 excluded); AVR
+  instruction set/datasheets for SPM/OUT/IN/LD/ST/EIJMP and SPMCSR/EEPROM
+  semantics; IEEE 1149.1 for TAP/boundary scan. Only OCD revision 2 has
+  firmware hardware evidence (ATmega64A); rev1/3/4 are host-model-tested.
 - avrdude git (`stk500v2.c` `stk600_xprog_program_enable()` XPRG_MODE_JTAG
   selection; `avrftdi.c` `avrftdi_jtag_*` and
   `avrftdi_jtag_paged_write`/`avrftdi_jtag_paged_read` 8-bit FDBR byte

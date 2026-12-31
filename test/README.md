@@ -7,16 +7,21 @@ Python protocol integration tests, vendored golden vectors, safe serial-smoke,
 read-only XPROG/PDI smoke and debugWIRE/JTAG GDB stub tool tests (no dedicated UPDI smoke helper yet),
 and a firmware size/symbol gate.
 
-Current host results: **357** C++ tests in `host_tests_bare`,
-**353** in `host_tests_shield`, and **3** in the focused
-`host_tests_bare_vcc` build (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), all 0 failed;
+Current host results: **363** C++ tests in `host_tests_bare`,
+**359** in `host_tests_shield`, **3** in the focused
+`host_tests_bare_vcc` build (`-DATMEGAPROG_BARE_VCC_SWITCH=1`), and **1** in
+the focused `host_tests_baud_custom` build
+(`-DATMEGAPROG_BAUDRATE=1000000UL`), all 0 failed;
 **31** Python tests in `test/py` (including the golden vector suite and XPROG
-SETMODE simulator checks, 0 skipped); **51** tools tests in `tools/`
-(8 serial smoke + 9 XPROG/PDI smoke + 14 debugWIRE GDB stub/XPROG client +
-14 classic AVR JTAG GDB stub/XPROG client + 6 device-table generator/checker/
-snapshot suite; no dedicated UPDI smoke helper yet); all PlatformIO
-size/symbol checks pass (shield 109,264 B flash / 2,445 B RAM; bare
-89,624 B flash / 1,180 B RAM; see current sizes in
+SETMODE simulator checks, 0 skipped); **63** tools tests in `tools/`
+(8 serial smoke + 11 serial transport DTR/RTS/baud/fixed-at-open-timeout and
+per-call receive-timeout + 9 XPROG/PDI smoke +
+14 debugWIRE GDB stub/XPROG client + 14 classic AVR JTAG GDB stub/XPROG
+client + 7 device-table generator/checker/snapshot suite; no dedicated UPDI
+smoke helper yet); all four PlatformIO size/symbol checks pass (stock 16U2
+115200 / custom 16U2 1 Mbaud envs: `shield_stock` 116,028 B flash / 2,606 B
+RAM; `shield_custom` 115,964 B / 2,798 B; `bare_mega2560_stock` 96,316 B /
+1,341 B; `bare_mega2560_custom` 96,306 B / 1,533 B; see current sizes in
 `docs/test-plan.md` / `docs/architecture.md`).
 The bare frontend enables all protocol engines (ISP/HVPP/HVSP/TPI/PDI/UPDI/
 JTAG/debugWIRE/XPROG), so the protocol suites run on both frontends. See
@@ -40,9 +45,13 @@ are excluded from the host build and replaced by `test/host/host_hal.cpp` and
 
 The wrapper builds the host binaries, runs all C++ test suites, runs the
 Python `unittest` simulator/golden-vector tests (`test/py`) and the tools
-unit tests (`tools`: serial smoke + XPROG/PDI read-only smoke + GDB stub +
-device-table checker tests), and runs `tools/check_size.py --build`
-(PlatformIO `pio run -e shield -e bare_mega2560`, offline via cached deps).
+unit tests (`tools`: serial smoke + serial transport DTR/RTS/baud + XPROG/PDI
+read-only smoke + GDB stub + device-table checker tests), and runs
+`tools/check_size.py --build` (PlatformIO `pio run -e shield_stock -e
+shield_custom -e bare_mega2560_stock -e bare_mega2560_custom`, offline via
+cached deps). `*_stock` envs are the stock-16U2 115200 profile and `*_custom`
+envs are the custom 1 Mbaud full-duplex 16U2 bridge (`ATMEGAPROG_BAUDRATE=1000000UL`);
+all envs keep `upload_speed = 115200` for bootloader uploads.
 
 Prerequisites: MinGW `g++` (tested 16.2.0), GNU `make`, Python 3 (stdlib
 only, tested 3.13), PlatformIO CLI only for the size gate. No network is
@@ -55,7 +64,7 @@ in `platformio.ini` (`atmelavr@5.3.0`, `framework-arduino-avr@5.4.0`,
 ### Manual steps
 
 ```powershell
-make -C test all            # build host_tests_{bare,shield,bare_vcc} + sim_main_{bare,shield}
+make -C test all            # build host_tests_{bare,shield,bare_vcc,baud_custom} + sim_main_{bare,shield}
 make -C test check          # run all C++ test binaries (or filter: .\test\build\host_tests_bare.exe parser)
 python -m unittest discover -s test/py -p "test_*.py" -v
 python -m unittest discover -s tools -p "test_*.py" -v
@@ -66,7 +75,7 @@ python tools/xprog_pdi_smoke.py --self-test   # read-only PDI smoke over in-memo
 python tools/avr_dw_gdbstub.py --self-test    # debugWIRE GDB stub over fake target
 python tools/avr_jtag_gdbstub.py --self-test  # classic AVR JTAG GDB stub over fake target
 python tools/check_size.py            # check existing .pio/build/*/firmware.elf
-python tools/check_size.py --build    # run `pio run -e shield -e bare_mega2560` first
+python tools/check_size.py --build    # run all four stock/custom envs first
 ```
 
 Build outputs go to `test/build/` (git-ignored).
@@ -75,7 +84,7 @@ Build outputs go to `test/build/` (git-ignored).
 
 ```
 test/
-├── Makefile                  host g++ builds: host_tests_{bare,shield,bare_vcc}, sim_main_{bare,shield}
+├── Makefile                  host g++ builds: host_tests_{bare,shield,bare_vcc,baud_custom}, sim_main_{bare,shield}
 ├── run_host_tests.ps1        one-command wrapper (make + C++ + Python/tools tests + size gate)
 ├── host/
 │   ├── host_hal.h/.cpp       fake HAL: virtual/wall time + delay log, port bank
@@ -92,6 +101,7 @@ test/
 │   ├── test_frame.cpp        frame codec, checksum, sequence wrap
 │   ├── test_parser.cpp       hardened parser spec (275-byte limit, error responses, resync, timeout, fuzz)
 │   ├── test_session_defaults.cpp  Session defaults + type layout invariants
+│   ├── test_config_baud.cpp  ATMEGAPROG_BAUDRATE stock/custom profile, BAUDRATE alias, halSerialBegin(BAUDRATE) propagation (also built as host_tests_baud_custom with -DATMEGAPROG_BAUDRATE=1000000UL)
 │   ├── test_device_db.cpp    signature lookup (ATmega64A 1E 96 02, clones, unknown)
 │   ├── test_prog_device_db.cpp   built-in PROGMEM table counts/names, signature+JTAG uniqueness, page powers of two, ranges, known rows (incl. classic JTAG extended SPMCSR/FDBR/no-BSDL/>64K-word), apply override precedence (10 tests)
 │   ├── test_prog_device_auto.cpp per-device auto-config at ENTER for XMEGA PDI/JTAG, UPDI, debugWIRE and classic AVR JTAG: zero SET_PARAM, GET_DEVICE kind 1..4, ops/CRC/erase, host overrides, unknown/SIB-mismatch fallback, ATtiny2313/A DWDR probe, EEARH-absent EEPROM, all-entry classic OCD+boundary-scan auto-config, extended SPMCSR/EEPROM/programming page modes (20 tests)
@@ -106,15 +116,16 @@ test/
 │   ├── test_legacy_device_params.cpp AVR061/AVR068 0x04 active-field behavior: progType/parMode gates, poll/selfTimed fallbacks, ENTER 0x53 poll fallback, flash/EEPROM poll values, flash/eeprom/page bounds, per-index fuse/lock bounds incl. ISP fuse command decode and 0xAC 0x80 rejection (ISP/HVPP/HVSP)
 │   ├── test_osccal_jtag.cpp AVR053 CMD_OSCCAL classic AVR JTAG path: TDI clock/TDO handshake, timeout/TDO-low failure, TAP leave + pin/clock cleanup, XMEGA JTAG/other-mode rejection
 │   ├── test_stk600_status.cpp STK600 status/cards/periphery/table-revision/AREF/CLOCK_CONF/RESET emulation, VTG_PIN ADC status on shield (including VTG/PF0 during and after shield IDC06 ISP) and deterministic PARAM_VTARGET emulation on bare, CMD_CHECK_TARGET_CONNECTION (both frontends)
-│   ├── hvpp_test_utils.h            shared HVPP trace/decode helpers for the three suites below
-│   ├── test_hvpp_correctness.cpp    HVPP validation/gating, poll timeout, chip erase
-│   ├── test_hvpp_program_sequences.cpp  flash/EEPROM sequencing, fuse/lock BS tables, signature/OSCCAL
-│   ├── test_hvpp_control_stack.cpp  default/uploaded stack, apply mapping (8 ops x 4 byteSels), primitives, stack traces
-│   ├── test_hvpp_timing.cpp         ENTER/LEAVE timing params, RDY wait, read command/page caching
+│   ├── hvpp_test_utils.h            shared HVPP trace/decode helpers for the HVPP suites below
+│   ├── test_hvpp_correctness.cpp    HVPP validation/gating, poll timeout, chip erase, failed ENTER status/cleanup
+│   ├── test_hvpp_program_sequences.cpp  flash/EEPROM sequencing, fuse/lock BS tables (incl ext2), signature/OSCCAL
+│   ├── test_hvpp_control_stack.cpp  default/uploaded stack, phased apply mapping (8 ops x 4 byteSels), primitives, stack traces, kInit/kDone
+│   ├── test_hvpp_timing.cpp         ENTER/LEAVE timing params, resetDelay before HV, exact latchCycles, RDY wait, read page caching
 │   ├── test_hvpp_data_bus.cpp       atomic bare PA0..7 data bus fast path + shield/nonstandard fallbacks
+│   ├── test_hvpp_protocol_completeness.cpp  HVPP-01..11: failures, reset/latch/stack bytes, strobe-safe atomic/timing, alternate entry, ext address, fuse ext2, read cleanup, entry pin state, STK600 serial parity
 │   ├── isp_test_utils.h             shared ISP trace/response/session helpers for the three suites below
 │   ├── test_isp_validation.cpp      ISP gating/body/pollIndex validation + bare direct IDC06-enter tests
-│   ├── test_isp_program_read.cpp    extended address, flash/EEPROM modes/commit/polls, read bounds
+│   ├── test_isp_program_read.cpp    extended address, flash/EEPROM modes/commit/polls (including non-paged EEPROM per-byte termination), read bounds
 │   ├── test_isp_multi_poll.cpp      chip erase, fuse/lock/signature/OSCCAL pollIndex, SPI_MULTI, UI helpers
 │   ├── test_isp_limp_sck.cpp        full AVR068/STK600 SCK duration formula, hardware divider <= requested, ZIF virtual pulse width, low-speed GPIO software SPI, live SET reconfiguration, limp retries never faster than requested
 │   ├── xprog_test_utils.h           XPROG response framing, pin/delay trace and enterTpi helpers
@@ -154,23 +165,30 @@ test/
 │   │                                NEW parameter validation (chain/page-mode/half-us), HALF_US delay timing, FDBR
 │   │                                page write/read/padding/ranges/timeout, params/gating/malformed/timeout,
 │   │                                JTAG pin-map and VCC-safety contract (both frontends)
-│   ├── fake_jtag_ocd_target.h       bit-level classic AVR JTAG model for boundary scan + OCD (configurable EXTEST/
-│   │                                SAMPLE-PRELOAD boundary register, IDCODE/BYPASS/USERCODE/AVR_RESET, OCD IR
-│   │                                0x08..0x0C, PSB0/PSB1/PDMSB/PDSB/BCR/BSR/OCDR/Control, AVR CPU interpreter for
-│   │                                LDI/MOV/OUT/IN/LD/ST/LPM/ELPM/SPM/ADIW/JMP/RJMP/IJMP/NOP/BREAK plus debug
-│   │                                2-word LDS/STS, flash/SRAM/EEPROM/SPM page buffer, configurable extended-data
-│   │                                SPMCSR address, EEPROM EEMPE/EEPE/EERE with EEPM modes 0/1/2 and busy/stuck-busy
-│   │                                ready polling modeling, applyDevice(ProgJtagDevice), four comparators with range
-│   │                                mask, flow/step/BREAK)
+│   ├── fake_jtag_ocd_target.h       strict revision-parameterized (OCD rev 1..4) bit-level classic AVR JTAG model
+│   │                                for boundary scan + OCD: configurable EXTEST/SAMPLE-PRELOAD boundary register,
+│   │                                IDCODE/BYPASS/USERCODE/AVR_RESET, IR 0x08..0x0C with rev-specific 0x0A width/layout
+│   │                                (16-bit rev1/2, 32-bit rev3, 38-bit rev4), field/PC drift and RTI execution timing
+│   │                                (rev1/2 exact cycle counts; rev3/4 one RTI per instruction +2 field), nonzero-field
+│   │                                flash-read pipeline, 21-bit two-scan OCD regs with OCDR pending model, rev4
+│   │                                regs4..7, PSB0/PSB1/PDMSB/PDSB/BCR/BSR/Control, AVR CPU interpreter for
+│   │                                LDI/MOV/OUT/IN/LD/ST/SPM/ADIW/JMP/RJMP/IJMP/EIJMP/NOP/BREAK (+2-word LDS/STS),
+│   │                                configurable flash/SRAM/EEPROM/SPM page buffer, extended-data SPMCSR, EERE
+│   │                                4-cycle latency, EEPM 0/1/2 and busy/stuck-busy polling, applyDevice(ProgJtagDevice)
+│   │                                selecting d.ocdRev, four comparators/range masks/one-shot, strict
+│   │                                protocolErrors()/lastRunBcr()/eereCompletions() observations
 │   ├── test_jtag_boundary.cpp       classic AVR boundary scan: IDCODE/BYPASS/SAMPLE-PRELOAD/EXTEST/AVR_RESET, built-in
 │   │                                table BSR/IR/opcodes for tabulated parts (e.g. ATmega128 205-bit + ATmega16
 │   │                                141-bit, ATmega406 clean no-BSDL failure), host BSDL IR/BSR/opcode/USERCODE
 │   │                                overrides, raw IR/DR scans, multi-device chain positions, validation/gating/pin release
-│   ├── test_jtag_ocd.cpp            classic AVR JTAG OCD debugger: enter/status/PC/STEP/HALT/CONTINUE/RESET/RUN_TO/
-│   │                                WAIT_STOP, JTAG_REGS+DATA context, EXEC_INSTR, four comparators/data/range mask,
-│   │                                flow/step/software-BREAK causes, raw OCD regs, flash RMW/RAMPZ/ELPM, EEPROM
-│   │                                EEPM modes/page grouping/EEPE busy polling/timeout, clean LEAVE/combined
-│   │                                boundary→OCD, gating/validation errors
+│   ├── test_jtag_ocd.cpp            classic AVR JTAG OCD debugger across all four revision profiles: rev2 main
+│   │                                geometry/PC/step/halt/continue/reset/run-to/wait-stop, JTAG_REGS+DATA context,
+│   │                                EXEC_INSTR, four comparators/data/range mask, flow/step/software-BREAK causes,
+│   │                                raw OCD regs, flash full/partial RMW, EEPROM EEPM/page grouping/EEPE busy
+│   │                                polling/timeout, clean LEAVE/combined boundary→OCD, gating/validation errors;
+│   │                                plus rev1 experimental/no-BREAK + extended SPMCSR, rev2 exact RTI cycles/PC bias/
+│   │                                EERE latency, rev3 OpenMUPP PC-11/EIND/word-0 alias/BCR idle-step/reset, rev4
+│   │                                38-bit regs4..7/22-bit flash reads/22-bit PC wrap, strict fake protocol checks
 │   ├── test_jtag_chain.cpp          multi-device chain TAP/IDCODE/IR BYPASS/DR offsets for N=2,3 at all positions,
 │   │                                target-vs-filler IDCODE selection, classic mode-1 streaming only with target
 │   │                                first-in-chain (other positions rejected before activity), mode-2 FDBR flash/fuse
@@ -207,7 +225,11 @@ test/
 Hardware-facing tooling lives in `../tools/`: `serial_smoke.py` (safe
 read-only STK500v2 serial smoke + `--self-test`), `test_serial_smoke.py`
 (8 unit tests using `test/py/stk500v2.py` and an in-memory transport),
-`xprog_pdi_smoke.py` (explicit `--allow-pdi-read` read-only XMEGA PDI
+`test_serial_transport.py` (11 unit tests for `SerialTransport`
+DTR/RTS-deasserted-before-open ordering, optional control lines, baud
+propagation for stock 115200 and custom 1,000,000 with the read timeout fixed
+at open and never reassigned during receive, per-call receive timeout
+semantics, forwarding and failed-open cleanup), `xprog_pdi_smoke.py` (explicit `--allow-pdi-read` read-only XMEGA PDI
 ENTER/READ_MEM/LEAVE smoke + `--self-test`; no erase/write commands),
 `test_xprog_pdi_smoke.py` (9 unit tests), `avr_dw_gdbstub.py` (debugWIRE GDB
 RSP stub + XPROG mode-4 debug client + `--self-test`; hardware requires
@@ -236,6 +258,8 @@ test binary / simulator twice:
 |---|---|---|
 | `bare` | `-DATMEGAPROG_FRONTEND=2` | `frontend_bare` (all protocols: target-independent fixed-signal HVPP fixture D22-D40 + reset driver, ISP D50-D53, XPROG D41-D43, JTAG D4-D7, debugWIRE D2/PE4, HVSP D44-D49/A8 wiring presets 12/13, clock-out D13/PB7) |
 | `shield` | `-DATMEGAPROG_FRONTEND=1` | `frontend_shield` (ZIF40/4053, IDC06, D13/PB7 Timer1 OC1C clock-out + Timer2 ISR fallback for arbitrary ZIF pins, fake UI sink) |
+| `bare_vcc` | `-DATMEGAPROG_FRONTEND=2 -DATMEGAPROG_BARE_VCC_SWITCH=1` | focused optional bare D3/PE5 VCC load-switch tests |
+| `baud_custom` | `-DATMEGAPROG_FRONTEND=2 -DATMEGAPROG_BAUDRATE=1000000UL -DATMEGAPROG_TEST_BAUD_CUSTOM=1` | focused custom 1 Mbaud baud-profile selection test (normal host binaries also cover the default 115200 profile) |
 
 Common sources compiled into every host binary: `programmer/session.cpp`,
 `protocol/{frame,parser,commands,cmd_general,cmd_xprog,cmd_isp,cmd_hvpp,cmd_hvsp}.cpp`,
@@ -761,32 +785,44 @@ updated general/device/package/session tests and Python sim tests):**
   idempotent pin-silent `BS_LEAVE` clearing selection; separate session from
   programming/OCD (`progMode == NONE`, `GET_DEVICE` still allowed).
   Classic AVR OCD debugger (vendor `OCD_*` 0x40–0x4F, `jtag_ocd.*`, params
-  `JTAG_OCDR_ADDR`..`JTAG_EEPROM_READY_TIMEOUT_MS` 0x20–0x2C): IR 0x08 Force
-  Break/0x09 Run/0x0A Execute/0x0B Access OCD Registers/0x0C AVR_RESET;
-  21-bit OCD write, 5-bit latch + 16-bit read, reg map PSB0/PSB1/PDMSB/PDSB/
-  BCR/BSR/OCDR readback/Control EN_OCDR; status record
-  `[state,cause,pc_hi,pc_lo]`, causes STOP/SW_BREAK/HWBP/RESET/STEP/FLOW/
-  FORCE, flags TIMERS(`RUNTIMER`)/FLOW(`EN_FLOW`); ENTER applies the
-  IDCODE-selected table row (OCDR/SP/SPMCSR low-I/O or extended-data `STS`/
-  RAMPZ/EEPROM/SPM_PC/EEPROM page size) with host overrides winning,
-  LEAVE clears selection and resumes cleanly, GET_STATUS/HALT/CONTINUE/STEP/
-  RESET/READ_PC/WRITE_PC (JMP 0x940C)/RUN_TO/WAIT_STOP/EXEC_INSTR (one-word
-  only), SET/GET_HWBP slots 0 PSB0/1 PSB1/2 PDMSB/3 PDSB with program/data
-  read/write/access modes and slot-3 range modes (mask in PDMSB under BMASK
-  -> mutually exclusive with slot 2), raw READ/WRITE_OCD_REG, debug READ_MEM/
-  WRITE_MEM for DATA/JTAG_REGS/APPL/BOOT/EEPROM with CPU context save/restore,
-  flash LPM/ELPM+SPM full/partial RMW page writes (SPMCSR/SPM_PC/optional
-  RAMPZ), EEPROM EECR byte reads/writes with EEPM modes 0/1/2, page-size chunk
-  grouping, EEPE busy ready polling (busy-poll count, stuck-busy poll timeout
-  returning `XPRG_ERR_TIMEOUT`, timeout-0 delay-only), fuse/lock/etc rejected
-  during debug; genuine limits (OCDEN fuse + lock bits clear, repo-cited raw
-  JTAG OCD 16-bit word PC model per AVR060 pp. 4–5 / FreeICE measured IR 0x0A
-  PC read; BCR bit14 recorded by FreeICE as the +4/+2 break PC-read offset
-  selector — repo-cited, not independently re-verified — and no 24-bit PC/EIND
-  extension is implemented, >128 KiB parts tabulating SPM_PC=0 so OCD flash
-  writes fail cleanly while reads work, 4 comparators, byte-wise EEPROM,
-  USERCODE/cell mapping host-supplied, and ATmega406 storing no BSR and needing
-  a host BSR length) documented in `docs/protocol-reference.md`.
+  `JTAG_OCDR_ADDR`..`JTAG_EEPROM_READY_TIMEOUT_MS` 0x20–0x2C plus
+  `JTAG_OCD_REVISION` 0x2D): IR 0x08 Force Break/0x09 Run/0x0A Execute/
+  0x0B Access OCD Registers/0x0C AVR_RESET; generic OCD revision profiles
+  1..4 keyed only by table `ocdRev`/override, resolved immediately after
+  IDCODE validation before any wire operation (unknown IDCODE needs explicit
+  revision; only rev2 is hardware-validated, rev1 experimental rev2-like
+  without BREAK software breakpoints, rev3/4 OpenMUPP host-model sequences:
+  32/38-bit IR 0x0A, PC-11 WDR/EIND/EIJMP writeback, nonzero-field flash
+  reads, rev4 regs4..7 and 22-bit flash words, idle 0xC000/step 0xA000 BCR).
+  Registers are strict 21-bit two-scan reads/writes (no 5-bit latch) with
+  reg0 second scan after OCDR; status record `[state,cause,pc_hi,pc_lo]`
+  (16-bit API even though rev4 wire field is 22-bit), causes STOP/SW_BREAK/
+  HWBP/RESET/STEP/FLOW/FORCE, flags TIMERS(`RUNTIMER`)/FLOW(`EN_FLOW`);
+  ENTER applies the IDCODE-selected table row (OCDR/SP/SPMCSR low-I/O or
+  extended-data written with one-word ST X/RAMPZ/EEPROM/SPM_PC/EEPROM page
+  size/ocdRev) with host overrides winning, LEAVE clears selection and
+  resumes cleanly, GET_STATUS/HALT/CONTINUE/STEP/RESET/READ_PC/WRITE_PC
+  (rev1/2 IJMP Z-2; rev3/4 OpenMUPP EIJMP sequence)/RUN_TO/WAIT_STOP/
+  EXEC_INSTR (one-word only; rev1/2 exact cycles, rev3/4 one RTI TCK and
+  OpenMUPP field drift), SET/GET_HWBP slots 0 PSB0/1 PSB1/2 PDMSB/3 PDSB
+  with program/data read/write/access modes and slot-3 range modes (mask in
+  PDMSB under BMASK -> mutually exclusive with slot 2), raw READ/WRITE_OCD_REG,
+  debug READ_MEM/WRITE_MEM for DATA/JTAG_REGS/APPL/BOOT/EEPROM with CPU
+  context save/restore (incl. EIND on rev3/4), flash profile-specific IR 0x0A
+  reads (rev1/2 direct 32-bit, rev3/4 two-scan field path; no injected
+  LPM/ELPM) and SPM full/partial RMW page writes (SPMCSR/SPM_PC/optional
+  RAMPZ; rev3/4 re-load PC before each SPM), EEPROM EECR byte reads/writes
+  with EEPM modes 0/1/2, page-size chunk grouping, EEPE busy ready polling
+  (busy-poll count, stuck-busy poll timeout returning `XPRG_ERR_TIMEOUT`,
+  timeout-0 delay-only), EERE 4-cycle latency, fuse/lock/etc rejected during
+  debug; genuine limits (OCDEN fuse + lock bits clear, 16-bit vendor PC/status
+  and SPM_PC API -> >64K-word parts tabulate SPM_PC=0 so flash writes fail
+  cleanly while rev4 reads use full 22-bit word addresses, rev3 16-bit field
+  rejects >0xFFFF words and 128 KiB word 0 (OpenMUPP #105), OpenMUPP #123
+  last-word PC wrap, rev1/3/4 lack firmware hardware validation, 4
+  comparators, byte-wise EEPROM, USERCODE/cell mapping host-supplied, and
+  ATmega406 storing no BSR and needing a host BSR length) documented in
+  `docs/protocol-reference.md`.
 * debugWIRE (`targets/debugwire.cpp`, selected by `XPRG_MODE_DEBUGWIRE=4`,
   `STK_PROGMODE_DEBUGWIRE`): ENTER auto-detects the `0xF3` signature and
   populates `FLPAGESIZE`/DWDR/SPMCSR/EEPROM regs/SPM PC/RAMPZ/EEPROM page+mode
@@ -956,8 +992,9 @@ updated general/device/package/session tests and Python sim tests):**
 
 **Hardened HVPP command behavior (locked by `test_hvpp_correctness.cpp`,
 `test_hvpp_program_sequences.cpp`, `test_hvpp_control_stack.cpp`,
-`test_hvpp_timing.cpp`, `test_hvpp_data_bus.cpp`, updated hardware baseline
-tests and Python sim tests):**
+`test_hvpp_timing.cpp`, `test_hvpp_data_bus.cpp`,
+`test_hvpp_protocol_completeness.cpp`, `test_frontend_bare_vcc.cpp`, updated
+hardware baseline tests and Python sim tests):**
 
 * PP-mode gating: every PP data/control command (0x22-0x2C) and
   `LEAVE_PROGMODE_PP` require `Session::progMode == STK_PROGMODE_HVPP` (set by
@@ -972,9 +1009,16 @@ tests and Python sim tests):**
   body <= 275 bytes), PROGRAM_EEPROM_PP >= 5 (+ `5 + size <= msgLength`,
   page-load or commit bit required; 0xC0 commit-only hosts accepted),
   READ_EEPROM_PP >= 3 (+ size <= 272), PROGRAM_FUSE_PP >= 5 (+ fuse index
-  0..2), READ_FUSE_PP >= 2 (+ fuse index 0..2), PROGRAM_LOCK_PP >= 5,
+  0..3 low/high/ext/ext2, bounded by legacy `deviceFuseBytes` when 0x04
+  loaded), READ_FUSE_PP >= 2 (+ fuse index 0..2; index 3 rejected), PROGRAM_LOCK_PP >= 5,
   READ_LOCK_PP/READ_SIGNATURE_PP/READ_OSCCAL_PP >= 2. Malformed requests
   return `[cmd, 0xC0]`, latch `STKError = cmd`, and leave pins/state untouched.
+  ENTER_PP rejects target voltage <4.5 V (shield ADC / bare PARAM_VTARGET
+  emulation) before pin activity; failed entry (HV fault or RDY timeout)
+  returns `STATUS_CMD_FAILED` (never `STATUS_RDY_BSY_TOUT`), sets STKError,
+  leaves `progMode = STK_PROGMODE_NONE` and releases HV/reset/bus (HVPP-01).
+  `PARAM_HVPP_ENTRY_ALT` (0x2B, 0/1) selects generic DS8160 alternate entry;
+  on a VCC-less frontend (bare default) it fails with no activity (HVPP-06).
 * Poll semantics (`targets/hvpp.cpp::ppWaitReady`): `pollTimeoutMs == 0`
   skips polling and succeeds immediately (no delay even if RDY is low);
   otherwise RDY is polled every 10 µs until high (immediate OK when already
@@ -995,14 +1039,17 @@ tests and Python sim tests):**
 * PROGRAM_LOCK_PP: commit via `commitWrite(pulseWidth, low)` (kCommitData low
   drives WR low with BS1=BS2=0, XA idle).
 * Fuse/lock BS2/BS1 mapping (ATmega64A datasheet): write fuse index 0 Low
-  BS2=0,BS1=0; 1 High BS2=0,BS1=1; 2 Extended BS2=1,BS1=0; after a fuse
-  write the stack kDone low pattern is applied to restore BS1=0,BS2=0. Read
-  fuse/lock: index 0 Low BS2=0,BS1=0; 1 High BS2=1,BS1=1 (byteSel ext2);
-  2 Extended BS2=1,BS1=0 (byteSel ext); lock BS2=0,BS1=1 (byteSel high).
-* `readByte` enables read via the stack (kEnableRead byteSel, OE low), waits
-  1 µs OE settle, samples the data bus and ends with kDone low (OE high, BS
-  idle); trace change covered by fuse/lock/control-stack read tests and the
-  existing baseline tests.
+  BS2=0,BS1=0; 1 High BS2=0,BS1=1; 2 Extended BS2=1,BS1=0; 3 Ext2 BS2=1,BS1=1
+  (byteSel ext2, HVPP-08); after a fuse write the stack kDone low pattern is
+  applied to restore BS1=0,BS2=0. Read fuse/lock: index 0 Low BS2=0,BS1=0;
+  1 High BS2=1,BS1=1 (byteSel ext2); 2 Extended BS2=1,BS1=0 (byteSel ext);
+  3 Ext2 BS2=0,BS1=1 (byteSel high, remaining selector); lock BS2=0,BS1=1
+  (byteSel high).
+* `readByte` tri-states DATA, loads kLoadData byteSel, enables read via
+  kEnableRead byteSel (OE low), waits >=1 µs OE access (settle + access delay),
+  samples the data bus, ends with kDone low (OE high, BS idle) and restores
+  DATA to output/idle 0x00 (HVPP-09); timing/trace covered by fuse/lock/
+  control-stack/read tests and the completeness suite.
 
 **Control-stack-driven HVPP bus engine (locked by
 `test_hvpp_control_stack.cpp` and updated branch-5 trace tests):**
@@ -1022,16 +1069,23 @@ tests and Python sim tests):**
   HVPP controls low (documented, not sanitized).
 * Byte layout (signal levels, not inverted): bit0 BS2, bit1 unused/ignored,
   bit2 OE, bit3 WR, bit4 BS1, bit5 XA0, bit6 XA1, bit7 PAGEL.
-  `applyHvppControls()` rewrites all 7 control pins on every apply (no stale
-  state; byte selects first, then PAGEL/OE/WR with WR last) and waits 1 µs
-  (ScratchMonkey settle).
+  `applyHvppControls()` is strobe-safe/phased: release active strobes while
+  holding BS/XA, update non-strobe fields with strobes inactive, assert new
+  strobes, each phase settling with a real >=1 µs delay (AVR `halDelayUs(1)`
+  uses a real 2 µs minimum instead of Arduino's no-op delayMicroseconds(1)).
+  Bare fixed controls (PORTC bits 0..6) use one atomic `frontendFastControlWrite`
+  port write per phase; shield/nonstandard maps fall back to ordered per-pin
+  writes (BS2,BS1,XA0,XA1 then PAGEL,OE,WR), always rewriting all 7 pins per
+  phase (no stale state). Custom stacks with differing BS bits and
+  `pageLoad(low)` preserve DS8160 Table 32-7 setup/hold/width timing.
 * Primitives (`targets/hvpp.cpp`): `loadCommand` = data output, kLoadCommand
-  low, XTAL pulse; `loadAddress`/`loadData` = data output, kLoadAddr/kLoadData
-  byteSel, XTAL pulse; `pageLoad` = kPageLoad byteSel then kDone byteSel;
-  `commitWrite` = kDone byteSel, kCommitData byteSel, pulse delay (ms or
-  1 µs), kDone byteSel; `readByte` = data input, kLoadData byteSel,
-  kEnableRead byteSel (OE low), 1 µs OE settle, data sample, kDone low (OE
-  high, BS idle).
+  low, XTAL pulse (setup/high/low/hold >=1 µs phases); `loadAddress`/`loadData`
+  = data output, kLoadAddr/kLoadData byteSel, XTAL pulse; `pageLoad` =
+  kPageLoad byteSel then kDone byteSel (PAGEL release holds BS/XA before
+  kDone); `commitWrite` = kDone byteSel, kCommitData byteSel, pulse delay (ms
+  or 1 µs), kDone byteSel; `readByte` = DATA input, kLoadData byteSel,
+  kEnableRead byteSel (OE low), >=1 µs access wait, data sample, kDone low
+  (OE high with release settle), DATA restored output/idle 0x00.
 * Command byteSel usage (default stack patterns): flash per word
   `loadAddress(low)`, `loadData(low)`, `loadData(high)`, `pageLoad` high
   (`0xfd`/`0x7e`), commit `loadAddress(high)` (`0x1e`) then `commitWrite(low)`
@@ -1047,10 +1101,18 @@ tests and Python sim tests):**
   unchanged.
 * Fuse/lock byteSel (ATmega64A datasheet BS2/BS1): write fuse index 0 Low
   low `0x66` BS2=0,BS1=0; 1 High high `0x76` BS2=0,BS1=1; 2 Ext ext `0x67`
-  BS2=1,BS1=0; after commit kDone low (default `0x6e`) restores BS1=BS2=0.
+  BS2=1,BS1=0; 3 Ext2 ext2 `0x77` BS2=1,BS1=1; after commit kDone low
+  (default `0x6e`) restores BS1=BS2=0.
   Read fuse: index 0 Low low `0x6a` BS2=0,BS1=0; 1 High ext2 `0x7b`
-  BS2=1,BS1=1; 2 Ext ext `0x6b` BS2=1,BS1=0; lock high `0x7a` BS2=0,BS1=1;
-  signature low `0x6a`; OSCCAL high `0x7a`.
+  BS2=1,BS1=1; 2 Ext ext `0x6b` BS2=1,BS1=0; index 3 rejected FAILED (no ext2
+  read selector; lock read high `0x7a` BS2=0,BS1=1); signature low `0x6a`;
+  OSCCAL high `0x7a`.
+* >64 KiB extended address (HVPP-07): `CMD_LOAD_ADDRESS` bit31 marks an
+  extended address (bits23..16 = ext byte, bits15..0 = low/high address);
+  `STKP_address` preserves bit31 across increments; PP flash/EEPROM
+  program/read load the ext byte via stack kLoadAddr EXT (`HVPP_BS_EXT`) on
+  demand and reload when it changes (including 0x1FFFF->0x20000 window
+  crossing); <=64 KiB traces (ATmega64A) stay unchanged.
 * ENTER_PP timing (fields in protocol ms unless noted): `toggleVtg != 0`
   power-cycles target VCC off -> `DelayMs(powerOffDelay)` if nonzero -> on via
   shield ZIF VCC1/VCC2 pins (`drivesVcc=true`) or the optional bare D3/PE5
@@ -1060,12 +1122,18 @@ tests and Python sim tests):**
   constraint). `stabDelay` adds `DelayMs(stabDelay)` when nonzero after the
   always-kept 100 µs power-up stabilization (both frontends). `progModeDelay`
   is honored as `DelayMs(progModeDelay)` after successful RDY-ready entry
-  before OK. Ordering: RESET low -> VCC on -> 100 µs + stabDelay -> >=6 XTAL
-  pulses -> `frontendHvOn` (2 µs D40-off dead time) -> 10 µs -> HV fault check
-  -> `resetDelayMs` -> `resetDelayUs * 10 µs` -> WR/OE high -> 50 ms
-  (5000 x 10 µs) RDY wait -> progModeDelay -> response. `kInit` is not applied
-  on entry during entry (default kInit `0x00` would drive WR/OE/PAGEL active);
-  reset/HV sequencing is otherwise retained.
+  before OK. Ordering: apply kInit stack pattern + tri-state DATA (HVPP-04/10)
+  -> RESET low -> VCC on -> 100 µs + stabDelay -> exactly `latchCycles` XTAL
+  pulses (HVPP-03) -> `resetDelayMs` + `resetDelayUs * 10 µs` BEFORE RESET
+  high (HVPP-02) -> `frontendHvOn` (2 µs D40-off dead time) -> 10 µs -> HV
+  fault check -> kDone low idle + restore DATA output 0 -> 50 ms
+  (5000 x 10 µs) RDY wait -> progModeDelay -> response. Failed entry (HV fault
+  or RDY timeout) returns `STATUS_CMD_FAILED`, clears `progMode`, and releases
+  HV/reset/bus with STKError set (HVPP-01). Generic alternate entry
+  (`PARAM_HVPP_ENTRY_ALT=1`, VCC-switch frontend only; HVPP-06): VCC off, then
+  VCC+12 V together with kInit controls (no XTAL pulses / no inserted
+  RSTDELAY), >=100 µs wait, kDone/RDY completion; rejected with no activity on
+  bare default without the optional D3 switch.
 * LEAVE_PP timing: body `[cmd, stabDelay, resetDelayMs]`; `stabDelay` (byte 1)
   is honored before shutdown when `msgLength >= 2` and `resetDelayMs` (byte 2)
   after HvOff/setupHVxP(false)/disconnect/`progMode = NONE` when
@@ -1080,13 +1148,15 @@ tests and Python sim tests):**
   and the shield frontend (data pins spread/permuted across ports) return
   false from the hooks and keep the per-pin `zifMode/zifWrite/zifRead` fallback
   (unchanged outputs and modes; shield still emits 8 per-pin DDR/port events).
-* Timing trace change: every `applyHvppControls` adds its 1 µs settle, so a
-  chip erase with RDY high takes 7 µs virtual time (loadCommand 3 µs +
-  commitWrite 4 µs); `ppWaitReady` timeout offsets are unchanged. Branch-5
-  poll/pulse tests assert virtual time/pulse delays accordingly; branch-6
-  control-stack tests pass unchanged with the bare atomic bus.
+* Timing trace change: strobe-safe phasing and XTAL setup/high/low phases make
+  a chip erase with RDY high take 8 µs virtual time (loadCommand 4 µs +
+  commitWrite 4 µs); `ppWaitReady` timeout offsets are unchanged. The
+  completeness suite asserts actual Table 32-7 minimums/maximums from event
+  timestamps (setup/hold/width/access) for standard and custom stacks.
 * Chip-erase pulse width, lock/fuse `DelayMs(pulseWidth)` timing, signature
-  and OSCCAL reads are covered by the new tests.
+  and OSCCAL reads are covered by the new tests; HVPP-11 verifies STK600
+  serial-dialect PP responses/event traces are identical to stk500pp (USB
+  STK600 transport is not emulatable and not claimed).
 
 **Hardened HVSP completeness (locked by `test_hvsp_validation.cpp`,
 `test_hvsp_enter_leave.cpp`, `test_hvsp_mem.cpp`, `test_hvsp_poll.cpp`,
@@ -1206,32 +1276,35 @@ the repository; a missing file fails the test):
 
 ## Firmware size / symbol gate
 
-`tools/check_size.py` reads `.pio/build/<env>/firmware.elf` (or builds both
-envs with `--build`) and enforces per-env budgets relative to the accepted
-refactor baseline `b12558f` with a +5% tolerance (override with
-`--tolerance`). Per-branch baseline updates are explicit and recorded in
+`tools/check_size.py` reads `.pio/build/<env>/firmware.elf` (or builds all
+four stock/custom envs with `--build`) and enforces per-env budgets relative
+to the accepted refactor baseline `b12558f` with a +5% tolerance (override
+with `--tolerance`). Per-branch baseline updates are explicit and recorded in
 `BASELINE_HISTORY` in the script:
 
 | env | baseline flash | baseline RAM |
 |---|---:|---:|
-| `shield` | 109,264 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) | 2,445 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) |
-| `bare_mega2560` | 89,624 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) | 1,180 B (`fix/firmware-audit-findings` merged with `integration/complete` combined baseline update; see `BASELINE_HISTORY`) |
+| `shield_stock` | 116,028 B (current generic revision-aware JTAG OCD build; baseline 116,028; see `BASELINE_HISTORY`) | 2,606 B (baseline 2,606; see `BASELINE_HISTORY`) |
+| `shield_custom` | 115,964 B (current; custom 1 Mbaud profile; baseline 115,964; see `BASELINE_HISTORY`) | 2,798 B (+192 B RX buffer; baseline 2,798) |
+| `bare_mega2560_stock` | 96,316 B (current generic revision-aware JTAG OCD build; baseline 96,316; see `BASELINE_HISTORY`) | 1,341 B (baseline 1,341; see `BASELINE_HISTORY`) |
+| `bare_mega2560_custom` | 96,306 B (current; custom 1 Mbaud profile; baseline 96,306; see `BASELINE_HISTORY`) | 1,533 B (+192 B RX buffer; baseline 1,533) |
 
-Current sizes on `fix/firmware-audit-findings` merged with
-`integration/complete` (`b9c3606`; explicit baseline update documented in
-`tools/check_size.py`):
+Current sizes (explicit four-env baseline update on `feature/16u2-1mbaud`
+documented in `tools/check_size.py`):
 
 | env | flash | RAM |
 |---|---:|---:|
-| `shield` | 109,264 B (limit 114,727; baseline 109,264; 108,846 text + 418 data + 2,027 bss) | 2,445 B (limit 2,567; baseline 2,445) |
-| `bare_mega2560` | 89,624 B (limit 94,105; baseline 89,624; 89,496 text + 128 data + 1,052 bss) | 1,180 B (limit 1,239; baseline 1,180) |
+| `shield_stock` | 116,028 B (limit 121,829; baseline 116,028; 115,456 text + 572 data + 2,034 bss) | 2,606 B (limit 2,736; baseline 2,606) |
+| `shield_custom` | 115,964 B (limit 121,762; baseline 115,964; 115,392 text + 572 data + 2,226 bss) | 2,798 B (limit 2,937; baseline 2,798) |
+| `bare_mega2560_stock` | 96,316 B (limit 101,131; baseline 96,316; 96,034 text + 282 data + 1,059 bss) | 1,341 B (limit 1,408; baseline 1,341) |
+| `bare_mega2560_custom` | 96,306 B (limit 101,121; baseline 96,306; 96,024 text + 282 data + 1,251 bss) | 1,533 B (limit 1,609; baseline 1,533) |
 
-Symbol assertions: `bare_mega2560` must contain none of the truly absent
+Symbol assertions: the `bare_mega2560_*` ELFs must contain none of the truly absent
 `u8g2*/u8x8/display/Wire/TwoWire/twi_*/signatureTable/TIMER2_COMPA_vect/__vector_39/findDevice/detectMCUsize`
 symbols and must keep `packageTable`/`HVxPpinsTable`; all protocol engines
 are now expected on bare (they are no longer forbidden), and bare clock-out
-uses Timer1 OC1C plus Timer4 for `CMD_OSCCAL` (no Timer2). `shield` must keep
-`signatureTable`, `display`, `u8g2_font_lubB14_tr` and the Timer2 ISR
+uses Timer1 OC1C plus Timer4 for `CMD_OSCCAL` (no Timer2). The `shield_*`
+ELFs must keep `signatureTable`, `display`, `u8g2_font_lubB14_tr` and the Timer2 ISR
 (`__vector_39`, arbitrary-ZIF-pin clock-out fallback). Uses PlatformIO's
 `toolchain-atmelavr` `avr-size`/`avr-nm`
 (found automatically) or `AVR_SIZE`/`AVR_NM` env vars / `PATH`.
@@ -1247,6 +1320,24 @@ uses Timer1 OC1C plus Timer4 for `CMD_OSCCAL` (no Timer2). `shield` must keep
   simulation; real 12 V switching, dead time and HVPP entry timings still
   need scope verification on hardware (see
   [`../docs/hardware/bringup_checklist.md`](../docs/hardware/bringup_checklist.md)).
+* `SerialTransport` DTR/RTS-before-open ordering, baud propagation and the
+  fixed-at-open timeout (no post-open timeout/port reconfiguration during
+  receive) are tested with a fake `serial` module, and the baud profile test uses the host
+  fake HAL. Bench validation so far is limited to one bare Mega 2560 R3 (no
+  target chip connected): with the installed custom 1 Mbaud 16U2 bridge (prior,
+  COM13) `tools/serial_smoke.py --port COM13 --baud 1000000` passed 3/3 runs
+  (8/8 checks each) and `bare_mega2560_custom` uploaded twice through the 115200
+  Mega 2560 bootloader (m2560 signature `0x1e9801`, 89,628 bytes written +
+  read-back verified, fuses read-only `E:FD H:D8 L:FF`, no fuse/EEPROM writes);
+  after restoring stock 16U2 firmware (current, COM7) `bare_mega2560_stock`
+  uploaded twice (89,624 bytes written + read-back verified, fuses read-only
+  `E:FD H:D8 L:FF`) and unmodified `tools/serial_smoke.py --port COM7 --baud
+  115200` passed 4/4 runs (8/8 checks each) after host transport fix `33df757`
+  (fixed nonblocking open timeout + monotonic/`in_waiting` polling; no
+  post-open timeout/port writes). The custom 1 Mbaud smoke rerun after the fix
+  is pending when the custom bridge is restored; shield hardware/bench, a
+  second board and all target-chip/protocol programming (no chip connected)
+  still need bench validation.
 * The AVR app layer (`src/app/app_shield.cpp`, `src/ATmegaProg.ino`), `ui_u8g2.cpp` and `hal_avr.*` are intentionally not built for
   the host, so OLED drawing, Timer1 OC1C / Timer2 ISR / Timer4 register setup
   and `appInit/appPoll` are covered only by AVR builds + the fake

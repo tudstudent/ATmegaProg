@@ -77,18 +77,54 @@ void respondIspReadValue(Session& s, uint8_t val) {
   s.msgBuffer[3] = STATUS_CMD_OK;
 }
 
+// Apply the AVR068 PROGRAM_*_ISP termination bits (timed delay, value
+// polling, RDY/BSY) once. Returns false after responding with
+// STATUS_RDY_BSY_TOUT on a polling timeout.
+bool applyProgramTermination(Session& s, uint8_t termMode, bool wordBased,
+                             uint8_t cmdDelay, uint8_t cmd3,
+                             uint8_t pollVal1, uint8_t pollVal2,
+                             uint32_t pollAddress, bool haveData,
+                             uint8_t dataByte) {
+  if (termMode & 0x02) halDelayMs(cmdDelay);
+  if (termMode & 0x04) {
+    const uint8_t pollVal = wordBased ? pollVal1 : pollVal2;
+    if (pollVal == 0 && s.deviceParamsLoaded &&
+        !legacyPollingSupported(s)) {
+      // Legacy device declares polling unsupported: degrade to timed delay.
+      halDelayMs(cmdDelay);
+    } else if (haveData && pollVal == dataByte) {
+      // Values are identical - don't poll (ScratchMonkey special case).
+      halDelayMs(cmdDelay);
+    } else if (!ispPollValue(s, cmd3, pollAddress, pollVal)) {
+      respondError(s, STATUS_RDY_BSY_TOUT);
+      return false;
+    }
+  }
+  if (termMode & 0x08) {
+    const uint16_t timeoutMs = s.STKP_timeout ? s.STKP_timeout : 100;
+    if (!ispPollReady(s, timeoutMs)) {
+      respondError(s, STATUS_RDY_BSY_TOUT);
+      return false;
+    }
+  }
+  return true;
+}
+
 // ScratchMonkey ProgramMemory parity for flash (wordBased=true) and EEPROM
 // (wordBased=false):
 // - flash: word pairs cmd1 (low) / cmd1|0x08 (high) at the same address;
-// - EEPROM: one cmd1 transfer per byte;
+// - EEPROM: one cmd1 transfer per byte; non-paged byte writes are each a
+//   complete EEPROM programming operation, so termination runs per byte
+//   (the target ignores writes while EEPE is busy);
 // - page mode commit when (mode & 0x81) == 0x81 sends cmd2 at the captured
 //   start address, then termMode = mode >> 3 maps page bits 4..6 to 1..3;
 //   page load without write bit has no termination;
 // - word mode uses mode bits 1..3 directly;
 // - term bit1: timed delay cmdDelay ms; bit2: value poll via cmd3 with
-//   pollVal1 (flash) / pollVal2 (EEPROM), unless equal to first data byte
-//   (then delay cmdDelay); bit3: RDY/BSY poll. All polls are bounded and
-//   time out with STATUS_RDY_BSY_TOUT + STKError = cmd.
+//   pollVal1 (flash, unless equal to first data byte) / pollVal2 (EEPROM,
+//   unless equal to the byte just written), then delay cmdDelay; bit3:
+//   RDY/BSY poll. All polls are bounded and time out with
+//   STATUS_RDY_BSY_TOUT + STKError = cmd.
 void programMemory(Session& s, bool wordBased) {
   const uint16_t size = readBe16(s.msgBuffer[1], s.msgBuffer[2]);
   const uint8_t mode = s.msgBuffer[3];
@@ -131,6 +167,36 @@ void programMemory(Session& s, bool wordBased) {
   const uint32_t startAddress = s.STKP_address;
   uint16_t p = 10;
   bool wrote = false;
+
+  // Non-paged EEPROM byte writes: every cmd1 transfer starts a complete
+  // EEPROM programming cycle. Wait for completion (timed delay, value poll,
+  // or RDY/BSY) after EACH byte; otherwise bytes written while EEPE is busy
+  // are ignored by the target (observed on ATmega64A with avrdude mode 0x84).
+  if (!wordBased && !(mode & 0x01) && size != 0) {
+    uint8_t termMode = mode;
+    if (s.deviceParamsLoaded && s.deviceSelfTimed != 0 &&
+        (termMode & 0x0E) == 0) {
+      if (legacyPollingSupported(s) && pollVal2 != 0 && cmd3 != 0) {
+        termMode = (uint8_t)(termMode | 0x04);
+      } else {
+        termMode = (uint8_t)(termMode | 0x02);
+      }
+    }
+    for (uint16_t i = 0; i < size; i++) {
+      const uint8_t data = s.msgBuffer[p++];
+      const uint32_t byteAddress = s.STKP_address;
+      spi_transaction(s, cmd1, (uint8_t)((byteAddress >> 8) & 0xFF),
+                      (uint8_t)(byteAddress & 0xFF), data);
+      s.STKP_address++;
+      if (!applyProgramTermination(s, termMode, false, cmdDelay, cmd3,
+                                   pollVal1, pollVal2, byteAddress, true,
+                                   data)) {
+        return;
+      }
+    }
+    respondOk(s);
+    return;
+  }
 
   if (wordBased) {
     for (uint16_t w = 0; w < (size >> 1); w++) {
@@ -177,27 +243,10 @@ void programMemory(Session& s, bool wordBased) {
     }
   }
 
-  if (termMode & 0x02) halDelayMs(cmdDelay);
-  if (termMode & 0x04) {
-    const uint8_t pollVal = wordBased ? pollVal1 : pollVal2;
-    if (pollVal == 0 && s.deviceParamsLoaded &&
-        !legacyPollingSupported(s)) {
-      // Legacy device declares polling unsupported: degrade to timed delay.
-      halDelayMs(cmdDelay);
-    } else if (size != 0 && pollVal == s.msgBuffer[10]) {
-      // Values are identical - don't poll (ScratchMonkey special case).
-      halDelayMs(cmdDelay);
-    } else if (!ispPollValue(s, cmd3, startAddress, pollVal)) {
-      respondError(s, STATUS_RDY_BSY_TOUT);
-      return;
-    }
-  }
-  if (termMode & 0x08) {
-    const uint16_t timeoutMs = s.STKP_timeout ? s.STKP_timeout : 100;
-    if (!ispPollReady(s, timeoutMs)) {
-      respondError(s, STATUS_RDY_BSY_TOUT);
-      return;
-    }
+  if (!applyProgramTermination(s, termMode, wordBased, cmdDelay, cmd3,
+                               pollVal1, pollVal2, startAddress, size != 0,
+                               size != 0 ? s.msgBuffer[10] : 0)) {
+    return;
   }
   respondOk(s);
 }

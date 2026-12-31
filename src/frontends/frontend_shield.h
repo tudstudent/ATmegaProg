@@ -166,6 +166,13 @@ inline bool frontendFastDataWrite(const uint8_t[8], uint8_t) { return false; }
 inline bool frontendFastDataRead(const uint8_t[8], uint8_t&) { return false; }
 
 /*
+  No atomic HVPP control path on the shield: ZIF logical pin assignments are
+  package-dependent and may span PORTF/PORTK/PORTL/PORTC/PORTA/PORTB, so the
+  generic ordered per-pin fallback is always used.
+*/
+inline bool frontendFastControlWrite(const uint8_t[7], uint8_t) { return false; }
+
+/*
   Manual/UI clock output on a ZIF logical pin (hal_avr.cpp). Pin 47 (D13/PB7)
   uses the Timer1 OC1C hardware toggle; arbitrary logical pins use the Timer2
   CTC ISR fallback. Uses the last configured AVR068 oscillator pscale/cmatch

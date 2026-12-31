@@ -96,11 +96,6 @@ TEST_CASE(hvpp_enter_timing_bare_skips_poweroff_honors_stab) {
   // present): no powerOffDelay/VCC toggle. progModeDelay is honored after
   // successful RDY-ready entry.
   CHECK_EQ(findDelayMs(7), -1);
-  const int progModeDelay = findDelayMs(9);
-  CHECK(progModeDelay >= 0);
-  const int wrOeLast = findPortWrite(HAL_PORTC, 0x60, 0x60);
-  CHECK(progModeDelay > wrOeLast);
-
   // Always keep the 100 us stabilization, then add stabDelay ms when nonzero.
   const int resetLow = findPortWrite(HAL_PORTG, 0x06, 0x02);  // D40=1, D39=0
   const int stab100 = findDelayUs(100);
@@ -122,15 +117,30 @@ TEST_CASE(hvpp_enter_timing_bare_skips_poweroff_honors_stab) {
     CHECK_EQ((int)ev[hvOn - 2].a, (int)HAL_PORTG);
     CHECK_EQ((int)ev[hvOn - 2].b, 0x00);
   }
-  // 12 V -> 10 us -> resetDelayMs (1 ms) -> resetDelayUs*10 (50 us) -> WR/OE high.
+  // RSTDELAY (AVR068 Table 5-33): resetDelayMs (1 ms) then resetDelayUs*10
+  // (50 us) are applied between VCC on/XTAL entry pulses and RESET high/+12 V,
+  // i.e. before HVOn, not after 12 V.
+  const int rstMs = findDelayMs(1);
+  const int rstUs = findDelayUs(50);
+  const std::vector<int> rises = xtalRises();
+  CHECK(!rises.empty());
+  if (!rises.empty()) CHECK(rstMs > rises.back());
+  CHECK(rstUs > rstMs);
+  CHECK(hvOn > rstUs);
+  // Fixed 10 us post-HV settle after HVOn, then kDone idle and progModeDelay.
   const int tenUs = findDelayUs(10, (size_t)hvOn + 1);
   CHECK(tenUs > hvOn);
-  const int rstMs = findDelayMs(1, (size_t)tenUs + 1);
-  CHECK(rstMs > tenUs);
-  const int rstUs = findDelayUs(50, (size_t)rstMs + 1);
-  CHECK(rstUs > rstMs);
-  const int wrOe = findPortWrite(HAL_PORTC, 0x60, 0x60, (size_t)rstUs + 1);
-  CHECK(wrOe > rstUs);
+  const int progModeDelay = findDelayMs(9);
+  CHECK(progModeDelay >= 0);
+  CHECK(progModeDelay > tenUs);
+  // kDone idle writes controls after HVOn and before progModeDelay.
+  const int kDoneCtrl = findPortWrite(HAL_PORTC, 0x60, 0x60, (size_t)hvOn + 1);
+  CHECK(kDoneCtrl > hvOn);
+  CHECK(progModeDelay > kDoneCtrl);
+  // Millisecond delays: stabDelay(3), resetDelayMs(1), progModeDelay(9) only;
+  // powerOffDelay(7) is skipped because bare VCC cannot be switched.
+  CHECK_EQ(countDelayMs(), 3);
+  CHECK_EQ(findDelayMs(7), -1);
 
   // D39 (12 V) and D40 (sink) never high together.
   for (const hosthal::Event& e : ev) {
@@ -165,18 +175,31 @@ TEST_CASE(hvpp_enter_rdy_wait_timeout_after_timing_delays) {
   hosthal::clearEvents();
   driveRdy(false);
 
-  // stabDelay=2, everything else zero; RDY stays low -> 50 ms RDY wait.
+  // stabDelay=2, everything else zero; RDY stays low -> 50 ms RDY wait, then
+  // failed entry: STATUS_CMD_FAILED (not RDY_BSY_TOUT), session NONE, safe
+  // cleanup (HV off, reset held low, bus/control released).
   std::vector<uint8_t> out = testutil::send(
       s, 0x72, {CMD_ENTER_PROGMODE_PP, 2, 0, 6, 0, 0, 0, 0});
-  expectSimpleResponse(out, 0x72, CMD_ENTER_PROGMODE_PP, STATUS_RDY_BSY_TOUT);
-  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_HVPP);
-  const int wrOe = findPortWrite(HAL_PORTC, 0x60, 0x60);
-  const int first10 = findDelayUs(10, (size_t)wrOe + 1);
-  CHECK(wrOe >= 0);
-  CHECK(first10 > wrOe);
-  // RDY wait keeps the legacy 50 ms = 5000 x 10 us loop after WR/OE setup
-  // (the 10 us HV-apply delay is earlier, before the reset/XTAL sequence).
-  CHECK_EQ(countDelayUs(10, (size_t)wrOe + 1), 5000);
+  expectSimpleResponse(out, 0x72, CMD_ENTER_PROGMODE_PP, STATUS_CMD_FAILED);
+  CHECK_EQ((int)s.STKError, CMD_ENTER_PROGMODE_PP);
+  CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
+  const int hvOn = findPortWrite(HAL_PORTG, 0x06, 0x04);
+  CHECK(hvOn >= 0);
+  // The 10 us HV-apply delay follows HVOn; the 50 ms (5000 x 10 us) RDY wait
+  // follows the post-HV kDone idle and data-bus restore.
+  const int first10 = findDelayUs(10, (size_t)hvOn + 1);
+  CHECK(first10 > hvOn);
+  CHECK_EQ(countDelayUs(10, (size_t)first10 + 1), 5000);
+  // Cleanup after the timeout: 12 V off, reset sink on, all bus pins released.
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTG), 0x02);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTG), 0x06);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTA), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTA), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTC), 0);
+  CHECK_EQ((int)hosthal::portReg(HAL_PORTC), 0);
+  CHECK_EQ((int)hosthal::ddrReg(HAL_PORTD), 0);
+  // The RDY wait kept its bounded 50 ms duration.
+  CHECK_EQ(countDelayUs(10, (size_t)first10 + 1), 5000);
 }
 
 #endif  // ATMEGAPROG_FRONTEND_BARE_MEGA2560
@@ -201,11 +224,10 @@ TEST_CASE(hvpp_enter_timing_shield_power_off_vcc_and_stab) {
   // powerOffDelay ms, then VCC high.
   const int powerOff = findDelayMs(2);
   CHECK(powerOff >= 1);
-  // progModeDelay(9) is honored after successful RDY-ready entry.
+  // progModeDelay(9) is honored after successful RDY-ready entry, after the
+  // HV-on edge and the post-entry kDone control/data-bus idle writes.
   const int progModeDelay = findDelayMs(9);
   CHECK(progModeDelay > powerOff);
-  const int wrOeReady = findPortWrite(HAL_PORTC, 0x60, 0x60);
-  CHECK(progModeDelay > wrOeReady);
   if (powerOff >= 1) {
     const hosthal::Event& before = ev[powerOff - 1];
     CHECK(before.type == hosthal::EventType::PortWrite);
@@ -228,6 +250,19 @@ TEST_CASE(hvpp_enter_timing_shield_power_off_vcc_and_stab) {
   CHECK(stab100 > vccHigh);
   CHECK(stabMs > stab100);
   CHECK(firstXtal > stabMs);
+  // Find the last pin write before progModeDelay; it must be after the VCC
+  // high edge and after all kDone control writes (post-HV idle).
+  int lastPinBefore = -1;
+  for (size_t i = 0; i < ev.size() && (int)i < progModeDelay; i++) {
+    if (ev[i].type == hosthal::EventType::PortWrite ||
+        ev[i].type == hosthal::EventType::DdrWrite ||
+        ev[i].type == hosthal::EventType::DigitalWrite) {
+      lastPinBefore = (int)i;
+    }
+  }
+  CHECK(lastPinBefore > vccHigh);
+  CHECK(lastPinBefore > firstXtal);
+  CHECK(progModeDelay > lastPinBefore);
   // VCC remains driven high after entry.
   CHECK_EQ((int)(hosthal::portReg(HAL_PORTL) & 0x08), 0x08);
 

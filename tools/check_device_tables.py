@@ -51,8 +51,9 @@ DW_FIELDS = [
     'eedr', 'rampz', 'spmPc', 'eepMode',
 ]
 JTAG_FIELDS = [
-    'sig0', 'sig1', 'sig2', 'flags', 'jtagPart', 'pageMode', 'flashPage',
-    'flashSize', 'eepPage', 'eepSize', 'ocdr', 'sreg', 'spl', 'sph',
+    'sig0', 'sig1', 'sig2', 'flags', 'jtagPart', 'pageMode', 'ocdRev',
+    'flashPage', 'flashSize', 'eepPage', 'eepSize', 'ocdr', 'sreg', 'spl',
+    'sph',
     'spmcsr', 'spmcsrData', 'rampz', 'eearh', 'eearl', 'eecr', 'eedr',
     'spmPc', 'eepMode', 'bsIrBits', 'bsOpValid', 'bsOp0', 'bsOp1', 'bsOp2',
     'bsOp3', 'bsOp4', 'bsOp5', 'bsBsrBits',
@@ -334,6 +335,8 @@ def check_tables(avrdude_src=None):
             err('%s bad flags' % n)
         if e['pageMode'] not in (1, 2):
             err('%s bad pageMode' % n)
+        if e['ocdRev'] not in (1, 2, 3, 4):
+            err('%s bad ocdRev=%d (expected 1..4)' % (n, e['ocdRev']))
         if not is_pow2(e['flashPage']) or e['flashPage'] > 256:
             err('%s bad flashPage' % n)
         if e['flashSize'] < 512 or (e['flashSize'] % e['flashPage']) != 0:
@@ -467,7 +470,7 @@ def check_tables(avrdude_src=None):
             else:
                 checks = {
                     'flags': b['flags'], 'jtagPart': b['jtag_part'],
-                    'pageMode': b['page_mode'],
+                    'pageMode': b['page_mode'], 'ocdRev': b['ocd_rev'],
                     'flashPage': b['flash_page'], 'flashSize': b['flash_size'],
                     'eepPage': b['eep_page'], 'eepSize': b['eep_size'],
                     'ocdr': b['ocdr'], 'sreg': b['sreg'],

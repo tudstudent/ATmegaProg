@@ -4,6 +4,10 @@ param(
 
   [string]$Programmer = "stk500pp",
   [string]$Part = "m64a",
+  # Normal-session serial baud: 115200 for stock 16U2 firmware (default) or
+  # 1000000 for the custom 1 Mbaud full-duplex 16U2 bridge (-Baud 1000000).
+  # Bootloader uploads are separate and always stay at 115200 + DTR through
+  # `avrdude -c wiring -b 115200` / PlatformIO; 2 Mbaud is not supported.
   [int]$Baud = 115200,
 
   # Without -Execute this script only prints the exact read-only command and
@@ -40,6 +44,7 @@ $avrdudeArgs = @(
 Write-Host "READ-ONLY AVRDUDE PREFLIGHT - SPARE TARGET ONLY - NEVER THE ORIGINAL CHIP" -ForegroundColor Yellow
 Write-Host "Expected on the spare ATmega64A: signature 1e9602, hfuse 97, lock FC"
 Write-Host "Ensure external target VDD is 5.00 V and external +12 V reset-driver supply is present."
+Write-Host "Serial baud: $Baud (115200 stock 16U2; 1000000 custom 1 Mbaud 16U2 bridge)."
 Write-Host ("Command: avrdude " + ($avrdudeArgs -join " "))
 
 if (-not $Execute) {

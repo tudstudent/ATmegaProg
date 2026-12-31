@@ -65,12 +65,46 @@
 #if (ATMEGAPROG_BARE_VCC_SWITCH != 0) && (ATMEGAPROG_BARE_VCC_SWITCH != 1)
 #error "ATMEGAPROG_BARE_VCC_SWITCH must be 0 or 1"
 #endif
+/*
+  Optional bare VCC-switch control polarity (only with
+  ATMEGAPROG_BARE_VCC_SWITCH=1). 0 (default) = active-high: D3/PE5 HIGH turns
+  the external high-side switch on (Q4/Q5 P-MOS design in the wiring doc).
+  1 = active-low: D3/PE5 LOW turns the switch on, HIGH/Hi-Z off (e.g. a PNP
+  high-side switch with base pulled to its emitter by a resistor). Polarity is
+  a board property only; no chip-specific behavior is involved.
+*/
+#ifndef ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW
+#define ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW 0
+#endif
+#if (ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW != 0) && \
+    (ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW != 1)
+#error "ATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW must be 0 or 1"
+#endif
 #if (ATMEGAPROG_BARE_HVSP_PACKAGE != 12) && \
     (ATMEGAPROG_BARE_HVSP_PACKAGE != 13)
 #error "ATMEGAPROG_BARE_HVSP_PACKAGE must be 12 (8-pin) or 13 (14-pin)"
 #endif
 
-#define ATMEGAPROG_BAUDRATE     115200
+/*
+  Host USB-serial (ATmega16U2) baud profile (compile-time):
+    115200  = stock Arduino Mega 2560 16U2 firmware (default, always safe)
+    1000000 = custom 1 Mbaud full-duplex 16U2 bridge (fixed 8N1, ignores
+              host line coding)
+  2 Mbaud and any other rate are not supported. Override with
+  -DATMEGAPROG_BAUDRATE=1000000UL (PlatformIO *_custom envs); the stock
+  16U2 link stays at 115200. Only the serial link changes: protocol
+  behavior and target-side timing are unaffected.
+*/
+#define ATMEGAPROG_BAUDRATE_STOCK   115200UL
+#define ATMEGAPROG_BAUDRATE_CUSTOM  1000000UL
+#ifndef ATMEGAPROG_BAUDRATE
+#define ATMEGAPROG_BAUDRATE ATMEGAPROG_BAUDRATE_STOCK
+#endif
+#if (ATMEGAPROG_BAUDRATE != ATMEGAPROG_BAUDRATE_STOCK) && \
+    (ATMEGAPROG_BAUDRATE != ATMEGAPROG_BAUDRATE_CUSTOM)
+#error "ATmegaProg supports only 115200 (stock 16U2 firmware) or 1000000 (custom 1 Mbaud full-duplex 16U2 bridge); 2000000 and other baud rates are unsupported"
+#endif
+
 #define ATMEGAPROG_SPI_CLOCK    (1000000UL/6)
 
 /* Legacy aliases (previously defined in frontend.h) */

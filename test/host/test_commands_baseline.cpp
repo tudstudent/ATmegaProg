@@ -141,10 +141,11 @@ TEST_CASE(commands_baseline_hvpp_enter_package_behavior) {
   Session s = fresh();
   s.currentMCUpackage = 0;
 #if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_SHIELD
-  // Shield: no ZIF package selected -> existing STATUS_CMD_TOUT behavior.
+  // Shield: no ZIF package selected -> STATUS_CMD_FAILED (AVR068 5.3.1 /
+  // AVR079 5.1 allow only OK/FAILED for ENTER_PROGMODE_PP).
   std::vector<uint8_t> out =
       testutil::send(s, 0x1C, {CMD_ENTER_PROGMODE_PP, 10, 0, 6, 0, 0, 0, 0});
-  expectSimpleResponse(out, 0x1C, CMD_ENTER_PROGMODE_PP, STATUS_CMD_TOUT);
+  expectSimpleResponse(out, 0x1C, CMD_ENTER_PROGMODE_PP, STATUS_CMD_FAILED);
   CHECK_EQ((int)s.STKError, CMD_ENTER_PROGMODE_PP);
   CHECK_EQ((int)s.progMode, (int)STK_PROGMODE_NONE);
   CHECK(!hasHardwareActivity());

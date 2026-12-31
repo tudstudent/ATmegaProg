@@ -61,11 +61,11 @@ void jtagDrBegin(uint8_t halfUs) {
   jtagClockDummy(halfUs, false, false);
 }
 
-void jtagDrEnd(uint8_t halfUs) {
+void jtagDrEnd(uint8_t halfUs, bool endIdle) {
   // Last shift bit already moved Shift-DR -> Exit1-DR with TMS high.
-  // Exit1-DR -> Update-DR -> Run-Test/Idle.
+  // Exit1-DR -> Update-DR, then optionally Run-Test/Idle.
   jtagClockDummy(halfUs, true, false);
-  jtagClockDummy(halfUs, false, false);
+  if (endIdle) jtagClockDummy(halfUs, false, false);
 }
 
 }  // namespace
@@ -112,7 +112,8 @@ void jtagTapReset(Session& s) {
   jtagClockDummy(halfUs, false, true);
 }
 
-uint32_t jtagIrScanBits(Session& s, uint32_t ir, uint8_t irBits) {
+uint32_t jtagIrScanBitsEnd(Session& s, uint32_t ir, uint8_t irBits,
+                           bool endIdle) {
   const TapCfg cfg = tapCfg(s);
   const bool chain4 = cfg.chainLen > 1;
   if (irBits == 0 || irBits > 32) irBits = 4;
@@ -147,15 +148,20 @@ uint32_t jtagIrScanBits(Session& s, uint32_t ir, uint8_t irBits) {
     }
   }
   jtagClockDummy(cfg.halfUs, true, false);   // Update-IR
-  jtagClockDummy(cfg.halfUs, false, false);  // Run-Test/Idle
+  if (endIdle) jtagClockDummy(cfg.halfUs, false, false);  // Run-Test/Idle
   return tdo;
+}
+
+uint32_t jtagIrScanBits(Session& s, uint32_t ir, uint8_t irBits) {
+  return jtagIrScanBitsEnd(s, ir, irBits, true);
 }
 
 void jtagIrScan(Session& s, uint8_t ir) {
   (void)jtagIrScanBits(s, ir, 4);
 }
 
-void jtagDrScan(Session& s, uint32_t in, uint8_t bits, uint32_t* out) {
+void jtagDrScanEnd(Session& s, uint32_t in, uint8_t bits, uint32_t* out,
+                   bool endIdle) {
   uint32_t result = 0;
   if (bits == 0) {
     if (out) *out = 0;
@@ -176,7 +182,36 @@ void jtagDrScan(Session& s, uint32_t in, uint8_t bits, uint32_t* out) {
     jtagClock(cfg.halfUs, i == (totalBits - 1), tdi, tdo);
     if (inTargetWindow && tdo) result |= ((uint32_t)1u << targetBit);
   }
-  jtagDrEnd(cfg.halfUs);
+  jtagDrEnd(cfg.halfUs, endIdle);
+  if (out) *out = result;
+}
+
+void jtagDrScan(Session& s, uint32_t in, uint8_t bits, uint32_t* out) {
+  jtagDrScanEnd(s, in, bits, out, true);
+}
+
+void jtagDrScan64End(Session& s, uint64_t in, uint8_t bits, uint64_t* out,
+                     bool endIdle) {
+  uint64_t result = 0;
+  if (bits == 0) {
+    if (out) *out = 0;
+    return;
+  }
+  if (bits > 64) bits = 64;
+  const TapCfg cfg = tapCfg(s);
+  const uint32_t totalBits = (uint32_t)bits + (uint32_t)(cfg.chainLen - 1);
+  jtagDrBegin(cfg.halfUs);
+  for (uint32_t i = 0; i < totalBits; i++) {
+    bool tdi = false;
+    bool tdo = false;
+    const bool inTargetWindow = (i >= cfg.chainPos) &&
+                                ((i - cfg.chainPos) < bits);
+    const uint32_t targetBit = inTargetWindow ? (i - cfg.chainPos) : 0;
+    if (inTargetWindow) tdi = ((in >> targetBit) & 1ULL) != 0;
+    jtagClock(cfg.halfUs, i == (totalBits - 1), tdi, tdo);
+    if (inTargetWindow && tdo) result |= (1ULL << targetBit);
+  }
+  jtagDrEnd(cfg.halfUs, endIdle);
   if (out) *out = result;
 }
 
@@ -214,7 +249,7 @@ void jtagDrStreamFirst(Session& s, const uint8_t* in, uint32_t totalBits,
       }
     }
   }
-  jtagDrEnd(cfg.halfUs);
+  jtagDrEnd(cfg.halfUs, true);
 }
 
 void jtagDrStream(Session& s, const uint8_t* in, uint32_t totalBits,
@@ -244,7 +279,7 @@ void jtagDrStream(Session& s, const uint8_t* in, uint32_t totalBits,
       if (tdo) out[ob >> 3] |= (uint8_t)(1u << (ob & 7u));
     }
   }
-  jtagDrEnd(cfg.halfUs);
+  jtagDrEnd(cfg.halfUs, true);
 }
 
 uint32_t jtagReadIdcode(Session& s) {
@@ -262,7 +297,7 @@ uint32_t jtagReadIdcode(Session& s) {
       if (rel < 32u && tdo) idcode |= ((uint32_t)1u << rel);
     }
   }
-  jtagDrEnd(cfg.halfUs);
+  jtagDrEnd(cfg.halfUs, true);
   return idcode;
 }
 

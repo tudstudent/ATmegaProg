@@ -4,7 +4,7 @@ param(
 )
 
 # One-command wrapper for all host-side checks:
-#   1. make -C test all            (host_tests_{bare,shield}, sim_main_{bare,shield})
+#   1. make -C test all            (host_tests_{bare,shield,bare_vcc,baud_custom}, sim_main_{bare,shield})
 #   2. make -C test check          (C++ tests)
 #   3. python -m unittest ...      (simulator integration + golden vectors + tools unit tests)
 #   4. python tools/check_size.py  (firmware size + symbol assertions)

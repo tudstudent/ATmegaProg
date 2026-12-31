@@ -222,6 +222,10 @@ uint8_t setupHVxP(Session& s, uint8_t p, bool connect) {
       zifMode(s.HVPP.RDY, HAL_INPUT);
       zifMode(s.currentMCU.XTAL, HAL_OUTPUT);
       dataMode(s, HAL_INPUT); // Default as Input
+      // A fresh pin profile invalidates any previous HVPP control state so
+      // the first applyHvppControls() performs a complete safe transition.
+      s.hvppCtrlState = 0;
+      s.hvppCtrlValid = false;
       return 1;
 
     } else {

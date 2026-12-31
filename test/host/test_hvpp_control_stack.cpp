@@ -42,7 +42,7 @@ const uint8_t kDefaultStack[32] = {
     0x66, 0x76, 0x67, 0x77,  // kCommitData
     0x6a, 0x7a, 0x6b, 0x7b,  // kEnableRead
     0xbe, 0xfd, 0x00, 0x01,  // kPageLoad
-    0x00, 0x00, 0x00, 0x00   // kInit (not applied on entry, see README)
+    0x00, 0x00, 0x00, 0x00   // kInit (applied during entry before HV)
 };
 
 struct Levels {
@@ -175,30 +175,48 @@ TEST_CASE(hvpp_apply_controls_maps_every_op_and_byte_sel) {
       s.controlStackLoaded = true;
       hosthal::clearEvents();
       applyHvppControls(s, ops[oi], (uint8_t)bs);
-      // Every apply writes all 7 control pins, then settles 1 us.
-      CHECK_EQ((size_t)hosthal::events().size(), (size_t)8);
-      int writes = 0;
-      bool settle = false;
-      for (const hosthal::Event& e : hosthal::events()) {
-        if (e.type == hosthal::EventType::PortWrite) writes++;
-        if (e.type == hosthal::EventType::DelayUs && e.a == 1) settle = true;
+      // Strobe-safe phased apply: every phase updates all control pins in one
+      // atomic PORTC write on the bare fixture, or 7 ordered per-pin writes
+      // on the shield fallback, then settles 1 us. The final phase leaves the
+      // requested pattern applied.
+      const std::vector<hosthal::Event>& ev = hosthal::events();
+      int portWrites = 0;
+      int ddrWrites = 0;
+      int settle1 = 0;
+      for (const hosthal::Event& e : ev) {
+        if (e.type == hosthal::EventType::PortWrite) portWrites++;
+        if (e.type == hosthal::EventType::DdrWrite) ddrWrites++;
+        if (e.type == hosthal::EventType::DelayUs && e.a == 1) settle1++;
       }
-      CHECK_EQ(writes, 7);
-      CHECK(settle);
-      CHECK(hosthal::events().back().type == hosthal::EventType::DelayUs);
-      CHECK_EQ((int)hosthal::events().back().a, 1);
+      CHECK_EQ(ddrWrites, 0);
+      CHECK(settle1 >= 1);
+      CHECK(ev.back().type == hosthal::EventType::DelayUs);
+      CHECK_EQ((int)ev.back().a, 1);
+#if ATMEGAPROG_FRONTEND == ATMEGAPROG_FRONTEND_BARE_MEGA2560
+      // One atomic control-port write per phase, never individual pins.
+      CHECK_EQ(portWrites, settle1);
+      for (const hosthal::Event& e : ev) {
+        if (e.type == hosthal::EventType::PortWrite) {
+          CHECK_EQ((int)e.a, (int)HAL_PORTC);
+        }
+      }
+#else
+      // Fallback writes all 7 control pins per phase (non-strobe first).
+      CHECK_EQ(portWrites, settle1 * 7);
+#endif
       expectLevels(-1, pattern);
 
       // Clearing bit1 only leaves every mapped pin level unchanged.
       s.controlStack[entry] = (uint8_t)(pattern ^ 0x02);
       hosthal::clearEvents();
       applyHvppControls(s, ops[oi], (uint8_t)bs);
-      CHECK_EQ((size_t)hosthal::events().size(), (size_t)8);
+      CHECK(hosthal::events().back().type == hosthal::EventType::DelayUs);
+      CHECK_EQ((int)hosthal::events().back().a, 1);
       expectLevels(-1, pattern);
     }
   }
 
-  // No stale pin state: every apply explicitly rewrites all 7 pins.
+  // No stale pin state: every apply explicitly writes all 7 pins per phase.
   Session s = preparedPp(true);
   s.controlStackLoaded = true;
   for (int i = 0; i < 32; i++) s.controlStack[i] = 0x00;
@@ -210,13 +228,11 @@ TEST_CASE(hvpp_apply_controls_maps_every_op_and_byte_sel) {
   s.controlStack[HVPP_OP_DONE + HVPP_BS_LOW] = 0x02;
   hosthal::clearEvents();
   applyHvppControls(s, HVPP_OP_DONE, HVPP_BS_LOW);
-  CHECK_EQ((size_t)hosthal::events().size(), (size_t)8);
   expectLevels(-1, 0x00);
   // 0x00 produces the same mapped levels as 0x02 (bit1 ignored).
   s.controlStack[HVPP_OP_DONE + HVPP_BS_LOW] = 0x00;
   hosthal::clearEvents();
   applyHvppControls(s, HVPP_OP_DONE, HVPP_BS_LOW);
-  CHECK_EQ((size_t)hosthal::events().size(), (size_t)8);
   expectLevels(-1, 0x00);
 }
 
@@ -233,10 +249,12 @@ TEST_CASE(hvpp_read_byte_stack_sequence) {
 
   const uint8_t val = readByte(s, HVPP_BS_EXT2);
   CHECK_EQ((int)val, 0xA5);
-  // Data bus switched to input for the read.
+  // ReadByte restores the DATA bus to output/idle 0x00 after kDone
+  // (ScratchMonkey parity), so the following load operation drives cleanly.
   for (int i = 0; i < 8; i++) {
-    CHECK(!ddrBit((uint8_t)(kLpData0 + i)));
+    CHECK(ddrBit((uint8_t)(kLpData0 + i)));
   }
+  CHECK_EQ((int)dataBusAt((int)hosthal::events().size()), 0);
 
   const std::vector<hosthal::Event>& ev = hosthal::events();
   std::vector<int> delays;
@@ -245,38 +263,41 @@ TEST_CASE(hvpp_read_byte_stack_sequence) {
       delays.push_back((int)i);
     }
   }
-  // Sequence: apply(kLoadData,ext2) settle, apply(kEnableRead,ext2) settle,
-  // 1 us OE access settle, apply(kDone,low) settle.
-  CHECK_EQ((size_t)delays.size(), (size_t)4);
-  if (delays.size() == 4) {
-    const int u1 = delays[0], u2 = delays[1], u3 = delays[2], u4 = delays[3];
-    // kLoadData ext2 = 0x3f applied before its settle.
-    CHECK_EQ((int)levelAt(u1, kLpOe), 1);
-    expectLevels(u1, 0x3f);
-    // kEnableRead ext2 = 0x7b: OE low, BS2=1, BS1=1.
-    CHECK_EQ((int)levelAt(u2, kLpOe), 0);
+  // Strobe-safe phases:
+  //   kLoadData ext2 settle (0x3f),
+  //   kEnableRead setup (0x7f, OE inactive) settle,
+  //   kEnableRead assert (0x7b, OE low) settle,
+  //   1 us OE access wait (0x7b),
+  //   kDone release (0x7f, OE high holding BS) settle,
+  //   kDone idle (0x6e) settle.
+  CHECK_EQ((size_t)delays.size(), (size_t)6);
+  if (delays.size() == 6) {
+    const int u0 = delays[0], u1 = delays[1], u2 = delays[2];
+    const int u3 = delays[3], u4 = delays[4], u5 = delays[5];
+    expectLevels(u0, 0x3f);  // kLoadData ext2 (OE high)
+    expectLevels(u1, 0x7f);  // enable-read setup: BS2=1,BS1=1,XA=11,OE high
+    CHECK_EQ((int)levelAt(u2, kLpOe), 0);  // kEnableRead ext2: OE low
     expectLevels(u2, 0x7b);
-    // The 1 us OE access settle follows the enable-read settle directly.
+    // The 1 us OE access wait follows the enable-read settle directly.
     CHECK_EQ(u3, u2 + 1);
     expectLevels(u3, 0x7b);
-    // dataMode(INPUT) cleared the data bus before the first control apply:
-    // the 7 control writes end at u1, so the data-bus DDR write precedes u1-7.
+    // kDone releases OE first while holding BS2=1/BS1=1 (tOHDZ/hold), then
+    // applies the kDone low idle pattern (BS2=0,BS1=0,XA=11,OE/WR high).
+    expectLevels(u4, 0x7f);
+    CHECK_EQ((int)levelAt(u4, kLpOe), 1);
+    expectLevels(u5, 0x6e);
+    // dataMode(INPUT) tri-stated the data bus before the first control phase.
     const PinRef p0 = logicalPin(kLpData0);
     bool inputBefore = false;
-    const int firstControlWrite = u1 - 7;
-    CHECK(firstControlWrite >= 0);
-    for (int i = 0; i < firstControlWrite && i < (int)ev.size(); i++) {
+    for (int i = 0; i < u0; i++) {
       if (ev[i].type == hosthal::EventType::DdrWrite && ev[i].a == p0.port &&
           (ev[i].b & p0.mask) == 0) {
         inputBefore = true;
       }
     }
     CHECK(inputBefore);
-    // kDone low = 0x6e applied after the data sample: 7 writes then settle.
-    CHECK_EQ(u4 - u3 - 1, 7);
-    expectLevels(u4, 0x6e);
   }
-  // OE returns high and BS1/BS2 are restored idle after the read.
+  // OE returns high and BS1/BS2/XA are restored idle after the read.
   expectLevels(-1, 0x6e);
 }
 
@@ -294,8 +315,10 @@ TEST_CASE(hvpp_program_flash_stack_trace) {
   expectSimpleResponse(out, 0xA1, CMD_PROGRAM_FLASH_PP, STATUS_CMD_OK);
   CHECK_EQ(s.STKP_address, (uint32_t)0x1F2);
 
-  // PAGEL pulses come from pageLoad(high) = kPageLoad high (0xfd) then
-  // kDone high (0x7e), one per word.
+  // PAGEL pulses come from pageLoad(high): kPageLoad high (0xfd) raises PAGEL
+  // with BS2=1,BS1=1; the phase sequencer then lowers PAGEL while holding
+  // those BS/XA levels (0x7d, >=1 us tPLBX hold) before applying kDone high
+  // (0x7e), one pulse per word.
   int pidx = findPinEdge(kLpPagel, true);
   for (int word = 0; word < 2; word++) {
     CHECK(pidx >= 0);
@@ -303,7 +326,13 @@ TEST_CASE(hvpp_program_flash_stack_trace) {
     expectApplyPattern(pidx, 0xfd);  // PAGEL=1, BS2=1, BS1=1, OE=1, WR=1
     int doneHigh = findPinEdge(kLpPagel, false, (size_t)pidx + 1);
     CHECK(doneHigh > pidx);
-    if (doneHigh > pidx) expectApplyPattern(doneHigh, 0x7e);  // PAGEL=0, BS1=1
+    if (doneHigh > pidx) {
+      expectApplyPattern(doneHigh, 0x7d);  // PAGEL=0, hold BS2=1,BS1=1,XA0=1
+      const int relSettle = applySettle(doneHigh);
+      const int doneIdle = applySettle(relSettle + 1);
+      CHECK(doneIdle > relSettle);
+      if (doneIdle > relSettle) expectLevels(doneIdle, 0x7e);  // PAGEL=0, BS1=1
+    }
     pidx = findPinEdge(kLpPagel, true, (size_t)doneHigh + 1);
   }
   CHECK_EQ(pidx, -1);  // exactly two PAGEL pulses
@@ -366,7 +395,9 @@ TEST_CASE(hvpp_program_eeprom_stack_patterns) {
   expectSimpleResponse(out, 0xB0, CMD_PROGRAM_EEPROM_PP, STATUS_CMD_OK);
   CHECK_EQ(s.STKP_address, (uint32_t)2);
 
-  // pageLoad(low) = kPageLoad low (0xbe, PAGEL=1) then kDone low (0x6e).
+  // pageLoad(low): kPageLoad low (0xbe, PAGEL=1) then PAGEL low holding the
+  // kPageLoad BS1=1/XA0=1 levels (0x3e, >=1 us tPLBX hold) before kDone low
+  // (0x6e) changes BS/XA.
   int pidx = findPinEdge(kLpPagel, true);
   for (int byte = 0; byte < 2; byte++) {
     CHECK(pidx >= 0);
@@ -374,7 +405,13 @@ TEST_CASE(hvpp_program_eeprom_stack_patterns) {
     expectApplyPattern(pidx, 0xbe);
     int doneLow = findPinEdge(kLpPagel, false, (size_t)pidx + 1);
     CHECK(doneLow > pidx);
-    if (doneLow > pidx) expectApplyPattern(doneLow, 0x6e);
+    if (doneLow > pidx) {
+      expectApplyPattern(doneLow, 0x3e);  // PAGEL=0, hold BS1=1, XA0=1
+      const int relSettle = applySettle(doneLow);
+      const int doneIdle = applySettle(relSettle + 1);
+      CHECK(doneIdle > relSettle);
+      if (doneIdle > relSettle) expectLevels(doneIdle, 0x6e);
+    }
     pidx = findPinEdge(kLpPagel, true, (size_t)doneLow + 1);
   }
   CHECK_EQ(pidx, -1);

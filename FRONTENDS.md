@@ -7,9 +7,35 @@ portable STK500v2 core, HAL and protocol engines. See
 [`docs/architecture.md`](docs/architecture.md) for the module layout and
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for attribution.
 
-**Status:** all automated verification is host-side (unit tests, fake
-targets, simulator, size/symbol gate). No hardware bring-up has been performed
-yet; the manual validation plan is
+**Status:** automated verification is host-side (unit tests, fake targets,
+simulator, size/symbol gate) plus bench runs on one bare Mega 2560 R3.
+**ATmega64A ISP target validation passed end-to-end on 2026-12-25/26 with
+both 16U2 profiles** — signature `1E 96 02`, external 8 MHz clock on
+D13/PB7 → XTAL1 pin 24, ISP data on **PE0 (pin 2)/PE1 (pin 3)**, initial
+fuses `BF/97/FF`, lock `FC`→`FF`, and **3/3 back-to-back cycles** per profile
+of chip erase + 64 KiB flash program/verify/raw readback + 2 KiB EEPROM
+program/verify/raw readback with exact SHA-256 matches:
+- stock 16U2 (COM7, 115200, `bare_mega2560_stock`): PASS; link smoke 4/4
+  runs after host transport fix `33df757`; stock image restored and current;
+- custom fixed-1 Mbaud 16U2 (COM13, 1,000,000, `bare_mega2560_custom`):
+  PASS; 1 Mbaud `serial_smoke.py` 8/8; requires the custom-1M RX fix
+  (UART drain every poll + `SERIAL_RX_BUFFER_SIZE=256` on custom envs only).
+
+Two firmware defects found/fixed on this bench: non-paged EEPROM per-byte
+termination (`7c46f58`) and custom-1M 266-byte page-frame RX overflow. Final
+target fuse readback after the hung 1M flash write is `1B/03/FC` (both
+profiles; root cause identified as stray fuse-write ISP opcodes from a
+bit-shifted SPI stream after a target clock glitch; chip remains functional
+with external clock; see
+[`docs/hardware/atmega64a_isp_validation.md`](docs/hardware/atmega64a_isp_validation.md)
+for the full evidence and root-cause note). **HVPP, HVSP, TPI, XMEGA
+PDI/JTAG, UPDI, classic JTAG, debugWIRE target programming, shield
+hardware/bench and other boards remain unvalidated.** XM64: direct JTAGICE
+mkII PDI works (`Vtarget 3.3 V`, signature `1E 97 42`); ATmegaProg-driven
+XM64 PDI is pending a BSS138/2N7002 PDI_DATA shifter (TXS0108E is not
+applicable to PDI — use BSS138/2N7002 for PDI_DATA and divider/74LVC for
+PDI_CLK; see [`docs/hardware/xm64_wiring.md`](docs/hardware/xm64_wiring.md)).
+The manual validation plan is
 [`docs/hardware/bringup_checklist.md`](docs/hardware/bringup_checklist.md).
 Circuits and netlists for the bare all-protocols setup are in
 [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md).
@@ -34,7 +60,7 @@ Selected in `src/config.h` or via `-DATMEGAPROG_FRONTEND=<n>`:
 | XPROG/JTAG (classic AVR variant 1, XMEGA default variant 2) | yes via passive JTAG header on ZIF pins 5/6/7/8 = TCK/TMS/TDI/TDO, GND=40; VCC pin 1 input-only, external target VCC | yes via direct D4/D5/D6/D7 = TCK/TMS/TDI/TDO header; external target VCC only |
 | XPROG/debugWIRE (classic AVR with DWEN fuse programmed) | yes via IDC06 connector RESET J9 pin 5 (logical pin 44/PB4 via 4053 U2 Z1) as open-drain dW/RESET, external target VCC | yes via dedicated D2/PE4 logical pin 39, external target VCC |
 | UI / OLED / keys / LEDs | yes | no UI (no-op stubs) |
-| Target VCC switching | yes (ZIF VCC pins, `drivesVcc`) | no by default (external target VDD supply); optional external high-side load switch on free D3/PE5 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, `hasVccSwitch`) honors HVPP/HVSP `toggleVtg`/`powerOffDelay` without the Mega driving VCC directly |
+| Target VCC switching | yes (ZIF VCC pins, `drivesVcc`) | no by default (external target VDD supply); optional external high-side load switch on free D3/PE5 (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, `hasVccSwitch`) honors HVPP/HVSP `toggleVtg`/`powerOffDelay` and enables generic HVPP alternate entry (`PARAM_HVPP_ENTRY_ALT=1`, DS8160 §31.6.1) for any part with `RSTDISBL` or External Crystal/RC clock fuses, without the Mega driving VCC directly |
 | Bare aux circuits (`+12 V` reset/HV-UPDI, VCC switch) | n/a | user-supplied external circuits per `docs/hardware/schematics/` (`bare_reset_driver`, `bare_vcc_switch`, `updi_hv_wiring`); Mega never drives target VCC or 3.3 V logic |
 | HV fault sense (`VPP_CSENSE`) | yes | no (fault sense always false) |
 | Programmable clock-out (AVR068 `PARAM_OSC_PSCALE`/`PARAM_OSC_CMATCH`, STK600 `PARAM2_CLOCK_CONF`) | yes — dedicated D13/PB7 (logical 47) Timer1 OC1C hardware square wave; arbitrary ZIF pins via manual `xtalSetup()` Timer2 ISR fallback | yes — dedicated D13/PB7 (logical 47) Timer1 OC1C hardware square wave; wire to target XTAL1/CLKI |
@@ -69,8 +95,10 @@ high-Z release). Both need the external HV-UPDI protection adapter (R_HV 100
 ohm, R_DATA 1 kohm, 5.1 V clamp, 4.7-10 kohm pull-up); never apply 12 V
 directly to the UPDI DATA pin. Locked parts also support software
 chip-erase-to-enter unlock. 3.3 V-class targets need a user-supplied level-safe
-adapter powered from target VDD because Mega 2560 I/O is 5 V only (e.g. a
-TXS0108E auto-direction translator or BSS138 shifter). JTAG is supported for XMEGA (default variant 2, PDICOM/9-bit
+adapter powered from target VDD because Mega 2560 I/O is 5 V only (for
+push-pull JTAG/SPI/ISP lines a TXS0108E auto-direction converter is a generic
+5 V↔3.3 V solution for any target; it is not applicable to PDI — PDI uses
+BSS138/2N7002 for DATA and divider/74LVC for CLK). JTAG is supported for XMEGA (default variant 2, PDICOM/9-bit
 frames carrying the PDI byte protocol) and classic AVR (variant 1 with the
 built-in 55-signature/81-part table auto-selecting virtual page registers or
 FDBR page mode, OCD register map and BSR/IR/opcodes for 54 rows / 80 parts;
@@ -131,8 +159,10 @@ setups:
   D3/PE5-controlled external high-side load switch
   (`-DATMEGAPROG_BARE_VCC_SWITCH=1`, see
   [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
-  §1.2) only gates that external supply for HVPP/HVSP `toggleVtg`; the Mega
-  never drives target VCC.
+  §1.2) only gates that external supply for HVPP/HVSP `toggleVtg` and generic
+  HVPP alternate entry (`PARAM_HVPP_ENTRY_ALT=1`) when a part's `RSTDISBL` or
+  External Crystal/RC clock fuses prevent qualified XTAL1 entry pulses; the
+  Mega never drives target VCC.
 - UPDI requires an external target VCC supply (5 V or 3.3 V per part), an
   external pull-up on the single-wire DATA line to target VDD, and level-safe
   wiring for 3.3 V-class parts because Mega I/O is 5 V.
@@ -169,19 +199,55 @@ setups:
 
 ### Build and test
 
-```sh
-# stock shield variant
-pio run -e shield
+Four PlatformIO envs pair each frontend with a 16U2 USB-serial profile:
 
-# bare Mega 2560 all-protocols fixture
-pio run -e bare_mega2560
+```sh
+# shield frontend (ZIF40/4053/OLED): stock 16U2 (115200, default) or custom 1 Mbaud
+pio run -e shield_stock
+pio run -e shield_custom
+
+# bare_mega2560 frontend (no-socket all-protocols fixture): stock 16U2 or custom 1 Mbaud
+pio run -e bare_mega2560_stock
+pio run -e bare_mega2560_custom
 # optional 14-pin HVSP profile 13 (ATtiny24/44/84): add
-# -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to bare_mega2560 build_flags
+# -DATMEGAPROG_BARE_HVSP_PACKAGE=13 to the bare_mega2560_* build_flags
 # optional D3/PE5 external target-VDD load switch (toggleVtg): add
-# -DATMEGAPROG_BARE_VCC_SWITCH=1 to bare_mega2560 build_flags
+# -DATMEGAPROG_BARE_VCC_SWITCH=1 to the bare_mega2560_* build_flags
+
+# uploads always use the 115200 Mega bootloader through 16U2 DTR pass-through:
+pio run -e shield_stock -t upload --upload-port COMx
+pio run -e bare_mega2560_stock -t upload --upload-port COMx
+# serial monitor: stock env uses 115200; custom env uses 1,000,000 with DTR/RTS off
+pio device monitor -e shield_stock
+pio device monitor -e shield_custom
 ```
 
 Outputs are in `.pio/build/<env>/firmware.hex` / `firmware.elf`.
+
+**16U2 baud profiles (stock vs custom):**
+
+| 16U2 firmware | Envs | Normal host baud | Notes |
+|---|---|---|---|
+| Stock Mega 2560 16U2 | `shield_stock`, `bare_mega2560_stock` | 115200 | Default; `upload_speed = 115200`, monitor 115200. |
+| Custom 1 Mbaud full-duplex 16U2 bridge | `shield_custom`, `bare_mega2560_custom` | 1,000,000 | Fixed 1,000,000 8N1 full duplex; ignores host virtual line coding; 1 Mbaud is non-whitelisted so the bridge stays in probe mode. Monitor 1,000,000 with `monitor_dtr = 0`/`monitor_rts = 0`. Custom 16U2 firmware is maintained outside this repository; its neutral default USB identity is `ATmega16U2` / `ATmega16U2 USB Bridge`, with build-time profiles such as `USB_PROFILE=atmegaprog` → `ATmegaProg` / `ATmegaProg USB Bridge` (no runtime selection). VID/PID remains `2341:0042`, so the host cannot distinguish stock vs custom from USB ID. |
+
+`ATMEGAPROG_BAUDRATE` in `src/config.h` defaults to 115200; custom envs pass
+`-DATMEGAPROG_BAUDRATE=1000000UL`. Only 115200 and 1000000 are accepted;
+2 Mbaud and other values fail compilation with `#error`. The serial profile
+changes only the host link rate (protocol behavior is unchanged).
+`upload_speed` stays 115200 in every env because bootloader uploads use
+PlatformIO/`avrdude -c wiring -b 115200` through the 16U2 DTR pass-through.
+Normal Python host tools open with DTR/RTS deasserted before open and default
+to 115200; pass `--baud 1000000` (or `-Baud 1000000` to the preflight helper)
+for `*_custom` builds. Automated tests cover both profiles host-side; on the
+bench, one bare Mega 2560 R3 with the custom 1 Mbaud bridge (prior state, COM13)
+validated the fixed 1 Mbaud link (three read-only smoke runs) and the 115200
+bootloader upload path (two uploads); after restoring stock 16U2 firmware
+(current state, COM7) it validated the stock 115200 link (four smoke runs after
+host transport fix `33df757`) and stock upload path (two uploads). No target
+chip was connected, so target-chip/protocol validation is pending, and the
+custom 1 Mbaud smoke should be rerun with the fixed host transport when the
+custom bridge is restored.
 
 ```powershell
 # full host suite: C++ + Python sim/golden + tools tests + size/symbol gate
@@ -233,7 +299,12 @@ for the host harness and test layers.
   divider <= requested (8 MHz..125 kHz) or GPIO software-SPI rounded-up quarter
   delays for lower rates; `SET_PARAMETER` during an active ISP session
   reconfigures the SCK path live. Legacy `CMD_SET_DEVICE_PARAMETERS` 0x04
-  fields act as fallbacks/gates/bounds when loaded (not stored-only).
+  fields act as fallbacks/gates/bounds when loaded (not stored-only). Note:
+  ATmega64A/64 ISP programming data uses **PE0/PDI (pin 2, MOSI)** and
+  **PE1/PDO (pin 3, MISO)**, not PB2/PB3 pins 12/13; non-paged EEPROM writes
+  (avrdude mode 0x84) apply AVR068 termination after **each byte** because
+  each byte starts an EEPROM programming cycle. Real ATmega64A ISP validation
+  is recorded in [`docs/hardware/atmega64a_isp_validation.md`](docs/hardware/atmega64a_isp_validation.md).
 - Shield VTG_PIN (A0) ADC target-voltage sense (`raw / 20` = volts x10, same
   as `uiShowVTarget()`) feeds `PARAM_STATUS_TGT_CONN`,
   `CMD_CHECK_TARGET_CONNECTION` and the `PARAM_STATUS` VTG-error bit.
@@ -372,8 +443,9 @@ those header pins with a passive adapter:
 
 Compile-time macro in `src/config.h`:
 `#ifndef ATMEGAPROG_BARE_HVSP_PACKAGE` / `#define ATMEGAPROG_BARE_HVSP_PACKAGE 12`.
-Override with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` (add to PlatformIO
-`bare_mega2560` `build_flags` or Arduino compiler flags) and rebuild.
+Override with `-DATMEGAPROG_BARE_HVSP_PACKAGE=13` (add to the PlatformIO
+`bare_mega2560_stock` / `bare_mega2560_custom` `build_flags` or Arduino
+compiler flags) and rebuild.
 `handleEnterProgmodeHvsp` sets `currentMCUpackage = ATMEGAPROG_BARE_HVSP_PACKAGE`
 on bare before setup and programs `latchCycles` from the ENTER body; a value
 `>= 16` selects the ATtiny15L 16-pulse SCI clock mode (SCI is PB3 = physical
@@ -404,9 +476,15 @@ BOM, netlist, equations and bring-up checks) is in
 [PDF](docs/hardware/bare_reset_driver.pdf)). It is part of this repository and
 does not depend on any other rig schematics.
 
-This matches the classic HVPP (ATmega64A reference datasheet) and ATtiny HVSP entry sequence: VCC present ->
-RESET low -> (HVPP: >= 6 XTAL1 pulses with Prog_enable = 0000; HVSP: SCI sync
-pulses) -> apply 12 V. No 12 V current-sense (`VPP_CSENSE`) feedback exists on
+This matches the classic HVPP (DS8160 §31.6.1 and equivalent classic-AVR
+datasheets) and ATtiny HVSP entry sequence: VCC present -> RESET low ->
+(HVPP: >= 6 XTAL1 pulses with Prog_enable = 0000; HVSP: SCI sync pulses) ->
+apply 12 V. For any HVPP-capable AVR whose `RSTDISBL` fuse disables RESET or
+whose clock fuses select External Crystal/RC (no qualified XTAL1 entry
+pulses), use the generic alternate-entry path: fit the optional D3/PE5 VCC
+switch and set `PARAM_HVPP_ENTRY_ALT=1` to apply VCC and +12 V RESET together,
+or reprogram the target to External Clock (`CKSEL=0000`) via ISP/JTAG first.
+No 12 V current-sense (`VPP_CSENSE`) feedback exists on
 the bare fixture; `frontendHvFault()` returns false. Never connect
 `HVPP_Reset` to a Mega GPIO; select only one target fixture at a time.
 
@@ -422,17 +500,24 @@ programmer types sharing the framed serial protocol:
 ```powershell
 # Read-only HVPP preflight (manual-only operator helper requiring PowerShell
 # and avrdude; not part of the automated test suite; dry-run by default;
-# -Execute runs it on a spare):
+# -Execute runs it on a spare; add -Baud 1000000 for *_custom firmware):
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Execute
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\avrdude_preflight.ps1 -Port COMx -Baud 1000000 -Execute
 
 # Safe read-only serial smoke (no programming/entry/erase commands):
+# stock 16U2 uses --baud 115200 (default); *_custom firmware uses --baud 1000000
 python tools\serial_smoke.py --port COMx --baud 115200
+python tools\serial_smoke.py --port COMx --baud 1000000
 python tools\serial_smoke.py --self-test
 
 # Read-only XMEGA PDI smoke (explicit opt-in; no erase/write commands):
+# add --baud 1000000 for *_custom firmware; all serial opens keep DTR/RTS off
 python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
 ```
+
+For normal avrdude sessions use `-b 115200` with `*_stock` firmware or
+`-b 1000000` with `*_custom` firmware; bootloader uploads stay
+`avrdude -c wiring -b 115200` (115200 + DTR).
 
 - Supply target VDD from the external target VDD supply (5.00 V
   classic/TPI/HVSP and many UPDI parts; **3.30 V XMEGA** and 3.3 V-class UPDI
@@ -475,9 +560,28 @@ python tools\xprog_pdi_smoke.py --port COMx --allow-pdi-read
   and the wiring notes in
   [`docs/hardware/bare_all_protocols_wiring.md`](docs/hardware/bare_all_protocols_wiring.md)
   / [`docs/hardware/xprog_adapter.md`](docs/hardware/xprog_adapter.md).
-- **Test counts:** 357 C++ tests bare / 353 shield / 3 bare VCC switch, 31
-  Python tests, 51 tools tests; firmware sizes shield 109,264 B flash / 2,445 B
-  RAM, bare 89,624 B flash / 1,180 B RAM.
+- **Test counts:** see `docs/test-plan.md` / `test/README.md` for the current
+  host test/size gate after the EEPROM per-byte and custom-1M RX fixes (C++
+  **363** bare / **359** shield including
+  `isp_program_eeprom_nonpaged_terminates_each_byte`, 3 bare VCC switch, 1
+  focused custom-1 Mbaud baud-profile test, 31 Python tests, 63 tools
+  tests). Firmware sizes after the generic revision-aware JTAG OCD fixes:
+  `shield_stock` 116,028 B flash / 2,606 B RAM; `shield_custom`
+  115,964 B / 2,798 B; `bare_mega2560_stock` 96,316 B / 1,341 B;
+  `bare_mega2560_custom` 96,306 B / 1,533 B (+192 B RAM
+  on custom envs for `SERIAL_RX_BUFFER_SIZE=256`). Bench validation is on
+  one bare Mega 2560 R3: **ATmega64A ISP passed full end-to-end validation
+  on both stock 16U2 (COM7, 115200) and custom fixed-1 Mbaud 16U2 (COM13,
+  1,000,000), 3/3 back-to-back full cycles each** (signature `1E 96 02`,
+  erase + 64 KiB flash and 2 KiB EEPROM program/verify/raw readback exact,
+  D13 ~8 MHz clock on XTAL1 pin 24, ISP data PE0 pin 2/PE1 pin 3; see
+  [`docs/hardware/atmega64a_isp_validation.md`](docs/hardware/atmega64a_isp_validation.md)).
+  Initial fuses were `BF/97/FF`; final target readback after the later hung
+  1M flash write is `1B/03/FC` (root cause: stray fuse-write ISP opcodes from
+  a bit-shifted SPI stream after a target clock glitch; see validation doc). HVPP, classic JTAG,
+  TPI/UPDI/HVSP/debugWIRE, XMEGA PDI/JTAG (blocked on a BSS138/2N7002
+  PDI_DATA shifter for ATmegaProg; direct mkII PDI works), shield
+  hardware/bench and a second board remain unvalidated/pending.
 - **Stock avrdude 8.3 cannot use XPROG/PDI/TPI/UPDI/JTAG/debugWIRE over the
   serial STK500_2 identity** (`stk500v2_getsync` maps `"STK500_2"` to
   `PGMTYPE_STK500`; `stk500v2_use_xprog()` only enables XPROG for

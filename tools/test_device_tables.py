@@ -6,6 +6,7 @@ tools/avrdude_snapshot/ (manifest.json pins the upstream commit and hashes).
 AVRDUDE_SRC/--avrdude-src optionally points at a full avrdude/src checkout;
 an invalid override falls back to the snapshot with a notice.
 """
+import collections
 import gzip
 import hashlib
 import json
@@ -111,6 +112,8 @@ class DeviceTableTests(unittest.TestCase):
         self.assertEqual(e['flashPage'], 256)
         self.assertEqual(e['ocdr'], 0x22)
         self.assertEqual(e['ocdr'], int(p['idr'], 0))
+        self.assertEqual(e['ocdRev'], 1)
+        self.assertEqual(e['ocdRev'], int(p['ocdrev'], 0))
         self.assertEqual((e['spmcsr'], e['spmcsrData']), (0, 0x68))
         self.assertEqual(e['rampz'], 0x3B)
         self.assertEqual(e['pageMode'], 1)
@@ -120,6 +123,7 @@ class DeviceTableTests(unittest.TestCase):
         e = next(e for e in tables['jtag'] if e['name'] == 'ATmega16U4')
         self.assertEqual(e['jtagPart'], 0x9488)
         self.assertEqual(e['flashPage'], 128)
+        self.assertEqual(e['ocdRev'], 3)
         self.assertEqual(e['pageMode'], 2)
         self.assertEqual(e['bsBsrBits'], 89)
         self.assertEqual((e['ocdr'], e['spmcsr'], e['rampz']), (0x31, 0x37, 0))
@@ -134,6 +138,50 @@ class DeviceTableTests(unittest.TestCase):
         self.assertEqual(len(manifest), 55)
         self.assertEqual(manifest[0x9702]['bsr_bits'], 205)
         self.assertEqual(manifest[0x9488]['page_mode'], 2)
+
+    def test_classic_jtag_ocdrev_distribution_and_validation(self):
+        tables = chk.parse_cpp_tables()
+        rows = tables['jtag']
+        by_name = {e['name']: e for e in rows}
+        # ocdrev comes from avrdude.conf.in (ATDF/JTAGICE3 metadata).
+        self.assertEqual(by_name['ATmega128']['ocdRev'], 1)
+        self.assertEqual(by_name['ATmega64']['ocdRev'], 2)
+        self.assertIn('ATmega64A', by_name['ATmega64']['aliases'])
+        self.assertEqual(by_name['ATmega16U4']['ocdRev'], 3)
+        self.assertEqual(by_name['ATmega2560']['ocdRev'], 4)
+        self.assertEqual(
+            collections.Counter(e['ocdRev'] for e in rows),
+            collections.Counter({1: 1, 2: 6, 3: 44, 4: 4}))
+        self.assertEqual(
+            collections.Counter(e['ocdRev'] for e in rows
+                                for _ in e['aliases']),
+            collections.Counter({1: 3, 2: 11, 3: 63, 4: 4}))
+        parts = gen.parse_conf(Path(_src()) / 'avrdude.conf.in')
+        src_rev = {}
+        for p in parts.values():
+            if (p['_id'].startswith('.') or 'PM_JTAG' not in gen.modes(p) or
+                    not gen.sigval(p) or
+                    p.get('desc', '').startswith('ATxmega')):
+                continue
+            src_rev[p['desc']] = int(p['ocdrev'], 0)
+        for e in rows:
+            for alias in e['aliases']:
+                self.assertEqual(e['ocdRev'], src_rev[alias], alias)
+
+        self.assertEqual(
+            gen.classic_jtag_ocd_rev({'ocdrev': '2'}, 'TEST'), 2)
+        for bad in (None, '', '0', '5', 'bogus'):
+            p = {} if bad is None else {'ocdrev': bad}
+            with self.assertRaises(RuntimeError):
+                gen.classic_jtag_ocd_rev(p, 'TEST')
+        conflict = [
+            {'name': 'A', 'aliases': ['A'], 'sig': (0x1E, 0x96, 0x02),
+             'ocd_rev': 1},
+            {'name': 'B', 'aliases': ['B'], 'sig': (0x1E, 0x96, 0x02),
+             'ocd_rev': 2},
+        ]
+        with self.assertRaises(RuntimeError):
+            gen.merge_entries(conflict, 'JTAG', None)
 
     def test_xmega_jtag_idcode_parts_are_real_bsdl_values(self):
         # XMEGA IDCODE part number is DEVID1:DEVID2 = (sig1<<8)|sig2.

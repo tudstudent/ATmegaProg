@@ -75,6 +75,7 @@
 #define XPRG_OVR_JTAG_BSDL_BSR_LEN     (1ULL << 38)
 #define XPRG_OVR_JTAG_BSDL_OPCODE(cls) (1ULL << (39 + (cls)))
 #define XPRG_OVR_JTAG_BSDL_OPCODE_MASK (0x3FULL << 39)
+#define XPRG_OVR_JTAG_OCD_REVISION     (1ULL << 45)
 
 /* Session::dwState bits */
 #define DW_STATE_RUNNING                    0x01  // target running (0x30 GO sent)
@@ -157,6 +158,9 @@ struct Session {
   uint8_t jtagOcdActive;          // OCD debug session active (progMode JTAG)
   uint8_t jtagOcdState;           // 0 stopped, 1 running
   uint8_t jtagOcdCause;           // XPRG_JTAG_CAUSE_*
+  uint8_t jtagOcdRevision;        // classic JTAG OCD revision 1..4 (0=unknown/unset)
+  uint8_t jtagOcdPcFieldComp;     // extra PC-field drift compensation (rev3/4, field units)
+  uint32_t jtagOcdFlashSize;      // table flash size bytes (rev3/4 word-0 alias/range)
   uint8_t jtagOcdOcdrAddr;        // OCDR I/O address (0=unset)
   uint8_t jtagOcdSregAddr;        // SREG I/O address (default 0x3F)
   uint8_t jtagOcdSplAddr;         // SPL I/O address (default 0x3D)
@@ -173,6 +177,7 @@ struct Session {
   uint16_t jtagOcdEepTimeoutMs;   // EEPE ready poll timeout ms (default 20)
   uint16_t jtagOcdSpmPc;          // word PC for SPM boot/NRWW execution
   uint16_t jtagOcdPc;             // cached architectural word PC
+  uint8_t jtagOcdPcBias;          // 1 after RUN stop: 0xFFFF0000 PC field is PC+1
   uint16_t jtagOcdBpAddr[4];      // comparator address (word PC or data address)
   uint16_t jtagOcdBpMask[4];      // stored range mask (slot 3 range modes)
   /* ---- XPROG/debugWIRE state ---- */
@@ -201,6 +206,7 @@ struct Session {
   uint8_t PARAM_RESET_POLARITY_VAL;   // default 1
   uint8_t PARAM_CONTROLLER_INIT_VAL;  // default 0
   uint8_t PARAM_DISCHARGEDELAY_VAL;   // default 0 (STK600 510 ohm reset discharge ms)
+  uint8_t hvppAltEntry;               // PARAM_HVPP_ENTRY_ALT (0 normal, 1 alternate entry)
   uint8_t statusLedMask;              // default 0 (PARAM_SCRATCHMONKEY_STATUS_LEDS latch)
   uint16_t PARAM_SCK_DURATION_VAL;    // default 4; SET 0x98 = 1 byte (zero-extended),
                                       // SET 0xC0 = 2 bytes (hi,lo); GET 0x98 returns low byte
@@ -268,6 +274,9 @@ struct Session {
   uint8_t currentMCUpackage;
   HVPP_Pins HVPP;
   HVSP_Pins HVSP;
+  /* Last HVPP control-stack byte applied (strobe-safe transition state). */
+  uint8_t hvppCtrlState;
+  bool hvppCtrlValid;
 };
 
 /* Restores the exact initial values the former globals had at startup. */

@@ -121,6 +121,10 @@ class SerialSmokeTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertIn("Safe read-only STK500v2 serial smoke test", proc.stdout)
+        # Stock default 115200 and custom 1 Mbaud usage are documented in help.
+        self.assertIn("115200", proc.stdout)
+        self.assertIn("1000000", proc.stdout)
+        self.assertIn("DTR/RTS", proc.stdout)
 
 
 if __name__ == "__main__":

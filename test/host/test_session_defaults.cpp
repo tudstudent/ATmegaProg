@@ -86,6 +86,9 @@ TEST_CASE(session_defaults_parameter_values) {
   CHECK_EQ((int)s.jtagOcdActive, 0);
   CHECK_EQ((int)s.jtagOcdState, 0);
   CHECK_EQ((int)s.jtagOcdCause, 0);
+  CHECK_EQ((int)s.jtagOcdRevision, 0);
+  CHECK_EQ((int)s.jtagOcdPcFieldComp, 0);
+  CHECK_EQ((long)s.jtagOcdFlashSize, 0L);
   CHECK_EQ((int)s.jtagOcdOcdrAddr, 0);
   CHECK_EQ((int)s.jtagOcdSregAddr, 0x3F);
   CHECK_EQ((int)s.jtagOcdSplAddr, 0x3D);
@@ -280,6 +283,9 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   s.xprogJtagChainLen = 4;
   s.xprogJtagChainPos = 2;
   s.xprogJtagHalfUs = 17;
+  s.jtagOcdRevision = 3;
+  s.jtagOcdPcFieldComp = 4;
+  s.jtagOcdFlashSize = 0x40000;
   for (int i = 0; i < 32; i++) s.controlStack[i] = (uint8_t)(0xA0 + i);
 
   sessionInitDefaults(s);
@@ -344,6 +350,9 @@ TEST_CASE(session_defaults_twice_is_idempotent_and_clears_dirty_state) {
   CHECK_EQ((int)s.xprogJtagChainLen, 1);
   CHECK_EQ((int)s.xprogJtagChainPos, 0);
   CHECK_EQ((int)s.xprogJtagHalfUs, 2);
+  CHECK_EQ((int)s.jtagOcdRevision, 0);
+  CHECK_EQ((int)s.jtagOcdPcFieldComp, 0);
+  CHECK_EQ((long)s.jtagOcdFlashSize, 0L);
   for (int i = 0; i < 32; i++) CHECK_EQ((int)s.controlStack[i], 0);
 }
 

@@ -1,9 +1,28 @@
 # Bare Mega 2560 all-protocol direct-wire wiring and circuits
 
-**Status: reference design only — no hardware bring-up has been performed
-yet.** This document defines and logs the circuits for using the **bare Mega
+**Status: reference design — the ATmega64A ISP wiring (2026-12-25) and the
+generic HVPP fixture incl. the optional D3/PE5 Q5/Q4 VCC switch and
+alternate-entry path (bench-validated on an ATmega64A example, 2026-12-31) are
+bench-validated; other target wiring circuits are not yet bench-validated.**
+One bare Mega 2560 R3 has been bench-tested for the custom-bridge fixed 1
+Mbaud STK500v2 link and 115200 bootloader upload, restored-stock 115200
+link/upload, and full ATmega64A ISP validation (stock COM7, 115200, 64 KiB
+flash + 2 KiB EEPROM program/verify/raw readback exact, D13 ~8 MHz clock, ISP
+data on PE0 pin 2/PE1 pin 3; evidence:
+[`atmega64a_isp_validation.md`](atmega64a_isp_validation.md)). The generic
+HVPP alternate-entry path passed Q2.3/Q2.4/Q2.5-HVPP/Q2.10 on both stock
+115200 and custom 1 Mbaud profiles (example part: ATmega64A); evidence:
+[`atmega64a_hvpp_validation.md`](atmega64a_hvpp_validation.md). See
+[`bringup_checklist.md`](bringup_checklist.md) Current bench status. This
+document defines and logs the circuits for using the **bare Mega
 2560** (`bare_mega2560` frontend) without the stock ZIF/4053 shield to
-validate **every protocol engine on real chips**:
+validate **every protocol engine on real chips**. Build it as
+`bare_mega2560_stock` for stock 16U2 firmware (115200) or
+`bare_mega2560_custom` for the custom 1 Mbaud full-duplex 16U2 bridge
+(fixed 1,000,000 8N1, host line coding ignored, 1 Mbaud non-whitelisted so
+it stays in probe mode; use `--baud 1000000` in normal host tools).
+Bootloader uploads always stay 115200 + DTR; 2 Mbaud is unsupported; see
+[`../../FRONTENDS.md`](../../FRONTENDS.md) for the stock-vs-custom table.
 
 - Any HVPP-capable spare target (e.g. ATmega64A, ATmega328P, ATtiny2313): HVPP via the fixed-signal D22-D40 fixture + reset driver (passive adapter tables in section 1.1)
 - ATmega644 (5 V): ISP via direct D50-D53 header
@@ -17,8 +36,8 @@ validate **every protocol engine on real chips**:
   per part; level-safe adapter for 3.3 V parts) and an external DATA pull-up
 - Optional JTAG targets: classic AVR JTAG (5 V) or XMEGA JTAG (3.3 V) via
   the direct **D4 TCK, D5 TMS, D6 TDI, D7 TDO** header with external target
-  VCC and a level-safe adapter for XMEGA (section 3a and
-  [`jtag_adapter.md`](jtag_adapter.md))
+  VCC, a **mandatory 10 kΩ pull-up from TDO to target VDD**, and a level-safe
+  adapter for XMEGA (section 3a and [`jtag_adapter.md`](jtag_adapter.md))
 - Optional classic AVR with debugWIRE (DWEN fuse programmed, lock bits clear):
   debugWIRE via the dedicated **D2/PE4** direct-wire pin (logical 39) with
   external target VCC and an external 10–20 kΩ pull-up from RESET/dW to target
@@ -133,6 +152,52 @@ target-specific socket. Every HVPP-capable AVR uses the same Mega signals:
 | RESET | 18 | `HVPP_Reset` via D39/D40 driver | Reset driver only | 12 V HV/reset node; **never connect to a Mega GPIO** |
 | VCC | 19 | external target VDD | External 5.00 V | Level = target; Mega never drives it |
 | GND | 20 | common ground | Hardwired | Common with Mega, target and +12 V driver supply |
+
+**Why D13 (ISP/JTAG clock) and D38 (HVPP XTAL1) are different pins:** for
+ISP/JTAG, the host starts the AVR068/STK500 programmable clock on
+**D13/PB7 = Timer1 OC1C hardware clock output** (`PARAM_OSC_PSCALE`/
+`PARAM_OSC_CMATCH`, section 1.3) and the user wires D13 to target
+XTAL1/CLKI (bench ~8 MHz for the spare ATmega64A). For HVPP, the fixed
+fixture uses **D38/PD7 (logical XTAL1 17)** — PD7/T0 is an external
+clock/counter input, not the OC1C output — and firmware pulses it directly
+(`toggleXTAL`, setup/high/low/hold ≥1 µs phases; the host-supplied
+`latchCycles` count is honored exactly, e.g. 6 for ATmega64A, 5 for ATmega8
+family, plus address/data/command load timing). **Disconnect D13→XTAL1 and
+D53/RESET before HVPP**; only D38 drives XTAL1 and only the D39/D40 reset
+driver drives RESET pin 20.
+
+**HVPP entry pin state, RDY and alternate-entry limitation (generic):**
+- `kInit` control-stack pattern (default 0x00 = Prog_enable 0000) is applied
+before VCC/HV and DATA0..7 are tri-stated while HV is applied, so an asserted
+OE cannot contend with a target-driven data bus; after entry the stack
+`kDone` low idle pattern is applied (default XA=11, BS=00, OE/WR high) and
+DATA returns to output 0.
+- RDY/BSY (D30/PC7) is always an input with no internal pull-up. When no
+target is fitted or the target is not armed the pin can float; fit an
+external **10 kΩ pulldown RDY→GND** (generic board recommendation) so an
+absent/failed entry reliably reads low. Firmware never relies on a floating
+RDY for success: a missing RDY times out the 50 ms wait and ENTER returns
+`STATUS_CMD_FAILED` with safe cleanup (HV off, reset held low, bus released).
+- **Alternate HVPP entry for RSTDISBL or External Crystal/RC fuses
+  (DS8160 §31.6.1):** this is a generic fixture/fuse condition, not a
+  chip-specific problem: any HVPP-capable AVR whose RESET pin is disabled by
+  fuse (`RSTDISBL`) or whose clock fuses select External Crystal/RC so
+  qualified XTAL1 entry pulses cannot be applied may not arm with normal
+  XTAL1-pulse entry. The default bare fixture has permanent external target
+  VCC (`drivesVcc=false`, `hasVccSwitch=false`) and cannot apply VCC and
+  +12 V to RESET together. The generic host selector `PARAM_HVPP_ENTRY_ALT`
+  (0x2B = 1) is rejected with `STATUS_CMD_FAILED` and no pin activity on this
+  build. Workarounds: fit the optional D3/PE5 VCC load switch (§1.2,
+  `-DATMEGAPROG_BARE_VCC_SWITCH=1`, active-high default; add
+  `-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1` for an active-low external
+  switch) which enables the alternate sequence, or set the target
+  `CKSEL=0000` (External Clock) via ISP/JTAG before using normal HVPP entry.
+  Alternate entry enforces a generic minimum 10 ms VCC-off delay when the
+  host supplies `powerOffDelay=0` (stock avrdude does not send vendor
+  parameter `0x2B`; set it once via `CMD_SET_PARAMETER` after reboot), and
+  honors `stabDelay` after the >=100 µs VCC/HV wait. The firmware has no
+  chip-specific branch: any part/fuse combination uses the same generic
+  capability/selector path.
 
 The firmware always ENTERs HVPP using this fixed fixture routing (profile 10
 logical placeholders) on bare, setting `currentMCUpackage = ATMEGAPROG_BARE_HVPP_PROFILE`
@@ -287,7 +352,8 @@ conflicting with any protocol pin by fitting an optional external high-side
 load switch controlled by **D3 (PE5)**, a free Mega pin not used by HVPP, ISP,
 XPROG, HVSP, JTAG or debugWIRE. Compile the bare firmware with
 `-DATMEGAPROG_BARE_VCC_SWITCH=1` (PlatformIO `build_flags`: add
-`-DATMEGAPROG_BARE_VCC_SWITCH=1` to `bare_mega2560`); the default build keeps
+`-DATMEGAPROG_BARE_VCC_SWITCH=1` to `bare_mega2560_stock` /
+`bare_mega2560_custom`); the default build keeps
 `drivesVcc=false`, `hasVccSwitch=false` and leaves D3 untouched.
 
 Reference circuit (all-MOSFET, active-high enable, external supply remains the
@@ -307,15 +373,33 @@ Behavior with the option enabled: `frontendInit()` drives D3/PE5 output HIGH so
 the switch defaults **on** (transparent for ISP/TPI/PDI/UPDI/JTAG and for HVPP/
 HVSP entries with `toggleVtg=0`). HVPP `CMD_ENTER_PROGMODE_PP` and HVSP
 `CMD_ENTER_PROGMODE_HVSP` with `toggleVtg != 0` drive D3 low (target VCC off),
-wait `powerOffDelay` ms when nonzero, then drive D3 high (target VCC on). D3
-low/input turns Q4 off; D3 high turns Q4 on through Q5; the Mega never drives
-target VCC directly and the logical XPROG/TPI/PDI/UPDI/JTAG VCC placeholder 19
+wait `powerOffDelay` ms when nonzero, then drive D3 high (target VCC on). With
+this switch fitted (`hasVccSwitch=true`) HVPP `PARAM_HVPP_ENTRY_ALT=1` also
+drives the DS8160 §31.6.1 alternate sequence (D3 low, then D3 high together
+with the D39/D40 reset-driver +12 V transition and a ≥100 µs wait; the bare
+reset driver keeps its 2 µs non-overlap dead time between D40 sink release
+and D39 high). D3 low/input turns Q4 off; D3 high turns Q4 on through Q5; the
+Mega never drives target VCC directly and the logical XPROG/TPI/PDI/UPDI/JTAG
+VCC placeholder 19
 stays a no-op, so 3.3 V protocols remain safe. External target VDD current
 limit and 100 nF decoupling still apply. On the shield, the built-in ZIF
 `VCC1`/`VCC2` switching (`drivesVcc=true`) is used instead and D3 is not part
-of the shield pin map. This optional circuit is documented here and in
+of the shield pin map.
+
+Control polarity: the reference Q5/Q4 circuit above is **active-high** (D3
+HIGH = target VCC ON). An external active-low switch requires compiling with
+`-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1` as well; that macro only inverts
+the D3/PE5 output polarity in `bareVccSwitchWrite()` (`frontendInit()` drives
+LOW = ON, OFF = HIGH; no chip-specific behavior) and must not be used with the
+active-high Q5/Q4 reference circuit above. Bench validation of the generic
+alternate-entry path used an active-low switch with both flags set (example
+part: ATmega64A; see [`atmega64a_hvpp_validation.md`](atmega64a_hvpp_validation.md)).
+
+This optional circuit is documented here and in
 [`schematics/bare_vcc_switch.svg`](schematics/bare_vcc_switch.svg) (PNG/PDF
-alongside).
+alongside); the generic HVPP fixture diagram
+[`schematics/hvpp_wiring.svg`](schematics/hvpp_wiring.svg) also shows the
+D3/PE5 Q5/Q4 switch block and the ATmega64A 64-lead pin map.
 
 ### 1.3 Programmable clock output (D13/PB7, logical 47)
 
@@ -417,6 +501,33 @@ VDD to A0 with a 4.7–10 kΩ/10 kΩ network and implement the read in
 | GND | — | GND | Reference | Target GND(s) |
 | external | — | target VCC | Not Mega-driven | Target VCC/AVCC (5.00 V from external target VDD supply) |
 
+### ISP series-resistor and back-feed requirement (generic)
+
+For final/reused wiring, fit one **220–330 Ω series resistor** (330 Ω
+recommended) in series with every ISP line **D50–D53** between the Mega pin
+and the target (D53/RESET, D51/MOSI, D50/MISO, D52/SCK). This limits
+clamp-diode back-feed current if a powered target drives or pulls up a line
+while the Mega is unpowered, reset, or in its bootloader. D13/clock output
+should also use an optional/recommended 220–330 Ω series resistor where
+connected to a target clock input.
+
+Do **not** fit pull-down resistors on ISP lines: D50/MISO can be driven by
+the target, D51/MOSI and D52/SCK are Mega outputs, and D53/RESET is
+active-low. If a RESET bias is fitted it must be a **10 kΩ pull-up to target
+VDD** (never a pull-down to GND). Also power down or disconnect target VDD
+before unpowering the Mega whenever practical; series resistors limit but do
+not eliminate phantom back-feed.
+
+**3.3 V target ISP/SPI level conversion (generic):** if the target runs at
+3.3 V, insert a **TXS0108E auto-direction level converter** (or equivalent
+level-safe adapter) between the 5 V Mega ISP/SPI signals D50–D53 and the
+target: VCCA = target 3.3 V rail, VCCB = Mega 5 V, OE high to VCCA, common
+GND, 100 nF at VCCA and VCCB; target-side signals must stay ≤3.3 V (never
+>3.6 V). This push-pull JTAG/SPI/ISP use is independent of target family.
+**TXS0108E is not applicable to PDI** (see the XPROG/PDI section: PDI_DATA
+requires BSS138/2N7002 pass-MOSFET + pull-ups; PDI_CLK uses a divider or
+74LVC buffer).
+
 The bare firmware always forces `targetISP = IDC06`, never calls the ZIF
 package/setupISP table for ISP, and uses the Mega hardware SPI pins D50-D53
 with a separate software bit-bang limp-mode fallback on the same pins.
@@ -455,6 +566,32 @@ device data; double-check the exact part/package marking before wiring):
 Place a 100 nF ceramic decoupling capacitor close to pins 10 and 30 to GND.
 The target must be a spare; never connect a 3.3 V-only part to this 5 V
 header without checking its absolute maximum ratings.
+
+### ATmega64A/64 64-lead ISP target wiring (verified on hardware 2026-12-25)
+
+**Important:** ATmega64A/64 uses **PE0/PE1** for programming data, not the
+application SPI pins PB2/PB3 (DS8160 §31.9 / Table 31-13). Wiring D51/D50 to
+PB2/PB3 (64-lead pins 12/13) fails ISP entry (`initialization failed`), even
+with a valid clock. Connect:
+
+| ATmega64A 64-lead pin | Pin function | Connect to |
+|---:|---|---|
+| 2 | **PE0 / PDI** (programming data in) | D51 (ISP_MOSI) via optional 100–330 Ω series resistor |
+| 3 | **PE1 / PDO** (programming data out) | D50 (ISP_MISO) via optional 100–330 Ω series resistor |
+| 11 | PB1 / SCK | D52 (ISP_SCK) via optional 100–330 Ω series resistor |
+| 20 | RESET (active low) | D53 (ISP_RESET) via optional 100–330 Ω series resistor; optional 10 kΩ pull-up to target 5 V |
+| 21, 52 | VCC | External 5.00 V target VDD supply |
+| 64 | AVCC | External 5.00 V target VDD supply |
+| 22, 53, 63 | GND | Common GND |
+| 24 | XTAL1 | Mega D13/PB7 clock output when the fuse clock source needs an external clock (e.g. `CKSEL=1111` crystal mode with no crystal fitted); otherwise leave unconnected for internal RC |
+
+**Clock:** the bench spare has `lfuse = 0xBF` (`CKSEL3:0=1111`, external
+crystal/ceramic 3.0–8.0 MHz, no crystal fitted), so ISP requires an external
+clock on **XTAL1 pin 24**. Mega D13/PB7 clock output configured through
+`PARAM2_CLOCK_CONF = 0xD000` (readback `d000`) measured ~7.98 MHz on the OWON
+VDS1022 and supported full flash/EEPROM program/verify/readback at
+`-B 500kHz`; see [`atmega64a_isp_validation.md`](atmega64a_isp_validation.md).
+Leave PEN (pin 1) unconnected; 100 nF decoupling close to VCC/AVCC.
 
 ## 3. XPROG header (TPI, PDI/XMEGA and UPDI)
 
@@ -519,7 +656,13 @@ maximum). Never connect Mega D41/D42 directly to an XMEGA.** Use an external
     BSS138 bidirectional shifter.
   This keeps the XMEGA data pin at <= 3.3 V when the Mega drives 5 V and
   lets the XMEGA pull the line low when it transmits, with the Mega input
-  threshold still valid.
+  threshold still valid. **TXS0108E is not applicable to PDI** (neither
+  PDI_DATA nor as the PDI level shifter): its always-on ~4 kΩ smart pull-up
+  (while OE is high) and edge accelerators fight the PDI_DATA bus keeper; a
+  TXS0108E on PDI_DATA failed (`RSP_FAILED`/timeout) on hardware while direct
+  JTAGICE mkII PDI works — see [`xm64_wiring.md`](xm64_wiring.md) §5/§7.
+  Use the BSS138/2N7002 pass-MOSFET for PDI_DATA and a divider or 74LVC
+  buffer for PDI_CLK.
 - **PDI_CLK (D41, Mega output to target)**: use a unidirectional 3.3 V
   buffer/level translator such as a 74LVC1T45 powered from 3.3 V with
   VCCB/VCCA and DIR fixed host->target, or a resistor divider (e.g. 1 kohm
@@ -628,26 +771,68 @@ host-tested only; hardware bring-up pending.**
   simulator/tests). Exact UPDI commands/parameters are in
   [`../protocol-reference.md`](../protocol-reference.md).
 
-### JTAG direct header (D4-D7; external target VCC only)
+### JTAG direct header (D4-D7 + TDO pull-up; external target VCC only)
 
 | Mega pin | Logical ID | Signal | Direction | Notes |
 |---|---:|---|---|---|
 | D4 | 41 | JTAG_TCK | Mega output | Test clock (idle low; bit-bang half-period `JTAG_HALF_US` 1..50 µs, default 2 µs ≈ 250 kHz) |
 | D5 | 42 | JTAG_TMS | Mega output | Test mode select (idle high; 5+ clocks HIGH = TAP reset) |
 | D6 | 43 | JTAG_TDI | Mega output | Test data in, LSB first |
-| D7 | 44 | JTAG_TDO | Mega input | Test data out sampled at rising TCK |
+| D7 | 44 | JTAG_TDO | Mega input | Test data out sampled at rising TCK; **10 kΩ pull-up to target VDD required** |
 | GND | — | common ground | reference | Hardwired; logical GND placeholder 20 no-op |
+
+#### JTAG pull-up / pull-down wiring (required reading)
+
+JTAG is **not** just four bare wires when the programmer may be unplugged,
+reset or Hi-Z. Fit these passive parts at the target end of the header:
+
+| Ref / net | Value | Connect between | Requirement / reason |
+|---|---:|---|---|
+| **R_TDO** | **10 kΩ** | **Target TDO / Mega D7 ↔ target VDD** | **Required.** The target TDO output is tri-stated outside `Shift-IR` / `Shift-DR` and has **no internal pull-up**. Classic AVR datasheets require TDO to be connected to a pull-up resistor (or the next device's pulled-up TDI). Without it TDO floats (Mega D7 reads low) and standalone Mega JTAG IDCODE entry fails; it also avoids floating-input current. Place the resistor at the target TDO pin **before the series resistor**. For XMEGA, pull up to the **3.3 V** target rail (or the level-shifter output side), never 5 V. |
+| **R_SER** | **220–330 Ω (330 Ω recommended)** | One in series on each of D4, D5, D6, D7 between Mega pin and target/level-shifter | **Required for final/reused wiring.** Limits clamp-diode back-feed current if the powered target drives a line while the Mega is unpowered/reset/bootloader. Fit the TDO series resistor after R_TDO (target side). |
+| R_TMS | optional 10 kΩ | Target TMS (pin 56) / Mega D5 ↔ target VDD | Target has an internal pull-up on TMS when JTAG is enabled (DS8160 Table 18-19); firmware drives it idle HIGH. External pull-up keeps TMS HIGH while Mega pins are Hi-Z. |
+| R_TDI | optional 10 kΩ | Target TDI (pin 54) / Mega D6 ↔ target VDD | Target has an internal pull-up on TDI when JTAG is enabled; firmware drives it idle HIGH. External pull-up keeps TDI HIGH while Mega pins are Hi-Z. |
+| R_TCK | optional 10 kΩ | Target TCK (pin 57) / Mega D4 ↔ **GND** | **Pull-down, not pull-up.** Target has an internal pull-up on TCK (DS8160 Table 18-19), so the clock floats HIGH when the Mega is Hi-Z; a pull-down holds TCK LOW/quiet while the Mega is in reset/bootloader. Firmware drives TCK LOW while active. Do **not** fit a pull-up on TCK. |
+
+Values 1 kΩ–10 kΩ are acceptable; 10 kΩ is the default. Do not fit
+pull-downs on TDO/TMS/TDI or a pull-up on TCK. On a daisy chain, R_TDO is
+needed only on the final TDO returning to the Mega; each upstream TDO is
+pulled up by the next device's TDI pull-up. If the target is unpowered, the
+R_TDO pull-up rail is also unpowered and no current flows into the target.
+
+**3.3 V target JTAG level conversion (generic):** for any 3.3 V target
+family, a **TXS0108E auto-direction level converter** is a generic 5 V↔3.3 V
+solution on push-pull JTAG lines D4–D7 (TCK/TMS/TDI/TDO): VCCA = target
+3.3 V rail, VCCB = Mega 5 V, OE high to VCCA, common GND, 100 nF at VCCA and
+VCCB; pull TDO up to the target 3.3 V side, never 5 V; target-side signals
+must stay ≤3.3 V (never >3.6 V). The same converter is suitable for push-pull
+SPI/ISP lines on 3.3 V targets. **TXS0108E is not applicable to PDI** (use
+BSS138/2N7002 for PDI_DATA and a divider/74LVC buffer for PDI_CLK).
+
+Concrete ATmega64A (64-lead package) wiring as bench-verified:
+
+| ATmega64A signal | Pin | Mega pin | Passive part |
+|---|---:|---|---|
+| PF4 / TCK | 57 | D4 / PG5 | optional 10 kΩ pull-down to GND; optional 33–100 Ω series |
+| PF5 / TMS | 56 | D5 / PE3 | optional 10 kΩ pull-up to target +5 V; optional 33–100 Ω series |
+| PF7 / TDI | 54 | D6 / PH3 | optional 10 kΩ pull-up to target +5 V; optional 33–100 Ω series |
+| PF6 / TDO | 55 | D7 / PH4 | **10 kΩ pull-up to target +5 V (required)** |
+| RESET | 20 | not connected | internal pull-up; JTAG reset uses TMS HIGH for 5 TCK clocks |
+| VDD / AVCC | 21, 52, 64 | external +5 V supply | never driven by Mega |
+| GND | 22, 53, 63 | Mega GND header | common ground |
+| XTAL1 | 24 | D13 / PB7 (if fuses require external clock) | ~8 MHz Timer1 clock; `PARAM2_CLOCK_CONF=0xD000` once per Mega boot |
 
 External target VCC is never driven by the Mega (logical VCC placeholder 19
 no-op). Classic 5 V AVR JTAG can be wired directly with optional 33–100 Ω
-series resistors. **XMEGA is 3.3 V: do not connect 5 V Mega outputs directly
-to its TCK/TMS/TDI pins** — use a 3.3 V buffer/level shifter powered from the
-external 3.3 V target supply (and ideally level-shift TDO back as well).
-Never apply 12 V to JTAG pins. The same D4–D7 header carries classic AVR
-programming, IEEE 1149.1 boundary scan (`BS_*` 0x30–0x34) and the classic AVR
-JTAG OCD debugger (`OCD_*` 0x40–0x4F; requires OCDEN fuse programmed, lock
-bits clear and external target VCC; the host GDB stub helper
-`tools/avr_jtag_gdbstub.py` can be used for source-level debugging). The
+series resistors on TCK/TMS/TDI. **XMEGA is 3.3 V: do not connect 5 V Mega
+outputs directly to its TCK/TMS/TDI pins** — use a 3.3 V buffer/level shifter
+powered from the external 3.3 V target supply (and level-shift TDO back as
+well); pull TDO up to the 3.3 V side, not 5 V. Never apply 12 V to JTAG pins.
+The same D4–D7 header carries classic AVR programming, IEEE 1149.1 boundary
+scan (`BS_*` 0x30–0x34) and the classic AVR JTAG OCD debugger (`OCD_*`
+0x40–0x4F; requires OCDEN fuse programmed, lock bits clear and external
+target VCC; the host GDB stub helper `tools/avr_jtag_gdbstub.py` can be used
+for source-level debugging). The
 built-in classic JTAG table (55 unique signatures / 81 avrdude `PM_JTAG` parts;
 54 rows / 80 parts carry BSR/IR/opcodes cited in `tools/classic_jtag_bsdl.json`)
 auto-applies at
@@ -716,8 +901,9 @@ HVSP `ENTER` automatically selects the compile-time preset:
   compatible 8-pin HVSP parts).
 - **Profile 13 (`-DATMEGAPROG_BARE_HVSP_PACKAGE=13` build flag)**: 14-pin
   DIP pin positions (ATtiny24/44/84 and compatible 14-pin HVSP parts). Add
-  the flag to the PlatformIO `bare_mega2560` `build_flags` (or Arduino
-  compiler flags), rebuild and flash firmware. No runtime package command is
+  the flag to the PlatformIO `bare_mega2560_stock` / `bare_mega2560_custom`
+  `build_flags` (or Arduino compiler flags), rebuild and flash firmware. No
+  runtime package command is
   needed.
 
 These are pin-position presets, not target restrictions: any HVSP-capable
@@ -808,5 +994,5 @@ driver document and bring-up checklist.
   [`bringup_checklist.md`](bringup_checklist.md): stop the step (S), stop
   all and remove power (S*) on unexpected identity/current/heat/HV fault,
   and abort/escalate (A) for any safety hazard or risk to the original chip.
-- Hardware testing is still pending; record all scope/avrdude/serial results
+- Target-chip hardware testing is still pending; record all scope/avrdude/serial results
   on the checklist sign-off table.

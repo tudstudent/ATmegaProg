@@ -1165,13 +1165,13 @@
         "status_name": "STATUS_CMD_OK"
       },
       "expect": "response",
-      "notes": "Fields: stabDelay=100, progModeDelay=0, latchCycles=6, toggleVtg=0, powerOffDelay=10, resetDelayMs=1, resetDelayUs=0. Expect >=6 XTAL pulses, D40 off->2us->D39 on, WR/OE high, RDY within 50ms.",
+      "notes": "Fields: stabDelay=100, progModeDelay=0, latchCycles=6, toggleVtg=0, powerOffDelay=10, resetDelayMs=1, resetDelayUs=0. Expect exactly 6 XTAL pulses (host-supplied count honored exactly), D40 off->2us->D39 on, WR/OE high, RDY within 50ms.",
       "open_question": false
     },
     {
       "id": "PP-ENTER-LATCH0",
       "category": "hvpp",
-      "title": "ENTER_PROGMODE_PP latchCycles=0 clamped to 6 pulses",
+      "title": "ENTER_PROGMODE_PP latchCycles=0 emits 0 XTAL entry pulses",
       "spec": "baseline",
       "priority": "P0",
       "ref": [
@@ -1196,7 +1196,7 @@
         "status_name": "STATUS_CMD_OK"
       },
       "expect": "response",
-      "notes": "xtalCycles=max(latchCycles,6) (stk500v2.h:926-929); assert exactly 6 XTAL pulses.",
+      "notes": "Host latchCycles is honored exactly with no firmware clamp; latchCycles=0 emits 0 XTAL entry pulses.",
       "open_question": false
     },
     {
