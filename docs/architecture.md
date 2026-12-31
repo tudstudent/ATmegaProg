@@ -310,7 +310,7 @@ shield 45,940 B/1,902 B RAM and bare 26,246 B/639 B RAM; `feature/pdi-usart-clea
 | Target family | Interface | Frontend | Engine / status |
 |---|---|---|---|
 | Classic AVR tiny/mega (8/14/20/28/40-pin) | ISP | shield (ZIF40 bit-bang + IDC06 hardware SPI); bare direct D50-D53 IDC06-style header | Implemented; full AVR068 §5.7.10 (1-byte) / AVR079 §11.6 (STK600 16-bit) SCK duration algorithm with hardware divider <= requested (8 MHz..125 kHz) and GPIO software SPI for lower rates (never faster than requested), live SCK reconfiguration on SET, bounded polling, software-SPI limp-mode retries that never speed up; bare always uses IDC06 hardware SPI/software path with external target VCC and no ZIF package setup. |
-| Classic AVR mega/tiny with HVPP profile | HVPP | shield ZIF profiles 1/2/3/6/7 + bare target-independent fixed-signal fixture | Implemented; 32-byte control stack (default/uploaded; host supplies part-specific `pp_controlstack`; `kInit` applied during entry, `kDone` post-entry idle), strobe-safe phased/atomic controls with real ≥1 µs DS8160 Table 32-7 timing, exact host `latchCycles`, RSTDELAY before RESET high, failed ENTER returns `STATUS_CMD_FAILED`/clears session, target VCC ≥4.5 V check, generic `PARAM_HVPP_ENTRY_ALT` alternate VCC+12 V entry on VCC-switch frontends (VCC-less bare documented limitation), >64 KiB extended address byte, fuse address 0..3 (ext2), readByte DATA bus cleanup, D39/D40 reset sequencing, fault sense (shield), exact-timeout RDY polling; any HVPP target/package via passive adapter on bare. |
+| Classic AVR mega/tiny with HVPP profile | HVPP | shield ZIF profiles 1/2/3/6/7 + bare target-independent fixed-signal fixture | Implemented; 32-byte control stack (default/uploaded; host supplies part-specific `pp_controlstack`; `kInit` applied during entry, `kDone` post-entry idle), strobe-safe phased/atomic controls with real ≥1 µs DS8160 Table 32-7 timing, exact host `latchCycles`, RSTDELAY before RESET high, failed ENTER returns `STATUS_CMD_FAILED`/clears session, target VCC ≥4.5 V check, generic `PARAM_HVPP_ENTRY_ALT` alternate VCC+12 V entry on VCC-switch frontends (VCC-less bare documented limitation), >64 KiB extended address byte, fuse program address 0..3 (low/high/ext/ext2) and fuse read address 0..2 only (read index 3 rejected instead of aliasing lock), readByte DATA bus cleanup, D39/D40 reset sequencing, fault sense (shield), exact-timeout RDY polling; any HVPP target/package via passive adapter on bare. |
 | Classic AVR tiny (HVSP parts) | HVSP + STK600 aliases | shield ZIF; bare direct header wiring presets 12/13 | Implemented; validated handlers, page/word/byte modes, bounded SDO polling, ENTER/LEAVE safety; ATtiny15L 16-pulse SCI mode selected by ENTER `latchCycles >= 16`; bare uses external target VCC and the D39/D40 reset-driver output; any HVSP part via passive adapter. |
 | Reduced-core tinyAVR (ATtiny4/5/9/10/20/40/102/104) | TPI via XPROG 0x50/0x51 | shield XPROG adapter; bare D41/D42/D43 | Implemented: bit-bang PHY (default, phase delay 0xE4) and optional ATmega2560 USART3 synchronous fast path (`TPI_USART` 0xE5=1, baud 50..2000 kHz via 0xE6 default 1 MHz; D14/D15+XCK3, RESET still on D43/shield pin 4), enter/leave, chip/section erase, word write, read, NVM polling; signatures/profile 8/9/11; bare VCC/GND placeholders require external VCC before ENTER. |
 | XMEGA | PDI via XPROG 0x50/0x51 | shield XPROG adapter; bare D41/D42 level-safe adapter | Implemented: bit-bang PDI PHY, enter/leave with reset-clear retries, NVM read/write page+byte, erase, CRC; built-in 38-signature/50-part table auto-detected at ENTER by signature at `0x01000090` (zero per-device SET_PARAM; host overrides win; unknown signatures fall back); external 3.3 V VCC required, plus level shifting on bare. |
@@ -343,7 +343,8 @@ byte write fast path when the data pin list is exactly logical 1..8;
 shield/nonstandard lists fall back to per-pin `zifWrite`. ATmega64A
 fuse/lock mapping is verified in tests (`test_hvpp_program_sequences.cpp`):
 write fuse Low BS2=0/BS1=0, High 0/1, Extended 1/0, Ext2 1/1; read fuse Low
-0/0, Lock 0/1, Extended 1/0, High 1/1, Ext2 (addr 3) 0/1. ENTER applies
+0/0, Lock 0/1, Extended 1/0, High 1/1; fuse read address 3 is rejected
+(`STATUS_CMD_FAILED`, no pin activity) rather than aliasing the lock selector. ENTER applies
 `resetDelayMs` + `resetDelayUs*10` before RESET high/+12 V, honors host
 `latchCycles` exactly and rejects target voltage <4.5 V. Failed ENTER (HV
 fault or RDY timeout) returns `STATUS_CMD_FAILED`, clears the session and
@@ -411,7 +412,8 @@ STK500 PP (USB-native STK600 transport is not emulatable).
   probe), and HVSP validation/enter-leave/mem/poll. A third focused
   host binary (`host_tests_bare_vcc`) builds the bare frontend with
   `-DATMEGAPROG_BARE_VCC_SWITCH=1` to verify the optional D3/PE5 VCC load
-  switch, HVPP/HVSP `toggleVtg` power-cycle sequencing and the generic
+  switch (active-high default, `-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1`
+  selects active-low external switch polarity), HVPP/HVSP `toggleVtg` cycle sequencing and the generic
   alternate HVPP entry via `hasVccSwitch`, and a fourth
   (`host_tests_baud_custom`) builds `test_config_baud.cpp` with
   `-DATMEGAPROG_BAUDRATE=1000000UL` to verify the custom 16U2 baud profile,

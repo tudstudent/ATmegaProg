@@ -380,10 +380,10 @@ avrdude -c stk500pp -p m64a -P COMx -b 115200 -v `
       byte-for-byte (avrdude `-U flash:v:test.hex:i` or read+diff).
 - [ ] Repeat for EEPROM with a small pattern; verify erase/write/readback.
 - [ ] Optional fuse write tests only on the spare after verifying the
-      mapping (write low/high/extended 00/01/10; read 00/11/10; lock 01;
-      ext2/index 3 rejected): write values, read back, restore recorded
-      originals. Do not touch lock bits unless prepared to lose further
-      programming access.
+      mapping (program index 0..3 low/high/ext/ext2 = BS2/BS1 00/01/10/11;
+      read index 0..2 low/high/ext = 00/11/10; lock read 01; read index 3
+      rejected): write values, read back, restore recorded originals. Do not
+      touch lock bits unless prepared to lose further programming access.
 - [ ] Leave the fixture in safe idle (12 V off, reset low sink on), verify
       D39=0, and power down before changing fixtures.
 

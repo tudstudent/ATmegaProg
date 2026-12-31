@@ -162,25 +162,30 @@ D53/RESET before HVPP**; only D38 drives XTAL1 and only the D39/D40 reset
 driver drives RESET pin 20.
 
 **HVPP entry pin state, RDY and alternate-entry limitation (generic):**
-− `kInit` control-stack pattern (default 0x00 = Prog_enable 0000) is applied
+- `kInit` control-stack pattern (default 0x00 = Prog_enable 0000) is applied
 before VCC/HV and DATA0..7 are tri-stated while HV is applied, so an asserted
 OE cannot contend with a target-driven data bus; after entry the stack
 `kDone` low idle pattern is applied (default XA=11, BS=00, OE/WR high) and
 DATA returns to output 0.
-− RDY/BSY (D30/PC7) is always an input with no internal pull-up. When no
+- RDY/BSY (D30/PC7) is always an input with no internal pull-up. When no
 target is fitted or the target is not armed the pin can float; fit an
 external **10 kΩ pulldown RDY→GND** (generic board recommendation) so an
 absent/failed entry reliably reads low. Firmware never relies on a floating
 RDY for success: a missing RDY times out the 50 ms wait and ENTER returns
 `STATUS_CMD_FAILED` with safe cleanup (HV off, reset held low, bus released).
-− **Alternate HVPP entry for External Crystal/RC fuses (DS8160 §31.6.1):**
+- **Alternate HVPP entry for External Crystal/RC fuses (DS8160 §31.6.1):**
 the default bare fixture has permanent external target VCC (`drivesVcc=false`,
 `hasVccSwitch=false`) and cannot apply VCC and +12 V to RESET together. The
 generic host selector `PARAM_HVPP_ENTRY_ALT` (0x2B = 1) is rejected with
 `STATUS_CMD_FAILED` and no pin activity on this build. Workarounds: fit the
-optional D3/PE5 VCC load switch (§1.2, `-DATMEGAPROG_BARE_VCC_SWITCH=1`)
-which enables the alternate sequence, or set the target `CKSEL=0000`
-(External Clock) via ISP/JTAG before using normal HVPP entry. The firmware
+optional D3/PE5 VCC load switch (§1.2, `-DATMEGAPROG_BARE_VCC_SWITCH=1`,
+active-high default; add `-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1` for an
+active-low external switch) which enables the alternate sequence, or set the
+target `CKSEL=0000` (External Clock) via ISP/JTAG before using normal HVPP
+entry. Alternate entry enforces a generic minimum 10 ms VCC-off delay when
+the host supplies `powerOffDelay=0` (stock avrdude does not send vendor
+parameter `0x2B`; set it once via `CMD_SET_PARAMETER` after reboot), and
+honors `stabDelay` after the >=100 µs VCC/HV wait. The firmware
 has no chip-specific branch: any part/fuse combination uses the same generic
 capability/selector path.
 

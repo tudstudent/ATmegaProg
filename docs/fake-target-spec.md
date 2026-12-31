@@ -297,11 +297,12 @@ The mapping below is verified against the ATmega64A datasheet and implemented/te
 | Read fuse (`0x04`) | Fuse low (index 0) | 0 | 0 | `CMD_READ_FUSE_PP` index 0 |
 | Read fuse (`0x04`) | Fuse high (index 1) | 1 | 1 | `CMD_READ_FUSE_PP` index 1 |
 | Read fuse (`0x04`) | Extended fuse (index 2) | 1 | 0 | `CMD_READ_FUSE_PP` index 2 |
-| Read fuse (`0x04`) | Extended fuse 2 (index 3) | 0 | 1 | index 3 (byteSel high, remaining selector; HVPP-08) |
+| Read fuse (`0x04`) | Extended fuse 2 (index 3) | — | — | rejected `STATUS_CMD_FAILED` with no pin activity (classic HVPP has no documented ext2 fuse-read selector; lock bits use 01 via `CMD_READ_LOCK_PP`) |
 | Read lock (`0x04`) | Lock bits | 0 | 1 | `CMD_READ_LOCK_PP` |
 
-Fuse index range is 0..3 (indices >3 are rejected with `STATUS_CMD_FAILED` and no pin activity;
-legacy `deviceFuseBytes` bounds apply when `CMD_SET_DEVICE_PARAMETERS` is loaded). Tests are host-side only:
+Program-fuse index range is 0..3 and read-fuse index range is 0..2 (read index 3 and any
+index >3 are rejected with `STATUS_CMD_FAILED` and no pin activity; legacy `deviceFuseBytes`
+bounds apply when `CMD_SET_DEVICE_PARAMETERS` is loaded). Tests are host-side only:
 `test_hvpp_program_sequences.cpp` + `test_hvpp_protocol_completeness.cpp` (no bench result claimed here).
 Host tests assert raw BS2/BS1 levels at the WR commit edge for programming and at OE low for reads,
 plus the post-write restore to BS2=BS1=0. HVSP uses its own instruction-pair selection for fuse
@@ -705,7 +706,7 @@ open-drain and VCC-never-driven rules on both frontends.
 - [ ] Bare HVPP entry detector counts XTAL rising edges while D40=1 and D39=0, checks ≥6 and bus-zero before D39 rise; models RDY low→high after `entryReadyUs`; invalid entry holds RDY low forever.
 - [ ] Never-both-high and dead-time checks over every trace event; violation injection knobs listed in §1.2.
 - [ ] Full HVPP command decode per §1.4 with configurable page_words (128 default), flash 64 KiB, eeprom 2 KiB, signature 1E 96 02, osccal 0x7F, fuse defaults; per-op `readyAfterUs` / `neverReady`.
-- [x] ATmega64A fuse/lock selector mapping resolved and verified in `test_hvpp_program_sequences.cpp` and `test_hvpp_protocol_completeness.cpp` (write 00/01/10/11; read 00/11/10/01 for low/high/ext/ext2; lock read 01; index >3 rejected; legacy `deviceFuseBytes` bound). Host tests only; no bench result claimed here.
+- [x] ATmega64A fuse/lock selector mapping resolved and verified in `test_hvpp_program_sequences.cpp` and `test_hvpp_protocol_completeness.cpp` (program 0..3 = 00/01/10/11; read 0..2 = 00/11/10 for low/high/ext; lock read 01; read index 3 and index >3 rejected; legacy `deviceFuseBytes` bound). Host tests only; no bench result claimed here.
 - [ ] Read bus drive only during OE low with firmware DDRA=input; contention violation detected.
 - [ ] ISP full memory model not linked; host ISP tests use scripted HAL SPI responses / event traces per §2.
 - [x] HVSP fake target per §3 implemented in `test/host/fake_hvsp_target.h` (bit-level 11-clock + ATtiny15 16-pulse transfer/SDO polling model).

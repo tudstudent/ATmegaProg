@@ -1,49 +1,77 @@
-# ATmega64A HVPP bench validation and HVPP-06 entry-mode research (2026-12-29/30)
+# ATmega64A HVPP bench validation and HVPP-06 entry-mode research (2026-12-29/31)
 
-**Status: IN PROGRESS / NOT PASS.** HVPP is wired on the bench and read-only
-preflight has been attempted, but the target signature still reads
-`FF FF FF` (earlier attempts also saw `00 01 02` / fuse reads `F7`). **No HVPP
-erase, flash/EEPROM write, fuse or lock write has been attempted.** Q2.3,
-Q2.4, Q2.5-HVPP and Q2.10 remain **PENDING**.
+**Status: PASS (2026-12-31).** ATmega64A HVPP is bench-validated on the combined
+fixed-signal fixture with the generic alternate-entry path (`PARAM_HVPP_ENTRY_ALT`):
+read-only signature/fuses/lock + full flash/EEPROM verify (Q2.3), chip erase/blank/
+full flash+EEPROM write/verify/readback (Q2.4), fuse writes and lock tests
+`0xEF`/`0xFE`/`0xFC` with erase/restore (Q2.5-HVPP), and PR-vs-baseline
+`-c stk600pp` regression (Q2.10) all PASS. Final target state was restored and
+read back as signature `1E 96 02`, fuses `BF/97/FF`, lock `FF`, flash SHA-256
+`421b7ebf5e693d0e103be8c22bfd8accb095b963fa961362329ca01581684214`, EEPROM
+SHA-256 `0b0921c6312137eb7f7f195930fac7de4e648f368ce6ddd22b09590078d3d748`.
 
 This is chip-specific bench evidence and HVPP-06 research; it does not change
 the generic ATmegaProg architecture rule (no chip-specific firmware branches;
 the implementation is the generic `PARAM_HVPP_ENTRY_ALT` capability path on
 VCC-switching frontends). Host tests alone are not a bench pass.
 
-## 1. Bench facts already established
+## 1. Bench facts and outcome
 
 - **Target:** spare ATmega64A, signature `1E 96 02`, **lfuse `0xBF`
   (`CKSEL3:0 = 1111` External Crystal/Ceramic Resonator, no crystal fitted)**,
   hfuse `0x97`, efuse `0xFF`, lock `0xFF`. The same chip passed full ISP and
   classic JTAG qualification (read/write/verify/locks) immediately before the
   HVPP wiring move, with final state `BF/97/FF/FF`, test flash/EEPROM exact.
+  A brand-new ATmega64A spare was also briefly tested during bring-up: same
+  signature `1E 96 02`, factory fuses `E1/99/FD`, lock `FF` (5/5 consistent
+  reads); bench failures were not chip-specific.
 - **HVPP wiring/static checks (owner, repeated):** D22–D40 fixture and D39/D40
   reset driver; D39/D40 non-overlap safe idle; `HVPP_Reset` pin 20 plateau
   ≈ **11.8 V** (DMM); target VCC pins 21/52 ≈ **5 V**; RESET-low/XTAL1 pin 24
   entry and load pulses observed on scope; `XA1/XA0 = 10` / `00`; WR high; OE
-  low enables target data output; DATA3/DATA4 mapping verified; owner reports
-  no wiring errors. D30/PC7 RDY/BSY pin 26 measures ≈ **5 V** (DMM).
-- **Read-only preflight result (COM7 stock 16U2 115200, `stk500pp -p m64a`):**
-  `Device signature = FF FF FF (retrying)` → `invalid device signature`;
-  expected `1E 96 02`. avrdude logs `AVR device initialized and ready to
-  accept instructions` before the signature read.
-- **Protocol-completeness firmware does not change the result without VCC
-  switching:** `feature/hvpp-protocol-completeness` commit `1cad188` (HVPP-01
-  through HVPP-12: failed ENTER status/cleanup, resetDelay ordering,
-  host latchCycles, kInit/kDone, Table 32-7 timing/atomic controls, generic
-  `PARAM_HVPP_ENTRY_ALT`, extended addressing, fuse ext2, readByte cleanup,
-  RDY hardening, STK600 serial dialect parity) was flashed to COM7 and tested
-  read-only with the optional VCC switch **not** installed: result unchanged,
-  `FF FF FF`. Production `bare_mega2560_stock` from `feature/16u2-1mbaud` was
-  restored afterward. This is expected if the failure is entry-mode: all
-  protocol fixes keep the **normal** entry sequence when the target VCC
-  cannot be switched; `PARAM_HVPP_ENTRY_ALT=1` on bare default without VCC
-  switching returns `STATUS_CMD_FAILED` with no pin activity.
-- **Independent direct-port diagnostic sketch** (no production firmware code)
-  reproduced the same `FF FF FF` / `F7` reads even with long delays/pulse
-  widths and no dead time `deadUs=2`; DATA0 appeared driven high during an
-  OE-low read (CH2 ~2.6 V where 5 V reads ~3.5 V on that probe).
+  low enables target data output; DATA3/DATA4 mapping verified; D30/PC7
+  RDY/BSY pin 26 measures ≈ **5 V** (DMM).
+- **Entry mode confirmed:** normal HVPP entry (VCC permanent, XTAL1 entry
+  pulses) did not arm programming mode for `lfuse=0xBF` (`CKSEL=1111`, no
+  crystal) and read `FF FF FF`. The alternate VCC+12 V sequence (DS8160
+  §31.6.1) enters reliably: `PARAM_HVPP_ENTRY_ALT = 0x2B` set to `1`, with
+  VCC switched off then applied together with +12 V to RESET. Stock avrdude
+  `stk500pp`/`stk600pp` does not send vendor parameter `0x2B`; the host helper
+  sends `CMD_SET_PARAMETER (0x2B, 1)` once after firmware boot and it persists
+  in firmware RAM across avrdude invocations until reboot/reflash. The firmware
+  enforces a generic minimum 10 ms VCC-off delay when the host supplies
+  `powerOffDelay=0`, and honors `stabDelay` after the ≥100 µs VCC/HV wait.
+- **Alternate-entry VCC switch for this bench:** optional D3/PE5 load switch
+  enabled with `-DATMEGAPROG_BARE_VCC_SWITCH=1`; the temp bench circuit is
+  active-low, selected generically at compile time with
+  `-DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1` (default 0 keeps active-high
+  documented reference switch). Build used for bench qualification:
+  `PLATFORMIO_BUILD_FLAGS='-DATMEGAPROG_BARE_VCC_SWITCH=1 -DATMEGAPROG_BARE_VCC_SWITCH_ACTIVE_LOW=1'`
+  on `bare_mega2560_stock` (production restore pending after qualification).
+- **Bring-up signal-integrity/contact lesson:** intermittent `FF FF FF` /
+  `00 01 02` reads, and later read-after-write failures that kept writes working
+  while reads returned `FF`, tracked bench contact/probe contact on control
+  lines (including a probe touching pin 20/SDA pin31 contacts). Scope captures
+  during a 6-page-write session with clean connections showed VDD
+  `4.72–4.96 V` and RESET/+12 V `11.76–11.92 V` stable; OE read pulses were
+  present (~22 µs low). Reverting all temporary firmware diagnostic edits and
+  correcting the probe/wiring contacts gave 24/24 clean write+read cycles and
+  the full validation PASS below — **no firmware defect in the HVPP
+  write/read path was found for this bench failure**; the separate audit
+  corrections in this branch are documented in protocol-reference/tests.
+- **Host-tool note:** stock avrdude **8.3** has a host-side 256-byte HVPP flash
+  page bug fixed in newer mainline (`stk500v2_mode_for_pagesize`/HVPP paged
+  write); it fails/falls back on ATmega64A 256-byte flash pages. Full validation
+  and PR-vs-baseline regression used the merged mainline/PR build
+  (`8.3-20261221 (2ba63556)`), and baseline build `8.3-20261217 (cd9a696b)`
+  was also exercised for Q2.10.
+- **Protocol-completeness branch coverage:** HVPP-01 through HVPP-12
+  (failed-ENTER status/cleanup, resetDelay ordering, exact host latchCycles,
+  kInit/kDone, Table 32-7 timing/atomic controls, generic
+  `PARAM_HVPP_ENTRY_ALT`, extended addressing, fuse program ext2 / read
+  rejection of index 3, readByte cleanup, RDY hardening, STK600 serial dialect
+  parity) plus the active-low VCC macro are implemented and host-tested; bench
+  evidence below is the first full ATmega64A HVPP qualification.
 
 ## 2. HVPP-06: official requirement and why it matches this bench
 
@@ -102,96 +130,68 @@ activity. The non-hardware workaround is to set the target `CKSEL=0000`
 | **ScratchMonkey** (`microtherion.github.io/ScratchMonkey/HVPP.html`, `SMoHWIF_HVPP.h`, issue #6) | HVPP hardware uses a software-controlled **SVCC** pin because "the timing of the power pin matters." Source `Setup()` cycles VCC off/on, waits 50 µs, pulses XTAL1 `latchCycles` times, then applies 12 V (it implements normal method 1, not method 2) | Confirms target-VCC switching is a real HVPP hardware feature; also shows VCC switching alone is not automatically alternate entry (firmware must implement the simultaneous VCC+12 V sequence) |
 | **Fusebit Doctor FAQ** (archived mdiy.pl page, mirrored in `github.com/SukkoPera/avr-fusebit-doctor` README): "Init programming…" stuck or signature `00 01 02` or `FF FF FF` → "Chip is broken, or there still are bugs on pcb"; meaningful signature like `1E 90 00`/`1E 1E 1E` → "Chip is good, it initiates, look for shortcuts on DATA, BS, XA lines"; no chip fitted → RDY floating high is read as high | **Counter-evidence:** identical `FF FF FF`/`00 01 02` symptoms are also reported for broken chips or PCB/wiring faults, and a floating RDY pin reads high without a target | Prevents overclaiming HVPP-06 as proven; RDY≈5 V DMM is not by itself proof the target armed; data/control path faults remain a competing hypothesis |
 | Fusebit Doctor author comments (archived mdiy.pl page) | Bad rising/falling slopes or timing on +5 V and +12 V can leave the chip entering parallel mode but not HV (reported for ATtiny2313); check transistor drive/edges | Secondary candidate matching HVPP-10 reset-transition/dead-time/RC-rise concerns on the bench reset driver |
-| ScratchMonkey issue #6 (`github.com/microtherion/ScratchMonkey/issues/6`) and MightyOhm forum (`mightyohm.com/forum/viewtopic.php?t=4509`) | HVPP is sensitive to signal integrity/board connections; a crystal fitted on XTAL1 interferes with the HVPP XTAL1 signal; HV programming fails if a chip is still connected to a PCB crystal/power network; users saw `0x000000`/`0x000100` signatures from miswired/coupled lines | Supports treating data-line mid-level/contention and XTAL1 loading as real diagnostics if entry-mode is ruled out, not as proof of a specific fault |
+| ScratchMonkey issue #6 (`github.com/microtherion/ScratchMonkey/issues/6`) and MightyOhm forum (`mightyohm.com/forum/viewtopic.php?t=4509`) | HVPP is sensitive to signal integrity/board connections; a crystal fitted on XTAL1 interferes with the HVPP XTAL1 signal; HV programming fails if a chip is still connected to a PCB crystal/power network; users saw `0x000000`/`0x000100` signatures from miswired/coupled lines | Supports treating data-line mid-level/contention and XTAL1 loading as real diagnostics if entry-mode is ruled out — as happened on this bench with probe/contact faults |
 
 ### 3.1 Verdict from the research
 
-**What is proven (official + independent):**
+1. With `lfuse=0xBF` (`CKSEL=1111`, External Crystal/Ceramic) and no crystal,
+   normal HVPP entry by toggling XTAL1 is explicitly not guaranteed; the
+   datasheet prescribes the alternate simultaneous VCC+12 V sequence.
+2. Real-world recovery programmers implement exactly this alternate path.
+3. The STK500/STK600 PP protocol has no alternate-entry field, and the bare
+   default fixture cannot switch target VCC, so the earlier normal-entry-only
+   `FF FF FF` result did not disprove HVPP-06.
+4. Bench result: alternate entry (`PARAM_HVPP_ENTRY_ALT=1`) with switched VCC
+   read the target signature and supported the full Q2.3/Q2.4/Q2.5-HVPP/Q2.10
+   validation below. The earlier failure symptoms (`00 01 02`/`FF FF FF`) also
+   matched a bench contact/probe fault, which was found and corrected; both
+   factors (required alternate entry + corrected contacts) are recorded here.
 
-1. With `lfuse=0xBF` (`CKSEL=1111`, External Crystal/Ceramic) and **no
-   crystal**, normal HVPP entry by toggling XTAL1 is explicitly **not
-   guaranteed** by the ATmega64A datasheet; the datasheet prescribes the
-   alternate sequence (Prog_enable `0000`, VCC and 12 V to RESET
-   simultaneously, wait ≥100 µs, then set `CKSEL=0000`).
-2. Real-world working recovery programmers implement exactly this alternate
-   path (Fusebit Doctor fallback when RDY/BSY does not go high; RescueAVR and
-   Sine Lab method 2 unconditionally/by default).
-3. The STK500/STK600 PP protocol has no command/field for alternate entry,
-   and the bare default fixture cannot switch target VCC, so ATmegaProg
-   without the optional VCC switch could not have been executing HVPP-06.
-   The unchanged `FF FF FF` result of the protocol-completeness branch
-   (`1cad188`) without the VCC switch is therefore **not evidence against
-   HVPP-06** — it never exercised alternate entry.
-4. HVPP-06 is a required, generic capability for qualification completeness
-   and is the **primary, datasheet-mandated hypothesis** for this bench.
+## 4. Final bench validation results (2026-12-30/31)
 
-**What is NOT yet proven:**
+All logs are in the bench temp folder
+`C:\Users\jschl\AppData\Local\Temp\opencode\hvpp_validation_20261230\`
+(not committed). The full validation script used the merged mainline/PR
+avrdude build at `...\avrdude-pr-build\src\avrdude.exe` with `-A -c stk500pp
+-p m64a -P COM7 -b 115200` and `PARAM_HVPP_ENTRY_ALT=1` before each invocation.
 
-- That HVPP-06 is the *actual* cause of the `FF FF FF` reads on this specific
-  board. The same signature pair (`00 01 02` / `FF FF FF`) is independently
-  documented as a symptom of a damaged chip or PCB/wiring fault (Fusebit
-  Doctor FAQ). Some counter-evidence is softened by the target passing full
-  ISP/JTAG just before the HVPP move and by owner-verified wiring, but it does
-  **not** exclude:
-  - target HVPP data/control pin damage or adapter contact/contention
-    (note the earlier DATA0 mid-level ~2.6 V and the open question whether a
-    second socket (U7) shares the HVPP nets);
-  - RDY≈5 V being a floating/unarmed pin rather than a genuine ready state
-    (the Fusebit FAQ explicitly warns a floating RDY reads high without a
-    target);
-  - VCC/12 V edge-slope/timing quality (Fusebit author reports "entered
-    parallel mode but not HV" with bad edges; bench reset driver has R64
-    pull-up/RC rise and 2 µs dead time).
-- No HVPP bench PASS may be claimed until an actual signature read returns
-  `1E 96 02` and the read-only preflight exits 0.
-
-**Bottom line:** HVPP-06 is the real, official entry path for this fuse state
-and the most probable explanation; the research is conclusive that it must be
-implemented and bench-tested, but only the decisive bench test below can
-conclusively prove it is the cause of the current `FF FF FF` failure. If that
-test still returns `FF FF FF`, the Fusebit-Doctor-style counter-evidence
-(hardware/PCB/edge-timing fault) becomes primary and must be investigated
-before any write.
-
-## 4. Decisive bench tests (in order; read-only until PASS)
-
-**Test A — temporary `CKSEL=0000` via ISP/JTAG (no optional VCC hardware
-needed).** Rewire to ISP or classic JTAG with the Mega D13/PB7 ~8 MHz clock on
-XTAL1 pin 24 as during the earlier qualification. Record fuse state, then
-write `lfuse=0xB0` (`CKSEL3:0=0000` External Clock, other bits unchanged from
-`0xBF`; use the project's ISP/JTAG fuse procedure on the spare sample only).
-Rewire/return to HVPP normal entry (`stk500pp -p m64a`, read-only preflight).
-- **If signature reads `1E 96 02`:** normal-entry HVPP works once qualified
-  XTAL1 pulses are possible → entry mode (HVPP-06) is confirmed as the cause of
-  the previous failure. Restore `lfuse=0xBF` through the now-working HVPP
-  session (or ISP/JTAG while clocked), verify `BF/97/FF/FF`, then repeat the
-  alternate-entry test below to qualify the official recovery path.
-- **If signature still reads `FF FF FF`:** entry mode alone is not sufficient;
-  stop and investigate the HVPP data/control path, RDY validity, bus
-  contention (including any second socket), reset-driver/12 V edge timing and
-  target/adapter integrity per the counter-evidence above.
-
-**Test B — optional VCC-switch alternate entry (`PARAM_HVPP_ENTRY_ALT=1`).**
-Bench temp schematic page 12 (`hardware_schematics/Atmega64A_Glitching`,
-`phase_b_programmer.kicad_sch`): Q6 high-side switch between `CH2_PWR` and
-`CH2_PWR_SW` → R47 → VDD, with **R72 0 Ω bypass fitted by default**; **remove
-R72** to enable switching. The temp Q6 PNP block is **active-low**: D3/PE5
-LOW = Q6 ON (target VCC on), HIGH/Hi-Z = OFF (R70 10 kΩ B-E pull-up); R71
-1 kΩ base drive; Q6 ON when D3 LOW. Keep RESET-low sink on while target VCC
-is off.
-- Verify static: with R72 removed, D3 high or Hi-Z → target VDD ≈ 0 V; D3 low
-  → VDD ≥ 4.5 V under load (Q6 VCE + R47 drop budget); safe idle restored.
-- **Firmware polarity note:** the existing branch
-  `ATMEGAPROG_BARE_VCC_SWITCH`/`frontendVccSwitch()` logic currently drives
-  D3 HIGH for VCC on (matching the documented Q4/Q5 active-high P-MOS design
-  in `bare_all_protocols_wiring.md` §1.2). The temp Q6 active-low schematic
-  needs inverted polarity (or a generic compile-time active-low option);
-  align firmware before enabling this circuit. Also configure HVPP-06 VCC/RESET
-  simultaneous entry per DS8160 (no resetDelay between simultaneous VCC and
-  12 V; ≥100 µs wait) and use `PARAM_HVPP_ENTRY_ALT=1` plus read-only preflight.
-- **PASS criterion:** signature `1E 96 02`, preflight exit 0, no writes beyond
-  required fuse restoration; then record and proceed to Q2.3/Q2.4/Q2.5-HVPP in
-  lockstep in both checklist and plan.
+- **Full validation log** `validator_stdout_pr_mainline.log` (SHA-256
+  `0321b005cd4a665aee159bc2a4eb14c57598da2a414681b84757e5fcef43fb05`,
+  script `hvpp_full_validation_20261230.py` SHA-256
+  `4deefc520a20652bb71ed0dd11dd6b638410023bc25b8ea6efeff3b1b7b206a1`):
+  - **Q2.3 read-only PASS:** signature `1e9602`, `lfuse=bf hfuse=97 efuse=ff
+    lock=ff`; full 65,536 B flash and 2,048 B EEPROM read/verify exact (SHA-256
+    above).
+  - **Q2.4 full cycle PASS:** chip erase OK; lock `FF`; flash blank all-`FF`;
+    EEPROM preserved (EESAVE) exact; full flash + EEPROM write/verify/readback
+    exact (59.5 s image write/verify cycle).
+  - **Q2.5-HVPP fuse PASS:** no-op `lfuse=BF`/`efuse=FF`, `hfuse=97→17→97`
+    readback verified, target state restored.
+  - **Q2.5-HVPP lock PASS:** lock `0xEF`, `0xFE` and `0xFC` each written and
+    read back; locked flash/EEPROM reads verified for `EF`/`FE`; mode-3 `FC`
+    locked read hash only (untrusted verification disabled); each lock followed
+    by chip erase → lock `FF`, blank flash, EEPROM preserved, full test image
+    write/verify/readback, fuses `BF/97/FF`, lock `FF`.
+  - **Result:** `HVPP_FULL_VALIDATION_PASS` with final flash SHA-256
+    `421b7ebf…` and EEPROM SHA-256 `0b0921c6…`.
+- **Q2.10 `-c stk600pp` PR-vs-baseline PASS:**
+  - PR `8.3-20261221 (2ba63556)` read-only signature/fuses/lock exit 0
+    (`hvpp_q2_10_pr_mainline_stk600pp_readonly.log` SHA-256 `8b211b1e…`);
+    full flash verify 65,536 B and EEPROM verify 2,048 B exit 0; full flash
+    write+verify+EEPROM verify exit 0 in 52.4 s
+    (`hvpp_q2_10_pr_mainline_stk600pp_flash_write_verify.log` SHA-256
+    `4834bc73…`).
+  - Baseline `8.3-20261217 (cd9a696b)` read-only exit 0
+    (`hvpp_q2_10_baseline_stk600pp_readonly.log` SHA-256 `096dea66…`); full
+    flash verify 65,536 B and EEPROM verify 2,048 B exit 0.
+- **Final target state check** (`hvpp_final_target_state_20261231.log` SHA-256
+  `64558c35570755dc514694b9e05536fcbc2224476346051024f287fe753ee3f5`):
+  signature `1E 96 02`, `lfuse=0xBF`, `hfuse=0x97`, `efuse=0xFF`,
+  `lock=0xFF`.
+- **Restore:** after validation the Mega bench firmware was restored to the
+  production build (`bare_mega2560_stock`, default flags without the temp
+  active-low VCC switch) as recorded in the checklist/plan; target supplies
+  and HVPP wiring remain in safe idle.
 
 ## 5. Source URLs
 
