@@ -359,13 +359,15 @@ series-resistor re-smoke).
 
 ## Not yet validated / limitations
 
-- HVPP, TPI, UPDI, HVSP, debugWIRE, XMEGA JTAG and multi-device JTAG chains
-  remain unvalidated on real hardware; no shield hardware was tested; only one
-  Mega 2560 board and one ATmega64A were used. Classic AVR JTAG
-  programming/boundary scan and classic JTAG OCD/GDB stub (rev2 hardware,
-  generic rev1/2/3/4 host-fake coverage) are validated separately in
-  [`atmega64a_jtag_validation.md`](atmega64a_jtag_validation.md). Q2.5-HVPP
-  and Q2.10 remain after the HVPP wiring move.
+- TPI, UPDI, HVSP, debugWIRE and multi-device JTAG chains remain unvalidated
+  on real hardware; no shield hardware was tested; only one Mega 2560 board
+  and ATmega64A spares were used. Classic AVR JTAG programming/boundary scan
+  and classic JTAG OCD/GDB stub (rev2 hardware, generic rev1/2/3/4 host-fake
+  coverage) are validated separately in
+  [`atmega64a_jtag_validation.md`](atmega64a_jtag_validation.md); ATmega64A
+  HVPP Q2.3/Q2.4/Q2.5-HVPP/Q2.10 full validation PASSED 2026-12-30/31 in
+  [`atmega64a_hvpp_validation.md`](atmega64a_hvpp_validation.md); XMEGA JTAG
+  PASSED on XM64 ATxmega128A3U ([`xm64_wiring.md`](xm64_wiring.md)).
 - XMEGA/Barion XM64 ATmegaProg PDI is **blocked pending a BSS138/2N7002
   PDI_DATA shifter**: direct JTAGICE mkII PDI works (`Vtarget 3.3 V`,
   signature `1E 97 42`), while an ATmegaProg run with a TXS0108E on PDI_DATA

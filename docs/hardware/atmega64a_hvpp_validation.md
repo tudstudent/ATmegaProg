@@ -31,10 +31,12 @@ VCC-switching frontends). Host tests alone are not a bench pass.
   entry and load pulses observed on scope; `XA1/XA0 = 10` / `00`; WR high; OE
   low enables target data output; DATA3/DATA4 mapping verified; D30/PC7
   RDY/BSY pin 26 measures ≈ **5 V** (DMM).
-- **Entry mode confirmed:** normal HVPP entry (VCC permanent, XTAL1 entry
-  pulses) did not arm programming mode for `lfuse=0xBF` (`CKSEL=1111`, no
-  crystal) and read `FF FF FF`. The alternate VCC+12 V sequence (DS8160
-  §31.6.1) enters reliably: `PARAM_HVPP_ENTRY_ALT = 0x2B` set to `1`, with
+- **Entry modes confirmed:** normal HVPP entry (VCC on, XTAL1 entry pulses)
+  did not arm programming mode for `lfuse=0xBF` (`CKSEL=1111`, no crystal) and
+  read `FF FF FF`; it was later bench-validated on real hardware after
+  temporarily writing `lfuse=0xB0` (`CKSEL=0000`), including full flash/EEPROM
+  verify, and `lfuse=0xBF` was restored (see §4). The alternate VCC+12 V
+  sequence (DS8160 §31.6.1) enters reliably with original fuses: `PARAM_HVPP_ENTRY_ALT = 0x2B` set to `1`, with
   VCC switched off then applied together with +12 V to RESET. Stock avrdude
   `stk500pp`/`stk600pp` does not send vendor parameter `0x2B`; the host helper
   sends `CMD_SET_PARAMETER (0x2B, 1)` once after firmware boot and it persists
@@ -184,10 +186,30 @@ avrdude build at `...\avrdude-pr-build\src\avrdude.exe` with `-A -c stk500pp
   - Baseline `8.3-20261217 (cd9a696b)` read-only exit 0
     (`hvpp_q2_10_baseline_stk600pp_readonly.log` SHA-256 `096dea66…`); full
     flash verify 65,536 B and EEPROM verify 2,048 B exit 0.
-- **Final target state check** (`hvpp_final_target_state_20261231.log` SHA-256
-  `64558c35570755dc514694b9e05536fcbc2224476346051024f287fe753ee3f5`):
+- **Q2.3 preflight helper:** dry-run PASS (`hvpp_preflight_dryrun_20261231.log`
+  SHA-256 `1FA4DBE8…`) and `-Execute` PASS with stock avrdude 8.3 read-only
+  path while active-low firmware was temporarily flashed and
+  `PARAM_HVPP_ENTRY_ALT=1` set (`hvpp_preflight_execute_20261231.log` SHA-256
+  `24B9EB3DCC443A25C28861A762465329A12E8E1289F27F69EC0BE49F0B1B9EE7`):
+  signature `1E 96 02`, `lfuse=0xBF`, `hfuse=0x97`, `efuse=0xFF`, lock `0xFF`.
+- **Both HVPP entry paths validated on real hardware (2026-12-31):** normal
+  entry was tested by temporarily writing `lfuse=0xB0` (`CKSEL=0000`) via
+  alternate entry (`hvpp_normal_entry_step1_lfuse_b0_write.log` SHA-256
+  `e490adde…`), clearing `PARAM_HVPP_ENTRY_ALT=0`, and running merged mainline
+  `-c stk500pp` read-only + full 65,536 B flash/2,048 B EEPROM verify through
+  the normal XTAL1-pulse entry path (`hvpp_normal_entry_step2_readonly_full_verify.log`
+  SHA-256 `675a6548…`, signature `1E 96 02`, fuses `B0/97/FF`, lock `FF`,
+  full images verified). `lfuse` was restored to `0xBF` through normal entry
+  (`hvpp_normal_entry_step3_lfuse_bf_restore.log` SHA-256 `cf1d4a39…`), then
+  the final state was re-verified through alternate entry
+  (`hvpp_final_target_state_20261231_after_normal_entry.log` SHA-256
+  `0a9ffb8b0f71ee660e4d10e5e33118295b9e6d6fcdf1fedb7388db9210aa2a96`):
   signature `1E 96 02`, `lfuse=0xBF`, `hfuse=0x97`, `efuse=0xFF`,
-  `lock=0xFF`.
+  `lock=0xFF`, full flash and EEPROM exact.
+- **Final target state check (initial full-validation run)** (`hvpp_final_target_state_20261231.log`
+  SHA-256 `64558c35570755dc514694b9e05536fcbc2224476346051024f287fe753ee3f5`):
+  signature `1E 96 02`, `lfuse=0xBF`, `hfuse=0x97`, `efuse=0xFF`,
+  `lock=0xFF` (superseded by the after-normal-entry log above).
 - **Restore:** after validation the Mega bench firmware was restored to the
   production build (`bare_mega2560_stock` from merged `feature/16u2-1mbaud`
   @ `026fd4e`, default flags without the temp active-low VCC switch): 97,318 B

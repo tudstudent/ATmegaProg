@@ -215,16 +215,20 @@ Read first: `README.md`, `docs/test-plan.md`, `test/README.md`,
 - **Audit:** AVR068 §5.1.5 + AVR079 §3.5; no chip-specific address-size
   branch; generic tests.
 
-### HVPP-08 — Fuse program/read address `ext2` support
-- **Gap:** `handleProgramFusePp()` rejects `fuse > 2`; `handleReadFusePp()`
-  accepts only 0..2. AVR068 Table 5-47 / AVR079 Table 5-15 define program
-  fuse address 0..3 (`low, high, ext, ext2`).
-- **Fix:** support fuse address 0..3 in PP fuse program/read where allowed
-  by part/device capability, mapping to stack byte-select low/high/ext/ext2
-  (`HVPP_BS_LOW/HIGH/EXT/EXT2`) with correct BS2/BS1 levels; keep boundary
-  validation for unsupported addresses on a given part.
-- **Tests:** fake target traces for addresses 0,1,2,3 including ext2 BS
-  pattern; invalid >3 rejected; ATmega64A 0..2 behavior unchanged.
+### HVPP-08 — Fuse program `ext2`; fuse read `ext2` (index 3) rejected
+- **Gap:** `handleProgramFusePp()` and `handleReadFusePp()` both reject
+  `fuse > 2`. AVR068 Table 5-47 / AVR079 Table 5-15 define program fuse
+  address 0..3 (`low, high, ext, ext2`); classic HVPP has no documented
+  separate ext2 fuse-read selector (lock read uses BS2/BS1 = 01).
+- **Fix:** support fuse program address 0..3 where allowed by part/device
+  capability, mapping to stack byte-select low/high/ext/ext2
+  (`HVPP_BS_LOW/HIGH/EXT/EXT2`, `BS2/BS1` = 00/01/10/11); fuse read accepts
+  0..2 only (low `00`, high `11`, ext `10`) and rejects index 3 with
+  `STATUS_CMD_FAILED` and no pin activity rather than aliasing the lock
+  selector; keep `deviceFuseBytes` legacy bounds.
+- **Tests:** fake target traces for program addresses 0..3 including ext2 BS
+  pattern; read 0..2 selectors; read index 3 and invalid >3 rejected;
+  ATmega64A 0..2 behavior unchanged.
 - **Audit:** AVR068/AVR079 fuse command tables and ATmega64A fuse selectors.
 
 ### HVPP-09 — ReadByte data-bus cleanup (low priority)

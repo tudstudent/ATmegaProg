@@ -369,16 +369,16 @@ erase/write/program commands exist in the tool).
   custom commit BS bits, `PARAM_HVPP_ENTRY_ALT` capability/alternate sequence
   (shield drivesVcc; bare default rejects with no activity), >64 KiB
   extended address byte flash/EEPROM load/reload and <=64 KiB unchanged,
-  fuse ext2 program/read selectors + legacy fuseBytes bound, readByte bus
+  fuse ext2 program selector / fuse read index 3 rejection + legacy fuseBytes bound, readByte bus
   cleanup, entry DATA tri-state/RDY input/no-contention/non-overlap,
   STK600 serial-dialect parameter/command coverage and identical PP
   response/event parity vs stk500pp, HV target voltage >=4.5 V gate.
   `test_frontend_bare_vcc.cpp` adds the successful alternate entry via the
   optional D3/PE5 `hasVccSwitch` path.
 - Bare reset driver schematic/BOM/netlist: `docs/hardware/bare_reset_driver.*`;
-  host frontend tests assert D39/D40 non-overlap and 2 µs dead time. Host
-  tests only: no bench PASS is claimed for the HVPP completeness changes;
-  ATmega64A HVPP physical validation remains pending owner bench confirmation.
+  host frontend tests assert D39/D40 non-overlap and 2 µs dead time. ATmega64A
+  HVPP full bench validation PASSED 2026-12-30/31 (Q2.3/Q2.4/Q2.5-HVPP/Q2.10;
+  see [`hardware/atmega64a_hvpp_validation.md`](hardware/atmega64a_hvpp_validation.md)).
 
 ### ISP (`test_isp_*`, both frontends)
 

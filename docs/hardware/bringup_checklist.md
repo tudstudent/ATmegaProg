@@ -32,7 +32,7 @@ stock 115200 link and upload after restoring stock 16U2 firmware (COM7; the
 custom 1 Mbaud smoke rerun after the host transport fix is pending when the
 custom bridge is restored).
 
-**Current bench status (limited; 2026-12-25/26, EEPROM per-byte + custom-1M RX fixes):** one bare
+**Current bench status (HVPP full validation PASS 2026-12-30/31):** ATmega64A ISP, classic JTAG and HVPP are validated; see [`atmega64a_hvpp_validation.md`](atmega64a_hvpp_validation.md) for Q2.3/Q2.4/Q2.5-HVPP/Q2.10 evidence and production `bare_mega2560_stock` 97,318 B restore. Historical 2026-12-25/26 status follows: one bare
 Arduino Mega 2560 R3 with spare ATmega64A connected externally at 5.00 V.
 **ATmega64A ISP passed full end-to-end validation on both stock 16U2 (COM7,
 115200) and custom fixed-1 Mbaud 16U2 (COM13, 1,000,000), 3/3 back-to-back
@@ -43,7 +43,7 @@ exact, D13 ~8 MHz external clock → XTAL1 pin 24, ISP data on **PE0 pin 2
 [`atmega64a_isp_validation.md`](atmega64a_isp_validation.md). Final target
 fuse readback after the hung custom 1M flash write is `1B/03/FC` via both
 profiles (chip functional; root cause: stray fuse-write ISP opcodes from a
-bit-shifted SPI stream after a target clock glitch; see validation doc). Fuses were later restored to `BF/97/FF` and re-read; classic AVR JTAG is validated on ATmega64A with the required 10 kΩ TDO pull-up (`atmega64a_jtag_validation.md`); HVPP/XMEGA paths remain pending;
+bit-shifted SPI stream after a target clock glitch; see validation doc). Fuses were later restored to `BF/97/FF` and re-read; classic AVR JTAG is validated on ATmega64A with the required 10 kΩ TDO pull-up (`atmega64a_jtag_validation.md`); **ATmega64A HVPP full validation PASSED 2026-12-30/31** (Q2.3/Q2.4/Q2.5-HVPP/Q2.10; generic alternate entry + active-low VCC switch build, then production `bare_mega2560_stock` restored; evidence `atmega64a_hvpp_validation.md`); XMEGA JTAG PASSED on XM64 (`xm64_wiring.md`); XMEGA PDI remains pending;
 XM64 direct mkII PDI works (`Vtarget 3.3 V`, signature `1E 97 42`) while
 ATmegaProg PDI awaits a BSS138/2N7002 PDI_DATA shifter (**TXS0108E is not
 applicable to PDI**; a TXS0108E on PDI_DATA failed; use TXS0108E for

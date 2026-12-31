@@ -1010,7 +1010,7 @@ hardware baseline tests and Python sim tests):**
   page-load or commit bit required; 0xC0 commit-only hosts accepted),
   READ_EEPROM_PP >= 3 (+ size <= 272), PROGRAM_FUSE_PP >= 5 (+ fuse index
   0..3 low/high/ext/ext2, bounded by legacy `deviceFuseBytes` when 0x04
-  loaded), READ_FUSE_PP >= 2 (+ fuse index 0..3), PROGRAM_LOCK_PP >= 5,
+  loaded), READ_FUSE_PP >= 2 (+ fuse index 0..2; index 3 rejected), PROGRAM_LOCK_PP >= 5,
   READ_LOCK_PP/READ_SIGNATURE_PP/READ_OSCCAL_PP >= 2. Malformed requests
   return `[cmd, 0xC0]`, latch `STKError = cmd`, and leave pins/state untouched.
   ENTER_PP rejects target voltage <4.5 V (shield ADC / bare PARAM_VTARGET
@@ -1104,8 +1104,9 @@ hardware baseline tests and Python sim tests):**
   BS2=1,BS1=0; 3 Ext2 ext2 `0x77` BS2=1,BS1=1; after commit kDone low
   (default `0x6e`) restores BS1=BS2=0.
   Read fuse: index 0 Low low `0x6a` BS2=0,BS1=0; 1 High ext2 `0x7b`
-  BS2=1,BS1=1; 2 Ext ext `0x6b` BS2=1,BS1=0; 3 Ext2 high `0x7a` BS2=0,BS1=1;
-  lock high `0x7a` BS2=0,BS1=1; signature low `0x6a`; OSCCAL high `0x7a`.
+  BS2=1,BS1=1; 2 Ext ext `0x6b` BS2=1,BS1=0; index 3 rejected FAILED (no ext2
+  read selector; lock read high `0x7a` BS2=0,BS1=1); signature low `0x6a`;
+  OSCCAL high `0x7a`.
 * >64 KiB extended address (HVPP-07): `CMD_LOAD_ADDRESS` bit31 marks an
   extended address (bits23..16 = ext byte, bits15..0 = low/high address);
   `STKP_address` preserves bit31 across increments; PP flash/EEPROM
